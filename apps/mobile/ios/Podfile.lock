@@ -241,6 +241,8 @@ PODS:
     - ExpoModulesCore
   - ExpoSecureStore (57.0.2):
     - ExpoModulesCore
+  - ExpoSharing (57.0.27):
+    - ExpoModulesCore
   - ExpoSQLite (57.0.2):
     - ExpoModulesCore
   - ExpoSystemUI (57.0.3):
@@ -1768,6 +1770,28 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - react-native-view-shot (5.1.0):
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
   - React-NativeModulesApple (0.86.3):
     - hermes-engine
     - React-callinvoker
@@ -2410,6 +2434,7 @@ DEPENDENCIES:
   - "ExpoModulesWorkletsAdapter (from `../../../node_modules/.pnpm/expo-modules-core@57.0.14_react-native-worklets@0.10.1_@babel+core@7.29.7_@react-native_b3db78e056b9aceca801d21aeb5df0f1/node_modules/expo-modules-core`)"
   - "ExpoNotifications (from `../../../node_modules/.pnpm/expo-notifications@57.0.17_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-n_6027a74c5c112be00f9335ff69184d60/node_modules/expo-notifications/ios`)"
   - "ExpoSecureStore (from `../../../node_modules/.pnpm/expo-secure-store@57.0.2_expo@57.0.17/node_modules/expo-secure-store/ios`)"
+  - "ExpoSharing (from `../../../node_modules/.pnpm/expo-sharing@57.0.27_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-native+_ecbcdf9cd0bd8c66893b821c441dc646/node_modules/expo-sharing/ios`)"
   - "ExpoSQLite (from `../../../node_modules/.pnpm/expo-sqlite@57.0.2_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-native+me_8f63bfda1995600e24ecde0ea9d7c18d/node_modules/expo-sqlite/ios`)"
   - "ExpoSystemUI (from `../../../node_modules/.pnpm/expo-system-ui@57.0.3_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-native_6348cc884b49c232c4b524d5eb871af8/node_modules/expo-system-ui/ios`)"
   - "ExpoTaskManager (from `../../../node_modules/.pnpm/expo-task-manager@57.0.21_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-na_f6ed37a29c3374cce984632543e61157/node_modules/expo-task-manager/ios`)"
@@ -2456,6 +2481,7 @@ DEPENDENCIES:
   - "React-microtasksnativemodule (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)"
   - "React-mutationobservernativemodule (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/react/nativemodule/mutationobserver`)"
   - "react-native-safe-area-context (from `../../../node_modules/.pnpm/react-native-safe-area-context@5.7.0_react-native@0.86.3_@babel+core@7.29.7_@react-nati_b9013973bb944131f1f92da74c6af817/node_modules/react-native-safe-area-context`)"
+  - "react-native-view-shot (from `../../../node_modules/.pnpm/react-native-view-shot@5.1.0_react-native@0.86.3_@babel+core@7.29.7_@react-native+metro_6755bf9be04d250f4a04fa4dda87423a/node_modules/react-native-view-shot`)"
   - "React-NativeModulesApple (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)"
   - "React-networking (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/react/networking`)"
   - "React-oscompat (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/oscompat`)"
@@ -2550,6 +2576,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/expo-notifications@57.0.17_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-n_6027a74c5c112be00f9335ff69184d60/node_modules/expo-notifications/ios"
   ExpoSecureStore:
     :path: "../../../node_modules/.pnpm/expo-secure-store@57.0.2_expo@57.0.17/node_modules/expo-secure-store/ios"
+  ExpoSharing:
+    :path: "../../../node_modules/.pnpm/expo-sharing@57.0.27_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-native+_ecbcdf9cd0bd8c66893b821c441dc646/node_modules/expo-sharing/ios"
   ExpoSQLite:
     :path: "../../../node_modules/.pnpm/expo-sqlite@57.0.2_expo@57.0.17_react-native@0.86.3_@babel+core@7.29.7_@react-native+me_8f63bfda1995600e24ecde0ea9d7c18d/node_modules/expo-sqlite/ios"
   ExpoSystemUI:
@@ -2641,6 +2669,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/react/nativemodule/mutationobserver"
   react-native-safe-area-context:
     :path: "../../../node_modules/.pnpm/react-native-safe-area-context@5.7.0_react-native@0.86.3_@babel+core@7.29.7_@react-nati_b9013973bb944131f1f92da74c6af817/node_modules/react-native-safe-area-context"
+  react-native-view-shot:
+    :path: "../../../node_modules/.pnpm/react-native-view-shot@5.1.0_react-native@0.86.3_@babel+core@7.29.7_@react-native+metro_6755bf9be04d250f4a04fa4dda87423a/node_modules/react-native-view-shot"
   React-NativeModulesApple:
     :path: "../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios"
   React-networking:
@@ -2749,6 +2779,7 @@ SPEC CHECKSUMS:
   ExpoModulesWorkletsAdapter: 7e393b07aacbf724c05360cb5318b2764df0a240
   ExpoNotifications: 42cba361a6b378e6e54b795f55932e4eba058829
   ExpoSecureStore: cc7c4f560528e7a644b1342b0cc2790576e677e1
+  ExpoSharing: 921727745dc3ac445fdd04b00f4829b0a5c9adeb
   ExpoSQLite: fd20da917c2a9c6abd5c974878a229557963191d
   ExpoSystemUI: e5f9a81b45481222f6b8b45b86fa37b18d0a86c9
   ExpoTaskManager: ede265f5b4a6e075b422eb4d45c8cb393b0dc465
@@ -2794,6 +2825,7 @@ SPEC CHECKSUMS:
   React-microtasksnativemodule: 97a771dbbb4315c71579995b53e4e3e351a99d89
   React-mutationobservernativemodule: 530bff1bba9511a5133e3cf8170e3b2c0df49e89
   react-native-safe-area-context: 6b4966397ada0f7dd481e4486a2ef936834861a1
+  react-native-view-shot: 5bf17256c542d46c02a6f2d2752fe88eb3a8d058
   React-NativeModulesApple: 2b658272ca69df0694cf5d54f9510aa7c33977bc
   React-networking: 6be0b80e18e710dd30e77b04838ec46666a7bb78
   React-oscompat: cea7c66df8076bd97e95885d7f584b86afffde41
