@@ -8,7 +8,7 @@ import {
 import { buildApp } from '@runsphere/api';
 import { syncAchievementsForActivity } from '@runsphere/api/achievements';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { failExpiredFinalAttempts, processNextDelivery } from './worker.js';
+import { failExpiredFinalAttempts, processNextDelivery, pruneProcessedOutbox } from './worker.js';
 
 /**
  * M1.7 against real PostgreSQL: the worker awards achievements as a run is
@@ -236,5 +236,30 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
       failed_at: expect.any(Date),
       wait_seconds: null
     });
+  });
+
+  it('prunes events processed over 30 days ago and keeps everything else (B33)', async () => {
+    const [old, recent, pending, failed] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await db.query(
+      `INSERT INTO outbox_events (aggregate_id, topic, payload, created_at, processed_at, failed_at)
+       VALUES
+         ($1, 'notification.created', '{}', now() - interval '40 days', now() - interval '31 days', NULL),
+         ($2, 'notification.created', '{}', now() - interval '40 days', now() - interval '29 days', NULL),
+         ($3, 'notification.created', '{}', now() - interval '40 days', NULL, NULL),
+         ($4, 'notification.created', '{}', now() - interval '40 days', NULL, now() - interval '35 days')`,
+      [old, recent, pending, failed]
+    );
+    // Other suites' old events may be pruned too; only this test's rows are asserted.
+    for (let sweep = 0; sweep < 10; sweep += 1) if ((await pruneProcessedOutbox(db)) === 0) break;
+    const left = await db.query<{ aggregate_id: string }>(
+      'SELECT aggregate_id FROM outbox_events WHERE aggregate_id = ANY($1::uuid[])',
+      [[old, recent, pending, failed]]
+    );
+    expect(left.rows.map((row) => row.aggregate_id).sort()).toEqual(
+      [recent, pending, failed].sort()
+    );
+    await db.query('DELETE FROM outbox_events WHERE aggregate_id = ANY($1::uuid[])', [
+      [recent, pending, failed]
+    ]);
   });
 });

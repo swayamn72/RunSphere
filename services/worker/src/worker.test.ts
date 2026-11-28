@@ -7,6 +7,7 @@ import {
   processMaintenance,
   processNextChallengeFinish,
   processNextDelivery,
+  pruneProcessedOutbox,
   purgeExpiredRawTraces,
   retryDelays,
   runWorkerCycle,
@@ -29,6 +30,16 @@ const transactionDatabase = () => {
 };
 
 describe('privacy maintenance', () => {
+  it('prunes only processed events past their retention, keeping a live challenge marker', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: 'event-id' }] });
+    await expect(pruneProcessedOutbox({ query } as never)).resolves.toBe(1);
+    const [sql, values] = query.mock.calls[0]!;
+    expect(sql).toContain('event.processed_at IS NOT NULL');
+    expect(sql).toContain("challenge.status = 'active'");
+    expect(sql).toContain('LIMIT 5000');
+    expect(values).toEqual(['30 days', 'challenge.finished']);
+  });
+
   it('purges every expired raw trace, including empty traces', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ id: 'activity-id' }] });
     await expect(purgeExpiredRawTraces({ query } as never)).resolves.toBe(1);
@@ -181,6 +192,10 @@ describe('privacy maintenance', () => {
           calls.push('lapsed-invites');
           return { rows: [] };
         }
+        if (sql.includes('DELETE FROM outbox_events WHERE id IN')) {
+          calls.push('outbox-prune');
+          return { rows: [] };
+        }
         if (sql.includes('Worker claim expired on the final attempt')) {
           calls.push('activity-follow-up-expiry');
           return { rows: [] };
@@ -281,7 +296,9 @@ describe('privacy maintenance', () => {
       // proposal jobs make no query at all without a training service, which
       // is the state this deployment is in.
       'ml-features',
-      'campaigns'
+      'campaigns',
+      // Last, once every job above is done with this sweep's events.
+      'outbox-prune'
     ]);
   });
 });

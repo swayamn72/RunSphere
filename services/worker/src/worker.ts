@@ -125,6 +125,33 @@ export const purgeExpiredRawTraces = async (db: Database): Promise<number> => {
   return expired.rows.length;
 };
 
+/** How long a processed outbox event is kept, for tracing a delivery after the fact. */
+export const processedOutboxRetention = '30 days';
+
+/**
+ * Delete outbox events processed more than 30 days ago (B33). Nothing read
+ * them once processed, and the table grew with every run, notification and
+ * email. Failed and pending events are kept. One exception is kept too: a
+ * `challenge.finished` event whose challenge is still active, because the
+ * challenge enqueue treats any existing event as "already queued" and would
+ * otherwise queue that challenge again. Batched, so a first run over a large
+ * backlog can't hold one long delete.
+ */
+export const pruneProcessedOutbox = async (db: Database): Promise<number> => {
+  const pruned = await db.query<{ id: string }>(
+    `DELETE FROM outbox_events WHERE id IN (
+       SELECT event.id FROM outbox_events event
+       WHERE event.processed_at IS NOT NULL AND event.processed_at < now() - $1::interval
+         AND NOT (event.topic = $2 AND EXISTS (
+           SELECT 1 FROM challenges challenge
+           WHERE challenge.id = event.aggregate_id AND challenge.status = 'active'))
+       LIMIT 5000)
+     RETURNING id`,
+    [processedOutboxRetention, CHALLENGE_FINISHED_TOPIC]
+  );
+  return pruned.rows.length;
+};
+
 /** How long an upload may stay unfinished before its points are removed. */
 export const abandonedUploadRetention = '30 days';
 
@@ -395,7 +422,9 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
       return 0;
     }
   },
-  { name: 'campaigns', run: (db) => processCampaigns(db) }
+  { name: 'campaigns', run: (db) => processCampaigns(db) },
+  // Last: everything above has finished with this sweep's events.
+  { name: 'outbox_prune', run: (db) => pruneProcessedOutbox(db) }
 ];
 
 /**
