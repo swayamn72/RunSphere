@@ -161,3 +161,48 @@ describe('login timing (R6)', () => {
     ]);
   });
 });
+
+describe('per-account sign-in limit (B31)', () => {
+  const attempt = (app: ReturnType<typeof buildApp>, address: number, body: object) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      // A new address every time: the per-address limit never applies here.
+      remoteAddress: `198.19.${Math.floor(address / 250)}.${(address % 250) + 1}`,
+      payload: body
+    });
+
+  it('stops guessing one account from many addresses, by email or username alike', async () => {
+    const email = 'limited-runner@example.test';
+    const app = appWithAccount({
+      id: '00000000-0000-4000-8000-00000000b031',
+      password_hash: await hashPassword('the-right-password')
+    });
+    for (let address = 0; address < 19; address += 1)
+      expect((await attempt(app, address, { email, password: 'wrong-guess' })).statusCode).toBe(
+        401
+      );
+    // The twentieth failure arrives by username; it counts against the same account.
+    expect(
+      (await attempt(app, 19, { username: 'limited_runner', password: 'wrong-guess' })).statusCode
+    ).toBe(401);
+
+    verifications.count = 0;
+    const blocked = await attempt(app, 20, { email, password: 'the-right-password' });
+    expect(blocked.statusCode).toBe(429);
+    // Refused before any password check, so a blocked guess costs no argon2 work.
+    expect(verifications.count).toBe(0);
+  });
+
+  it('never counts a correct sign-in against the account', async () => {
+    const email = 'regular-runner@example.test';
+    const app = appWithAccount({
+      id: '00000000-0000-4000-8000-00000000b032',
+      password_hash: await hashPassword('the-right-password')
+    });
+    for (let address = 0; address < 25; address += 1)
+      expect(
+        (await attempt(app, 500 + address, { email, password: 'the-right-password' })).statusCode
+      ).toBe(200);
+  });
+});
