@@ -146,3 +146,24 @@ export const CLAIM_CHECKLIST = [
 export const VERIFYING_RUN_TITLE = 'Verifying Your Run...';
 export const VERIFYING_RUN_COPY =
   'Rho: Checking GPS and pace for fair play. Once your run is verified, head to Map to claim turf.';
+
+const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count toward your totals.";
+
+/**
+ * Words for a rejected run. The API sends a reason code (`no_points`,
+ * `upload_incomplete`), which used to be printed as is, so a runner read
+ * "no_points". Known codes get a sentence; an unknown code, or anything that
+ * looks like one, gets the general line rather than a raw identifier.
+ */
+const REJECTION_COPY: Readonly<Record<string, string>> = {
+  no_points: 'This run had no location points to count, so it isn’t in your totals.',
+  upload_incomplete:
+    'This run didn’t finish sending within 30 days, so its route was removed. It isn’t in your totals.'
+};
+
+export const rejectedRunLead = (reason: string | undefined): string => {
+  if (!reason) return REJECTED_FALLBACK;
+  const known = REJECTION_COPY[reason];
+  if (known) return known;
+  return /^[a-z0-9_]+$/.test(reason) ? REJECTED_FALLBACK : reason;
+};

@@ -220,6 +220,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - Fix: only a 401 is an ended session (`api-client.ts`). A 403 stays an `ApiFailure` with the
   server's words; the claim button shows them, and a wrong deletion password still reads as one.
 
+### B25 — Unfinished uploads kept raw GPS forever (S2 privacy, fixed 2026-11-28)
+
+- Finalize was the only place that set `raw_trace_retention_until`, and the purge needs it, so an
+  upload that never finished (phone died, app removed, abandoned) kept its raw points for good,
+  against the 30-day promise. Chunk `sequence` was also unbounded, so one upload could store
+  chunks without end.
+- Fix: the worker's `abandoned_upload_expiry` job removes the points of any upload still
+  unfinished 30 days after it began and rejects it as `upload_incomplete` (migration 060 indexes
+  the unfinished ones). `sequence` is capped at 9,999, matching finalize's 10,000 chunks. The app
+  now shows reason codes as sentences (`rejectedRunLead`); `no_points` used to appear raw.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

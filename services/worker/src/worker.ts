@@ -73,6 +73,43 @@ export const purgeExpiredRawTraces = async (db: Database): Promise<number> => {
   return expired.rows.length;
 };
 
+/** How long an upload may stay unfinished before its points are removed. */
+export const abandonedUploadRetention = '30 days';
+
+/**
+ * Remove the points of uploads that never finished.
+ *
+ * The 30-day raw-trace promise was kept only for finished uploads: finalize
+ * is what sets `raw_trace_retention_until`, so a run whose phone died or
+ * whose app was removed mid-upload kept its raw GPS for good. An upload still
+ * unfinished after the same 30 days loses its points and becomes a rejected
+ * run with a reason the app can show. A phone that comes back later finds
+ * the run rejected, and finalize refuses it, because it is no longer
+ * `received`. Batched, so a backlog can't hold one long transaction.
+ */
+export const expireAbandonedUploads = async (db: Database): Promise<number> => {
+  const expired = await db.query<{ id: string }>(
+    `WITH due AS (
+       SELECT id FROM activity_submissions
+       WHERE status = 'received' AND deleted_at IS NULL AND created_at < now() - $1::interval
+       ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED
+     ), purged AS (
+       DELETE FROM activity_chunks WHERE activity_id IN (SELECT id FROM due)
+     ), raw_objects AS (
+       UPDATE raw_trace_objects SET purged_at = now()
+       WHERE activity_id IN (SELECT id FROM due) AND purged_at IS NULL
+     )
+     UPDATE activity_submissions submission
+     SET status = 'rejected', rejection_reason = 'upload_incomplete', processed_at = now(),
+       raw_trace_purged_at = coalesce(raw_trace_purged_at, now()),
+       validation_errors = '["The upload never finished, so its location points were removed."]'::jsonb
+     WHERE submission.id IN (SELECT id FROM due)
+     RETURNING submission.id`,
+    [abandonedUploadRetention]
+  );
+  return expired.rows.length;
+};
+
 /** Converges user-requested deletion by removing all personal records and retaining only an abuse tombstone. */
 export const convergeAccountDeletion = async (db: Database): Promise<number> => {
   const accounts = await db.query<{ id: string }>(
@@ -206,6 +243,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   // Before the purge, so a run on its last day of raw points still gets metrics.
   { name: 'activity_metrics_backfill', run: (db) => processActivityMetricsBackfill(db) },
   { name: 'raw_trace_purge', run: (db) => purgeExpiredRawTraces(db) },
+  { name: 'abandoned_upload_expiry', run: (db) => expireAbandonedUploads(db) },
   { name: 'activity_follow_up_expiry', run: (db) => failExpiredActivityFollowUps(db) },
   { name: 'account_deletion', run: (db) => convergeAccountDeletion(db) },
   { name: 'safety_share_expiry', run: (db) => expireSafetyShares(db) },

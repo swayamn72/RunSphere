@@ -3,6 +3,7 @@ import {
   activityHistoryLabel,
   activityHistoryMetric,
   activityResultPresentation,
+  rejectedRunLead,
   calculatedPace,
   derivedResultRouteLayers,
   derivedRouteCenter,
@@ -87,5 +88,15 @@ describe('activity Results presentation', () => {
   it('labels rejection non-punitively and lifecycle metadata as not-yet-fetched truth', () => {
     expect(activityHistoryLabel('rejected')).toBe('Saved, but not counted');
     expect(activityHistoryLabel('derived')).toBe("Counted. Totals refresh when you're online");
+  });
+});
+
+describe('rejectedRunLead', () => {
+  it('says why a run was turned away in words, never as a code', () => {
+    expect(rejectedRunLead('upload_incomplete')).toMatch(/within 30 days/);
+    expect(rejectedRunLead('no_points')).toMatch(/no location points/);
+    expect(rejectedRunLead('some_new_code')).toMatch(/doesn't count toward your totals/);
+    expect(rejectedRunLead(undefined)).toMatch(/doesn't count toward your totals/);
+    expect(rejectedRunLead('Too fast to be a run.')).toBe('Too fast to be a run.');
   });
 });

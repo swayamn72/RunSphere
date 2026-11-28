@@ -615,7 +615,10 @@ const PointSchema = Type.Object(
 );
 export const ActivityChunkRequestSchema = Type.Object(
   {
-    sequence: Type.Integer({ minimum: 0 }),
+    // Finalize accepts at most 10,000 chunks, so a sequence past 9,999 can
+    // never be part of a finished run. Bounded so one upload can't store
+    // chunks without end.
+    sequence: Type.Integer({ minimum: 0, maximum: 9_999 }),
     points: Type.Array(PointSchema, { minItems: 1, maxItems: 500 })
   },
   { ...Strict, $id: 'ActivityChunkRequest' }

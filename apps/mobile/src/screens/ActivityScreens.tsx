@@ -50,6 +50,7 @@ import {
   activityHistoryLabel,
   activityHistoryMetric,
   activityResultPresentation,
+  rejectedRunLead,
   calculatedPace,
   derivedResultRouteLayers,
   derivedRouteCenter,
@@ -1119,8 +1120,7 @@ export function ActivityDetail({
         {presentation.state === 'validated'
           ? 'Your totals are in. Your route stays private, trimmed around your privacy zones.'
           : terminalRejected
-            ? (presentation.detail?.rejectionReason ??
-              "Your run is saved privately, but it doesn't count toward your totals.")
+            ? rejectedRunLead(presentation.detail?.rejectionReason)
             : terminalDeleted
               ? 'This run was deleted from your account.'
               : current.state === 'failed'

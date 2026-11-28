@@ -129,6 +129,10 @@ describe('privacy maintenance', () => {
           calls.push('purge:end');
           return { rows: [{ id: 'activity-id' }] };
         }
+        if (sql.includes('upload_incomplete')) {
+          calls.push('abandoned-uploads');
+          return { rows: [] };
+        }
         if (sql.includes('deletion_requested_at')) {
           calls.push('delete');
           return { rows: [] };
@@ -213,6 +217,7 @@ describe('privacy maintenance', () => {
       'metrics-backfill',
       'purge:start',
       'purge:end',
+      'abandoned-uploads',
       'activity-follow-up-expiry',
       'delete',
       'expire',
