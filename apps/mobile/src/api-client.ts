@@ -276,8 +276,7 @@ export class MobileApiClient {
     } catch (error) {
       throw classifyTransportFailure(error);
     }
-    if (response.status === 401 || response.status === 403)
-      throw new AuthFailure('invalid-credentials', response.status);
+    if (response.status === 401) throw new AuthFailure('invalid-credentials', response.status);
     if (!response.ok)
       throw new ApiFailure(response.status, `Unable to load quests (${response.status}).`);
     return (await jsonBody<{ data: QuestSummary[] }>(response, '/v1/quests')).data;
@@ -409,7 +408,7 @@ export class MobileApiClient {
   }
   /**
    * Permanently erase this account (ADR-0012). The current password is
-   * required; a wrong one comes back as `AuthFailure` with status 403.
+   * required; a wrong one comes back as `ApiFailure` with status 403.
    */
   async requestAccountDeletion(password: string): Promise<AccountDeletionResponse> {
     return this.request('/v1/account', { method: 'DELETE', body: { password } });
@@ -1146,8 +1145,12 @@ export class MobileApiClient {
       if (!latest || latest.accessToken === session?.accessToken) await this.refresh();
       return this.request(path, request, true, true);
     }
-    if (response.status === 401 || response.status === 403)
-      throw new AuthFailure('invalid-credentials', response.status);
+    // Only a 401 means the session is over. A 403 is the server knowing who
+    // this is and refusing the action (your own ground, a Free run claiming, a
+    // sharing pause), so it stays an `ApiFailure` carrying the server's words.
+    // Reporting it as a lost session told runners to sign in again, which
+    // changed nothing.
+    if (response.status === 401) throw new AuthFailure('invalid-credentials', response.status);
     if (!response.ok) throw new ApiFailure(response.status, await responseMessage(response, path));
     if (request.method !== 'GET') this.reads.afterWrite(path);
     return (request.empty ? (undefined as T) : await jsonBody<T>(response, path)) as T;

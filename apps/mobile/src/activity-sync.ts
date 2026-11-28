@@ -6,7 +6,6 @@ import {
   type ActivityStatus,
   type MobileApiClient
 } from './api-client';
-import { AuthFailure } from './auth-failure';
 import { runStartFallback } from './run-start';
 import { isKnownRemoteStatus, type SyncActivityStatus } from './screens/activity-results-model';
 
@@ -90,14 +89,10 @@ const settleRemoteStatus = async (
  * Whether a failed create was the server refusing the run's mode, rather than
  * the network, an expired session or an outage, which are retried as always.
  * The create route answers a refused mode with 400, 403 or 404 and a missing
- * sign-in with 401, so a 403 here is a refusal even though the client reports
- * every 403 as an `AuthFailure`.
+ * sign-in with 401 (an `AuthFailure`, retried after sign-in).
  */
-export const isRunModeRefusal = (error: unknown): boolean => {
-  const status =
-    error instanceof ApiFailure || error instanceof AuthFailure ? error.status : undefined;
-  return status === 400 || status === 403 || status === 404;
-};
+export const isRunModeRefusal = (error: unknown): boolean =>
+  error instanceof ApiFailure && [400, 403, 404].includes(error.status);
 
 /**
  * Create the server's record of a run, in the mode it started with if the

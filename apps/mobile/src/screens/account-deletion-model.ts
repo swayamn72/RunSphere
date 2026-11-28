@@ -33,9 +33,10 @@ export type DeletionFailure = {
 };
 
 export const deletionFailure = (error: unknown): DeletionFailure => {
+  // The server answers a wrong password with 403; the session is still fine.
+  if (error instanceof ApiFailure && error.status === 403)
+    return { message: 'That password is not right. Try again.', sessionExpired: false };
   if (error instanceof AuthFailure) {
-    if (error.status === 403)
-      return { message: 'That password is not right. Try again.', sessionExpired: false };
     if (error.kind === 'invalid-credentials')
       return {
         message: 'You’ve been signed out. Sign in again to delete your account.',

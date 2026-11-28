@@ -211,6 +211,15 @@ Migration 059 queues the achievement check when a run becomes derived. The worke
 temporary failures through the outbox, and the existing award and XP deduplication handles
 retries and concurrent manual syncs. Older runs can still be reconciled by achievement sync.
 
+### B24 — Every refusal read as "your session ended" (S2, fixed 2026-11-28, needs an app build)
+
+- The mobile client turned any 403 into `AuthFailure('invalid-credentials')`. A 403 is the server
+  refusing an action for a signed-in runner: racing your own ground or out of region, claiming from
+  a Free or Quest run, a sharing pause. Each showed "session ended", and signing in again changed
+  nothing. The `ApiFailure` 403 branches in the Ghost Race, clubs, friends and Play models never ran.
+- Fix: only a 401 is an ended session (`api-client.ts`). A 403 stays an `ApiFailure` with the
+  server's words; the claim button shows them, and a wrong deletion password still reads as one.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

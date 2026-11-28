@@ -563,3 +563,33 @@ describe('legal page links (M8 C.2)', () => {
     expect(new MobileApiClient('', fetch).legalPageUrl('privacy')).toBeUndefined();
   });
 });
+
+describe('mobile API refusals versus ended sessions', () => {
+  const clientAnswering = async (status: number, message: string) => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn(async () => Response.json({ message }, { status }));
+    return { client: new MobileApiClient('https://api.runsphere.test', fetcher, storage), storage };
+  };
+
+  it('keeps a 403 as a refusal with the server’s words, and the runner signed in', async () => {
+    const { client, storage } = await clientAnswering(
+      403,
+      'This is your own ground. There is no ghost to race.'
+    );
+    const failure = await client.getGhostTrace('claim-1').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ApiFailure);
+    expect(failure).toMatchObject({
+      status: 403,
+      message: 'This is your own ground. There is no ghost to race.'
+    });
+    expect(await storage.read()).toEqual(session);
+  });
+
+  it('still reports a 401 that survives a refresh as an ended session', async () => {
+    const { client } = await clientAnswering(401, 'Unauthorized');
+    const failure = await client.getGhostTrace('claim-1').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AuthFailure);
+    expect(failure).toMatchObject({ kind: 'invalid-credentials' });
+  });
+});

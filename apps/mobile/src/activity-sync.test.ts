@@ -241,7 +241,7 @@ describe('activity sync coordinator', () => {
       ['a Ghost Race whose ground changed hands', new ApiFailure(404, 'gone'), 'ghost', 'turf'],
       [
         'a Ghost Race the holder closed',
-        new AuthFailure('invalid-credentials', 403),
+        new ApiFailure(403, 'This run cannot be shown as a ghost.'),
         'ghost',
         'turf'
       ],
