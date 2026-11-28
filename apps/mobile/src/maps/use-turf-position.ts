@@ -63,7 +63,7 @@ export function useTurfPosition(enabled: boolean, preview: boolean) {
     let cancelled = false;
     let subscription: Location.LocationSubscription | undefined;
     let hasLiveFix = false;
-    const useFix = ({ coords, timestamp }: Location.LocationObject) => {
+    const applyLocationFix = ({ coords, timestamp }: Location.LocationObject) => {
       if (
         cancelled ||
         Date.now() - timestamp > 15_000 ||
@@ -84,13 +84,13 @@ export function useTurfPosition(enabled: boolean, preview: boolean) {
     };
     void Location.getLastKnownPositionAsync({ maxAge: 15_000, requiredAccuracy: 80 })
       .then((fix) => {
-        if (fix && !hasLiveFix) useFix(fix);
+        if (fix && !hasLiveFix) applyLocationFix(fix);
       })
       .catch(() => undefined);
     void Location.watchPositionAsync(
       { accuracy: Location.Accuracy.High, timeInterval: 2000, distanceInterval: 3 },
       (fix) => {
-        if (useFix(fix)) hasLiveFix = true;
+        if (applyLocationFix(fix)) hasLiveFix = true;
       }
     )
       .then((watcher) => {
