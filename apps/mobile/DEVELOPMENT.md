@@ -31,6 +31,24 @@ No Firebase config is committed (see `app.config.ts`). Without `google-services.
 
 The activity recorder enables SQLCipher through the Expo SQLite plugin, so regenerate Android before assembling after this setting changes; SQLCipher affects every Expo SQLite database in the app, and each must set its key before any access.
 
+## Using the deployed backend
+
+To run the app against the deployed API (Railway, `docs/deploy-railway.md`) instead of the one on
+this machine:
+
+```sh
+cp apps/mobile/.env.remote.example apps/mobile/.env.remote   # then set the API domain
+pnpm --filter @runsphere/mobile remote:check                 # settings, /health and /ready
+pnpm --filter @runsphere/mobile ios:remote                   # build and run on iOS
+pnpm --filter @runsphere/mobile start:remote                 # or just Metro, for an installed build
+```
+
+`.env.remote` is untracked, and `apps/mobile/.env` stays your local setup. A remote run requires
+HTTPS and forces synthetic location and sample dashboard data **off**, whatever `.env` says. The
+deployed backend holds real accounts: anything you create there is real, so use a test account, and
+move development to a staging environment once one exists. Release builds don't read this file: set
+the same values on the EAS `preview` and `production` environments (above).
+
 ## iOS
 
 `ios/` is generated from `app.config.ts` by `pnpm prebuild:ios` and committed, like `android/`. Unlike Android it carries **no hand-edits**, so prebuild is safe to re-run and the `iOS` workflow fails if the committed project drifts from the config. Run it whenever Expo native settings change, then `pod install` in `ios/`.
