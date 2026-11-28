@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiFailure, MobileApiClient } from './api-client.js';
 import { createAuthStorage, type SecureKeyValueStore } from './auth-storage-core.js';
 import { AuthFailure } from './auth-failure.js';
@@ -591,5 +591,44 @@ describe('mobile API refusals versus ended sessions', () => {
     const failure = await client.getGhostTrace('claim-1').catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AuthFailure);
     expect(failure).toMatchObject({ kind: 'invalid-credentials' });
+  });
+});
+
+describe('mobile API request time limit', () => {
+  /** A connection that opened and then went silent: it answers only to an abort. */
+  const silentFetcher = vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+        );
+      })
+  );
+
+  it('gives up on a silent connection and reports it as offline', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const client = new MobileApiClient('https://api.runsphere.test', silentFetcher, storage);
+
+    const failure = client.listFriends().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(silentFetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    const error = await failure;
+    expect(error).toBeInstanceOf(AuthFailure);
+    expect(error).toMatchObject({ kind: 'network' });
+  });
+
+  it('leaves a request that answers in time alone', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      return Response.json({ data: [] });
+    });
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage, 50);
+    await expect(client.listFriends()).resolves.toEqual([]);
   });
 });

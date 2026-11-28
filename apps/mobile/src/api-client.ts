@@ -183,14 +183,44 @@ const boundsQuery = (bounds: TerritoryClaimBounds): string =>
     north: String(bounds.north)
   }).toString();
 
+/** How long any request may take to answer before the app treats it as offline. */
+export const REQUEST_TIMEOUT_MS = 25_000;
+
+/**
+ * A fetch that gives up after `timeoutMs`. React Native's fetch has no time
+ * limit of its own, so a connection that opened and then lost signal (a lift,
+ * a tunnel, a weak cell) kept a screen spinning, or an upload waiting, until
+ * the app was closed. The abort rejects like any dropped connection, which the
+ * client already reports as `network`, so every screen shows its offline
+ * state and a retry. A caller's own signal still cancels it.
+ */
+export const withRequestTimeout =
+  (fetcher: typeof fetch, timeoutMs: number): typeof fetch =>
+  async (input, init) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const outer = init?.signal;
+    if (outer?.aborted) controller.abort();
+    else outer?.addEventListener('abort', () => controller.abort(), { once: true });
+    try {
+      return await fetcher(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
 export class MobileApiClient {
   private readonly reads = new ApiReadCache();
+  private readonly fetcher: typeof fetch;
 
   constructor(
     private readonly baseUrl = getApiBaseUrl(),
-    private readonly fetcher: typeof fetch = fetch,
-    private readonly auth?: AuthStorage
-  ) {}
+    fetcher: typeof fetch = fetch,
+    private readonly auth?: AuthStorage,
+    requestTimeoutMs = REQUEST_TIMEOUT_MS
+  ) {
+    this.fetcher = withRequestTimeout(fetcher, requestTimeoutMs);
+  }
 
   /** Where a legal page lives (M8 C.2), or nothing when the app has no API address. */
   legalPageUrl(page: LegalPage): string | undefined {
