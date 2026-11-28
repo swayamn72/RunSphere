@@ -51,6 +51,7 @@ import type {
   InboxListResponse,
   InboxMarkReadRequest,
   LoginRequest,
+  PasswordResetRequest,
   NotificationPreferences,
   NotificationPreferencesUpdateRequest,
   FriendInvite,
@@ -204,8 +205,8 @@ export class MobileApiClient {
    * same whether or not the address has an account, so a caller must not infer
    * one. The token comes from the emailed link, pasted into the app.
    */
-  async requestPasswordReset(email: string): Promise<void> {
-    await this.request('/v1/account/password-reset', { method: 'POST', body: { email } }, false);
+  async requestPasswordReset(identity: PasswordResetRequest): Promise<void> {
+    await this.request('/v1/account/password-reset', { method: 'POST', body: identity }, false);
   }
   async completePasswordReset(token: string, newPassword: string): Promise<void> {
     await this.request(

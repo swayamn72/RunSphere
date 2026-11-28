@@ -43,6 +43,8 @@ export interface RecordedLocationSample extends LocationSample {
 
 export interface ActivitySession {
   id: string;
+  /** A history entry backed by the server with no recording on this device. */
+  serverOnly?: true;
   accountId: string;
   movementType: MovementType;
   state: RecordingState;

@@ -199,6 +199,18 @@ Was:
 - Still open: the suggested route is straight lines between stops, not street routing. It is
   labelled as a suggested order, and the stops can be passed in any order.
 
+### B22 — Quest completion could be lost after a run was saved (fixed)
+
+Migration 058 queues the check in the same transaction that saves the derived run.
+The worker retries temporary failures through the outbox. The migration also queues
+checks for older eligible runs whose GPS data is still retained.
+
+### B23 — Achievement checks could be missed after a run was saved (fixed)
+
+Migration 059 queues the achievement check when a run becomes derived. The worker retries
+temporary failures through the outbox, and the existing award and XP deduplication handles
+retries and concurrent manual syncs. Older runs can still be reconciled by achievement sync.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

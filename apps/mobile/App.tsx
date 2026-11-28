@@ -211,8 +211,8 @@ function RunSphereApp() {
   const historyCache = useMemo(
     () =>
       accountId
-        ? profileResource<Awaited<ReturnType<typeof loadActivityHistory>>>((previous) =>
-            loadActivityHistory(accountId, activitySync, previous?.details)
+        ? profileResource<Awaited<ReturnType<typeof loadActivityHistory>>>(() =>
+            loadActivityHistory(accountId, activitySync)
           )
         : undefined,
     [accountId]
@@ -532,7 +532,7 @@ function RunSphereApp() {
   };
   const exitActivity = () => {
     const origin = routeOrigin(activityRoute);
-    if (recording) historyCache?.invalidate();
+    if (recording && !recording.serverOnly) historyCache?.invalidate();
     dispatchActivityRoute({ type: 'exit' });
     setRecording(undefined);
     setRouteGuide(undefined);
@@ -600,6 +600,19 @@ function RunSphereApp() {
           setRecording(session);
         }}
         onExit={exitActivity}
+        onDeleted={(deleted) => {
+          const cached = historyCache?.peek();
+          if (cached) {
+            historyCache?.write({
+              items: cached.items.filter((item) => item.id !== deleted.id),
+              details: Object.fromEntries(
+                Object.entries(cached.details).filter(([id]) => id !== deleted.remoteId)
+              )
+            });
+          }
+          historyCache?.invalidate();
+          profileCache?.runs.invalidate();
+        }}
         sync={activitySync}
       />
     ) : (activityRoute.screen === 'choose' ||
@@ -726,7 +739,12 @@ function RunSphereApp() {
           accountId={accountId}
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
-          history={historyCache && <ActivityHistory cache={historyCache} onOpen={setRecording} />}
+          history={
+            accountId &&
+            historyCache && (
+              <ActivityHistory accountId={accountId} cache={historyCache} onOpen={setRecording} />
+            )
+          }
           onReplayTour={() => setTour({ index: 0 })}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges

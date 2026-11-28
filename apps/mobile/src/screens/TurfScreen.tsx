@@ -237,6 +237,7 @@ export function TurfScreen({
     [buildings, colorScheme, providerUrl, styleFailed, styleLoads]
   );
   const [following, setFollowing] = useState(false);
+  const initialLocationHandled = useRef(false);
   const [bearing, setBearing] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mapInfoOpen, setMapInfoOpen] = useState(false);
@@ -332,6 +333,9 @@ export function TurfScreen({
     dashboardPreviewEnabled
   );
   const lastBounds = useRef<TerritoryClaimBounds | undefined>(undefined);
+  const viewportTier = useRef<boolean | undefined>(undefined);
+  const viewportRequest = useRef(0);
+  const viewportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -358,13 +362,16 @@ export function TurfScreen({
   }, [providerUrl]);
 
   useEffect(() => {
-    if (!following || !position || showDetail || ghostClaimId) return;
-    cameraRef.current?.setStop({
+    if (!visible || !styleReady || !position || showDetail || ghostClaimId || !cameraRef.current)
+      return;
+    if (!following && (initialLocationHandled.current || dashboardPreviewEnabled)) return;
+    initialLocationHandled.current = true;
+    cameraRef.current.setStop({
       center: position.center,
-      bearing: position.bearing,
+      ...(following ? { bearing: position.bearing } : {}),
       duration: reduceMotion ? 0 : 450
     });
-  }, [following, ghostClaimId, position, reduceMotion, showDetail]);
+  }, [following, ghostClaimId, position, reduceMotion, showDetail, styleReady, visible]);
 
   useEffect(() => {
     // Hidden behind another tab, the back button belongs to that tab.
@@ -410,9 +417,10 @@ export function TurfScreen({
 
   const loadClaims = useCallback(
     async (bounds: TerritoryClaimBounds) => {
+      const request = ++viewportRequest.current;
       try {
         const response = await api.getTerritoryClaims(bounds);
-        if (!mounted.current) return;
+        if (!mounted.current || request !== viewportRequest.current) return;
         setClaims(response.claims);
         setTruncated(response.truncated);
         setMapNote(response.mapNote);
@@ -420,7 +428,8 @@ export function TurfScreen({
         // A failed viewport fetch leaves the ground already drawn in place
         // rather than blanking the map: a map that empties on a dropped
         // request reads as "nobody holds anything here".
-        if (mounted.current) setNotice('Could not refresh the map. Showing what was last loaded.');
+        if (mounted.current && request === viewportRequest.current)
+          setNotice('Could not refresh the map. Showing what was last loaded.');
       }
     },
     [api]
@@ -461,9 +470,10 @@ export function TurfScreen({
 
   const loadClusters = useCallback(
     async (bounds: TerritoryClaimBounds) => {
+      const request = ++viewportRequest.current;
       try {
         const response = await api.getTerritoryClusters(bounds);
-        if (mounted.current) setClusters(response.clusters);
+        if (mounted.current && request === viewportRequest.current) setClusters(response.clusters);
       } catch {
         // Same rule as the claim layer: keep what is drawn rather than
         // blanking the world on a dropped request.
@@ -477,13 +487,22 @@ export function TurfScreen({
       // Zoomed out, the map asks for activity blobs; zoomed in, for territories.
       // Asking for both at every zoom would ship a continent of polygons to draw
       // a dozen dots.
-      if (showsClusters(detailTierFor(atZoom))) {
+      viewportTier.current = showsClusters(detailTierFor(atZoom));
+      if (viewportTier.current) {
         void loadClusters(next);
         return;
       }
       void loadClaims(next);
     },
     [loadClaims, loadClusters]
+  );
+
+  useEffect(
+    () => () => {
+      clearTimeout(viewportTimer.current);
+      viewportRequest.current += 1;
+    },
+    [visible]
   );
 
   const onRegionChanged = (event: { nativeEvent: ViewStateChangeEvent }) => {
@@ -500,10 +519,16 @@ export function TurfScreen({
         bearing: event.nativeEvent.bearing ?? 0
       };
     const next = boundsFrom(bounds);
-    if (!worthRefetching(lastBounds.current, next)) return;
+    const clusterTier = showsClusters(detailTierFor(nextZoom));
+    if (viewportTier.current === clusterTier && !worthRefetching(lastBounds.current, next)) return;
+    clearTimeout(viewportTimer.current);
     lastBounds.current = next;
-    setViewport(next);
-    loadViewport(next, nextZoom);
+    viewportTier.current = clusterTier;
+    viewportRequest.current += 1;
+    viewportTimer.current = setTimeout(() => {
+      setViewport(next);
+      loadViewport(next, nextZoom);
+    }, 180);
   };
 
   // Ask for the ground under the opening camera straight away, in parallel
@@ -543,8 +568,10 @@ export function TurfScreen({
   useEffect(() => {
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
-    if (returning && !dashboardPreviewEnabled && lastBounds.current)
+    if (returning && !dashboardPreviewEnabled && lastBounds.current) {
+      setViewport(lastBounds.current);
       loadViewport(lastBounds.current, zoom);
+    }
   }, [loadViewport, visible, zoom]);
 
   const tier = detailTierFor(zoom);
@@ -756,7 +783,10 @@ export function TurfScreen({
               if (worldStyle) setStyleFailed(true);
             }}
             onRegionWillChange={(event) => {
-              if (event.nativeEvent.userInteraction) setFollowing(false);
+              if (event.nativeEvent.userInteraction) {
+                initialLocationHandled.current = true;
+                setFollowing(false);
+              }
             }}
             onRegionDidChange={onRegionChanged}
           >

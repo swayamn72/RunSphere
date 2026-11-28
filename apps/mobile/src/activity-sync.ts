@@ -133,6 +133,7 @@ export const createActivitySyncCoordinator = (
   api: MobileApiClient,
   recorder: ActivityRecorder
 ) => ({
+  listRemote: () => api.listActivities(),
   async sync(session: ActivitySession): Promise<SyncResult> {
     if (!['queued', 'failed', 'syncing'].includes(session.state)) return { session };
     if (['rejected', 'deleted', 'derived'].includes(session.remoteStatus ?? '')) return { session };
@@ -213,13 +214,20 @@ export const createActivitySyncCoordinator = (
     return synchronizeBounded(pending, (item) => this.sync(item));
   },
   async delete(session: ActivitySession): Promise<void> {
-    if (session.remoteId) await api.deleteActivity(session.remoteId);
-    await recorder.remove(session.id, session.accountId);
+    if (session.remoteId) {
+      try {
+        await api.deleteActivity(session.remoteId);
+      } catch (error) {
+        // The run may already be gone if a previous delete lost its response.
+        if (!(error instanceof ApiFailure && error.status === 404)) throw error;
+      }
+    }
+    if (!session.serverOnly) await recorder.remove(session.id, session.accountId);
   },
   async refresh(session: ActivitySession): Promise<ActivityDetail | undefined> {
     if (!session.remoteId) return undefined;
     const status = await api.activityStatus(session.remoteId);
-    if (isKnownRemoteStatus(status.status))
+    if (!session.serverOnly && isKnownRemoteStatus(status.status))
       await recorder.applyRemoteStatus(session, status.status);
     return status;
   }

@@ -15,6 +15,7 @@ import type { MobileApiClient } from '../api-client';
 
 const ME = '00000000-0000-4000-8000-00000000000a';
 const RIVAL = '00000000-0000-4000-8000-00000000000b';
+const location = vi.hoisted(() => ({ position: vi.fn(), setStop: vi.fn() }));
 
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
@@ -23,7 +24,10 @@ vi.mock('@maplibre/maplibre-react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
-    Camera: React.forwardRef(() => null),
+    Camera: React.forwardRef((_, ref) => {
+      React.useImperativeHandle(ref, () => ({ setStop: location.setStop }));
+      return null;
+    }),
     GeoJSONSource: native('GeoJSONSource'),
     Layer: native('Layer'),
     Map: native('Map'),
@@ -37,6 +41,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Animated: { Value: class {}, View: native('AnimatedView') },
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
     Pressable: native('Pressable'),
     ScrollView: native('ScrollView'),
@@ -48,7 +53,7 @@ vi.mock('react-native', async () => {
   };
 });
 vi.mock('../maps/use-turf-position', () => ({
-  useTurfPosition: () => ({ position: undefined, requestPosition: async () => false })
+  useTurfPosition: () => ({ position: location.position(), requestPosition: async () => false })
 }));
 vi.mock('../maps/use-turf-exploration', () => ({ useTurfExploration: () => undefined }));
 vi.mock('../theme/theme', () => ({
@@ -217,11 +222,73 @@ const moveMap = async (renderer: ReactTestRenderer, bounds: number[], zoom: numb
     ).onRegionDidChange({
       nativeEvent: { bounds, zoom, center: [72.88, 19.07], bearing: 0, pitch: 0 }
     });
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 190));
   });
 };
 
 describe('the turf map', () => {
+  it('shows and centers on the first location fix without tapping recenter', async () => {
+    location.position.mockReturnValue({ center: [72.9, 19.1], bearing: 10 });
+    location.setStop.mockClear();
+    try {
+      const api = stubApi({});
+      const renderer = await renderTurf(api);
+      expect(byLabel(renderer, 'Your position').length).toBeGreaterThan(0);
+      expect(location.setStop).toHaveBeenCalledExactlyOnceWith({
+        center: [72.9, 19.1],
+        duration: 0
+      });
+      location.position.mockReturnValue({ center: [72.91, 19.1], bearing: 10 });
+      await act(async () => renderer.update(React.createElement(TurfScreen, { api })));
+      expect(location.setStop).toHaveBeenCalledTimes(1);
+    } finally {
+      location.position.mockReset();
+    }
+  });
+  it('coalesces five rapid viewport changes into one request for the last view', async () => {
+    const api = stubApi({});
+    const claims = vi.spyOn(api, 'getTerritoryClaims');
+    const renderer = await renderTurf(api);
+    claims.mockClear();
+    const map = renderer.root.findByType('Map' as unknown as React.ElementType);
+    await act(async () => {
+      for (const west of [73, 73.2, 73.4, 73.6, 73.8]) {
+        map.props.onRegionDidChange({
+          nativeEvent: { bounds: [west, 19, west + 0.1, 19.1], zoom: 13, center: [west, 19] }
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 190));
+    });
+    expect(claims).toHaveBeenCalledExactlyOnceWith({
+      west: 73.8,
+      east: 73.8 + 0.1,
+      south: 19,
+      north: 19.1
+    });
+  });
+
+  it('keeps the latest viewport when an older request finishes after it', async () => {
+    const api = stubApi({});
+    let finishFirst!: (value: TerritoryClaimMapResponse) => void;
+    vi.spyOn(api, 'getTerritoryClaims')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve;
+          })
+      )
+      .mockResolvedValue({ claims: [], truncated: false, mapNote: MAP_NOTE });
+    const renderer = await renderTurf(api);
+
+    await moveMap(renderer, [73.8, 19, 73.9, 19.1], 13);
+    await act(async () => {
+      finishFirst({ claims: [claim()], truncated: false, mapNote: MAP_NOTE });
+    });
+
+    expect(
+      (claimSource(renderer)?.props as { data: { features: unknown[] } }).data.features
+    ).toHaveLength(0);
+  });
   it('defers Map Intel requests until the panel opens', async () => {
     const api = stubApi({});
     const requests = [

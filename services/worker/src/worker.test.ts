@@ -137,6 +137,10 @@ describe('privacy maintenance', () => {
           calls.push('lapsed-invites');
           return { rows: [] };
         }
+        if (sql.includes('Worker claim expired on the final attempt')) {
+          calls.push('activity-follow-up-expiry');
+          return { rows: [] };
+        }
         if (sql.includes('outbox_events')) {
           calls.push('due-challenges');
           return { rows: [] };
@@ -209,6 +213,7 @@ describe('privacy maintenance', () => {
       'metrics-backfill',
       'purge:start',
       'purge:end',
+      'activity-follow-up-expiry',
       'delete',
       'expire',
       'lapsed-invites',
@@ -237,6 +242,59 @@ describe('privacy maintenance', () => {
 });
 
 describe('processNextDelivery', () => {
+  it.each(['quest.completion_requested', 'achievement.sync_requested'])(
+    'keeps a failed %s job pending and completes it on a later worker attempt',
+    async (topic) => {
+      const complete =
+        topic === 'quest.completion_requested'
+          ? vi
+              .spyOn(await import('@runsphere/api/quests'), 'completeQuestsForActivity')
+              .mockResolvedValue(['quest-id'])
+          : vi
+              .spyOn(await import('@runsphere/api/achievements'), 'syncAchievementsForActivity')
+              .mockResolvedValue({ status: 'synced', newlyAwarded: 1 });
+      complete.mockRejectedValueOnce(new Error('database temporarily unavailable'));
+      onTestFinished(() => {
+        complete.mockRestore();
+      });
+      const job = {
+        id: 'event-id',
+        topic,
+        aggregate_id: 'activity-id',
+        payload: {},
+        attempts: 1
+      };
+      const retry = { ...job, attempts: 2 };
+      const query = vi
+        .fn<MockQuery>()
+        .mockResolvedValueOnce({ rows: [job] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [retry] })
+        .mockResolvedValueOnce({ rows: [] });
+      const db = { query } as unknown as Database;
+      const deliver = vi.fn();
+
+      await expect(processNextDelivery(db, deliver)).resolves.toBe(true);
+      expect(query.mock.calls[0]?.[1]?.[0]).toContain(job.topic);
+      expect(query.mock.calls[1]?.[0]).toContain('claimed_at = CASE WHEN $5 THEN now()');
+      expect(query.mock.calls[1]?.[1]).toEqual([
+        job.id,
+        'database temporarily unavailable',
+        5,
+        1,
+        true
+      ]);
+      await expect(processNextDelivery(db, deliver)).resolves.toBe(false);
+      await expect(processNextDelivery(db, deliver)).resolves.toBe(true);
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(complete).toHaveBeenLastCalledWith(db, job.aggregate_id);
+      expect(query.mock.calls[4]?.[0]).toContain('SET processed_at = now()');
+      expect(query.mock.calls[4]?.[1]).toEqual([job.id, 2]);
+      expect(deliver).not.toHaveBeenCalled();
+    }
+  );
+
   it('claims and completes a fan-out event through the injected delivery handler', async () => {
     const query = vi.fn().mockResolvedValue({
       rows: [

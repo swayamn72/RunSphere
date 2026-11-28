@@ -34,7 +34,7 @@ import {
 } from './auth.js';
 import { loadRestrictions } from './sanction-guard.js';
 
-const genericAuthError = { message: 'Invalid email or password' };
+const genericAuthError = { message: 'Invalid sign-in details' };
 
 /**
  * A real argon2id hash of a random secret nobody knows, made once per process
@@ -291,15 +291,21 @@ export const registerAuthRoutes = ({ routes, database, authSecret }: AuthRouteDe
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      if (!allowAuthAttempt(`login:${request.ip}:${request.body.email.toLowerCase()}`))
+      const body = request.body;
+      const byEmail = 'email' in body;
+      const identifier = byEmail
+        ? body.email.trim().toLowerCase()
+        : normalizeUsername(body.username);
+      if (!allowAuthAttempt(`login:${request.ip}:${identifier}`))
         return reply.code(429).send({ message: 'Too many attempts' });
       const accounts = await database.query<{ id: string; password_hash: string }>(
         // An account whose erasure has been requested is already gone as far
         // as sign-in is concerned (ADR-0012): it answers exactly like an
         // unknown address rather than resurrecting a session.
         `SELECT id, password_hash FROM accounts
-         WHERE lower(email) = lower($1) AND deleted_at IS NULL AND deletion_requested_at IS NULL`,
-        [request.body.email.trim()]
+         WHERE lower(${byEmail ? 'email' : 'username'}) = lower($1)
+           AND deleted_at IS NULL AND deletion_requested_at IS NULL`,
+        [identifier]
       );
       // An unknown address still pays for one argon2 verification, so the
       // response time does not reveal which addresses have accounts (R6).

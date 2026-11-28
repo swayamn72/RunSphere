@@ -3,8 +3,7 @@ import { failureMessage } from '../failure-copy';
 
 /**
  * Password reset and email change (M3.5). Both finish with a token from an
- * emailed link. The link points at a web page that isn't built yet (M3.4), so
- * the app takes the pasted link, or just its code, and reads the token out.
+ * emailed link. The app also accepts a pasted link or its code.
  */
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -31,7 +30,7 @@ export const passwordProblem = (password: string, confirm: string): string | und
 
 /** Shown after asking, whether or not the address has an account (nothing is confirmed). */
 export const RESET_REQUESTED_NOTICE =
-  "If that address has a TURFR account, we've emailed a link. It works for an hour.";
+  "If those details match a TURFR account, we'll send a link to its email address. It works for an hour.";
 export const EMAIL_CHANGE_REQUESTED_NOTICE =
   "We've emailed a link to the new address. Open it there, or paste it here.";
 export const BAD_LINK_NOTICE = "That doesn't look like the link or code from the email.";

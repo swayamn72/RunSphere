@@ -368,6 +368,24 @@ describe('activity sync coordinator', () => {
     expect(stored).toMatchObject({ state: 'processed', remoteStatus: 'derived' });
   });
 
+  it('keeps the local run on a temporary delete failure and removes it if retry finds it gone', async () => {
+    const uploaded = { ...session, remoteId: 'remote-1' };
+    const remove = vi.fn();
+    const deleteActivity = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiFailure(503, 'Unavailable'))
+      .mockRejectedValueOnce(new ApiFailure(404, 'Activity not found'));
+    const coordinator = createActivitySyncCoordinator(
+      { deleteActivity } as never,
+      { remove } as never
+    );
+
+    await expect(coordinator.delete(uploaded)).rejects.toThrow('Unavailable');
+    expect(remove).not.toHaveBeenCalled();
+    await expect(coordinator.delete(uploaded)).resolves.toBeUndefined();
+    expect(remove).toHaveBeenCalledExactlyOnceWith(uploaded.id, uploaded.accountId);
+  });
+
   it('settles deleted status and skips all terminal rows during bounded refresh', async () => {
     const deleted = { ...session, remoteId: 'remote-deleted' };
     const rejected = { ...session, id: 'rejected', remoteStatus: 'rejected' as const };

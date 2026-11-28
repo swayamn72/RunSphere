@@ -47,7 +47,9 @@ const { AccountRecoveryScreen } = await import('./AccountRecoveryScreen.js');
 const TOKEN = 'Abc123_-'.repeat(6);
 
 const stubApi = () => ({
-  requestPasswordReset: vi.fn(async (_email: string) => undefined),
+  requestPasswordReset: vi.fn(
+    async (_identity: { email: string } | { username: string }) => undefined
+  ),
   completePasswordReset: vi.fn(async (_token: string, _password: string) => undefined),
   requestEmailChange: vi.fn(async (_email: string) => undefined),
   completeEmailChange: vi.fn(async (_token: string) => undefined)
@@ -88,10 +90,10 @@ describe('forgot password (M3.5)', () => {
     const { renderer, onDone } = await render(api, 'forgot-password');
 
     expect(byLabel(renderer, 'Send link').props.disabled).toBe(true);
-    await typeInto(renderer, 'Your email', 'maya@example.com');
+    await typeInto(renderer, 'Email or username', 'maya@example.com');
     await press(renderer, 'Send link');
-    expect(api.requestPasswordReset).toHaveBeenCalledWith('maya@example.com');
-    expect(texts(renderer).join(' ')).toMatch(/If that address has a TURFR account/);
+    expect(api.requestPasswordReset).toHaveBeenCalledWith({ email: 'maya@example.com' });
+    expect(texts(renderer).join(' ')).toMatch(/If those details match a TURFR account/);
 
     await typeInto(
       renderer,
@@ -114,7 +116,7 @@ describe('forgot password (M3.5)', () => {
     const api = stubApi();
     api.completePasswordReset.mockRejectedValueOnce(new ApiFailure(400, 'expired'));
     const { renderer } = await render(api, 'forgot-password');
-    await typeInto(renderer, 'Your email', 'maya@example.com');
+    await typeInto(renderer, 'Email or username', 'maya@example.com');
     await press(renderer, 'Send link');
 
     await typeInto(renderer, 'Link or code from the email', 'nonsense');
@@ -126,6 +128,15 @@ describe('forgot password (M3.5)', () => {
     await typeInto(renderer, 'Confirm new password', 'a-long-enough-password');
     await press(renderer, 'Set new password');
     expect(texts(renderer).join(' ')).toMatch(/expired or was already used/);
+  });
+
+  it('can request the same reset by username without showing an email address', async () => {
+    const api = stubApi();
+    const { renderer } = await render(api, 'forgot-password');
+    await typeInto(renderer, 'Email or username', '@Maya_Runs');
+    await press(renderer, 'Send link');
+    expect(api.requestPasswordReset).toHaveBeenCalledWith({ username: 'maya_runs' });
+    expect(texts(renderer).join(' ')).toMatch(/If those details match a TURFR account/);
   });
 });
 

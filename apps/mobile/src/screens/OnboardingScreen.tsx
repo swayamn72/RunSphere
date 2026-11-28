@@ -12,7 +12,12 @@ import { statusBarStyleFor } from '../theme/theme-state';
 import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 import { getLocationPermissionState } from '../location-permission';
-import { accountFieldProblems, dateOfBirthFrom, signUpPasswordHint } from '../onboarding';
+import {
+  accountFieldProblems,
+  dateOfBirthFrom,
+  signInIdentifier,
+  signUpPasswordHint
+} from '../onboarding';
 import { OnboardingSocialStep } from './OnboardingSocialStep';
 import { WelcomeScreen } from './WelcomeScreen';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
@@ -96,12 +101,14 @@ export function Onboarding({
   const submitDisabled = Boolean(firstProblem || loading || authError?.field);
   const authenticate = async () => {
     if (submitDisabled) return;
+    const identity = signInIdentifier(state.email);
+    if (!identity) return;
     setLoading(true);
     setAuthError(undefined);
     try {
       const session =
         state.accountMode === 'login'
-          ? await api.login({ email: state.email.trim(), password: state.password })
+          ? await api.login({ ...identity, password: state.password })
           : await api.register({
               email: state.email.trim(),
               password: state.password,
@@ -227,7 +234,7 @@ export function Onboarding({
               </Text>
               <Text style={styles.lead}>
                 {state.accountMode === 'login'
-                  ? 'Use your email and password to restore your private TURFR account.'
+                  ? 'Use your email or username with your password.'
                   : 'Set up your private TURFR account.'}
               </Text>
               {state.accountMode === 'register' && (
@@ -305,18 +312,18 @@ export function Onboarding({
                   )}
                 </>
               )}
-              <Text style={styles.fieldLabel}>EMAIL</Text>
+              <Text style={styles.fieldLabel}>{registering ? 'EMAIL' : 'EMAIL OR USERNAME'}</Text>
               <TextInput
-                accessibilityLabel="Email address"
+                accessibilityLabel={registering ? 'Email address' : 'Email or username'}
                 autoCapitalize="none"
-                autoComplete="email"
+                autoComplete={registering ? 'email' : 'username'}
                 autoCorrect={false}
                 editable={!loading}
                 keyboardType="email-address"
                 value={state.email}
                 onBlur={() => checkField('email')}
                 onChangeText={(email) => updateField('email', { email })}
-                placeholder="you@example.com"
+                placeholder={registering ? 'you@example.com' : 'Email or @username'}
                 placeholderTextColor={tokens.text.secondary}
                 style={styles.input}
               />
@@ -358,16 +365,28 @@ export function Onboarding({
                 </Text>
               ) : null}
               {state.accountMode === 'login' && (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={loading}
-                  onPress={() => {
-                    setAuthError(undefined);
-                    setRecovering(true);
-                  }}
-                >
-                  <Text style={styles.textButton}>Forgot password?</Text>
-                </Pressable>
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={loading}
+                    onPress={() => {
+                      setAuthError(undefined);
+                      setRecovering(true);
+                    }}
+                  >
+                    <Text style={styles.textButton}>Forgot password?</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={loading}
+                    onPress={() => {
+                      setAuthError(undefined);
+                      setAuthNotice('You can sign in with your @username instead of your email.');
+                    }}
+                  >
+                    <Text style={styles.textButton}>Forgot email?</Text>
+                  </Pressable>
+                </>
               )}
               {state.accountMode === 'register' && (
                 <>

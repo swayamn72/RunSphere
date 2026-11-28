@@ -206,6 +206,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   // Before the purge, so a run on its last day of raw points still gets metrics.
   { name: 'activity_metrics_backfill', run: (db) => processActivityMetricsBackfill(db) },
   { name: 'raw_trace_purge', run: (db) => purgeExpiredRawTraces(db) },
+  { name: 'activity_follow_up_expiry', run: (db) => failExpiredActivityFollowUps(db) },
   { name: 'account_deletion', run: (db) => convergeAccountDeletion(db) },
   { name: 'safety_share_expiry', run: (db) => expireSafetyShares(db) },
   { name: 'challenge_invite_expiry', run: (db) => cancelExpiredChallengeInvites(db) },
@@ -322,37 +323,7 @@ export const processNextChallengeFinish = async (db: Database): Promise<boolean>
   return true;
 };
 
-/**
- * What runs once a run has been processed (M1.7): award any achievement the
- * run unlocked, so awards no longer wait for the Achievements screen. Best
- * effort by design: the run is already derived and committed, awards are
- * idempotent, and `POST /v1/achievements/sync` still catches anything missed,
- * so a failure here is logged and never fails or retries the run.
- */
-export type AfterActivityProcessed = (db: Database, activityId: string) => Promise<void>;
-
-const awardAchievements: AfterActivityProcessed = async (db, activityId) => {
-  try {
-    await syncAchievementsForActivity(db, activityId);
-  } catch (error) {
-    createLogger('worker').error('worker.achievement_sync_failed', {
-      error: safeWorkerError(error)
-    });
-  }
-  // Quests (M6.3) on the same terms: best effort, idempotent, never fails the run.
-  try {
-    await completeQuestsForActivity(db, activityId);
-  } catch (error) {
-    createLogger('worker').error('worker.quest_completion_failed', {
-      error: safeWorkerError(error)
-    });
-  }
-};
-
-export const processNextActivity = async (
-  db: Database,
-  afterProcessed: AfterActivityProcessed = awardAchievements
-): Promise<boolean> => {
+export const processNextActivity = async (db: Database): Promise<boolean> => {
   const event = await db.query<{ id: string; aggregate_id: string }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
@@ -370,7 +341,6 @@ export const processNextActivity = async (
     await db.query('UPDATE outbox_events SET processed_at = now() WHERE id = $1', [
       event.rows[0].id
     ]);
-    await afterProcessed(db, event.rows[0].aggregate_id);
   } catch (error) {
     await db.query(
       'UPDATE outbox_events SET claimed_at = NULL, last_error = $2, failed_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END WHERE id = $1',
@@ -381,7 +351,31 @@ export const processNextActivity = async (
 };
 export type { DeliveryHandler };
 
-const deliveryTopics = ['notification.created', 'email.transactional', CAMPAIGN_TOPIC] as const;
+const activityFollowUpJobs = new Map<
+  string,
+  (db: Database, activityId: string) => Promise<unknown>
+>([
+  ['quest.completion_requested', (db, activityId) => completeQuestsForActivity(db, activityId)],
+  ['achievement.sync_requested', (db, activityId) => syncAchievementsForActivity(db, activityId)]
+]);
+const deliveryTopics = [
+  'notification.created',
+  'email.transactional',
+  CAMPAIGN_TOPIC,
+  ...activityFollowUpJobs.keys()
+] as const;
+
+export const failExpiredActivityFollowUps = async (db: Database): Promise<number> => {
+  const result = await db.query(
+    `UPDATE outbox_events
+     SET failed_at = now(), last_error = 'Worker claim expired on the final attempt'
+     WHERE topic = ANY($1::text[]) AND processed_at IS NULL AND failed_at IS NULL
+       AND attempts >= $2 AND claimed_at < now() - $3::interval
+     RETURNING id`,
+    [[...activityFollowUpJobs.keys()], maxAttempts, `${staleClaimSeconds} seconds`]
+  );
+  return result.rows.length;
+};
 
 // Push (FCM) and transactional email providers are a gated dependency: the
 // Foundation gate proves inbox -> outbox -> worker end to end, but real
@@ -397,25 +391,34 @@ export const processNextDelivery = async (
     topic: string;
     aggregate_id: string;
     payload: unknown;
+    attempts: number;
   }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
        WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $2
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $3::interval)
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
-     RETURNING id, topic, aggregate_id, payload`,
+     RETURNING id, topic, aggregate_id, payload, attempts`,
     [deliveryTopics, maxAttempts, `${staleClaimSeconds} seconds`]
   );
-  if (!event.rows[0]) return false;
+  const claimed = event.rows[0];
+  if (!claimed) return false;
+  const activityFollowUp = activityFollowUpJobs.get(claimed.topic);
   try {
-    await deliver(event.rows[0].topic, event.rows[0].aggregate_id, event.rows[0].payload);
-    await db.query('UPDATE outbox_events SET processed_at = now() WHERE id = $1', [
-      event.rows[0].id
-    ]);
-  } catch (error) {
+    if (activityFollowUp) await activityFollowUp(db, claimed.aggregate_id);
+    else await deliver(claimed.topic, claimed.aggregate_id, claimed.payload);
     await db.query(
-      'UPDATE outbox_events SET claimed_at = NULL, last_error = $2, failed_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END WHERE id = $1',
-      [event.rows[0].id, safeWorkerError(error), maxAttempts]
+      'UPDATE outbox_events SET processed_at = now(), failed_at = NULL, last_error = NULL WHERE id = $1 AND attempts = $2 AND processed_at IS NULL',
+      [claimed.id, claimed.attempts]
+    );
+  } catch (error) {
+    // Keep the activity job's lease for one retry interval so a short outage
+    // cannot consume the entire attempt budget in a single worker sweep.
+    await db.query(
+      `UPDATE outbox_events SET claimed_at = CASE WHEN $5 THEN now() ELSE NULL END,
+       last_error = $2, failed_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END
+       WHERE id = $1 AND attempts = $4 AND processed_at IS NULL AND failed_at IS NULL`,
+      [claimed.id, safeWorkerError(error), maxAttempts, claimed.attempts, Boolean(activityFollowUp)]
     );
   }
   return true;

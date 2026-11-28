@@ -10,7 +10,7 @@ export interface LocationAdapter {
   subscribe(onSample: (sample: LocationSample) => void): Promise<Location.LocationSubscription>;
 }
 
-const options: Location.LocationOptions = {
+const recordingOptions: Location.LocationOptions = {
   accuracy: Location.Accuracy.High,
   timeInterval: 5_000,
   distanceInterval: 5
@@ -27,7 +27,18 @@ const toLocationSample = (location: Location.LocationObject): LocationSample => 
 /** On-screen updates only: Android throttles these once the screen locks. */
 export const nativeLocationAdapter: LocationAdapter = {
   subscribe: async (onSample) =>
-    Location.watchPositionAsync(options, (location) => onSample(toLocationSample(location)))
+    Location.watchPositionAsync(recordingOptions, (location) =>
+      onSample(toLocationSample(location))
+    )
+};
+
+// The warm-up needs several usable fixes before the runner starts moving.
+const warmupLocationAdapter: LocationAdapter = {
+  subscribe: async (onSample) =>
+    Location.watchPositionAsync(
+      { accuracy: Location.Accuracy.High, timeInterval: 1_000, distanceInterval: 0 },
+      (location) => onSample(toLocationSample(location))
+    )
 };
 
 /**
@@ -47,7 +58,7 @@ export const RUN_SERVICE_NOTIFICATION = {
 const runLocationUpdates = createSharedLocationUpdates({
   start: () =>
     Location.startLocationUpdatesAsync(RUN_LOCATION_TASK, {
-      ...options,
+      ...recordingOptions,
       activityType: Location.ActivityType.Fitness,
       pausesUpdatesAutomatically: false,
       foregroundService: RUN_SERVICE_NOTIFICATION
@@ -129,6 +140,6 @@ export const syntheticLocationAdapter: LocationAdapter | undefined = isSynthetic
   : undefined;
 
 /** GPS warm-up before a run starts: the screen is on, so on-screen updates are enough. */
-export const recordingLocationAdapter = syntheticLocationAdapter ?? nativeLocationAdapter;
+export const recordingLocationAdapter = syntheticLocationAdapter ?? warmupLocationAdapter;
 /** The run itself, which has to keep recording when the runner locks the phone. */
 export const runRecordingLocationAdapter = syntheticLocationAdapter ?? screenOffLocationAdapter;

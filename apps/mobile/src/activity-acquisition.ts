@@ -1,26 +1,23 @@
 import { MAX_SAMPLE_ACCURACY_METERS, type LocationSample } from './activity-recorder-core';
 
-const IS_DEV = typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV === 'development';
-
-export const ACQUISITION_REQUIRED_FIXES = IS_DEV ? 1 : 3;
 export const ACQUISITION_TIMEOUT_MS = 30_000;
 
 export interface AcquisitionState {
   readonly startedAtMs: number;
+  readonly requiredFixes: 1 | 3;
   readonly usableFixes: number;
   readonly status: 'acquiring' | 'ready' | 'timed-out' | 'cancelled';
 }
 
-export const startAcquisition = (startedAtMs: number): AcquisitionState => ({
+export const startAcquisition = (startedAtMs: number, synthetic = false): AcquisitionState => ({
   startedAtMs,
+  requiredFixes: synthetic ? 1 : 3,
   usableFixes: 0,
   status: 'acquiring'
 });
 
 export const acquisitionAcceptsFix = (sample: LocationSample): boolean =>
-  sample.accuracy !== null &&
-  sample.accuracy >= 0 &&
-  sample.accuracy <= (IS_DEV ? 1000 : MAX_SAMPLE_ACCURACY_METERS);
+  sample.accuracy !== null && sample.accuracy >= 0 && sample.accuracy <= MAX_SAMPLE_ACCURACY_METERS;
 
 export const advanceAcquisition = (
   state: AcquisitionState,
@@ -34,7 +31,7 @@ export const advanceAcquisition = (
   return {
     ...state,
     usableFixes,
-    status: usableFixes >= ACQUISITION_REQUIRED_FIXES ? 'ready' : 'acquiring'
+    status: usableFixes >= state.requiredFixes ? 'ready' : 'acquiring'
   };
 };
 

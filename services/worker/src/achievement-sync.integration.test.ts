@@ -8,6 +8,7 @@ import {
 import { buildApp } from '@runsphere/api';
 import { syncAchievementsForActivity } from '@runsphere/api/achievements';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { failExpiredActivityFollowUps, processNextDelivery } from './worker.js';
 
 /**
  * M1.7 against real PostgreSQL: the worker awards achievements as a run is
@@ -48,8 +49,8 @@ const run = async (accountId: string, status: 'derived' | 'rejected') => {
   const inserted = await db.query<{ id: string }>(
     `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
        status, processed_at, finalized_at)
-     VALUES ($1, $2, 'run', 'fixture', $3, now(), now()) RETURNING id`,
-    [accountId, randomUUID(), status]
+     VALUES ($1, $2, 'run', 'fixture', 'validating', now(), now()) RETURNING id`,
+    [accountId, randomUUID()]
   );
   const id = inserted.rows[0]!.id;
   if (status === 'derived')
@@ -59,8 +60,18 @@ const run = async (accountId: string, status: 'derived' | 'rejected') => {
        VALUES ($1, 1800, 5000, 50, 0, 0, 'fixture')`,
       [id]
     );
+  await db.query('UPDATE activity_submissions SET status = $2 WHERE id = $1', [id, status]);
   return id;
 };
+
+const achievementJobs = async (activityId: string) =>
+  (
+    await db.query<{ processed_at: Date | null }>(
+      `SELECT processed_at FROM outbox_events
+       WHERE topic = 'achievement.sync_requested' AND aggregate_id = $1`,
+      [activityId]
+    )
+  ).rows;
 
 const awards = async (accountId: string) =>
   (
@@ -75,8 +86,12 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
     const accountId = await register();
     const activityId = await run(accountId, 'derived');
 
-    const first = await syncAchievementsForActivity(db, activityId);
-    expect(first).toEqual({ status: 'synced', newlyAwarded: expect.any(Number) });
+    expect(await achievementJobs(activityId)).toEqual([{ processed_at: null }]);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if ((await achievementJobs(activityId))[0]?.processed_at) break;
+      if (!(await processNextDelivery(db))) break;
+    }
+    expect(await achievementJobs(activityId)).toEqual([{ processed_at: expect.any(Date) }]);
     expect(await awards(accountId)).toContain('first_steps');
 
     const xp = await db.query<{ amount: number }>(
@@ -100,8 +115,38 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
   it('skips a rejected run: it changes no achievement', async () => {
     const accountId = await register();
     const activityId = await run(accountId, 'rejected');
+    expect(await achievementJobs(activityId)).toEqual([]);
 
     expect(await syncAchievementsForActivity(db, activityId)).toBeUndefined();
     expect(await awards(accountId)).toEqual([]);
+  });
+
+  it('marks expired final attempts as failed and preserves other jobs', async () => {
+    const aggregateId = randomUUID();
+    await db.query(
+      `INSERT INTO outbox_events (aggregate_id, topic, payload, attempts, claimed_at, processed_at)
+       VALUES
+         ($1, 'achievement.sync_requested', '{}', 5, now() - interval '6 minutes', NULL),
+         ($1, 'quest.completion_requested', '{}', 5, now() - interval '6 minutes', NULL),
+         ($2, 'achievement.sync_requested', '{}', 5, now(), NULL),
+         ($2, 'quest.completion_requested', '{}', 4, now() - interval '6 minutes', NULL),
+         ($3, 'achievement.sync_requested', '{}', 5, now() - interval '6 minutes', now()),
+         ($3, 'notification.created', '{}', 5, now() - interval '6 minutes', NULL)`,
+      [aggregateId, randomUUID(), randomUUID()]
+    );
+
+    expect(await failExpiredActivityFollowUps(db)).toBe(2);
+    expect(await failExpiredActivityFollowUps(db)).toBe(0);
+    const failed = await db.query(
+      `SELECT aggregate_id, topic, last_error FROM outbox_events
+       WHERE failed_at IS NOT NULL ORDER BY topic`
+    );
+    expect(failed.rows).toEqual(
+      ['achievement.sync_requested', 'quest.completion_requested'].map((topic) => ({
+        aggregate_id: aggregateId,
+        topic,
+        last_error: 'Worker claim expired on the final attempt'
+      }))
+    );
   });
 });
