@@ -265,6 +265,33 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   account id and database error code (never the message, which can quote erased values), and
   waits before the next try on the B27 schedule (migration 063), never giving up.
 
+### B30 — App requests had no time limit (S3, fixed 2026-11-29, needs an app build)
+
+- React Native's fetch never times out, so a connection that opened and then lost signal left a
+  screen spinning, or an upload waiting, until the app was closed.
+- Fix: every request is aborted after 25 s (`withRequestTimeout`, `api-client.ts`); the abort is
+  a dropped connection, so screens show their offline state and uploads retry.
+
+### B31 — Sign-in guesses were limited per address only (S3, fixed 2026-11-29)
+
+- The login limit was keyed on address plus identifier, so rotating addresses allowed unlimited
+  guesses at one account.
+- Fix: also at most 20 failed sign-ins per account per 15 minutes from any address, keyed by the
+  matched account (email and username share it); only failures count.
+
+### B32 — A claim took the season of the button press, not of the run (S4, fixed 2026-11-29)
+
+- A run on the last evening of a month, claimed after midnight, landed in the new season.
+- Fix: `claimSeasonFor` (domain) uses the run's first point; a run whose season has ended is
+  refused as `season_ended` instead of written into a closed season no reset would archive.
+
+### B33 — The outbox was never cleaned up (S4, fixed 2026-11-29)
+
+- Processed events were kept forever, and lookups by `aggregate_id` (run delete, erasure,
+  challenge enqueue) scanned the whole table.
+- Fix: the worker's `outbox_prune` job deletes events processed over 30 days ago, in batches,
+  keeping failed and pending ones and a live challenge's marker; migration 064 adds the indexes.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
