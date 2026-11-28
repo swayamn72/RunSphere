@@ -240,6 +240,22 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   (migration 061, which also fixes runs deleted earlier), the ghost trace is deleted, and the
   release doesn't count as ground lost. `run-delete-claims.integration.test.ts`.
 
+### B27 — Worker retries spent all five tries at once (S2, fixed 2026-11-28)
+
+- A failed outbox job went straight back to the queue and was retaken in the same worker loop, so
+  its five tries took milliseconds. A 30-second email, push or database outage failed every job in
+  it for good: lost password-reset emails, unscored challenges, runs stuck checking (B28).
+- Fix: one `recordFailedTry` for every queue waits 1, 5, 15, then 60 minutes between tries
+  (`retryDelays`, `next_attempt_at`, migration 062), replacing the follow-up-only lease.
+
+### B28 — A run whose check failed for good stayed "checking" forever (S2, fixed 2026-11-28)
+
+- After the fifth failed try the job was given up but the run stayed `validating`. A worker that
+  stopped mid-try on the last attempt left any queue's job claimed forever.
+- Fix: the last failed try rejects the run as `processing_failed` in the same statement, and
+  `failExpiredFinalAttempts` (was follow-ups only) fails expired last tries in every queue and
+  closes their runs. Migration 062 closes runs already stuck. The app says it in words.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

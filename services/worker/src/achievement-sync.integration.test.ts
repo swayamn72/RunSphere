@@ -8,7 +8,7 @@ import {
 import { buildApp } from '@runsphere/api';
 import { syncAchievementsForActivity } from '@runsphere/api/achievements';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { failExpiredActivityFollowUps, processNextDelivery } from './worker.js';
+import { failExpiredFinalAttempts, processNextDelivery } from './worker.js';
 
 /**
  * M1.7 against real PostgreSQL: the worker awards achievements as a run is
@@ -123,9 +123,9 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
     expect(await awards(accountId)).toEqual([]);
   });
 
-  it('marks expired final attempts as failed and preserves other jobs', async () => {
+  it('marks expired final attempts as failed in every queue and preserves other jobs', async () => {
     const aggregateId = randomUUID();
-    const ids = [aggregateId, randomUUID(), randomUUID()];
+    const ids: string[] = [aggregateId, randomUUID(), randomUUID()];
     await db.query(
       `INSERT INTO outbox_events (aggregate_id, topic, payload, attempts, claimed_at, processed_at)
        VALUES
@@ -136,6 +136,21 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
          ($3, 'achievement.sync_requested', '{}', 5, now() - interval '6 minutes', now()),
          ($3, 'notification.created', '{}', 5, now() - interval '6 minutes', NULL)`,
       ids
+    );
+    // A run whose last check stopped mid-try (B28): it must not stay "checking".
+    const accountId = await register();
+    const stuck = await db.query<{ id: string }>(
+      `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
+         status, finalized_at)
+       VALUES ($1, $2, 'run', 'fixture', 'validating', now()) RETURNING id`,
+      [accountId, randomUUID()]
+    );
+    const stuckRun = stuck.rows[0]!.id;
+    ids.push(stuckRun);
+    await db.query(
+      `INSERT INTO outbox_events (aggregate_id, topic, payload, attempts, claimed_at)
+       VALUES ($1, 'activity.finalized', '{}', 5, now() - interval '6 minutes')`,
+      [stuckRun]
     );
 
     // Counts and reads are scoped to this test's rows: the shared database can
@@ -153,17 +168,73 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
           [ids]
         )
       ).rows;
-    expect(await failExpiredActivityFollowUps(db)).toBeGreaterThanOrEqual(2);
+    expect(await failExpiredFinalAttempts(db)).toBeGreaterThanOrEqual(4);
     const first = await failedHere();
-    await failExpiredActivityFollowUps(db);
+    await failExpiredFinalAttempts(db);
     // A second sweep changes nothing it already failed.
     expect(await failedHere()).toEqual(first);
-    expect(first.map(({ failed_at: _failedAt, ...row }) => row)).toEqual(
-      ['achievement.sync_requested', 'quest.completion_requested'].map((topic) => ({
-        aggregate_id: aggregateId,
-        topic,
-        last_error: 'Worker claim expired on the final attempt'
-      }))
+    const lastError = 'Worker claim expired on the final attempt';
+    expect(first.map(({ failed_at: _failedAt, ...row }) => row)).toEqual([
+      { aggregate_id: aggregateId, topic: 'achievement.sync_requested', last_error: lastError },
+      { aggregate_id: stuckRun, topic: 'activity.finalized', last_error: lastError },
+      { aggregate_id: ids[2], topic: 'notification.created', last_error: lastError },
+      { aggregate_id: aggregateId, topic: 'quest.completion_requested', last_error: lastError }
+    ]);
+    const run = await db.query<{ status: string; rejection_reason: string }>(
+      'SELECT status, rejection_reason FROM activity_submissions WHERE id = $1',
+      [stuckRun]
     );
+    expect(run.rows[0]).toEqual({ status: 'rejected', rejection_reason: 'processing_failed' });
+  });
+
+  it('waits before each retry instead of spending every try at once (B27)', async () => {
+    const aggregateId = randomUUID();
+    await db.query(
+      `INSERT INTO outbox_events (aggregate_id, topic, payload) VALUES ($1, 'notification.created', '{}')`,
+      [aggregateId]
+    );
+    const outage = async () => {
+      throw new Error('provider unavailable');
+    };
+    const job = async () =>
+      (
+        await db.query<{
+          attempts: number;
+          claimed_at: Date | null;
+          failed_at: Date | null;
+          wait_seconds: number | null;
+        }>(
+          `SELECT attempts, claimed_at, failed_at,
+             extract(epoch FROM next_attempt_at - now())::int AS wait_seconds
+           FROM outbox_events WHERE aggregate_id = $1`,
+          [aggregateId]
+        )
+      ).rows[0]!;
+
+    expect(await processNextDelivery(db, outage, aggregateId)).toBe(true);
+    expect(await job()).toMatchObject({ attempts: 1, claimed_at: null, failed_at: null });
+    expect((await job()).wait_seconds).toBeGreaterThan(50);
+    expect((await job()).wait_seconds).toBeLessThanOrEqual(60);
+    // Not taken again while it waits: the outage gets time to pass.
+    expect(await processNextDelivery(db, outage, aggregateId)).toBe(false);
+
+    // The fourth failure waits an hour; the fifth is final.
+    await db.query(
+      `UPDATE outbox_events SET attempts = 3, next_attempt_at = now() - interval '1 second'
+       WHERE aggregate_id = $1`,
+      [aggregateId]
+    );
+    expect(await processNextDelivery(db, outage, aggregateId)).toBe(true);
+    expect((await job()).wait_seconds).toBeGreaterThan(3_500);
+    await db.query(
+      `UPDATE outbox_events SET next_attempt_at = now() - interval '1 second' WHERE aggregate_id = $1`,
+      [aggregateId]
+    );
+    expect(await processNextDelivery(db, outage, aggregateId)).toBe(true);
+    expect(await job()).toMatchObject({
+      attempts: 5,
+      failed_at: expect.any(Date),
+      wait_seconds: null
+    });
   });
 });

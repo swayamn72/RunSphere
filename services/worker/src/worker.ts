@@ -40,6 +40,58 @@ import type { DeliveryHandler } from './push-delivery.js';
 const maxAttempts = 5;
 const staleClaimSeconds = 300;
 const pollMilliseconds = 5_000;
+
+/**
+ * How long a failed job waits before its next try (B27): after try 1, 2, 3
+ * and 4. Five tries then span about 80 minutes, long enough to ride out a
+ * provider outage, a database restart or a redeploy. Retrying at once spent
+ * all five within milliseconds of each other, so a 30-second outage failed
+ * every job in it for good.
+ */
+export const retryDelays = ['1 minute', '5 minutes', '15 minutes', '60 minutes'] as const;
+
+/** Added to every queue's claim, so a failed job is not taken again before its wait is over. */
+const dueNow = 'AND (event.next_attempt_at IS NULL OR event.next_attempt_at <= now())';
+
+/**
+ * A run whose check failed for good is told so (B28): rejected as
+ * `processing_failed`, which the app shows in words, instead of staying
+ * `validating` ("checking") forever. Reads the `failed` CTE of the statement
+ * it is part of, so the run and its job change together.
+ */
+const rejectRunsOfFailedChecks = `rejected AS (
+       UPDATE activity_submissions submission
+       SET status = 'rejected', rejection_reason = 'processing_failed', processed_at = now(),
+         validation_errors = '["This run could not be checked after several tries."]'::jsonb
+       WHERE submission.id IN (SELECT aggregate_id FROM failed
+           WHERE topic = 'activity.finalized' AND failed_at IS NOT NULL)
+         AND submission.status = 'validating' AND submission.deleted_at IS NULL
+       RETURNING submission.id
+     )`;
+
+/**
+ * Record one failed try of a claimed job, for every queue alike. Before the
+ * last try it schedules the next one after its wait; on the last it fails the
+ * job. Guarded on `attempts`, so a job reclaimed after its lease expired is
+ * never updated by the try that lost it.
+ */
+const recordFailedTry = (
+  db: Database,
+  job: { id: string; attempts: number },
+  error: unknown
+): Promise<unknown> =>
+  db.query(
+    `WITH failed AS (
+       UPDATE outbox_events SET claimed_at = NULL, last_error = $2,
+         failed_at = CASE WHEN attempts >= $3 THEN now() END,
+         next_attempt_at = CASE WHEN attempts >= $3 THEN NULL
+           ELSE now() + ($4::text[])[least(attempts, cardinality($4::text[]))]::interval END
+       WHERE id = $1 AND attempts = $5 AND processed_at IS NULL AND failed_at IS NULL
+       RETURNING topic, aggregate_id, failed_at
+     ), ${rejectRunsOfFailedChecks}
+     SELECT (SELECT count(*) FROM failed)::int AS updated`,
+    [job.id, safeWorkerError(error), maxAttempts, retryDelays, job.attempts]
+  );
 export interface WorkerStartupResult {
   service: 'worker';
   status: 'ready';
@@ -244,7 +296,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   { name: 'activity_metrics_backfill', run: (db) => processActivityMetricsBackfill(db) },
   { name: 'raw_trace_purge', run: (db) => purgeExpiredRawTraces(db) },
   { name: 'abandoned_upload_expiry', run: (db) => expireAbandonedUploads(db) },
-  { name: 'activity_follow_up_expiry', run: (db) => failExpiredActivityFollowUps(db) },
+  { name: 'final_attempt_expiry', run: (db) => failExpiredFinalAttempts(db) },
   { name: 'account_deletion', run: (db) => convergeAccountDeletion(db) },
   { name: 'safety_share_expiry', run: (db) => expireSafetyShares(db) },
   { name: 'challenge_invite_expiry', run: (db) => cancelExpiredChallengeInvites(db) },
@@ -336,54 +388,49 @@ export const processMaintenance = async (
  * retries under the same attempt budget as activity validation.
  */
 export const processNextChallengeFinish = async (db: Database): Promise<boolean> => {
-  const event = await db.query<{ id: string; aggregate_id: string }>(
+  const event = await db.query<{ id: string; aggregate_id: string; attempts: number }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
        WHERE event.topic = $1 AND event.processed_at IS NULL AND event.failed_at IS NULL
          AND event.attempts < $2
          AND (event.claimed_at IS NULL OR event.claimed_at < now() - $3::interval)
+         ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
-     RETURNING id, aggregate_id`,
+     RETURNING id, aggregate_id, attempts`,
     [CHALLENGE_FINISHED_TOPIC, maxAttempts, `${staleClaimSeconds} seconds`]
   );
-  if (!event.rows[0]) return false;
+  const claimed = event.rows[0];
+  if (!claimed) return false;
   try {
-    await scoreChallenge(db, event.rows[0].aggregate_id);
-    await db.query('UPDATE outbox_events SET processed_at = now() WHERE id = $1', [
-      event.rows[0].id
-    ]);
+    await scoreChallenge(db, claimed.aggregate_id);
+    await db.query('UPDATE outbox_events SET processed_at = now() WHERE id = $1', [claimed.id]);
   } catch (error) {
-    await db.query(
-      'UPDATE outbox_events SET claimed_at = NULL, last_error = $2, failed_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END WHERE id = $1',
-      [event.rows[0].id, safeWorkerError(error), maxAttempts]
-    );
+    await recordFailedTry(db, claimed, error);
   }
   return true;
 };
 
 export const processNextActivity = async (db: Database): Promise<boolean> => {
-  const event = await db.query<{ id: string; aggregate_id: string }>(
+  const event = await db.query<{ id: string; aggregate_id: string; attempts: number }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
        JOIN activity_submissions submission ON submission.id = event.aggregate_id
        WHERE event.topic = 'activity.finalized' AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $1
        AND submission.deleted_at IS NULL AND submission.status = 'validating'
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $2::interval)
+       ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
-     RETURNING id, aggregate_id`,
+     RETURNING id, aggregate_id, attempts`,
     [maxAttempts, `${staleClaimSeconds} seconds`]
   );
-  if (!event.rows[0]) return false;
+  const claimed = event.rows[0];
+  if (!claimed) return false;
   try {
-    await processActivity(db, event.rows[0].aggregate_id);
-    await db.query('UPDATE outbox_events SET processed_at = now() WHERE id = $1', [
-      event.rows[0].id
-    ]);
+    await processActivity(db, claimed.aggregate_id);
+    await db.query('UPDATE outbox_events SET processed_at = now() WHERE id = $1', [claimed.id]);
   } catch (error) {
-    await db.query(
-      'UPDATE outbox_events SET claimed_at = NULL, last_error = $2, failed_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END WHERE id = $1',
-      [event.rows[0].id, safeWorkerError(error), maxAttempts]
-    );
+    // On the last try this also rejects the run, so it never sits at "checking".
+    await recordFailedTry(db, claimed, error);
   }
   return true;
 };
@@ -403,16 +450,26 @@ const deliveryTopics = [
   ...activityFollowUpJobs.keys()
 ] as const;
 
-export const failExpiredActivityFollowUps = async (db: Database): Promise<number> => {
-  const result = await db.query(
-    `UPDATE outbox_events
-     SET failed_at = now(), last_error = 'Worker claim expired on the final attempt'
-     WHERE topic = ANY($1::text[]) AND processed_at IS NULL AND failed_at IS NULL
-       AND attempts >= $2 AND claimed_at < now() - $3::interval
-     RETURNING id`,
-    [[...activityFollowUpJobs.keys()], maxAttempts, `${staleClaimSeconds} seconds`]
+/**
+ * Fail jobs whose last try never reported back (the worker stopped mid-try,
+ * a redeploy, a crash). No queue reclaims a job that has used all its tries,
+ * so without this it would stay claimed forever, and a run behind it would
+ * stay "checking" (B28). Covers every queue, not only the activity
+ * follow-ups it was written for.
+ */
+export const failExpiredFinalAttempts = async (db: Database): Promise<number> => {
+  const result = await db.query<{ updated: number }>(
+    `WITH failed AS (
+       UPDATE outbox_events
+       SET failed_at = now(), last_error = 'Worker claim expired on the final attempt'
+       WHERE processed_at IS NULL AND failed_at IS NULL
+         AND attempts >= $1 AND claimed_at < now() - $2::interval
+       RETURNING topic, aggregate_id, failed_at
+     ), ${rejectRunsOfFailedChecks}
+     SELECT (SELECT count(*) FROM failed)::int AS updated`,
+    [maxAttempts, `${staleClaimSeconds} seconds`]
   );
-  return result.rows.length;
+  return result.rows[0]?.updated ?? 0;
 };
 
 // Push (FCM) and transactional email providers are a gated dependency: the
@@ -442,6 +499,7 @@ export const processNextDelivery = async (
        WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $2
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $3::interval)
        AND ($4::uuid IS NULL OR event.aggregate_id = $4::uuid)
+       ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
      RETURNING id, topic, aggregate_id, payload, attempts`,
     [deliveryTopics, maxAttempts, `${staleClaimSeconds} seconds`, aggregateId ?? null]
@@ -457,14 +515,7 @@ export const processNextDelivery = async (
       [claimed.id, claimed.attempts]
     );
   } catch (error) {
-    // Keep the activity job's lease for one retry interval so a short outage
-    // cannot consume the entire attempt budget in a single worker sweep.
-    await db.query(
-      `UPDATE outbox_events SET claimed_at = CASE WHEN $5 THEN now() ELSE NULL END,
-       last_error = $2, failed_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END
-       WHERE id = $1 AND attempts = $4 AND processed_at IS NULL AND failed_at IS NULL`,
-      [claimed.id, safeWorkerError(error), maxAttempts, claimed.attempts, Boolean(activityFollowUp)]
-    );
+    await recordFailedTry(db, claimed, error);
   }
   return true;
 };

@@ -95,6 +95,7 @@ describe('rejectedRunLead', () => {
   it('says why a run was turned away in words, never as a code', () => {
     expect(rejectedRunLead('upload_incomplete')).toMatch(/within 30 days/);
     expect(rejectedRunLead('no_points')).toMatch(/no location points/);
+    expect(rejectedRunLead('processing_failed')).toMatch(/after several tries/);
     expect(rejectedRunLead('some_new_code')).toMatch(/doesn't count toward your totals/);
     expect(rejectedRunLead(undefined)).toMatch(/doesn't count toward your totals/);
     expect(rejectedRunLead('Too fast to be a run.')).toBe('Too fast to be a run.');

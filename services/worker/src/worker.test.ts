@@ -8,6 +8,7 @@ import {
   processNextChallengeFinish,
   processNextDelivery,
   purgeExpiredRawTraces,
+  retryDelays,
   runWorkerCycle,
   startWorker,
   type MaintenanceJob
@@ -282,13 +283,14 @@ describe('processNextDelivery', () => {
 
       await expect(processNextDelivery(db, deliver)).resolves.toBe(true);
       expect(query.mock.calls[0]?.[1]?.[0]).toContain(job.topic);
-      expect(query.mock.calls[1]?.[0]).toContain('claimed_at = CASE WHEN $5 THEN now()');
+      // The next try waits (B27) rather than holding the lease.
+      expect(query.mock.calls[1]?.[0]).toContain('next_attempt_at = CASE');
       expect(query.mock.calls[1]?.[1]).toEqual([
         job.id,
         'database temporarily unavailable',
         5,
-        1,
-        true
+        retryDelays,
+        1
       ]);
       await expect(processNextDelivery(db, deliver)).resolves.toBe(false);
       await expect(processNextDelivery(db, deliver)).resolves.toBe(true);
