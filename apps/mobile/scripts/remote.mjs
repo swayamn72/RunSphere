@@ -1,8 +1,10 @@
 // Runs the app against the deployed API instead of the one on this machine.
+// iOS uses this by default; Android and `expo start` stay on the local setup.
 //
 //   pnpm --filter @runsphere/mobile remote:check   verify settings and the API
-//   pnpm --filter @runsphere/mobile start:remote   Metro for an installed dev build
-//   pnpm --filter @runsphere/mobile ios:remote     build, install and run on iOS
+//   pnpm --filter @runsphere/mobile ios            build, install and run on iOS
+//   pnpm --filter @runsphere/mobile ios:release    the same, as a Release build
+//   pnpm --filter @runsphere/mobile start:ios      Metro for an installed dev build
 //
 // Settings come from `.env.remote` (untracked; copy `.env.remote.example`).
 // Shell variables win over the file. Rules live in `src/remote-env-model.ts`.
@@ -16,7 +18,8 @@ const { process, console, fetch, AbortSignal } = globalThis;
 const COMMANDS = {
   check: undefined,
   start: ['expo', 'start', '--dev-client', '--clear'],
-  ios: ['expo', 'run:ios']
+  ios: ['expo', 'run:ios'],
+  release: ['expo', 'run:ios', '--configuration', 'Release']
 };
 
 const fail = (lines) => {
@@ -25,7 +28,7 @@ const fail = (lines) => {
 };
 
 const mode = process.argv[2] ?? 'check';
-if (!(mode in COMMANDS)) fail([`Unknown mode "${mode}". Use check, start or ios.`]);
+if (!(mode in COMMANDS)) fail([`Unknown mode "${mode}". Use check, start, ios or release.`]);
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const file = await readFile(new URL('../.env.remote', import.meta.url), 'utf8').catch(() => '');
@@ -54,6 +57,14 @@ console.log('  This is the deployed backend: accounts, runs and claims you creat
 
 const command = COMMANDS[mode];
 if (command) {
+  // A Metro that is already running was started with other settings, and the app
+  // would load its bundle: a "live" run that silently talks to the local server.
+  const metro = await fetch('http://127.0.0.1:8081/status', { signal: AbortSignal.timeout(2_000) })
+    .then((response) => response.text())
+    .catch(() => '');
+  if (metro.includes('packager-status:running'))
+    fail(['Metro is already running on port 8081. Stop it, then run this again.']);
+
   const child = spawn('pnpm', ['exec', ...command, ...process.argv.slice(3)], {
     cwd: root,
     env: { ...process.env, ...env },

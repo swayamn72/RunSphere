@@ -113,8 +113,9 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   `ML_TRAINER_*`, `METRICS_COLLECTOR_TOKEN`, `STAFF_REVIEW_ACCOUNT_IDS`, `MIGRATE_ON_BOOT`.
 - Mobile: `apps/mobile/.env` → `EXPO_PUBLIC_API_BASE_URL` (HTTPS outside local dev),
   `EXPO_PUBLIC_MAP_STYLE_URL|ORIGINS|ATTRIBUTION`, `EXPO_PUBLIC_SYNTHETIC_LOCATION` (dev only).
-  To run against the deployed API, use untracked `apps/mobile/.env.remote` with `ios:remote` or
-  `start:remote` (rules in `src/remote-env-model.ts`: HTTPS only, fake data forced off).
+  iOS (`ios`, `ios:release`, `start:ios`) uses the **deployed** API from untracked
+  `apps/mobile/.env.remote` (rules in `src/remote-env-model.ts`: HTTPS only, fake data forced off).
+  `ios:local`, Android and `expo start` use the local API.
 
 ## Where shared rules live (read these before adding similar code)
 

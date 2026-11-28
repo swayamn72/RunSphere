@@ -31,23 +31,30 @@ No Firebase config is committed (see `app.config.ts`). Without `google-services.
 
 The activity recorder enables SQLCipher through the Expo SQLite plugin, so regenerate Android before assembling after this setting changes; SQLCipher affects every Expo SQLite database in the app, and each must set its key before any access.
 
-## Using the deployed backend
+## Using the deployed backend (the iOS default)
 
-To run the app against the deployed API (Railway, `docs/deploy-railway.md`) instead of the one on
-this machine:
+iOS runs against the deployed API (Railway, `docs/deploy-railway.md`). Android and plain
+`expo start` keep using `apps/mobile/.env` and the API on this machine.
 
 ```sh
-cp apps/mobile/.env.remote.example apps/mobile/.env.remote   # then set the API domain
+cp apps/mobile/.env.remote.example apps/mobile/.env.remote   # once; then set the API domain
 pnpm --filter @runsphere/mobile remote:check                 # settings, /health and /ready
-pnpm --filter @runsphere/mobile ios:remote                   # build and run on iOS
-pnpm --filter @runsphere/mobile start:remote                 # or just Metro, for an installed build
+pnpm --filter @runsphere/mobile ios                          # build and run in the Simulator
+pnpm --filter @runsphere/mobile ios --device                 # on a connected iPhone (real GPS)
+pnpm --filter @runsphere/mobile ios:release                  # Release configuration
+pnpm --filter @runsphere/mobile start:ios                    # only Metro, for an installed build
+pnpm --filter @runsphere/mobile ios:local                    # opt out: the local API
 ```
 
-`.env.remote` is untracked, and `apps/mobile/.env` stays your local setup. A remote run requires
-HTTPS and forces synthetic location and sample dashboard data **off**, whatever `.env` says. The
-deployed backend holds real accounts: anything you create there is real, so use a test account, and
-move development to a staging environment once one exists. Release builds don't read this file: set
-the same values on the EAS `preview` and `production` environments (above).
+`.env.remote` is untracked. A live run requires HTTPS, stops if the API isn't healthy or another
+Metro is running, and forces synthetic location and sample dashboard data **off**, whatever `.env`
+says. The deployed backend holds real accounts: anything you create there is real, so use a test
+account, and move development to a staging environment once one exists. Delete the app from the
+device before the first live run if it was signed in to a local API.
+
+The Simulator has no GPS: any location it reports is one you set in it. Record real runs on an
+iPhone. Builds made from Xcode's own Run button or by EAS don't read `.env.remote`; EAS takes the
+same values from its `preview` and `production` environments (above).
 
 ## iOS
 
@@ -58,7 +65,7 @@ Requirements: macOS, Xcode 16+ (built with 27.2), CocoaPods, and an Apple Develo
 ```sh
 pnpm --filter @runsphere/mobile prebuild:ios      # regenerate ios/ (only after config changes)
 cd apps/mobile/ios && pod install
-pnpm --filter @runsphere/mobile ios               # build and run in the Simulator
+pnpm --filter @runsphere/mobile ios               # build and run, against the deployed API
 pnpm --filter @runsphere/mobile ios:build:simulator   # CLI build, no signing (what CI runs)
 ```
 
