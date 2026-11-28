@@ -106,10 +106,49 @@ describe('privacy maintenance', () => {
       return { rows: [] };
     });
 
-    await expect(convergeAccountDeletion(database as unknown as Database)).rejects.toThrow(
-      'storage unavailable'
-    );
+    const logger: Logger = { info: vi.fn(), error: vi.fn() };
+    await expect(convergeAccountDeletion(database as unknown as Database, logger)).resolves.toBe(0);
     expect(database.clientQuery.mock.calls.at(-1)![0]).toBe('ROLLBACK');
+    // The failure is recorded on the account so it waits before its next try.
+    const recorded = database.query.mock.calls.at(-1)!;
+    expect(recorded[0]).toContain('erasure_next_attempt_at = now()');
+    expect(recorded[1]).toEqual(['account-id', retryDelays]);
+  });
+
+  it('keeps erasing the queue when one account fails (B29)', async () => {
+    const database = transactionDatabase();
+    database.query.mockResolvedValueOnce({
+      rows: [{ id: 'stuck-account' }, { id: 'next-account' }]
+    });
+    let current = '';
+    database.clientQuery.mockImplementation(async (sql: string, values?: readonly unknown[]) => {
+      if (sql.includes('SELECT id FROM accounts')) {
+        current = String(values?.[0]);
+        return { rows: [{ id: current }] };
+      }
+      if (sql.includes('account_deletion_tombstones') && current === 'stuck-account') {
+        // A database error can quote the values being erased; it must not be logged.
+        throw Object.assign(new Error('Key (email)=(runner@example.test) violates'), {
+          code: '23503',
+          constraint: 'some_fkey'
+        });
+      }
+      return { rows: [] };
+    });
+    const logger: Logger = { info: vi.fn(), error: vi.fn() };
+
+    await expect(convergeAccountDeletion(database as unknown as Database, logger)).resolves.toBe(1);
+    const erasedNext = database.clientQuery.mock.calls.some(
+      ([sql, values]) =>
+        sql === 'DELETE FROM accounts WHERE id = $1' && values?.[0] === 'next-account'
+    );
+    expect(erasedNext).toBe(true);
+    expect(logger.error).toHaveBeenCalledWith('worker.account_erasure_failed', {
+      accountId: 'stuck-account',
+      code: '23503',
+      constraint: 'some_fkey'
+    });
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain('runner@example');
   });
 
   it('runs competing maintenance jobs sequentially', async () => {

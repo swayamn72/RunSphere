@@ -256,6 +256,15 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   `failExpiredFinalAttempts` (was follow-ups only) fails expired last tries in every queue and
   closes their runs. Migration 062 closes runs already stuck. The app says it in words.
 
+### B29 — One account that couldn't be erased blocked every erasure behind it (S2 legal, fixed 2026-11-28)
+
+- `convergeAccountDeletion` erased pending accounts oldest first in one loop and stopped at the
+  first failure; the next sweep started from the same account, so nobody behind it was erased,
+  against ADR-0012's "within minutes", and only a worker log line showed it.
+- Fix: each account is erased on its own; a failure rolls back that account alone, is logged by
+  account id and database error code (never the message, which can quote erased values), and
+  waits before the next try on the B27 schedule (migration 063), never giving up.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

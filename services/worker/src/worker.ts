@@ -162,78 +162,123 @@ export const expireAbandonedUploads = async (db: Database): Promise<number> => {
   return expired.rows.length;
 };
 
-/** Converges user-requested deletion by removing all personal records and retaining only an abuse tombstone. */
-export const convergeAccountDeletion = async (db: Database): Promise<number> => {
+/**
+ * Converges user-requested deletion by removing all personal records and
+ * retaining only an abuse tombstone.
+ *
+ * Each account is erased in its own transaction, and a failure stays with
+ * that account (B29). The loop used to stop at the first failure, and since
+ * the next sweep started from the same oldest account, one account that could
+ * not be erased stopped everyone queued behind it, against ADR-0012's "within
+ * minutes". A failed account waits before its next try, on the same schedule
+ * as queued jobs, and is never given up: erasure is owed, so after the last
+ * delay it keeps trying hourly. The log names only the account id and the
+ * database error's code and constraint, never its message, which can quote
+ * the very values being erased.
+ */
+export const convergeAccountDeletion = async (
+  db: Database,
+  logger: Logger = createLogger('worker')
+): Promise<number> => {
   const accounts = await db.query<{ id: string }>(
     `SELECT id FROM accounts WHERE deletion_requested_at IS NOT NULL AND deleted_at IS NULL
+       AND (erasure_next_attempt_at IS NULL OR erasure_next_attempt_at <= now())
      ORDER BY deletion_requested_at LIMIT 25`
   );
+  let erased = 0;
   for (const account of accounts.rows) {
-    await withTransaction(db, async (client) => {
-      const owned = await client.query<{ id: string }>(
-        `SELECT id FROM accounts WHERE id = $1 AND deletion_requested_at IS NOT NULL
+    try {
+      await eraseAccount(db, account.id);
+      erased += 1;
+    } catch (error) {
+      const failure = error as { code?: unknown; constraint?: unknown };
+      logger.error('worker.account_erasure_failed', {
+        accountId: account.id,
+        ...(typeof failure.code === 'string' ? { code: failure.code } : {}),
+        ...(typeof failure.constraint === 'string' ? { constraint: failure.constraint } : {})
+      });
+      try {
+        await db.query(
+          `UPDATE accounts SET erasure_attempts = erasure_attempts + 1,
+             erasure_next_attempt_at = now()
+               + ($2::text[])[least(erasure_attempts + 1, cardinality($2::text[]))]::interval
+           WHERE id = $1`,
+          [account.id, retryDelays]
+        );
+      } catch {
+        // The account is retried next sweep regardless; never let this stop the rest.
+      }
+    }
+  }
+  return erased;
+};
+
+/** Erase one account, all or nothing; see `convergeAccountDeletion`. */
+const eraseAccount = (db: Database, accountId: string): Promise<void> => {
+  const account = { id: accountId };
+  return withTransaction(db, async (client) => {
+    const owned = await client.query<{ id: string }>(
+      `SELECT id FROM accounts WHERE id = $1 AND deletion_requested_at IS NOT NULL
          AND deleted_at IS NULL FOR UPDATE`,
-        [account.id]
-      );
-      if (!owned.rows[0]) return;
-      await client.query(
-        `INSERT INTO account_deletion_tombstones (account_id, deleted_at)
+      [account.id]
+    );
+    if (!owned.rows[0]) return;
+    await client.query(
+      `INSERT INTO account_deletion_tombstones (account_id, deleted_at)
          VALUES ($1, now()) ON CONFLICT (account_id) DO NOTHING`,
-        [account.id]
-      );
-      await client.query(
-        `DELETE FROM outbox_events WHERE aggregate_id IN
+      [account.id]
+    );
+    await client.query(
+      `DELETE FROM outbox_events WHERE aggregate_id IN
          (SELECT id FROM activity_submissions WHERE account_id = $1)`,
-        [account.id]
-      );
-      await client.query('DELETE FROM activity_submissions WHERE account_id = $1', [account.id]);
-      await client.query(
-        `DELETE FROM safety_share_updates WHERE share_session_id IN
+      [account.id]
+    );
+    await client.query('DELETE FROM activity_submissions WHERE account_id = $1', [account.id]);
+    await client.query(
+      `DELETE FROM safety_share_updates WHERE share_session_id IN
          (SELECT id FROM safety_share_sessions WHERE account_id = $1)`,
-        [account.id]
-      );
-      await client.query('DELETE FROM safety_share_sessions WHERE account_id = $1', [account.id]);
-      await client.query(
-        `DELETE FROM safety_contacts
+      [account.id]
+    );
+    await client.query('DELETE FROM safety_share_sessions WHERE account_id = $1', [account.id]);
+    await client.query(
+      `DELETE FROM safety_contacts
          WHERE account_id = $1 OR lower(email) = (SELECT lower(email) FROM accounts WHERE id = $1)`,
-        [account.id]
-      );
-      // Keyed by address rather than account, so nothing cascades to it. The
-      // request has done its job once erasure runs, and keeping the address
-      // afterwards would retain exactly the identifier erasure exists to
-      // remove (ADR-0012). `email_suppressions` is deliberately left alone: a
-      // do-not-email list is how a past complaint or bounce stays honoured.
-      await client.query(
-        `DELETE FROM public_deletion_requests
+      [account.id]
+    );
+    // Keyed by address rather than account, so nothing cascades to it. The
+    // request has done its job once erasure runs, and keeping the address
+    // afterwards would retain exactly the identifier erasure exists to
+    // remove (ADR-0012). `email_suppressions` is deliberately left alone: a
+    // do-not-email list is how a past complaint or bounce stays honoured.
+    await client.query(
+      `DELETE FROM public_deletion_requests
          WHERE lower(email) = (SELECT lower(email) FROM accounts WHERE id = $1)`,
-        [account.id]
-      );
-      await client.query('DELETE FROM account_export_requests WHERE account_id = $1', [account.id]);
-      await client.query(
-        'DELETE FROM account_audit_events WHERE account_id = $1 OR actor_account_id = $1',
-        [account.id]
-      );
-      await client.query(
-        'DELETE FROM privacy_audit_events WHERE account_id = $1 OR actor_account_id = $1',
-        [account.id]
-      );
-      await client.query('DELETE FROM privacy_zones WHERE account_id = $1', [account.id]);
-      // A club whose owner is erased would otherwise be left with members and
-      // nobody able to appoint an admin or archive it, because the membership
-      // row cascades away with the account. Archiving ends access for everyone
-      // while the remaining membership rows stay as the audited record.
-      await client.query(
-        `UPDATE clubs SET archived_at = now()
+      [account.id]
+    );
+    await client.query('DELETE FROM account_export_requests WHERE account_id = $1', [account.id]);
+    await client.query(
+      'DELETE FROM account_audit_events WHERE account_id = $1 OR actor_account_id = $1',
+      [account.id]
+    );
+    await client.query(
+      'DELETE FROM privacy_audit_events WHERE account_id = $1 OR actor_account_id = $1',
+      [account.id]
+    );
+    await client.query('DELETE FROM privacy_zones WHERE account_id = $1', [account.id]);
+    // A club whose owner is erased would otherwise be left with members and
+    // nobody able to appoint an admin or archive it, because the membership
+    // row cascades away with the account. Archiving ends access for everyone
+    // while the remaining membership rows stay as the audited record.
+    await client.query(
+      `UPDATE clubs SET archived_at = now()
          WHERE archived_at IS NULL AND id IN (
            SELECT club_id FROM club_memberships
            WHERE account_id = $1 AND role = 'owner' AND left_at IS NULL)`,
-        [account.id]
-      );
-      await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
-      await client.query('DELETE FROM accounts WHERE id = $1', [account.id]);
-    });
-  }
-  return accounts.rows.length;
+      [account.id]
+    );
+    await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
+    await client.query('DELETE FROM accounts WHERE id = $1', [account.id]);
+  });
 };
 
 export const expireSafetyShares = async (db: Database): Promise<number> => {
