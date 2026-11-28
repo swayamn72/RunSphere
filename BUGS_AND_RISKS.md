@@ -231,6 +231,15 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   the unfinished ones). `sequence` is capped at 9,999, matching finalize's 10,000 chunks. The app
   now shows reason codes as sentences (`rejectedRunLead`); `no_points` used to appear raw.
 
+### B26 — A deleted run kept its ground and its ghost (S2 privacy, fixed 2026-11-28)
+
+- `DELETE /v1/activities/:id` removed the run's points and route but left its claim held on the
+  public map and its trimmed ghost trace raceable by rivals (`ghost-race-access.ts` never looked
+  at the run).
+- Fix (owner decision, ADR-0011 amendment): the claim is released with `run_deleted_at`
+  (migration 061, which also fixes runs deleted earlier), the ghost trace is deleted, and the
+  release doesn't count as ground lost. `run-delete-claims.integration.test.ts`.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

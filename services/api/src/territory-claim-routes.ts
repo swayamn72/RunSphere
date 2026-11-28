@@ -2034,7 +2034,8 @@ export const registerTerritoryClaimRoutes = ({
            count(*) FILTER (WHERE released_at IS NULL AND season_month = $2)::text AS claim_count,
            coalesce(sum(area_sqm) FILTER (WHERE released_at IS NULL AND season_month = $2), 0)::text
              AS total_area,
-           count(*) FILTER (WHERE released_at IS NOT NULL)::text AS lost_count
+           count(*) FILTER (WHERE released_at IS NOT NULL AND run_deleted_at IS NULL)::text
+             AS lost_count
          FROM territory_claims WHERE account_id = $1`,
         [accountId, seasonMonthFor(new Date())]
       );

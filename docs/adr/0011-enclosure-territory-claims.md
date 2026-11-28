@@ -124,3 +124,16 @@ and `territory-scoring.ts` still refuses to run.
   that already exists.
 - **Claim automatically after every run.** Rejected: putting somebody's name on a
   public map is an act they should take deliberately.
+
+## Amendment (2026-11-28): deleting a run releases its claim
+
+Owner decision (B26). Deleting a run used to leave the ground it claimed on the map and its ghost
+raceable. Now, when a runner deletes a run:
+
+- Its claim is **released, not deleted**, with its own reason (`run_deleted_at`, migration 061),
+  so "never deleted, only released" still holds and history can tell this apart from a takeover
+  or a season ending. The ground becomes empty; ground the run took from a rival does not go back
+  to them, as with any released claim.
+- Its ghost trace is **deleted**: it is the runner's route, and deleting the run asks for it to
+  be gone.
+- It doesn't count as ground lost on the runner's Turf summary.
