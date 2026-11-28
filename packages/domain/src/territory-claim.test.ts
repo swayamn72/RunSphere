@@ -22,6 +22,7 @@ import {
   ringCentroid,
   runSpeed,
   seasonMonthFor,
+  claimSeasonFor,
   type CarveAssessment,
   type ClaimCandidate,
   type ClaimPoint,
@@ -823,5 +824,30 @@ describe('claimLockKeys (B5)', () => {
 
   it('falls back to one global key for an implausibly large span', () => {
     expect(claimLockKeys(square(72, 19, 1))).toEqual(['territory-tile:all']);
+  });
+});
+
+describe('claimSeasonFor (B32)', () => {
+  // 30 Nov 23:50 and 1 Dec 00:10 in Asia/Kolkata.
+  const lastEvening = new Date('2026-11-30T18:20:00.000Z');
+  const afterMidnight = new Date('2026-11-30T18:40:00.000Z');
+
+  it('puts a claim in the season its run started in, not when it was claimed', () => {
+    expect(claimSeasonFor(lastEvening, lastEvening)).toEqual({ seasonMonth: '2026-11' });
+    expect(claimSeasonFor(afterMidnight, afterMidnight)).toEqual({ seasonMonth: '2026-12' });
+  });
+
+  it('refuses a run whose season has ended, rather than moving it into the new one', () => {
+    expect(claimSeasonFor(lastEvening, afterMidnight)).toEqual({ refusal: 'season_ended' });
+  });
+
+  it('treats a missing, unreadable or future start as now', () => {
+    expect(claimSeasonFor(undefined, afterMidnight)).toEqual({ seasonMonth: '2026-12' });
+    expect(claimSeasonFor(new Date('not a date'), afterMidnight)).toEqual({
+      seasonMonth: '2026-12'
+    });
+    expect(claimSeasonFor(new Date('2027-01-05T00:00:00.000Z'), afterMidnight)).toEqual({
+      seasonMonth: '2026-12'
+    });
   });
 });

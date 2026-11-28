@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@runsphere/db';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
@@ -193,6 +193,12 @@ afterAll(async () => {
 beforeEach(() => {
   stubs = {};
   calls = [];
+  // Every fixture here is a September 2026 run and season. A claim takes its
+  // run's season (B32), so the clock is pinned there; only Date is faked.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-06T06:00:00.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const sql = () => calls.map((call) => call.sql).join('\n');
@@ -479,6 +485,17 @@ describe('POST /v1/territory/claims', () => {
     expect(body).toMatchObject({ claimed: true, takenOverCount: 0 });
     expect(body.message).toContain('Nobody held it');
     expect(sql()).toContain('INSERT INTO territory_claims');
+  });
+
+  it('refuses a run from a season that has ended, without writing a claim (B32)', async () => {
+    // The fixture run is from 6 September; the claim is pressed in October.
+    vi.setSystemTime(new Date('2026-10-01T00:30:00.000Z'));
+    runnable(600);
+    const body = (await claim()).json();
+
+    expect(body).toMatchObject({ claimed: false, refusal: 'season_ended' });
+    expect(body.message).toContain('season that has ended');
+    expect(sql()).not.toContain('INSERT INTO territory_claims');
   });
 
   it('says when a claim is an account first, so the app can warn once', async () => {

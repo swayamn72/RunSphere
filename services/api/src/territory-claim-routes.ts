@@ -64,6 +64,7 @@ import {
   ringCentroid,
   runSpeed,
   seasonMonthFor,
+  claimSeasonFor,
   type CandidateTerritory,
   type ClaimPoint,
   type ClaimRing,
@@ -791,6 +792,22 @@ export const registerTerritoryClaimRoutes = ({
       );
       const points = chunks.rows.flatMap((row) => pointsFrom(row.payload));
 
+      // The run's own season, from when it started (B32), decided before any
+      // other work: a run from a season that has ended has nothing to claim.
+      const season = claimSeasonFor(points[0]?.at, new Date());
+      if ('refusal' in season) {
+        const result: TerritoryClaimResult = {
+          claimed: false,
+          refusal: season.refusal,
+          message: CLAIM_REFUSAL_MESSAGE.season_ended,
+          carves: [],
+          takenOverCount: 0,
+          carvedAreaSqm: 0,
+          isFirstClaim: false
+        };
+        return result;
+      }
+
       // Ownership is decided by time, so a fabricated time takes real ground
       // off a real person. This is the only thing standing between the two.
       // It refuses a claim and records the run for review; it never punishes.
@@ -944,7 +961,7 @@ export const registerTerritoryClaimRoutes = ({
         return result;
       }
 
-      const seasonMonth = seasonMonthFor(new Date());
+      const { seasonMonth } = season;
 
       return withTransaction(database, async (client) => {
         // One decision per run at a time (B4). Two submissions of the same run

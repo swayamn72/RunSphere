@@ -303,7 +303,9 @@ export const TerritoryClaimResultSchema = Type.Object(
         /** The loop passes through one of the claimant's own privacy zones. */
         Type.Literal('privacy_zone'),
         /** This run already made a claim; a run claims at most once (B4). */
-        Type.Literal('already_claimed')
+        Type.Literal('already_claimed'),
+        /** The run started in a season that has since ended (B32). */
+        Type.Literal('season_ended')
       ])
     ),
     message: Type.String({ minLength: 1, maxLength: 400 }),

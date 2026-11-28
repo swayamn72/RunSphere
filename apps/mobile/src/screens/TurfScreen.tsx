@@ -1472,9 +1472,13 @@ export function TurfScreen({
                       const result = await api.claimTerritory(claimableRunId);
                       if (!mounted.current) return;
                       setNotice(result.message);
-                      // A run claims once (B4). Whether it just did or already
-                      // had, there is nothing more to offer from it.
-                      if (result.claimed || result.refusal === 'already_claimed')
+                      // A run claims once (B4), and not at all once its season
+                      // has ended (B32): either way there is nothing more to offer.
+                      if (
+                        result.claimed ||
+                        result.refusal === 'already_claimed' ||
+                        result.refusal === 'season_ended'
+                      )
                         setClaimableRunId(undefined);
                       if (result.claimed) {
                         onClaimed?.();
