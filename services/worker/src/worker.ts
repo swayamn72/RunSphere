@@ -382,9 +382,15 @@ export const failExpiredActivityFollowUps = async (db: Database): Promise<number
 // delivery is wired in later. This default no-ops rather than dropping events.
 const deferredDelivery: DeliveryHandler = (_topic, _aggregateId, _payload) => Promise.resolve();
 
+/**
+ * `aggregateId` limits the claim to one aggregate's events. The worker loop
+ * never passes it; integration suites do, because they share one database and
+ * the oldest pending event there may belong to another suite.
+ */
 export const processNextDelivery = async (
   db: Database,
-  deliver: DeliveryHandler = deferredDelivery
+  deliver: DeliveryHandler = deferredDelivery,
+  aggregateId?: string
 ): Promise<boolean> => {
   const event = await db.query<{
     id: string;
@@ -397,9 +403,10 @@ export const processNextDelivery = async (
      WHERE id = (SELECT event.id FROM outbox_events event
        WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $2
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $3::interval)
+       AND ($4::uuid IS NULL OR event.aggregate_id = $4::uuid)
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
      RETURNING id, topic, aggregate_id, payload, attempts`,
-    [deliveryTopics, maxAttempts, `${staleClaimSeconds} seconds`]
+    [deliveryTopics, maxAttempts, `${staleClaimSeconds} seconds`, aggregateId ?? null]
   );
   const claimed = event.rows[0];
   if (!claimed) return false;

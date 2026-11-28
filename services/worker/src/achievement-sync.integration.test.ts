@@ -87,9 +87,11 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
     const activityId = await run(accountId, 'derived');
 
     expect(await achievementJobs(activityId)).toEqual([{ processed_at: null }]);
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    // Scoped to this run: the shared test database holds other suites' events,
+    // and an unscoped drain can spend every round on older ones.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       if ((await achievementJobs(activityId))[0]?.processed_at) break;
-      if (!(await processNextDelivery(db))) break;
+      if (!(await processNextDelivery(db, undefined, activityId))) break;
     }
     expect(await achievementJobs(activityId)).toEqual([{ processed_at: expect.any(Date) }]);
     expect(await awards(accountId)).toContain('first_steps');
@@ -123,6 +125,7 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
 
   it('marks expired final attempts as failed and preserves other jobs', async () => {
     const aggregateId = randomUUID();
+    const ids = [aggregateId, randomUUID(), randomUUID()];
     await db.query(
       `INSERT INTO outbox_events (aggregate_id, topic, payload, attempts, claimed_at, processed_at)
        VALUES
@@ -132,16 +135,30 @@ describePostgis('achievements awarded by the worker (M1.7)', () => {
          ($2, 'quest.completion_requested', '{}', 4, now() - interval '6 minutes', NULL),
          ($3, 'achievement.sync_requested', '{}', 5, now() - interval '6 minutes', now()),
          ($3, 'notification.created', '{}', 5, now() - interval '6 minutes', NULL)`,
-      [aggregateId, randomUUID(), randomUUID()]
+      ids
     );
 
-    expect(await failExpiredActivityFollowUps(db)).toBe(2);
-    expect(await failExpiredActivityFollowUps(db)).toBe(0);
-    const failed = await db.query(
-      `SELECT aggregate_id, topic, last_error FROM outbox_events
-       WHERE failed_at IS NOT NULL ORDER BY topic`
-    );
-    expect(failed.rows).toEqual(
+    // Counts and reads are scoped to this test's rows: the shared database can
+    // hold other suites' expired jobs, which the sweep also (correctly) fails.
+    const failedHere = async () =>
+      (
+        await db.query<{
+          aggregate_id: string;
+          topic: string;
+          last_error: string;
+          failed_at: Date;
+        }>(
+          `SELECT aggregate_id, topic, last_error, failed_at FROM outbox_events
+           WHERE failed_at IS NOT NULL AND aggregate_id = ANY($1::uuid[]) ORDER BY topic`,
+          [ids]
+        )
+      ).rows;
+    expect(await failExpiredActivityFollowUps(db)).toBeGreaterThanOrEqual(2);
+    const first = await failedHere();
+    await failExpiredActivityFollowUps(db);
+    // A second sweep changes nothing it already failed.
+    expect(await failedHere()).toEqual(first);
+    expect(first.map(({ failed_at: _failedAt, ...row }) => row)).toEqual(
       ['achievement.sync_requested', 'quest.completion_requested'].map((topic) => ({
         aggregate_id: aggregateId,
         topic,
