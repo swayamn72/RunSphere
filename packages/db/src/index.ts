@@ -13,8 +13,29 @@ export interface Database {
   end(): Promise<void>;
 }
 
-export const createDatabase = (connectionString: string): Database =>
-  new Pool({ connectionString });
+/** The code only: a driver message can quote the row that failed. */
+const logIdleConnectionError = (error: Error & { code?: string }): void => {
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      event: 'db.idle_connection_lost',
+      code: error.code ?? null
+    })
+  );
+};
+
+export const createDatabase = (
+  connectionString: string,
+  onIdleError: (error: Error) => void = logIdleConnectionError
+): Database => {
+  const pool = new Pool({ connectionString });
+  // A connection the server drops while idle (a restart, a failover) is
+  // reported on the pool. With no listener Node treats that as fatal and the
+  // API or worker exits; the pool has already discarded the connection and
+  // opens another when next asked.
+  pool.on('error', onIdleError);
+  return pool;
+};
 
 export const defaultDatabaseUrl = (environment: NodeJS.ProcessEnv): string => {
   if (environment.DATABASE_URL) return environment.DATABASE_URL;
