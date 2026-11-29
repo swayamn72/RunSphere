@@ -1,3 +1,5 @@
+import { containsObjectionableText } from './content-filter.js';
+
 /**
  * Social identity rules (ADR-0014): usernames, the adult-only age check and
  * home areas. Pure, so the API, the app and the tests read the same rules.
@@ -64,7 +66,11 @@ export type UsernameProblem = 'format' | 'reserved' | 'not_allowed';
 export const usernameProblem = (username: string): UsernameProblem | undefined => {
   if (!USERNAME_PATTERN.test(username)) return 'format';
   if (RESERVED.has(username) || username.startsWith('runsphere')) return 'reserved';
-  if (BLOCKED_FRAGMENTS.some((fragment) => username.includes(fragment))) return 'not_allowed';
+  if (
+    BLOCKED_FRAGMENTS.some((fragment) => username.includes(fragment)) ||
+    containsObjectionableText(username)
+  )
+    return 'not_allowed';
   return undefined;
 };
 

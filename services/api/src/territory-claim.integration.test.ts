@@ -1161,6 +1161,59 @@ describePostgis('territory claims on real PostGIS', () => {
     });
   });
 
+  describe('a block, wherever a name appears on Turf (App Review 1.2)', () => {
+    const LNG = BASE_LNG + 0.8;
+    const read = async (reader: string, url: string) => {
+      const response = await app.inject({
+        method: 'GET',
+        url,
+        headers: { authorization: `Bearer ${createAccessToken(reader, SECRET)}` }
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    };
+    const onMap = async (reader: string, claimId: string) =>
+      (
+        await read(
+          reader,
+          `/v1/territory/claims?west=${LNG - 0.01}&south=${BASE_LAT - 0.01}` +
+            `&east=${LNG + 0.01}&north=${BASE_LAT + 0.01}`
+        )
+      ).claims.find((entry: { id: string }) => entry.id === claimId).owner;
+    const onBoard = async (reader: string, runner: string) =>
+      (await read(reader, '/v1/territory/leaderboard?scope=global')).entries.find(
+        (entry: { owner: { id: string } }) => entry.owner.id === runner
+      ).owner;
+
+    it.each([
+      ['the reader blocked them', false],
+      ['they blocked the reader', true]
+    ])('hides the name when %s', async (_case, reversed) => {
+      const reader = await makeAccount('Reader');
+      const other = await makeAccount('Visible Name');
+      try {
+        // Large enough to be on the board whatever else the database holds.
+        const claimId = await insertClaim(other, squarePolygon(LNG, BASE_LAT, 3_000), 6_000);
+        expect((await onMap(reader, claimId)).displayName).toBe('Visible Name');
+        expect((await onBoard(reader, other)).displayName).toBe('Visible Name');
+
+        await db.query(
+          'INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+          reversed ? [other, reader] : [reader, other]
+        );
+
+        for (const owner of [await onMap(reader, claimId), await onBoard(reader, other)]) {
+          expect(owner).toMatchObject({ displayName: 'Runner', avatarKey: 'default' });
+          expect(owner).not.toHaveProperty('username');
+        }
+        // Everybody else still sees them.
+        expect((await onMap(account, claimId)).displayName).toBe('Visible Name');
+      } finally {
+        await db.query('DELETE FROM accounts WHERE id = ANY($1::uuid[])', [[reader, other]]);
+      }
+    });
+  });
+
   /**
    * The leaderboard, events, and claim-trading flag, against the real database.
    *

@@ -38,6 +38,8 @@ import type { Database } from '@runsphere/db';
 import {
   cappedWeeklyActiveMinutes,
   competitionRanking,
+  containsObjectionableText,
+  OBJECTIONABLE_NAME_MESSAGE,
   defaultNotificationPreferences,
   normalizeUsername,
   notificationCategoriesFrom
@@ -179,6 +181,9 @@ export const registerGamificationRoutes = ({
         [accountId]
       );
       if (!account.rows[0]) return reply.code(401).send({ message: 'Unauthorized' });
+      // Only a name being set now: an older one must not block an avatar change.
+      if (request.body.displayName && containsObjectionableText(request.body.displayName))
+        return reply.code(400).send({ message: OBJECTIONABLE_NAME_MESSAGE });
 
       const existing = await database.query<{ display_name: string; cosmetic: unknown }>(
         'SELECT display_name, cosmetic FROM profiles WHERE account_id = $1',

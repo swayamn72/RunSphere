@@ -43,6 +43,7 @@ import {
   seasonMonthFor
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
+import { ANONYMOUS_HOLDER, blockedIdsOf } from './runner-relations.js';
 import { notSharingSuspended } from './sanction-guard.js';
 import { staffRoles } from './staff-roles.js';
 
@@ -138,6 +139,21 @@ const ringFromGeoJson = (value: unknown): Coordinate[] => {
         ? [[pair[0], pair[1]] as Coordinate]
         : []
     );
+};
+
+/** A board row's runner, unnamed to anybody they have a block with. */
+const boardOwner = (
+  runner: { id: string; displayName: string | null; cosmetic: unknown },
+  readerId: string,
+  blocked: ReadonlySet<string>
+) => {
+  const hidden = blocked.has(runner.id);
+  return {
+    id: runner.id,
+    displayName: hidden ? ANONYMOUS_HOLDER : (runner.displayName ?? 'RunSphere member'),
+    avatarKey: hidden ? 'default' : avatarKeyFrom(runner.cosmetic),
+    isSelf: runner.id === readerId
+  };
 };
 
 /** Ordering column per metric. Written here rather than interpolated from input. */
@@ -325,14 +341,14 @@ export const registerTerritoryBoardRoutes = ({
           values
         );
 
+        const blocked = await blockedIdsOf(database, accountId);
         const snapshotEntries: TerritoryLeaderboardEntry[] = rows.rows.map((row) => ({
           rank: Number(row.rank),
-          owner: {
-            id: row.account_id,
-            displayName: row.display_name ?? 'RunSphere member',
-            avatarKey: avatarKeyFrom(row.cosmetic),
-            isSelf: row.account_id === accountId
-          },
+          owner: boardOwner(
+            { id: row.account_id, displayName: row.display_name, cosmetic: row.cosmetic },
+            accountId,
+            blocked
+          ),
           totalAreaSqm: Number(row.total_area_sqm),
           claimCount: Number(row.claim_count),
           // A snapshot records ground and rank, not how it was won. Sending a
@@ -389,17 +405,17 @@ export const registerTerritoryBoardRoutes = ({
         values
       );
 
+      const blocked = club ? new Set<string>() : await blockedIdsOf(database, accountId);
       const entries: TerritoryLeaderboardEntry[] = rows.rows.map((row, index) => ({
         rank: index + 1,
         ...(club
           ? { club: { id: row.key, name: row.club_name ?? 'A club' } }
           : {
-              owner: {
-                id: row.key,
-                displayName: row.display_name ?? 'RunSphere member',
-                avatarKey: avatarKeyFrom(row.cosmetic),
-                isSelf: row.key === accountId
-              }
+              owner: boardOwner(
+                { id: row.key, displayName: row.display_name, cosmetic: row.cosmetic },
+                accountId,
+                blocked
+              )
             }),
         totalAreaSqm: Number(row.total_area),
         claimCount: Number(row.claim_count),
@@ -583,24 +599,23 @@ export const registerTerritoryBoardRoutes = ({
         [scope, scope === 'global' ? 'GLOBAL' : scopeKey]
       );
 
+      const blocked = await blockedIdsOf(database, accountId);
       const entries: TerritoryHallOfFameEntry[] = rows.rows.flatMap((row) => {
         const recordType = row.record_type;
         if (recordType !== 'largest_holding' && recordType !== 'largest_claim') return [];
+        const owner = row.account_id
+          ? boardOwner(
+              { id: row.account_id, displayName: row.display_name, cosmetic: row.cosmetic },
+              accountId,
+              blocked
+            )
+          : undefined;
         return [
           {
             recordType,
             valueSqm: Number(row.value_sqm),
-            displayName: row.display_name,
-            ...(row.account_id
-              ? {
-                  owner: {
-                    id: row.account_id,
-                    displayName: row.display_name,
-                    avatarKey: avatarKeyFrom(row.cosmetic),
-                    isSelf: row.account_id === accountId
-                  }
-                }
-              : {}),
+            displayName: owner?.displayName ?? row.display_name,
+            ...(owner ? { owner } : {}),
             seasonMonth: row.season_month,
             achievedAt: row.achieved_at.toISOString(),
             note: HALL_OF_FAME_NOTE[recordType]
@@ -685,14 +700,16 @@ export const registerTerritoryBoardRoutes = ({
         return none;
       }
 
+      const blocked = await blockedIdsOf(database, accountId);
       const records = await database.query<{
         record_type: string;
         value_sqm: number;
         display_name: string;
+        account_id: string | null;
         season_month: string;
         achieved_at: Date;
       }>(
-        `SELECT record_type, value_sqm, display_name, season_month, achieved_at
+        `SELECT record_type, value_sqm, display_name, account_id, season_month, achieved_at
          FROM territory_claim_hall_of_fame
          WHERE season_month = $1 AND scope = $2 AND scope_key = $3
          ORDER BY record_type`,
@@ -715,7 +732,9 @@ export const registerTerritoryBoardRoutes = ({
               {
                 recordType,
                 valueSqm: Number(record.value_sqm),
-                displayName: record.display_name,
+                displayName: blocked.has(record.account_id ?? '')
+                  ? ANONYMOUS_HOLDER
+                  : record.display_name,
                 seasonMonth: record.season_month,
                 achievedAt: record.achieved_at.toISOString(),
                 note: HALL_OF_FAME_NOTE[recordType]

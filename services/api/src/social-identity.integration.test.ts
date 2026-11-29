@@ -246,6 +246,25 @@ describePostgis('search and profiles respect every runner’s settings (ADR-0014
     expect(await profileStatus(blocker, blocked.username)).toBe(404);
   });
 
+  it('refuses an offensive display name and keeps the old one (App Review 1.2)', async () => {
+    const who = await runner('named');
+    const rename = (displayName: string) =>
+      app.inject({
+        method: 'PUT',
+        url: '/v1/profile',
+        headers: as(who),
+        payload: { displayName }
+      });
+    expect((await rename('Maya Hart')).statusCode).toBe(200);
+
+    const refused = await rename('f u c k');
+
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toEqual({ message: "That name isn't allowed. Try another." });
+    const kept = await app.inject({ method: 'GET', url: '/v1/profile', headers: as(who) });
+    expect((kept.json() as { displayName: string }).displayName).toBe('Maya Hart');
+  });
+
   it('treats % and _ in a search as letters, not wildcards', async () => {
     const reader = await runner('wild');
     expect(await search(reader, '%%')).toEqual([]);
