@@ -5,9 +5,9 @@ by tests (`apps/mobile/src/ios-release-config.test.ts`); this is the rest.
 
 ## Release order
 
-1. **Deploy the API and worker first.** The app now sends `afterPause` on the first point after a
-   pause. An older API drops the field, and the upload then fails its checksum until the API is
-   updated.
+1. **Deploy the API and worker first,** applying migration 065 the way you apply any migration
+   (`docs/deploy-railway.md`). The app now sends `afterPause` on the first point after a pause. An
+   older API drops the field, and the upload then fails its checksum until the API is updated.
 2. Check `https://<api-domain>/support`, `/privacy` and `/account/delete` open in a browser.
 3. Confirm the worker service is running: record a short run on a test account and check it leaves
    "checking" and shows its result.
@@ -35,6 +35,9 @@ The Simulator has no GPS. Using a TestFlight build, on an iPhone:
 - [ ] Force-quit during a run, reopen: the run is offered back, paused.
 - [ ] Face ID prompt before a run; also with Face ID cancelled.
 - [ ] Share a finished run and choose **Save Image**.
+- [ ] Pause, walk on, resume: GPS comes back and distance climbs again. (The Simulator stops
+      feeding a restarted recorder during a simulated route, so only a phone can show this.)
+- [ ] Sign up and type your own password when iOS offers a strong one.
 - [ ] Open an invite link during a run: it waits until the run ends.
 - [ ] Record with no signal, reconnect: the run uploads.
 - [ ] Check battery use over a 30 minute run.
@@ -107,3 +110,16 @@ Attach a short screen recording of a locked-screen run.
   FCM token on iOS. The in-app inbox works. Turning it on needs an APNs sender or the Firebase iOS
   SDK, an APNs key, and `PushPlatformSchema` accepting `ios`.
 - **Clubs** are off (`CLUBS_ENABLED`).
+
+## Good to know
+
+- The privacy notice is version 2026-11-29, so runners who agreed to the earlier one are asked
+  once to accept it.
+
+## Checked on the iOS Simulator (29 November 2026)
+
+On iOS 27.0, against a local API, worker and database: sign-in, location permission, a Turf run
+recorded from simulated movement, pause and resume, upload, run check, claiming ground, run
+detail, Save Image, route suggestions with an imported route, blocking a runner, notification
+settings and account deletion. Simulated movement is not GPS: accuracy, battery and locked-screen
+recording still need the phone checks above.
