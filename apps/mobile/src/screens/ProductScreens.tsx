@@ -211,6 +211,7 @@ export function ProfileScreen({
   );
   const handle = identity?.username;
   const legal = legalLinks((page) => api.legalPageUrl(page));
+  const supportUrl = api.supportPageUrl();
   const loadRunLog = useCallback(
     (cursor?: string) => (cursor ? api.getRunLog(cursor) : resources.runs.load()),
     [api, resources]
@@ -519,7 +520,14 @@ export function ProfileScreen({
         />
       </SettingsGroup>
       {legal.length > 0 && (
-        <SettingsGroup title="Legal">
+        <SettingsGroup title="Help and legal">
+          {supportUrl ? (
+            <Setting
+              label="Help and support"
+              value="Answers and how to reach us"
+              onPress={() => void Linking.openURL(supportUrl)}
+            />
+          ) : null}
           {legal.map((link) => (
             <Setting
               key={link.page}

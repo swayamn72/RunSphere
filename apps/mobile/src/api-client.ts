@@ -1,4 +1,8 @@
-import { legalPageUrl as buildLegalPageUrl, type LegalPage } from '@runsphere/domain';
+import {
+  legalPageUrl as buildLegalPageUrl,
+  supportPageUrl as buildSupportPageUrl,
+  type LegalPage
+} from '@runsphere/domain';
 import type {
   AccountDeletionResponse,
   AccountExportResponse,
@@ -225,6 +229,11 @@ export class MobileApiClient {
   /** Where a legal page lives (M8 C.2), or nothing when the app has no API address. */
   legalPageUrl(page: LegalPage): string | undefined {
     return this.baseUrl ? buildLegalPageUrl(this.baseUrl, page) : undefined;
+  }
+
+  /** Where to get help, or nothing when the app has no API address. */
+  supportPageUrl(): string | undefined {
+    return this.baseUrl ? buildSupportPageUrl(this.baseUrl) : undefined;
   }
 
   async register(account: RegisterRequest): Promise<AuthSession> {

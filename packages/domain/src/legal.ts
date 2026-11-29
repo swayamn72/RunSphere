@@ -21,8 +21,17 @@ export const LEGAL_PAGES = {
 
 export type LegalPage = keyof typeof LEGAL_PAGES;
 
+/**
+ * Where a runner gets help: the support address both app stores ask for. Not a
+ * legal document, so it isn't covered by the policy version.
+ */
+export const SUPPORT_PAGE = '/support';
+
 export const isDraftPolicy = (version: string = LEGAL_POLICY_VERSION): boolean =>
   version.endsWith('-draft');
+
+export const supportPageUrl = (apiBaseUrl: string): string =>
+  `${apiBaseUrl.replace(/\/+$/, '')}${SUPPORT_PAGE}`;
 
 /** The public address of a legal page, under the API origin the app already uses. */
 export const legalPageUrl = (apiBaseUrl: string, page: LegalPage): string =>
