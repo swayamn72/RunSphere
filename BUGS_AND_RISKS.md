@@ -324,14 +324,14 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   stream is keyed on recording or not. The quest countdown now ticks each second and starts at
   the first clear point, as the server times it.
 
-### B38 — A pause under 60 s counts as running time on the server (S3, open)
+### B38 — A pause under 60 s counts as running time on the server (S3, fixed 2026-11-29, deploy the API first)
 
 - Pauses are not uploaded, so `validateTrace` and `computeRunMetrics` join the points either
   side of a short pause (a wait at a signal) and count its time, and any distance moved, while
   the live clock leaves it out. Moving time still drops a stationary pause.
-- Fix needs a point flag in `ActivityChunkRequest` (the schema is strict, so deploy the API
-  before any app sends it) and a recorder schema flag, so a part-uploaded run's chunks keep
-  their checksums.
+- Fix: the first point after a resume uploads `afterPause` (recorder schema 13, so older runs'
+  chunks keep their checksums); `validateTrace` and `computeRunMetrics` skip the step into it.
+  The schema is strict, so the API must be deployed before an app that sends it.
 
 ### B39 — The live clock ran backwards on weak GPS and in tunnels (S2, fixed 2026-11-29, needs an app build)
 
@@ -348,6 +348,55 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   6,371 km, so a run credited 5.00 km read 5.01 km in its detail and splits.
 - Fix: metrics measure on the validation sphere; `RUN_METRICS_VERSION` 2 has the worker's
   backfill recompute stored rows whose points are still kept. Credited totals are unchanged.
+
+### B41 — iOS builds closed at launch on iOS 27 (S1, fixed 2026-11-29)
+
+- Reproduced: a Release build made with Xcode 27.2 exited within a second, "UIScene life cycle
+  is required for apps built with this SDK". iOS 26.5 ran the same SDK build.
+- Fix: Expo 57.0.34 with `ios.enableSceneSupport`. `ios-release-config.test.ts` checks the
+  committed `Info.plist`; the fixed build launches on the iOS 27.0 Simulator.
+
+### B42 — An invite link during a run stopped GPS (S2, fixed 2026-11-29)
+
+- The invite and changed-terms sheets replaced the run screen, which owns the location stream.
+  The clock kept going. Fix: they wait until the run is finished (`mayInterrupt`).
+
+### B43 — Runs were recorded at about 10 m accuracy on iOS (S2, fixed 2026-11-29)
+
+- `Accuracy.High` is `NearestTenMeters` on iOS. Recording and warm-up now ask for `Highest`.
+  Check distance and battery on an iPhone.
+
+### B44 — "Save Image" on a shared run had no photo permission text (S2, fixed 2026-11-29)
+
+- iOS closes an app that saves to Photos without `NSPhotoLibraryAddUsageDescription`. Found by
+  reading the config, not reproduced.
+
+### B45 — Blocking was only possible for friends and didn't hide names on Turf (S2, fixed 2026-11-29)
+
+- Block is now on runner profiles and friend requests. A blocked runner, either way round, shows
+  as "Runner" on the map, claim history, takeovers and territory boards (`runner-relations.ts`).
+
+### B46 — Display names and club names weren't filtered (S2, fixed 2026-11-29)
+
+- Only usernames were. `content-filter.ts` now checks all three, in the app and the API. Names
+  saved before this are unchanged; Report covers them.
+
+### B47 — iOS push could never arrive (S3, held back 2026-11-29, open)
+
+- The app sent an APNs token labelled `android`, and the worker sends through FCM. iOS now asks
+  for no permission and hides push settings (`IOS_PUSH_ENABLED`). Needs an APNs sender or the
+  Firebase iOS SDK.
+
+### B48 — The iOS workflow failed on every run (S3, fixed 2026-11-29, unverified until pushed)
+
+- It compared `ios/` straight after prebuild, before `pod install` had rewritten the plist and
+  privacy manifest, and CocoaPods ids never compare equal. It now installs first, compares the
+  config-derived files and runs on macOS 26 (Xcode 26, as uploads require).
+
+### B49 — A Release build could ship pointing at this machine (S2, fixed 2026-11-29)
+
+- An Xcode Archive reads `apps/mobile/.env` (`http://localhost:3001`). A Release build now stops
+  without a public HTTPS address.
 
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 

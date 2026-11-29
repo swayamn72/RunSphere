@@ -60,7 +60,7 @@ same values from its `preview` and `production` environments (above).
 
 `ios/` is generated from `app.config.ts` by `pnpm prebuild:ios` and committed, like `android/`. Unlike Android it carries **no hand-edits**, so prebuild is safe to re-run and the `iOS` workflow fails if the committed project drifts from the config. Run it whenever Expo native settings change, then `pod install` in `ios/`.
 
-Requirements: macOS, Xcode 16+ (built with 27.2), CocoaPods, and an Apple Developer account for devices and TestFlight.
+Requirements: macOS, Xcode 26+ (built with 27.2), CocoaPods, and an Apple Developer account for devices and TestFlight. Submission steps: [docs/ios-app-store.md](../../docs/ios-app-store.md).
 
 ```sh
 pnpm --filter @runsphere/mobile prebuild:ios      # regenerate ios/ (only after config changes)
@@ -71,9 +71,12 @@ pnpm --filter @runsphere/mobile ios:build:simulator   # CLI build, no signing (w
 
 - **Bundle id** `com.runsphere.app`, iOS 16.4+, iPhone only, light by default with an optional dark theme (ADR-0016; Map and live run stay dark).
 - **Background recording:** the `location` background mode (When-In-Use permission, no "Always") is the iOS counterpart of Android's foreground service. `NSMotionUsageDescription` is stripped on purpose; nothing reads motion data.
-- **Push:** `GoogleService-Info.plist` is optional and untracked; `app.config.ts` omits it when absent, same as `google-services.json`. APNs also needs the Push Notifications capability and an APNs key uploaded to Firebase/EAS.
-- **Signing and release:** `eas build -p ios --profile production`, then `eas submit -p ios`. Set `ascAppId` in `eas.json` first. Free Apple IDs cannot use the location background mode on devices reliably; use a paid team.
-- **Not yet verified on hardware:** run recording with the screen locked, SQLCipher, biometric prompt and push delivery. Check these on a physical iPhone before TestFlight.
+- **Scenes:** `expo-build-properties` sets `ios.enableSceneSupport`; without it a build made with the iOS 27 SDK closes at launch. Remove the flag when moving to Expo SDK 58. After any native or Expo upgrade, launch on the newest iOS Simulator.
+- **Push:** held back on iOS (`IOS_PUSH_ENABLED` in `src/launch-features.ts`): the app asks for nothing, because it only has an APNs token and the worker only sends through FCM.
+- **Release builds** stop with an error unless `EXPO_PUBLIC_API_BASE_URL` is a public HTTPS address.
+- **Signing and release:** `eas build -p ios --profile production`, then `eas submit -p ios` (it asks for the App Store Connect app the first time). Free Apple IDs cannot use the location background mode on devices reliably; use a paid team.
+- **Simulator builds need signing** for the keychain: with `CODE_SIGNING_ALLOWED=NO` the app opens on "Secure storage unavailable". `ios:build:simulator` is a compile check only.
+- **Not yet verified on hardware:** run recording with the screen locked, GPS accuracy, SQLCipher and the biometric prompt. Check these on a physical iPhone (list in docs/ios-app-store.md).
 
 ## Prerequisites
 
