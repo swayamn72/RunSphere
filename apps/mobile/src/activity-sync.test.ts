@@ -241,7 +241,7 @@ describe('activity sync coordinator', () => {
       ['a Ghost Race whose ground changed hands', new ApiFailure(404, 'gone'), 'ghost', 'turf'],
       [
         'a Ghost Race the holder closed',
-        new AuthFailure('invalid-credentials', 403),
+        new ApiFailure(403, 'This run cannot be shown as a ghost.'),
         'ghost',
         'turf'
       ],
@@ -366,6 +366,24 @@ describe('activity sync coordinator', () => {
     expect(result?.status).toBe('derived');
     expect(local.applyRemoteStatus).toHaveBeenCalledWith(stored, 'derived');
     expect(stored).toMatchObject({ state: 'processed', remoteStatus: 'derived' });
+  });
+
+  it('keeps the local run on a temporary delete failure and removes it if retry finds it gone', async () => {
+    const uploaded = { ...session, remoteId: 'remote-1' };
+    const remove = vi.fn();
+    const deleteActivity = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiFailure(503, 'Unavailable'))
+      .mockRejectedValueOnce(new ApiFailure(404, 'Activity not found'));
+    const coordinator = createActivitySyncCoordinator(
+      { deleteActivity } as never,
+      { remove } as never
+    );
+
+    await expect(coordinator.delete(uploaded)).rejects.toThrow('Unavailable');
+    expect(remove).not.toHaveBeenCalled();
+    await expect(coordinator.delete(uploaded)).resolves.toBeUndefined();
+    expect(remove).toHaveBeenCalledExactlyOnceWith(uploaded.id, uploaded.accountId);
   });
 
   it('settles deleted status and skips all terminal rows during bounded refresh', async () => {

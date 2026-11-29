@@ -1,10 +1,11 @@
 import type { FeatureCollection, GeoJsonProperties, Geometry, Position } from 'geojson';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 import { DEFAULT_CLAIM_RULE, haversineMetres, ringAreaSqm } from '@runsphere/domain';
-import type {
-  ActivitySession,
-  RecordedLocationSample,
-  RecordingState
+import {
+  EXCLUDED_GAP_SECONDS,
+  type ActivitySession,
+  type RecordedLocationSample,
+  type RecordingState
 } from '../activity-recorder-core';
 
 export type LiveGpsState = 'acquiring' | 'strong' | 'weak' | 'gap' | 'recovered' | 'paused';
@@ -188,6 +189,68 @@ export const formatProvisionalDuration = (seconds: number): string =>
     .padStart(2, '0')}:${Math.floor(seconds % 60)
     .toString()
     .padStart(2, '0')}`;
+
+/**
+ * The run clock between GPS points. The recorder adds time only when a point
+ * is saved, which Android spaces seconds apart, so showing that total alone
+ * froze the clock and then jumped it. Counting on from the latest clear point
+ * lands exactly on the recorder's total when the next point connects to it.
+ * Nothing is added while paused, before the first point after a resume (the
+ * latest point is from before the pause), on weak GPS, or past the gap after
+ * which the next point starts a new stretch: none of that time will count.
+ */
+export const liveDurationSeconds = ({
+  state,
+  durationSeconds,
+  samples,
+  now
+}: {
+  readonly state: RecordingState;
+  readonly durationSeconds: number;
+  readonly samples: readonly RecordedLocationSample[];
+  readonly now: number;
+}): number => {
+  if (state !== 'active') return durationSeconds;
+  const latest = samples.at(-1);
+  // Any clear point, even one after a too-fast step: the next point connects to it.
+  if (!latest || latest.disposition === 'weak-accuracy') return durationSeconds;
+  const since = (now - Date.parse(latest.recordedAt)) / 1_000;
+  return since > 0 && since <= EXCLUDED_GAP_SECONDS ? durationSeconds + since : durationSeconds;
+};
+
+/**
+ * The clock on the live screen: a stopwatch, real time that stops only while
+ * paused. Counted time (`liveDurationSeconds`) takes back a stretch once the
+ * GPS turns out not to vouch for it, a weak fix or a tunnel, so as a clock it
+ * ran backwards; it still drives distance, pace and the ghost. A run started
+ * before the recorder kept a stopwatch shows its counted time, as before.
+ */
+export const runClockSeconds = ({
+  session,
+  samples,
+  now
+}: {
+  readonly session: Pick<
+    ActivitySession,
+    'state' | 'durationSeconds' | 'activeSeconds' | 'activeSince'
+  >;
+  readonly samples: readonly RecordedLocationSample[];
+  readonly now: number;
+}): number => {
+  const recording = session.state === 'active' || session.state === 'resumed';
+  if (recording && !session.activeSince)
+    return liveDurationSeconds({
+      state: session.state,
+      durationSeconds: session.durationSeconds,
+      samples,
+      now
+    });
+  const running =
+    recording && session.activeSince
+      ? Math.max(0, (now - Date.parse(session.activeSince)) / 1_000)
+      : 0;
+  return (session.activeSeconds ?? 0) + running;
+};
 
 export const formatLastClear = (recordedAt: string | undefined, now: number): string => {
   if (!recordedAt) return 'Waiting for GPS';

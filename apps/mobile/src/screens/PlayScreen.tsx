@@ -113,7 +113,12 @@ interface PlayData {
   ) => Promise<string | undefined>;
 }
 
-const usePlayData = (api: MobileApiClient, onSessionExpired: () => void): PlayData => {
+const usePlayData = (
+  api: MobileApiClient,
+  onSessionExpired: () => void,
+  panel: SocialSegment | 'play' | undefined,
+  showCompleted: boolean
+): PlayData => {
   const [challenges, setChallenges] = useState<readonly ChallengeSummary[]>([]);
   const [challengeState, setChallengeState] = useState<PlayRemoteState>('loading');
   const [results, setResults] = useState<ReadonlyMap<string, ChallengeResult>>(new Map());
@@ -172,108 +177,122 @@ const usePlayData = (api: MobileApiClient, onSessionExpired: () => void): PlayDa
 
   const load = useCallback(() => {
     const requestGeneration = ++generation.current;
-    setChallengeState('loading');
-    setStandingsRemoteState('loading');
-    setResults(new Map());
-    void api
-      .listChallenges()
-      .then((next) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setChallenges(next);
-        setChallengeState(challengeListState(groupChallenges(next)));
-        void loadResults(
-          next.filter((challenge) => challenge.status === 'finished'),
-          requestGeneration
-        );
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        const state = playErrorState(error);
-        setChallengeState(state);
-        expire(state);
-      });
-    void api
-      .getFriendStandings()
-      .then((next) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setStandings(next);
-        setStandingsRemoteState(standingsState(next));
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setStandingsRemoteState(playErrorState(error));
-      });
-    void api
-      .getTerritorySeason()
-      .then(async (next) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setTerritory(next);
-        setTerritoryRemoteState(next.season ? 'ready' : 'empty');
-        // The ladder and the map are read only when a season exists. Asking for
-        // them otherwise would be two requests whose only possible answer is
-        // "there is no season", which the call above has already given.
-        if (!next.season) {
-          setTerritoryLadder(undefined);
-          setTerritoryMap(undefined);
-          return;
-        }
-        // Their own try, so a ladder or map that fails leaves the season card
-        // standing. The season is the part somebody acts on — joining and
-        // leaving — and losing it because a panel underneath it failed would
-        // take away the working half of the screen along with the broken half.
-        try {
-          const [ladder, map] = await Promise.all([
-            api.getTerritoryLadder(next.season.id),
-            api.getTerritoryMap(next.season.id)
-          ]);
+    if (panel === 'play') {
+      setChallengeState('loading');
+      void api
+        .listChallenges()
+        .then((next) => {
           if (!mounted.current || requestGeneration !== generation.current) return;
-          setTerritoryLadder(ladder);
-          setTerritoryMap(map);
-        } catch {
+          setChallenges(next);
+          setChallengeState(challengeListState(groupChallenges(next)));
+          if (showCompleted)
+            void loadResults(
+              next.filter((challenge) => challenge.status === 'finished'),
+              requestGeneration
+            ).catch(() => undefined);
+        })
+        .catch((error: unknown) => {
           if (!mounted.current || requestGeneration !== generation.current) return;
-          setTerritoryLadder(undefined);
-          setTerritoryMap(undefined);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setTerritoryRemoteState(playErrorState(error));
-      });
-    void api
-      .listCompetitions()
-      .then(async (next) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setCompetitions(next);
-        // Standings are read for the competition the tab leads with, and only
-        // that one: the rest are listed, not opened.
-        const lead = currentCompetition(next);
-        const standings = lead ? await api.getCompetitionStandings(lead.id) : undefined;
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setCompetitionStandings(standings);
-        setCompetitionsRemoteState(next.length ? 'ready' : 'empty');
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setCompetitionsRemoteState(playErrorState(error));
-      });
-    void api
-      .getGlobalBoard()
-      .then((next) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setGlobalBoard(next);
-        setGlobalBoardRemoteState(globalBoardState(next));
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setGlobalBoardRemoteState(playErrorState(error));
-      });
-    void api
-      .listFriends()
-      .then((next) => {
-        if (mounted.current && requestGeneration === generation.current) setFriends(next);
-      })
-      .catch(() => undefined);
-  }, [api, expire, loadResults]);
+          const state = playErrorState(error);
+          setChallengeState(state);
+          expire(state);
+        });
+      void api
+        .listFriends()
+        .then((next) => {
+          if (mounted.current && requestGeneration === generation.current) setFriends(next);
+        })
+        .catch(() => undefined);
+    }
+    if (panel === 'friends') {
+      setStandingsRemoteState('loading');
+      void api
+        .getFriendStandings()
+        .then((next) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setStandings(next);
+          setStandingsRemoteState(standingsState(next));
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          const state = playErrorState(error);
+          setStandingsRemoteState(state);
+          expire(state);
+        });
+    }
+    if (panel === 'nearby') {
+      void api
+        .getTerritorySeason()
+        .then(async (next) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setTerritory(next);
+          setTerritoryRemoteState(next.season ? 'ready' : 'empty');
+          // The ladder and the map are read only when a season exists. Asking for
+          // them otherwise would be two requests whose only possible answer is
+          // "there is no season", which the call above has already given.
+          if (!next.season) {
+            setTerritoryLadder(undefined);
+            setTerritoryMap(undefined);
+            return;
+          }
+          // Their own try, so a ladder or map that fails leaves the season card
+          // standing. The season is the part somebody acts on — joining and
+          // leaving — and losing it because a panel underneath it failed would
+          // take away the working half of the screen along with the broken half.
+          try {
+            const [ladder, map] = await Promise.all([
+              api.getTerritoryLadder(next.season.id),
+              api.getTerritoryMap(next.season.id)
+            ]);
+            if (!mounted.current || requestGeneration !== generation.current) return;
+            setTerritoryLadder(ladder);
+            setTerritoryMap(map);
+          } catch {
+            if (!mounted.current || requestGeneration !== generation.current) return;
+            setTerritoryLadder(undefined);
+            setTerritoryMap(undefined);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          const state = playErrorState(error);
+          setTerritoryRemoteState(state);
+          expire(state);
+        });
+      void api
+        .listCompetitions()
+        .then(async (next) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setCompetitions(next);
+          // Standings are read for the competition the tab leads with, and only
+          // that one: the rest are listed, not opened.
+          const lead = currentCompetition(next);
+          const standings = lead ? await api.getCompetitionStandings(lead.id) : undefined;
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setCompetitionStandings(standings);
+          setCompetitionsRemoteState(next.length ? 'ready' : 'empty');
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setCompetitionsRemoteState(playErrorState(error));
+        });
+    }
+    if (panel === 'global') {
+      void api
+        .getGlobalBoard()
+        .then((next) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setGlobalBoard(next);
+          setGlobalBoardRemoteState(globalBoardState(next));
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          const state = playErrorState(error);
+          setGlobalBoardRemoteState(state);
+          expire(state);
+        });
+    }
+  }, [api, expire, loadResults, panel, showCompleted]);
 
   useEffect(() => {
     mounted.current = true;
@@ -437,6 +456,10 @@ export function PlayScreen({
 }) {
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const [screen, setScreen] = useState<PlaySurface>(initialScreen);
+  const [challengeTab, setChallengeTab] = useState<'active' | 'completed'>('active');
+  const [socialSegment, setSocialSegment] = useState<SocialSegment>('friends');
+  const panel = screen === 'social' ? socialSegment : screen === 'play' ? 'play' : undefined;
   const {
     challenges,
     challengeState,
@@ -459,16 +482,10 @@ export function PlayScreen({
     setGlobalParticipating,
     setCompetitionEntry,
     setTerritoryEnrolled
-  } = usePlayData(api, onSessionExpired);
+  } = usePlayData(api, onSessionExpired, panel, panel === 'play' && challengeTab === 'completed');
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState<string>();
   const [composing, setComposing] = useState(false);
-  // Friends are managed from here because this is where they are needed: a
-  // challenge and the friend board both require a mutual friend.
-  const [screen, setScreen] = useState<PlaySurface>(initialScreen);
-  /** Challenges: the window that is open now, or the ones already scored. */
-  const [challengeTab, setChallengeTab] = useState<'active' | 'completed'>('active');
-  const [socialSegment, setSocialSegment] = useState<SocialSegment>('friends');
 
   const groups = useMemo(() => groupChallenges(challenges), [challenges]);
   const today = todayIso();

@@ -129,3 +129,72 @@ describe('account erasure integration gate', () => {
     expect(() => requirePostgisInCi()).not.toThrow();
   });
 });
+
+describePostgis('one failing erasure does not block the queue (B29)', () => {
+  it('erases the next account, and makes the failing one wait before its next try', async () => {
+    const pending = async (requestedAt: string) =>
+      (
+        await db.query<{ id: string }>(
+          `INSERT INTO accounts (email, password_hash, age_asserted_at, age_policy_version,
+             deletion_requested_at)
+           VALUES ($1, 'x', now(), '2026-01', $2) RETURNING id`,
+          [`erase-queue-${randomUUID()}@example.test`, requestedAt]
+        )
+      ).rows[0]!.id;
+    // Older than anything a real test leaves behind, so this sweep takes them first.
+    const stuck = await pending('2000-01-01T00:00:00Z');
+    const next = await pending('2000-01-02T00:00:00Z');
+    // The same database, with one account's erasure made to fail partway. A
+    // wrapper rather than a patched client: the pool reuses its clients.
+    const failing = {
+      query: db.query.bind(db),
+      connect: async () => {
+        const client = await db.connect();
+        return {
+          query: (sql: string, values?: unknown[]) =>
+            sql.includes('account_deletion_tombstones') && values?.[0] === stuck
+              ? Promise.reject(Object.assign(new Error('simulated failure'), { code: '57014' }))
+              : client.query(sql, values),
+          release: () => client.release()
+        };
+      }
+    } as unknown as typeof db;
+    const logger = { info: () => undefined, error: () => undefined };
+
+    try {
+      expect(await convergeAccountDeletion(failing, logger)).toBeGreaterThanOrEqual(1);
+      const left = await db.query<{
+        id: string;
+        erasure_attempts: number;
+        wait_seconds: number;
+      }>(
+        `SELECT id, erasure_attempts,
+           extract(epoch FROM erasure_next_attempt_at - now())::int AS wait_seconds
+         FROM accounts WHERE id = ANY($1::uuid[])`,
+        [[stuck, next]]
+      );
+      // The account behind the failure is gone; the failure rolled back alone.
+      expect(left.rows.map((row) => row.id)).toEqual([stuck]);
+      expect(left.rows[0]!.erasure_attempts).toBe(1);
+      expect(left.rows[0]!.wait_seconds).toBeGreaterThan(50);
+      const tombstone = await db.query(
+        'SELECT 1 FROM account_deletion_tombstones WHERE account_id = $1',
+        [stuck]
+      );
+      expect(tombstone.rows).toHaveLength(0);
+
+      // Waiting: the next sweep doesn't retry it yet, even without the fault.
+      await convergeAccountDeletion(db, logger);
+      const still = await db.query('SELECT 1 FROM accounts WHERE id = $1', [stuck]);
+      expect(still.rows).toHaveLength(1);
+
+      // Once its wait is over it is erased like any other.
+      await db.query('UPDATE accounts SET erasure_next_attempt_at = now() WHERE id = $1', [stuck]);
+      await convergeAccountDeletion(db, logger);
+      const gone = await db.query('SELECT 1 FROM accounts WHERE id = $1', [stuck]);
+      expect(gone.rows).toHaveLength(0);
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = ANY($1::uuid[])', [[stuck, next]]);
+    }
+  });
+});

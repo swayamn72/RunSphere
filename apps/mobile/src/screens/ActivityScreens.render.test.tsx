@@ -2,12 +2,14 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
+import { FREE_RUN } from '../run-start.js';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
     get: vi.fn(),
     liveSamples: vi.fn(),
@@ -18,7 +20,13 @@ const mocks = vi.hoisted(() => ({
   }
 }));
 
-vi.mock('expo-location', () => ({}));
+vi.mock('expo-location', () => ({
+  getForegroundPermissionsAsync: async () => ({
+    status: 'granted',
+    granted: true,
+    android: { accuracy: 'fine' }
+  })
+}));
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -48,7 +56,8 @@ vi.mock('../run-verification.native', () => ({
   verificationDeviceStore: { deviceId: vi.fn().mockResolvedValue('test-device') }
 }));
 vi.mock('../location-adapter', () => ({
-  recordingLocationAdapter: { subscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }) },
+  isSyntheticLocationEnabled: false,
+  recordingLocationAdapter: { subscribe: mocks.warmUp },
   runRecordingLocationAdapter: { subscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }) }
 }));
 vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
@@ -60,6 +69,7 @@ vi.mock('../theme/theme', () => ({
     colorScheme: 'light',
     reduceMotion: true,
     tokens: {
+      border: { subtle: '#E2DED6' },
       status: { success: '#075F52', warning: '#8A5A00', error: '#A83E2B', info: '#246D84' }
     }
   })
@@ -87,11 +97,11 @@ vi.mock('../maps/MapSurface', async () => {
 
 const {
   ActivityDetail,
+  ActivityHistory,
+  ActivityPreparation,
   ActivityRecording,
-  HISTORY_REFRESH_CONCURRENCY,
-  reseedActivityDetailSession,
-  refreshHistoryDetails,
-  shouldRefreshHistoryDetail
+  loadActivityHistory,
+  reseedActivityDetailSession
 } = await import('./ActivityScreens.js');
 
 const session: ActivitySession = {
@@ -122,6 +132,63 @@ describe('activity render lifecycle regressions', () => {
     mocks.recorder.get.mockResolvedValue(session);
     mocks.recorder.heartbeat.mockResolvedValue(undefined);
     mocks.recorder.transition.mockResolvedValue(true);
+  });
+
+  it('lets the runner retry if Android never finishes setting up the GPS watcher', async () => {
+    vi.useFakeTimers();
+    try {
+      const remove = vi.fn();
+      let finishWatcher!: (watcher: { remove: () => void }) => void;
+      mocks.warmUp.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishWatcher = resolve;
+          })
+      );
+      let renderer!: ReactTestRenderer;
+      const onChange = vi.fn();
+      await act(async () => {
+        renderer = create(
+          <ActivityPreparation
+            accountId={session.accountId}
+            start={FREE_RUN}
+            onChange={onChange}
+            onExit={vi.fn()}
+          />
+        );
+      });
+      await act(async () => {
+        renderer.root.findByType('PrimaryButton' as React.ElementType).props.onPress();
+      });
+      expect(mocks.warmUp).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(text(renderer)).toContain("Couldn't get a clear GPS signal in 30 seconds");
+      await act(async () => finishWatcher({ remove }));
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(onChange).not.toHaveBeenCalled();
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows local run history while the remote refresh is still pending', async () => {
+    mocks.recorder.list.mockResolvedValueOnce([session]);
+    const load = vi.fn(() => new Promise<never>(() => undefined));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityHistory
+          accountId={session.accountId}
+          cache={{ peek: () => undefined, load, invalidate: vi.fn() }}
+          onOpen={vi.fn()}
+        />
+      );
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(text(renderer)).toContain('0.10');
   });
 
   it('finishes recording without changing hook order', async () => {
@@ -158,44 +225,144 @@ describe('activity render lifecycle regressions', () => {
     expect(text(renderer)).toContain('New ground covered');
   });
 
-  it('bounds history reads and never refreshes terminal server outcomes', async () => {
-    const terminal = [
-      { ...session, remoteId: 'derived', remoteStatus: 'derived' as const },
-      { ...session, remoteId: 'rejected', remoteStatus: 'rejected' as const },
-      { ...session, remoteId: 'deleted', remoteStatus: 'deleted' as const }
-    ];
-    expect(shouldRefreshHistoryDetail(terminal[0]!)).toBe(true);
-    expect(terminal.slice(1).every((item) => !shouldRefreshHistoryDetail(item))).toBe(true);
-
-    const pending = Array.from({ length: 5 }, (_, index) => ({
-      ...session,
-      id: `pending-${index}`,
-      remoteId: `remote-${index}`
-    }));
-    let active = 0;
-    let maximumActive = 0;
-    const release: Array<() => void> = [];
-    const refresh = vi.fn(
-      () =>
-        new Promise<undefined>((resolve) => {
-          active += 1;
-          maximumActive = Math.max(maximumActive, active);
-          release.push(() => {
-            active -= 1;
-            resolve(undefined);
-          });
-        })
+  it('finishes from the saved state when a point has moved the run on since the screen read it', async () => {
+    // On screen the run is still 'resumed'; the first point after the resume
+    // has already made the saved run 'active'.
+    let stored: ActivitySession = { ...session, state: 'active' };
+    // The screen's own reread on opening still sees 'resumed'.
+    let reads = 0;
+    mocks.recorder.get.mockImplementation(async () =>
+      reads++ === 0 ? { ...stored, state: 'resumed' as const } : stored
     );
-    const refreshing = refreshHistoryDetails(pending, { refresh } as never);
-    await Promise.resolve();
-    expect(refresh).toHaveBeenCalledTimes(HISTORY_REFRESH_CONCURRENCY);
-    while (refresh.mock.calls.length < pending.length) {
-      while (release.length) release.shift()!();
-      await Promise.resolve();
-    }
-    while (release.length) release.shift()!();
-    await refreshing;
-    expect(maximumActive).toBe(HISTORY_REFRESH_CONCURRENCY);
+    mocks.recorder.transition.mockImplementation(async (_id, _account, from, to) => {
+      if (from !== stored.state) return false;
+      stored = { ...stored, state: to as ActivitySession['state'] };
+      return true;
+    });
+    const sync = { sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() };
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={{ ...session, state: 'resumed' }}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={sync as never}
+        />
+      );
+    });
+    const finish = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'End run');
+    await act(async () => {
+      finish!.props.onPress();
+    });
+    expect(stored.state).toBe('completed-local');
+  });
+
+  it('merges runs across devices with one list request and keeps pending local uploads', async () => {
+    const pending = { ...session, id: 'pending', state: 'queued' as const };
+    const uploaded = { ...session, remoteId: 'uploaded' };
+    mocks.recorder.list.mockResolvedValueOnce([pending, uploaded]);
+    const listRemote = vi.fn(async () => [
+      { id: 'uploaded', status: 'derived' as const },
+      { id: 'other-device', status: 'derived' as const, createdAt: '2026-08-29T06:00:00Z' },
+      { id: 'unfinished', status: 'received' as const }
+    ]);
+    const syncPending = vi.fn(async () => []);
+    const history = await loadActivityHistory(session.accountId, { listRemote, syncPending });
+
+    expect(syncPending).toHaveBeenCalledWith(session.accountId);
+    expect(listRemote).toHaveBeenCalledTimes(1);
+    expect(history.items.map((item) => item.id)).toEqual(['other-device', 'pending', session.id]);
+    expect(history.items[0]).toMatchObject({
+      accountId: session.accountId,
+      serverOnly: true,
+      remoteId: 'other-device',
+      state: 'processed'
+    });
+    expect(history.items[1]).toBe(pending);
+    expect(history.items[2]).toMatchObject({ remoteStatus: 'derived', distanceMeters: 100 });
+  });
+
+  it('opens a run from another phone using its remote detail', async () => {
+    const remote = {
+      ...session,
+      id: 'remote-1',
+      remoteId: 'remote-1',
+      serverOnly: true as const,
+      state: 'processed' as const,
+      remoteStatus: 'validating' as const
+    };
+    const refresh = vi.fn().mockResolvedValue({ id: 'remote-1', status: 'validating' });
+    const sync = { refresh, sync: vi.fn(), delete: vi.fn() };
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<ActivityDetail session={remote} sync={sync as never} onExit={vi.fn()} />);
+    });
+
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(remote);
+    expect(mocks.recorder.get).not.toHaveBeenCalled();
+    expect(text(renderer)).not.toContain('Send now');
+    await act(async () => renderer.unmount());
+  });
+
+  it('shows delete progress, ignores duplicate taps, and lets the runner retry', async () => {
+    let rejectDelete!: (error: Error) => void;
+    const sync = {
+      refresh: vi.fn(),
+      sync: vi.fn(),
+      delete: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              rejectDelete = reject;
+            })
+        )
+        .mockResolvedValueOnce(undefined)
+    };
+    const onExit = vi.fn();
+    const onDeleted = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityDetail
+          session={session}
+          sync={sync as never}
+          onExit={onExit}
+          onDeleted={onDeleted}
+        />
+      );
+    });
+    const deleteButton = (label: string) =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((button) =>
+          button
+            .findAllByType('Text' as React.ElementType)
+            .some((node) => node.children.includes(label))
+        )!;
+    await act(async () => {
+      const tap = deleteButton('Delete run').props.onPress;
+      tap();
+      tap();
+    });
+    expect(sync.delete).toHaveBeenCalledTimes(1);
+    expect(deleteButton('Deleting…').props.disabled).toBe(true);
+
+    await act(async () => rejectDelete(new Error('Offline')));
+    expect(text(renderer)).toContain('Couldn’t delete this run. Try again.');
+    expect(onExit).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    await act(async () => deleteButton('Retry delete').props.onPress());
+    expect(sync.delete).toHaveBeenCalledTimes(2);
+    expect(onDeleted).toHaveBeenCalledExactlyOnceWith(session);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
   });
 
   it('reseeds from monotonic parent remote updates, then fetches once per stable remote key', async () => {

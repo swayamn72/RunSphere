@@ -313,6 +313,18 @@ const hostsMatching = (
   );
 
 describe('challenge list render', () => {
+  it('loads only the visible Social panel, then fetches Global on selection', async () => {
+    const api = stubApi({});
+    const friends = vi.spyOn(api, 'getFriendStandings');
+    const global = vi.spyOn(api, 'getGlobalBoard');
+    const nearby = vi.spyOn(api, 'getTerritorySeason');
+    const challenges = vi.spyOn(api, 'listChallenges');
+    await renderGlobalBoard(api);
+    expect(friends).toHaveBeenCalledTimes(1);
+    expect(global).toHaveBeenCalledTimes(1);
+    expect(nearby).not.toHaveBeenCalled();
+    expect(challenges).not.toHaveBeenCalled();
+  });
   // Guidance caps are per installation, so each case starts from a clean slate
   // rather than inheriting the cue budget the previous case spent.
   beforeEach(() => setGuidanceStore(createMemoryGuidanceStore()));

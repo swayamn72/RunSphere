@@ -163,3 +163,12 @@ The first closed-test bundle (versionCode 1, 2026-11-27) was built on Windows wi
 "build.ninja still dirty after 100 tries". One prefab path is 261 characters, and the ninja bundled
 with CMake 3.22.1 can't read paths over 260 even with Windows long paths on. Shorten the pnpm
 virtual store path (`.npmrc`) or build on EAS to ship 32-bit too.
+
+### GPS smoke test on an x86_64 emulator
+
+Build a local release APK with `./gradlew :app:assembleRelease -PturfrAndroidAbi=x86_64 -PreactNativeArchitectures=x86_64`
+from `apps/mobile/android`. For this test, disable the app's synthetic location
+adapter and feed simulated GPS through Android Emulator's Location controls.
+Start a Free run and keep the simulated position stationary through the three
+warm-up fixes. Then send movement while the screen is off and confirm the
+distance increases on wake. Discard the test run from its finish screen.

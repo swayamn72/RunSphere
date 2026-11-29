@@ -9,8 +9,16 @@ import { linesFromGeometry } from './run-detail-layout-model';
 import { runShareCard } from './run-share-model';
 import { RunShareSheet } from './RunShareSheet';
 import { activityRecorder } from '../activity-recorder.native';
-import { type ActivitySession, type RecordingState } from '../activity-recorder-core';
-import { recordingLocationAdapter, runRecordingLocationAdapter } from '../location-adapter';
+import {
+  canTransition,
+  type ActivitySession,
+  type RecordingState
+} from '../activity-recorder-core';
+import {
+  isSyntheticLocationEnabled,
+  recordingLocationAdapter,
+  runRecordingLocationAdapter
+} from '../location-adapter';
 import {
   ACQUISITION_TIMEOUT_MS,
   cancelAcquisition,
@@ -40,11 +48,13 @@ import {
 } from '../run-verification';
 import { deviceAuthenticator, verificationDeviceStore } from '../run-verification.native';
 import { type createActivitySyncCoordinator } from '../activity-sync';
-import type { ActivityDetail } from '../api-client';
+import type { ActivityDetail, ActivityStatus } from '../api-client';
+import { RunCardSkeleton } from './RunLogSection';
 import {
   activityHistoryLabel,
   activityHistoryMetric,
   activityResultPresentation,
+  rejectedRunLead,
   calculatedPace,
   derivedResultRouteLayers,
   derivedRouteCenter,
@@ -66,7 +76,9 @@ import {
   formatProvisionalDuration,
   latestUsableSample,
   liveRouteLayers,
+  liveDurationSeconds,
   liveLoopFeedback,
+  runClockSeconds,
   panelOpenAfterSwipe,
   provisionalPace
 } from './live-activity-model';
@@ -153,7 +165,7 @@ export function ActivityPreparation({
   }, []);
   useEffect(() => {
     const appState = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || permission !== 'blocked') return;
+      if (state !== 'active' || (permission !== 'blocked' && permission !== 'approximate')) return;
       void Location.getForegroundPermissionsAsync()
         .then((current) => {
           if (!mounted.current) return;
@@ -215,9 +227,23 @@ export function ActivityPreparation({
   };
   const beginAcquisition = async () => {
     const generation = ++acquisitionGeneration.current;
-    const initial = beginPreparationAcquisition(Date.now());
+    const initial = beginPreparationAcquisition(Date.now(), isSyntheticLocationEnabled);
     showAcquisition(initial);
     setMessage(undefined);
+    timeout.current = setTimeout(() => {
+      if (!mounted.current || generation !== acquisitionGeneration.current) return;
+      const current = acquisitionState.current;
+      if (!current) return;
+      const next = preparationTimeout(current, Date.now());
+      showAcquisition(next);
+      if (next.status === 'timed-out') {
+        cleanup();
+        starting.current = false;
+        setMessage(
+          "Couldn't get a clear GPS signal in 30 seconds. Nothing was saved. Try again outside."
+        );
+      }
+    }, ACQUISITION_TIMEOUT_MS);
     try {
       const nextSubscription = await recordingLocationAdapter.subscribe((sample) => {
         if (!mounted.current || generation !== acquisitionGeneration.current) return;
@@ -232,26 +258,12 @@ export function ActivityPreparation({
         return;
       }
       subscription.current = nextSubscription;
-      timeout.current = setTimeout(() => {
-        if (!mounted.current || generation !== acquisitionGeneration.current) return;
-        const current = acquisitionState.current;
-        if (!current) return;
-        const next = preparationTimeout(current, Date.now());
-        showAcquisition(next);
-        if (next.status === 'timed-out') {
-          cleanup();
-          starting.current = false;
-          setMessage(
-            "Couldn't get a clear GPS signal in 30 seconds. Nothing was saved. Try again outside."
-          );
-        }
-      }, ACQUISITION_TIMEOUT_MS);
     } catch {
+      if (!mounted.current || generation !== acquisitionGeneration.current) return;
+      cleanup();
       starting.current = false;
-      if (mounted.current) {
-        setPermission('failure');
-        setMessage('We could not read your location. No route or distance was created. Try again.');
-      }
+      setPermission('failure');
+      setMessage('We could not read your location. No route or distance was created. Try again.');
     }
   };
   /**
@@ -343,7 +355,7 @@ export function ActivityPreparation({
   };
   const isAcquiring = acquisition?.status === 'acquiring';
   const isActivating = acquisition?.status === 'ready';
-  const needsSettings = permission === 'blocked';
+  const needsSettings = permission === 'blocked' || permission === 'approximate';
   const verifying = isVerificationBusy(gate);
   const verificationCopy = verificationStatusCopy(gate);
   // No cue here any more. The one that lived on this card was the hike safety
@@ -435,7 +447,6 @@ export function ActivityPreparation({
       {(gate.status === 'failed' ||
         gate.status === 'cancelled' ||
         permission === 'denied' ||
-        permission === 'approximate' ||
         permission === 'failure' ||
         acquisition?.status === 'timed-out') && (
         <Pressable accessibilityRole="button" onPress={retry}>
@@ -472,6 +483,7 @@ export function ActivityRecording({
   quest,
   onChange,
   onExit,
+  onDeleted,
   onOpenMap,
   sync
 }: {
@@ -495,6 +507,7 @@ export function ActivityRecording({
   quest?: QuestDetail;
   onChange: (session: ActivitySession | undefined) => void;
   onExit: () => void;
+  onDeleted?: (session: ActivitySession) => void;
   /** Opens the Map, where a Turf or Ghost Race run's ground is claimed. */
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
@@ -533,6 +546,7 @@ export function ActivityRecording({
   const ghost = panels.ghost ? offeredGhost : undefined;
 
   const refresh = useCallback(async (): Promise<ActivitySession | undefined> => {
+    if (session.serverOnly) return undefined;
     const generation = ++refreshGeneration.current;
     const identity = sessionRef.current;
     const [fresh, trace] = await Promise.all([
@@ -548,7 +562,7 @@ export function ActivityRecording({
     if (fresh) setCurrent(fresh);
     setSamples(trace);
     return fresh;
-  }, []);
+  }, [session.serverOnly]);
 
   useEffect(() => {
     mounted.current = true;
@@ -557,11 +571,17 @@ export function ActivityRecording({
       refreshGeneration.current += 1;
     };
   }, []);
+  // Keyed on recording or not, never on the exact state: the first point after
+  // a resume turns 'resumed' into 'active', and restarting the location
+  // stream then could drop the points that follow.
+  const recording = current.state === 'active' || current.state === 'resumed';
+  useEffect(() => {
+    void refresh();
+  }, [current.state, refresh]);
   useEffect(() => {
     let subscription: Location.LocationSubscription | undefined;
     let cancelled = false;
-    void refresh();
-    if (['active', 'resumed'].includes(current.state)) {
+    if (recording) {
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
           await activityRecorder.appendSample(current.id, accountId, sample);
@@ -582,20 +602,35 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, current.id, current.state, refresh]);
+  }, [accountId, current.id, recording, refresh]);
   useEffect(() => {
-    if (!['active', 'resumed'].includes(current.state)) return;
+    if (!recording) return;
+    // The clock ticks every second; the heartbeat and reread stay at five.
+    const clock = setInterval(() => setNow(Date.now()), 1_000);
     const interval = setInterval(() => {
-      setNow(Date.now());
       void activityRecorder
         .heartbeat(current.id, accountId, new Date().toISOString())
         .then(() => void refresh());
     }, 5_000);
-    return () => clearInterval(interval);
-  }, [accountId, current.id, current.state, refresh]);
+    return () => {
+      clearInterval(clock);
+      clearInterval(interval);
+    };
+  }, [accountId, current.id, recording, refresh]);
 
+  // The saved state, not the one on screen: a point can turn 'resumed' into
+  // 'active' after the last reread, and a transition from the wrong state is
+  // silently not applied, so Pause or Finish would do nothing.
+  const savedState = async (): Promise<RecordingState> =>
+    (await activityRecorder.get(current.id, accountId))?.state ?? current.state;
   const transition = async (to: RecordingState) => {
-    const from = current.state;
+    const from = await savedState();
+    // A second tap, after the first already moved the run on.
+    if (!canTransition(from, to)) {
+      const fresh = await refresh();
+      if (fresh) onChange(fresh);
+      return;
+    }
     await activityRecorder.transition(
       current.id,
       accountId,
@@ -610,7 +645,9 @@ export function ActivityRecording({
   const finish = async () => {
     const at = new Date().toISOString();
     await activityRecorder.heartbeat(current.id, accountId, at);
-    await activityRecorder.transition(current.id, accountId, current.state, 'finishing', at);
+    const from = await savedState();
+    if (canTransition(from, 'finishing'))
+      await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
     await activityRecorder.transition(
       current.id,
       accountId,
@@ -626,10 +663,22 @@ export function ActivityRecording({
     const latest = latestUsableSample(samples);
     return latest ? ([latest.longitude, latest.latitude] as LngLat) : undefined;
   }, [samples]);
-  // Elapsed seconds of the recording, which is what the ghost advances on.
-  // Derived from the session rather than from a separate timer so the ghost
-  // and the clock on screen can never disagree.
-  const elapsedSeconds = Math.max(0, Math.round(current.durationSeconds));
+  // Counted seconds, which the ghost advances on: it is raced on the same
+  // time and distance the run is credited with. Floored, not rounded, so no
+  // second shows before it has passed.
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor(
+      liveDurationSeconds({
+        state: current.state,
+        durationSeconds: current.durationSeconds,
+        samples,
+        now
+      })
+    )
+  );
+  // The stopwatch on screen: real time, stopping only while paused.
+  const clockSeconds = Math.max(0, Math.floor(runClockSeconds({ session: current, samples, now })));
   // Guide, then ghost, then the runner's own trace on top: the line that
   // matters most is the one they are drawing.
   const loop = useMemo(
@@ -670,7 +719,10 @@ export function ActivityRecording({
   );
   // The quest's time limit runs from the run's first point, pauses included,
   // the same way the server checks it.
-  const questStartMs = samples[0] ? Date.parse(samples[0].recordedAt) : undefined;
+  // From the first clear point, as the server times a quest (`withinTimeLimit`
+  // runs over points accurate to 50 m).
+  const questStart = samples.find((sample) => sample.disposition !== 'weak-accuracy');
+  const questStartMs = questStart ? Date.parse(questStart.recordedAt) : undefined;
   const questTime = panels.questStops
     ? questTimeLine(
         questSecondsLeft(quest?.timeLimitMinutes, questStartMs, now),
@@ -684,12 +736,14 @@ export function ActivityRecording({
     const timer = setInterval(() => setLoopBright((bright) => !bright), 900);
     return () => clearInterval(timer);
   }, [loopReady, reduceMotion]);
+  // Only a ghost moves with the clock; without one the map need not redraw each second.
+  const ghostSeconds = ghost ? elapsedSeconds : 0;
   const layers = useMemo(() => {
     const liveRoute = liveRouteLayers(samples);
     return [
       ...questLayers,
       ...routeGuideLayers(guide),
-      ...ghostLayers(ghost, elapsedSeconds),
+      ...ghostLayers(ghost, ghostSeconds),
       ...liveRoute.map((layer) => ({
         ...layer,
         id: `${layer.id}-glow`,
@@ -700,7 +754,7 @@ export function ActivityRecording({
         ? [{ ...loop.layer, opacity: !reduceMotion && loop.ready && !loopBright ? 0.5 : 1 }]
         : [])
     ];
-  }, [elapsedSeconds, ghost, guide, loop, loopBright, questLayers, reduceMotion, samples]);
+  }, [ghost, ghostSeconds, guide, loop, loopBright, questLayers, reduceMotion, samples]);
   const ghostStatus = useMemo(
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]
@@ -728,7 +782,7 @@ export function ActivityRecording({
       />
     );
   if (
-    ['queued', 'failed', 'processed'].includes(current.state) ||
+    ['queued', 'syncing', 'failed', 'processed'].includes(current.state) ||
     ['rejected', 'derived', 'deleted'].includes(current.remoteStatus ?? '')
   )
     return (
@@ -736,6 +790,7 @@ export function ActivityRecording({
         session={current}
         sync={sync}
         onExit={onExit}
+        {...(onDeleted ? { onDeleted } : {})}
         {...(onOpenMap ? { onOpenMap } : {})}
       />
     );
@@ -848,9 +903,7 @@ export function ActivityRecording({
             <Text style={styles.metricCellLabel}>Distance</Text>
           </View>
           <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>
-              {formatProvisionalDuration(current.durationSeconds)}
-            </Text>
+            <Text style={styles.metricCellValue}>{formatProvisionalDuration(clockSeconds)}</Text>
             <Text style={styles.metricCellLabel}>Time</Text>
           </View>
           <View style={styles.metricCell}>
@@ -951,17 +1004,21 @@ export function ActivityDetail({
   session,
   sync,
   onExit,
+  onDeleted,
   onOpenMap
 }: {
   session: ActivitySession;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
   onExit: () => void;
+  onDeleted?: (session: ActivitySession) => void;
   onOpenMap?: (runId: string) => void;
 }) {
   const styles = useAppStyles();
   const [current, setCurrent] = useState(session);
   const [detail, setDetail] = useState<ActivityDetail>();
   const [localSamples, setLocalSamples] = useState<RecordedLocationSample[]>([]);
+  const [deleteState, setDeleteState] = useState<'idle' | 'deleting' | 'failed'>('idle');
+  const deleteInFlight = useRef(false);
   const mounted = useRef(true);
   const refreshGeneration = useRef(0);
   const sessionKey = `${session.accountId}:${session.id}:${session.remoteId ?? ''}:${session.remoteStatus ?? ''}`;
@@ -993,6 +1050,7 @@ export function ActivityDetail({
   const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
+    if (current.serverOnly) return;
     let isMounted = true;
     void activityRecorder.liveSamples(current.id, current.accountId).then((samples) => {
       if (isMounted) setLocalSamples(samples);
@@ -1000,7 +1058,7 @@ export function ActivityDetail({
     return () => {
       isMounted = false;
     };
-  }, [current.id, current.accountId]);
+  }, [current.id, current.accountId, current.serverOnly]);
 
   useEffect(() => {
     setCurrent((previous) => reseedActivityDetailSession(previous, session));
@@ -1017,7 +1075,9 @@ export function ActivityDetail({
       const generation = ++refreshGeneration.current;
       try {
         const next = await sync.refresh(activeSession);
-        const refreshed = await activityRecorder.get(activeSession.id, activeSession.accountId);
+        const refreshed = activeSession.serverOnly
+          ? undefined
+          : await activityRecorder.get(activeSession.id, activeSession.accountId);
         if (!mounted.current || generation !== refreshGeneration.current) return;
         if (next) setDetail(next);
         if (refreshed) setCurrent((previous) => reseedActivityDetailSession(previous, refreshed));
@@ -1044,14 +1104,27 @@ export function ActivityDetail({
     if (next.status) void updateFromServer(next.session);
   };
   const remove = async () => {
-    await sync.delete(current);
+    if (deleteInFlight.current) return;
+    deleteInFlight.current = true;
+    setDeleteState('deleting');
+    try {
+      await sync.delete(current);
+    } catch {
+      deleteInFlight.current = false;
+      if (mounted.current) setDeleteState('failed');
+      return;
+    }
+    onDeleted?.(current);
     if (mounted.current) onExit();
   };
   // m:ss per km, as everywhere else (a phone showed 00:02:45 here).
   const localPace = calculatedPace(current);
   const terminalRejected = presentation.state === 'rejected';
   const terminalDeleted = presentation.state === 'deleted';
-  const canSync = presentation.state === 'pending' && !terminalRemoteStatus(current.remoteStatus);
+  const canSync =
+    !current.serverOnly &&
+    presentation.state === 'pending' &&
+    !terminalRemoteStatus(current.remoteStatus);
   // A pending result is the one moment the app asks for patience, so Rho says
   // what is happening. A rejected or deleted activity is a settled answer and
   // gets no cue.
@@ -1091,8 +1164,7 @@ export function ActivityDetail({
         {presentation.state === 'validated'
           ? 'Your totals are in. Your route stays private, trimmed around your privacy zones.'
           : terminalRejected
-            ? (presentation.detail?.rejectionReason ??
-              "Your run is saved privately, but it doesn't count toward your totals.")
+            ? rejectedRunLead(presentation.detail?.rejectionReason)
             : terminalDeleted
               ? 'This run was deleted from your account.'
               : current.state === 'failed'
@@ -1199,8 +1271,27 @@ export function ActivityDetail({
           </Text>
         </Pressable>
       )}
-      <Pressable accessibilityRole="button" onPress={() => void remove()}>
-        <Text style={[styles.textButton, styles.destructive]}>Delete run</Text>
+      {deleteState === 'failed' && (
+        <Text style={styles.destructive} accessibilityLiveRegion="polite">
+          Couldn’t delete this run. Try again.
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{
+          disabled: deleteState === 'deleting',
+          busy: deleteState === 'deleting'
+        }}
+        disabled={deleteState === 'deleting'}
+        onPress={() => void remove()}
+      >
+        <Text style={[styles.textButton, styles.destructive]}>
+          {deleteState === 'deleting'
+            ? 'Deleting…'
+            : deleteState === 'failed'
+              ? 'Retry delete'
+              : 'Delete run'}
+        </Text>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={onExit}>
         <Text style={styles.textButton}>Back to home</Text>
@@ -1209,76 +1300,101 @@ export function ActivityDetail({
   );
 }
 
-export const HISTORY_REFRESH_CONCURRENCY = 3;
+export function mergeActivityHistory(
+  accountId: string,
+  local: readonly ActivitySession[],
+  remote: readonly ActivityStatus[]
+) {
+  const byRemoteId = new Map(remote.map((item) => [item.id, item]));
+  const items = local.flatMap((item) => {
+    const status = item.remoteId ? byRemoteId.get(item.remoteId)?.status : undefined;
+    return status === 'deleted' || item.remoteStatus === 'deleted'
+      ? []
+      : [status ? { ...item, remoteStatus: status } : item];
+  });
+  const localRemoteIds = new Set(local.map((item) => item.remoteId));
+  for (const item of byRemoteId.values()) {
+    if (localRemoteIds.has(item.id) || item.status === 'deleted' || item.status === 'received')
+      continue;
+    const createdAt = item.createdAt ?? '1970-01-01T00:00:00.000Z';
+    items.push({
+      id: item.id,
+      accountId,
+      serverOnly: true,
+      movementType: item.movementType ?? 'run',
+      state: 'processed',
+      remoteId: item.id,
+      remoteStatus: item.status,
+      startedAt: createdAt,
+      updatedAt: createdAt,
+      lastHeartbeatAt: createdAt,
+      distanceMeters: item.summary?.distanceMeters ?? 0,
+      durationSeconds: item.summary?.durationSeconds ?? 0,
+      acceptedSamples: item.summary?.pointCount ?? 0
+    });
+  }
+  items.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+  return { items, details: Object.fromEntries(byRemoteId) };
+}
 
-export const shouldRefreshHistoryDetail = (session: ActivitySession): boolean =>
-  Boolean(session.remoteId) && !['rejected', 'deleted'].includes(session.remoteStatus ?? '');
+export async function loadActivityHistory(
+  accountId: string,
+  sync: Pick<ReturnType<typeof createActivitySyncCoordinator>, 'syncPending' | 'listRemote'>
+) {
+  await sync.syncPending(accountId);
+  const [local, remote] = await Promise.all([activityRecorder.list(accountId), sync.listRemote()]);
+  return mergeActivityHistory(accountId, local, remote);
+}
 
-/** Bounds history reads and keeps terminal server outcomes from being polled again. */
-export const refreshHistoryDetails = async (
-  sessions: readonly ActivitySession[],
-  sync: Pick<ReturnType<typeof createActivitySyncCoordinator>, 'refresh'>
-): Promise<(ActivityDetail | undefined)[]> => {
-  const results: (ActivityDetail | undefined)[] = Array(sessions.length);
-  let nextIndex = 0;
-  const worker = async () => {
-    while (nextIndex < sessions.length) {
-      const index = nextIndex++;
-      const session = sessions[index];
-      if (!session) continue;
-      results[index] = await sync.refresh(session).catch(() => undefined);
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(HISTORY_REFRESH_CONCURRENCY, sessions.length) }, worker)
-  );
-  return results;
-};
+type ActivityHistorySnapshot = Awaited<ReturnType<typeof loadActivityHistory>>;
 
 export function ActivityHistory({
   accountId,
-  sync,
+  cache,
   onOpen
 }: {
   accountId: string;
-  sync: ReturnType<typeof createActivitySyncCoordinator>;
+  cache: {
+    peek: () => ActivityHistorySnapshot | undefined;
+    load: () => Promise<ActivityHistorySnapshot>;
+    invalidate: () => void;
+  };
   onOpen: (session: ActivitySession) => void;
 }) {
   const styles = useAppStyles();
-  const [items, setItems] = useState<ActivitySession[]>([]);
-  const [details, setDetails] = useState<Record<string, ActivityDetail>>({});
-  const [loading, setLoading] = useState(false);
+  const [snapshot, setSnapshot] = useState(cache.peek);
+  const { items = [], details = {} } = snapshot ?? {};
+  const [loading, setLoading] = useState(!snapshot);
   const [error, setError] = useState<string>();
   const refreshInFlight = useRef(false);
-  const refresh = useCallback(async () => {
-    if (refreshInFlight.current) return;
-    refreshInFlight.current = true;
-    setLoading(true);
-    setError(undefined);
-    try {
-      await sync.syncPending(accountId);
-      const local = await activityRecorder.list(accountId);
-      const fetched = await refreshHistoryDetails(local.filter(shouldRefreshHistoryDetail), sync);
-      const refreshedItems = await activityRecorder.list(accountId);
-      const remoteIds = new Set(
-        refreshedItems.flatMap((item) => (item.remoteId ? [item.remoteId] : []))
-      );
-      setDetails((current) => ({
-        ...Object.fromEntries(Object.entries(current).filter(([id]) => remoteIds.has(id))),
-        ...Object.fromEntries(
-          fetched
-            .filter((detail): detail is ActivityDetail => Boolean(detail))
-            .map((detail) => [detail.id, detail])
-        )
-      }));
-      setItems(refreshedItems);
-    } catch {
-      setError('Your local history is still safe. Go online to refresh your results.');
-    } finally {
-      refreshInFlight.current = false;
-      setLoading(false);
-    }
-  }, [accountId, sync]);
+  const refresh = useCallback(
+    async (manual = false) => {
+      if (refreshInFlight.current) return;
+      refreshInFlight.current = true;
+      if (manual || !cache.peek()) setLoading(true);
+      setError(undefined);
+      if (manual) cache.invalidate();
+      try {
+        if (!cache.peek()) {
+          const local = await activityRecorder.list(accountId).catch(() => undefined);
+          if (local) setSnapshot({ items: local, details: {} });
+        }
+        setSnapshot(await cache.load());
+      } catch {
+        const local = await activityRecorder.list(accountId).catch(() => undefined);
+        if (local) {
+          setSnapshot(
+            mergeActivityHistory(accountId, local, Object.values(cache.peek()?.details ?? {}))
+          );
+        }
+        setError('Your local history is still safe. Go online to refresh your results.');
+      } finally {
+        refreshInFlight.current = false;
+        setLoading(false);
+      }
+    },
+    [accountId, cache]
+  );
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -1286,10 +1402,11 @@ export function ActivityHistory({
     <View style={styles.history}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Your runs</Text>
-        <Pressable accessibilityRole="button" onPress={() => void refresh()}>
+        <Pressable accessibilityRole="button" onPress={() => void refresh(true)}>
           <Text style={styles.link}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
         </Pressable>
       </View>
+      {loading && !snapshot && <RunCardSkeleton />}
       {error && (
         <View style={[styles.notice, styles.warningNotice]} accessibilityLiveRegion="polite">
           <Text style={styles.noticeIcon}>!</Text>
@@ -1304,9 +1421,7 @@ export function ActivityHistory({
           <Text style={styles.noticeIcon}>⌁</Text>
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>No runs yet</Text>
-            <Text style={styles.noticeCopy}>
-              Runs on this phone show here. Once they count, they’re in Runs above too.
-            </Text>
+            <Text style={styles.noticeCopy}>Your saved runs will show here.</Text>
           </View>
         </View>
       )}
@@ -1321,13 +1436,18 @@ export function ActivityHistory({
           >
             <View style={styles.flexCopy}>
               <Text style={styles.rowTitle}>
-                {item.movementType.charAt(0).toUpperCase() + item.movementType.slice(1)} ·{' '}
-                {(metric.distanceMeters / 1_000).toFixed(2)} km
+                {item.movementType.charAt(0).toUpperCase() + item.movementType.slice(1)}
+                {(!item.serverOnly || details[item.remoteId ?? '']?.summary) &&
+                  ` · ${(metric.distanceMeters / 1_000).toFixed(2)} km`}
               </Text>
               <Text style={styles.rowDetail}>
                 {item.state === 'failed' && !item.remoteStatus
                   ? 'Not sent yet. Refresh to try again.'
-                  : `${activityHistoryLabel(item.remoteStatus)} · ${metric.detail}`}
+                  : `${activityHistoryLabel(item.remoteStatus)}${
+                      item.serverOnly && !details[item.remoteId ?? '']?.summary
+                        ? ''
+                        : ` · ${metric.detail}`
+                    }`}
               </Text>
             </View>
             <Text style={styles.link}>View ›</Text>

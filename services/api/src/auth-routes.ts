@@ -34,7 +34,7 @@ import {
 } from './auth.js';
 import { loadRestrictions } from './sanction-guard.js';
 
-const genericAuthError = { message: 'Invalid email or password' };
+const genericAuthError = { message: 'Invalid sign-in details' };
 
 /**
  * A real argon2id hash of a random secret nobody knows, made once per process
@@ -84,6 +84,36 @@ export const allowAuthAttempt = (key: string) => {
   if (current.attempts >= 10) return false;
   current.attempts += 1;
   return true;
+};
+
+/**
+ * Failed sign-ins allowed per account in `ACCOUNT_LOGIN_WINDOW_MS`, from any
+ * address (B31). The per-address limit alone let a guesser who rotates
+ * addresses try one account without end. Only failures count, so a runner
+ * who signs in correctly is never held back by their own sign-ins, and it is
+ * keyed by the account itself where one matched, so trying the email and then
+ * the username doesn't double the guesses. Someone hammering an account can
+ * hold its owner off for the rest of the window, which is the usual trade for
+ * this kind of limit; the owner can still reset their password.
+ */
+export const ACCOUNT_LOGIN_FAILURE_LIMIT = 20;
+export const ACCOUNT_LOGIN_WINDOW_MS = 15 * 60_000;
+
+export const accountLoginLimited = (key: string, now = Date.now()): boolean => {
+  const current = authRateLimit.get(key);
+  return Boolean(
+    current && current.resetAt > now && current.attempts >= ACCOUNT_LOGIN_FAILURE_LIMIT
+  );
+};
+
+export const recordFailedLogin = (key: string, now = Date.now()): void => {
+  const current = authRateLimit.get(key);
+  if (!current || current.resetAt <= now) {
+    if (authRateLimit.size >= AUTH_RATE_LIMIT_MAX_ENTRIES) evictStaleEntries();
+    authRateLimit.set(key, { attempts: 1, resetAt: now + ACCOUNT_LOGIN_WINDOW_MS });
+    return;
+  }
+  current.attempts += 1;
 };
 
 const audit = async (
@@ -291,22 +321,36 @@ export const registerAuthRoutes = ({ routes, database, authSecret }: AuthRouteDe
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      if (!allowAuthAttempt(`login:${request.ip}:${request.body.email.toLowerCase()}`))
+      const body = request.body;
+      const byEmail = 'email' in body;
+      const identifier = byEmail
+        ? body.email.trim().toLowerCase()
+        : normalizeUsername(body.username);
+      if (!allowAuthAttempt(`login:${request.ip}:${identifier}`))
         return reply.code(429).send({ message: 'Too many attempts' });
       const accounts = await database.query<{ id: string; password_hash: string }>(
         // An account whose erasure has been requested is already gone as far
         // as sign-in is concerned (ADR-0012): it answers exactly like an
         // unknown address rather than resurrecting a session.
         `SELECT id, password_hash FROM accounts
-         WHERE lower(email) = lower($1) AND deleted_at IS NULL AND deletion_requested_at IS NULL`,
-        [request.body.email.trim()]
+         WHERE lower(${byEmail ? 'email' : 'username'}) = lower($1)
+           AND deleted_at IS NULL AND deletion_requested_at IS NULL`,
+        [identifier]
       );
+      // Unknown identifiers are limited by the identifier, so a 429 here says
+      // nothing about whether an account exists.
+      const accountKey = `login-account:${accounts.rows[0]?.id ?? identifier}`;
+      if (accountLoginLimited(accountKey))
+        return reply.code(429).send({ message: 'Too many attempts' });
       // An unknown address still pays for one argon2 verification, so the
       // response time does not reveal which addresses have accounts (R6).
       const passwordMatches = accounts.rows[0]
         ? await verifyPassword(accounts.rows[0].password_hash, request.body.password)
         : (await verifyPassword(await dummyPasswordHash(), request.body.password), false);
-      if (!accounts.rows[0] || !passwordMatches) return reply.code(401).send(genericAuthError);
+      if (!accounts.rows[0] || !passwordMatches) {
+        recordFailedLogin(accountKey);
+        return reply.code(401).send(genericAuthError);
+      }
       // A suspended account is told why, and only after its password checked
       // out: answering before that would turn sign-in into a way to test
       // whether somebody else has been suspended.

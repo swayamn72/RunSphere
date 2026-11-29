@@ -102,6 +102,17 @@ EMAIL_WEBHOOK_SECRET=<signing secret from the provider console>
 host that serves `/verify-email`, `/reset-password`, `/confirm-email-change`,
 `/confirm-deletion`, and `/unsubscribe`.
 
+The worker needs the four sending variables above and the same migrated
+`DATABASE_URL` as the API. With Resend, use `https://api.resend.com/emails` and a
+sending key for your verified domain. Set the mobile app's
+`EXPO_PUBLIC_API_BASE_URL` to the public API, and keep sending credentials in
+the worker environment. Test with a dedicated account and a mailbox you control.
+
+Sign-in and password reset both accept an email address or a username. A
+username-based reset sends the link to the account's existing mailbox and
+returns the same response when the username is unknown. Signed-in runners can
+change their address in Profile → Settings → Change email.
+
 ### The provider contract
 
 `createHttpEmailSender` posts JSON with a bearer key:
@@ -135,6 +146,10 @@ A provider whose signature scheme differs needs an adapter in
 `verifyWebhookSignature`. Without `EMAIL_WEBHOOK_SECRET` the route answers 503
 and nothing is accepted — so **suppression stays empty until this is set**, and
 an unattended sending domain will eventually stop delivering.
+
+Resend sending works with the HTTP sender above. Its native webhook uses Svix
+headers and a different event shape, so it needs an adapter before it can feed
+this route.
 
 `permanent` matters: a soft bounce (full mailbox, temporary outage) does **not**
 suppress, because suppressing on one would lock somebody out of their own

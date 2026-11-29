@@ -18,7 +18,7 @@ const messages: Record<AuthFailureKind, string> = {
   'account-exists':
     'An account may already exist for this email. Sign in instead, or use a different email.',
   'username-taken': 'That username is taken. Try another.',
-  'invalid-credentials': 'Email or password was not accepted. Check your details and try again.',
+  'invalid-credentials': 'Check your sign-in details and try again.',
   'invalid-request': 'Check your account details and try again.',
   'rate-limited': 'Too many attempts. Wait a moment and try again.',
   'service-unavailable': 'TURFR is temporarily unavailable. Try again shortly.',

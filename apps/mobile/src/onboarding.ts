@@ -82,6 +82,16 @@ const hasValidEmail = (email: string): boolean =>
   /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(
     email
   );
+
+export const signInIdentifier = (
+  input: string
+): { email: string } | { username: string } | undefined => {
+  const email = input.trim();
+  if (email.length <= 320 && hasValidEmail(email)) return { email };
+  const username = normalizeUsername(input);
+  if (username && usernameProblem(username) !== 'format') return { username };
+  return undefined;
+};
 const SIGN_UP_PASSWORD_MIN = 8;
 const PASSWORD_MAX = 256;
 export const signUpPasswordHint = `Use at least ${SIGN_UP_PASSWORD_MIN} characters.`;
@@ -117,7 +127,9 @@ export const accountFieldProblems = (
       problems.birthDate = 'You need to be 18 or older to use TURFR.';
   }
   const email = state.email.trim();
-  if (!email) problems.email = 'Add your email address.';
+  if (state.accountMode === 'login') {
+    if (!signInIdentifier(email)) problems.email = 'Enter your email address or username.';
+  } else if (!email) problems.email = 'Add your email address.';
   else if (email.length > 320) problems.email = 'Use an email address of 320 characters or fewer.';
   else if (!hasValidEmail(email)) problems.email = 'Enter an email address like you@example.com.';
   const passwordLength = [...state.password].length;

@@ -51,6 +51,7 @@ import type {
   InboxListResponse,
   InboxMarkReadRequest,
   LoginRequest,
+  PasswordResetRequest,
   NotificationPreferences,
   NotificationPreferencesUpdateRequest,
   FriendInvite,
@@ -125,6 +126,7 @@ import type {
 } from '@runsphere/contracts';
 import type { AuthSession, AuthStorage } from './auth-storage-core';
 import { getApiBaseUrl } from './api-config';
+import { ApiReadCache } from './api-read-cache';
 import { canonicalJson, sha256 } from './activity-checksum';
 import { runStartFields, type RunStart } from './run-start';
 import {
@@ -181,12 +183,44 @@ const boundsQuery = (bounds: TerritoryClaimBounds): string =>
     north: String(bounds.north)
   }).toString();
 
+/** How long any request may take to answer before the app treats it as offline. */
+export const REQUEST_TIMEOUT_MS = 25_000;
+
+/**
+ * A fetch that gives up after `timeoutMs`. React Native's fetch has no time
+ * limit of its own, so a connection that opened and then lost signal (a lift,
+ * a tunnel, a weak cell) kept a screen spinning, or an upload waiting, until
+ * the app was closed. The abort rejects like any dropped connection, which the
+ * client already reports as `network`, so every screen shows its offline
+ * state and a retry. A caller's own signal still cancels it.
+ */
+export const withRequestTimeout =
+  (fetcher: typeof fetch, timeoutMs: number): typeof fetch =>
+  async (input, init) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const outer = init?.signal;
+    if (outer?.aborted) controller.abort();
+    else outer?.addEventListener('abort', () => controller.abort(), { once: true });
+    try {
+      return await fetcher(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
 export class MobileApiClient {
+  private readonly reads = new ApiReadCache();
+  private readonly fetcher: typeof fetch;
+
   constructor(
     private readonly baseUrl = getApiBaseUrl(),
-    private readonly fetcher: typeof fetch = fetch,
-    private readonly auth?: AuthStorage
-  ) {}
+    fetcher: typeof fetch = fetch,
+    private readonly auth?: AuthStorage,
+    requestTimeoutMs = REQUEST_TIMEOUT_MS
+  ) {
+    this.fetcher = withRequestTimeout(fetcher, requestTimeoutMs);
+  }
 
   /** Where a legal page lives (M8 C.2), or nothing when the app has no API address. */
   legalPageUrl(page: LegalPage): string | undefined {
@@ -201,8 +235,8 @@ export class MobileApiClient {
    * same whether or not the address has an account, so a caller must not infer
    * one. The token comes from the emailed link, pasted into the app.
    */
-  async requestPasswordReset(email: string): Promise<void> {
-    await this.request('/v1/account/password-reset', { method: 'POST', body: { email } }, false);
+  async requestPasswordReset(identity: PasswordResetRequest): Promise<void> {
+    await this.request('/v1/account/password-reset', { method: 'POST', body: identity }, false);
   }
   async completePasswordReset(token: string, newPassword: string): Promise<void> {
     await this.request(
@@ -250,6 +284,7 @@ export class MobileApiClient {
     );
   }
   async logout(): Promise<void> {
+    this.clearReadCache();
     const session = await this.auth?.read();
     if (session && this.baseUrl)
       await this.fetcher(`${this.baseUrl}/v1/auth/logout`, {
@@ -259,7 +294,11 @@ export class MobileApiClient {
       });
   }
 
-  async listQuests(): Promise<readonly QuestSummary[]> {
+  listQuests(): Promise<readonly QuestSummary[]> {
+    return this.reads.read('/v1/quests', undefined, () => this.fetchQuestList());
+  }
+
+  private async fetchQuestList(): Promise<readonly QuestSummary[]> {
     if (!this.baseUrl) throw new AuthFailure('configuration');
     let response: Response;
     try {
@@ -267,8 +306,7 @@ export class MobileApiClient {
     } catch (error) {
       throw classifyTransportFailure(error);
     }
-    if (response.status === 401 || response.status === 403)
-      throw new AuthFailure('invalid-credentials', response.status);
+    if (response.status === 401) throw new AuthFailure('invalid-credentials', response.status);
     if (!response.ok)
       throw new ApiFailure(response.status, `Unable to load quests (${response.status}).`);
     return (await jsonBody<{ data: QuestSummary[] }>(response, '/v1/quests')).data;
@@ -400,7 +438,7 @@ export class MobileApiClient {
   }
   /**
    * Permanently erase this account (ADR-0012). The current password is
-   * required; a wrong one comes back as `AuthFailure` with status 403.
+   * required; a wrong one comes back as `ApiFailure` with status 403.
    */
   async requestAccountDeletion(password: string): Promise<AccountDeletionResponse> {
     return this.request('/v1/account', { method: 'DELETE', body: { password } });
@@ -1099,6 +1137,22 @@ export class MobileApiClient {
     if (!this.baseUrl) throw new AuthFailure('configuration');
     const session = authenticated ? await this.auth?.read() : undefined;
     if (authenticated && !session) throw new AuthFailure('invalid-credentials');
+    const send = () => this.sendRequest<T>(path, request, session, retried);
+    return request.method === 'GET' && !retried
+      ? this.reads.read(path, session?.accessToken, send)
+      : send();
+  }
+
+  clearReadCache() {
+    this.reads.clear();
+  }
+
+  private async sendRequest<T>(
+    path: string,
+    request: { method: string; headers?: Record<string, string>; body?: unknown; empty?: boolean },
+    session: AuthSession | undefined,
+    retried: boolean
+  ): Promise<T> {
     let response: Response;
     try {
       response = await this.fetcher(`${this.baseUrl}${path}`, {
@@ -1113,17 +1167,22 @@ export class MobileApiClient {
     } catch (error) {
       throw classifyTransportFailure(error);
     }
-    if (response.status === 401 && authenticated && !retried) {
+    if (response.status === 401 && session && !retried) {
       // Another request may already have rotated the session while this one
       // was on the wire. Its new access token is then in storage, and rotating
       // again would spend a refresh token for nothing; just retry with it.
       const latest = await this.auth?.read();
       if (!latest || latest.accessToken === session?.accessToken) await this.refresh();
-      return this.request(path, request, authenticated, true);
+      return this.request(path, request, true, true);
     }
-    if (response.status === 401 || response.status === 403)
-      throw new AuthFailure('invalid-credentials', response.status);
+    // Only a 401 means the session is over. A 403 is the server knowing who
+    // this is and refusing the action (your own ground, a Free run claiming, a
+    // sharing pause), so it stays an `ApiFailure` carrying the server's words.
+    // Reporting it as a lost session told runners to sign in again, which
+    // changed nothing.
+    if (response.status === 401) throw new AuthFailure('invalid-credentials', response.status);
     if (!response.ok) throw new ApiFailure(response.status, await responseMessage(response, path));
+    if (request.method !== 'GET') this.reads.afterWrite(path);
     return (request.empty ? (undefined as T) : await jsonBody<T>(response, path)) as T;
   }
 
@@ -1166,6 +1225,7 @@ export class MobileApiClient {
     }
   }
   private async saveSession(session: AuthSession): Promise<AuthSession> {
+    this.clearReadCache();
     await this.auth?.save(session);
     return session;
   }

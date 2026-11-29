@@ -12,7 +12,7 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0008: Seasonal territory — weekly ownership rounds and capped control-days](0008-seasonal-territory-weekly-resets.md)
 - [ADR-0009: Durable notifications first; defer Redis and WebSockets](0009-durable-notifications-first.md)
 - [ADR-0010: Cost governance — soft target with approval bands](0010-cost-governance-approval-bands.md)
-- [ADR-0011: Enclosure territory claims — named holders and pace-based takeovers](0011-enclosure-territory-claims.md) — **reverses ADR-0005 and ADR-0008 for that mechanic only**
+- [ADR-0011: Enclosure territory claims — named holders and pace-based takeovers](0011-enclosure-territory-claims.md) — **reverses ADR-0005 and ADR-0008 for that mechanic only**; amended 2026-11-28 (deleting a run releases its claim)
 - [ADR-0012: Account deletion — prompt, verified, complete erasure](0012-account-deletion-policy.md)
 - [ADR-0013: Launch with deterministic rules only; defer ML](0013-defer-ml-at-launch.md)
 - [ADR-0014: Social identity, discovery and privacy controls](0014-social-identity-and-privacy-controls.md) — **amends ADR-0007** (discovery, friend board)

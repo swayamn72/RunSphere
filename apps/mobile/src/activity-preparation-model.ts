@@ -11,8 +11,8 @@ import type { LocationSample } from './activity-recorder-core';
  * model reaches ready, so denied, cancelled, and timed-out attempts cannot appear in history or
  * recovery. Legacy pre-route rows are discarded during signed-in initialization.
  */
-export const beginPreparationAcquisition = (nowMs: number): AcquisitionState =>
-  startAcquisition(nowMs);
+export const beginPreparationAcquisition = (nowMs: number, synthetic = false): AcquisitionState =>
+  startAcquisition(nowMs, synthetic);
 
 export const preparationFix = (
   state: AcquisitionState,
@@ -24,4 +24,4 @@ export const preparationTimeout = (state: AcquisitionState, nowMs: number): Acqu
   acquisitionTimeout(state, nowMs);
 
 export const acquisitionStatusCopy = (state: AcquisitionState): string =>
-  `${state.usableFixes} of 3 usable fixes. These checks are not saved as part of your route.`;
+  `${state.usableFixes} of ${state.requiredFixes} usable fixes. These checks are not saved as part of your route.`;

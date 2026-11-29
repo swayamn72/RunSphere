@@ -199,6 +199,156 @@ Was:
 - Still open: the suggested route is straight lines between stops, not street routing. It is
   labelled as a suggested order, and the stops can be passed in any order.
 
+### B22 — Quest completion could be lost after a run was saved (fixed)
+
+Migration 058 queues the check in the same transaction that saves the derived run.
+The worker retries temporary failures through the outbox. The migration also queues
+checks for older eligible runs whose GPS data is still retained.
+
+### B23 — Achievement checks could be missed after a run was saved (fixed)
+
+Migration 059 queues the achievement check when a run becomes derived. The worker retries
+temporary failures through the outbox, and the existing award and XP deduplication handles
+retries and concurrent manual syncs. Older runs can still be reconciled by achievement sync.
+
+### B24 — Every refusal read as "your session ended" (S2, fixed 2026-11-28, needs an app build)
+
+- The mobile client turned any 403 into `AuthFailure('invalid-credentials')`. A 403 is the server
+  refusing an action for a signed-in runner: racing your own ground or out of region, claiming from
+  a Free or Quest run, a sharing pause. Each showed "session ended", and signing in again changed
+  nothing. The `ApiFailure` 403 branches in the Ghost Race, clubs, friends and Play models never ran.
+- Fix: only a 401 is an ended session (`api-client.ts`). A 403 stays an `ApiFailure` with the
+  server's words; the claim button shows them, and a wrong deletion password still reads as one.
+
+### B25 — Unfinished uploads kept raw GPS forever (S2 privacy, fixed 2026-11-28)
+
+- Finalize was the only place that set `raw_trace_retention_until`, and the purge needs it, so an
+  upload that never finished (phone died, app removed, abandoned) kept its raw points for good,
+  against the 30-day promise. Chunk `sequence` was also unbounded, so one upload could store
+  chunks without end.
+- Fix: the worker's `abandoned_upload_expiry` job removes the points of any upload still
+  unfinished 30 days after it began and rejects it as `upload_incomplete` (migration 060 indexes
+  the unfinished ones). `sequence` is capped at 9,999, matching finalize's 10,000 chunks. The app
+  now shows reason codes as sentences (`rejectedRunLead`); `no_points` used to appear raw.
+
+### B26 — A deleted run kept its ground and its ghost (S2 privacy, fixed 2026-11-28)
+
+- `DELETE /v1/activities/:id` removed the run's points and route but left its claim held on the
+  public map and its trimmed ghost trace raceable by rivals (`ghost-race-access.ts` never looked
+  at the run).
+- Fix (owner decision, ADR-0011 amendment): the claim is released with `run_deleted_at`
+  (migration 061, which also fixes runs deleted earlier), the ghost trace is deleted, and the
+  release doesn't count as ground lost. `run-delete-claims.integration.test.ts`.
+
+### B27 — Worker retries spent all five tries at once (S2, fixed 2026-11-28)
+
+- A failed outbox job went straight back to the queue and was retaken in the same worker loop, so
+  its five tries took milliseconds. A 30-second email, push or database outage failed every job in
+  it for good: lost password-reset emails, unscored challenges, runs stuck checking (B28).
+- Fix: one `recordFailedTry` for every queue waits 1, 5, 15, then 60 minutes between tries
+  (`retryDelays`, `next_attempt_at`, migration 062), replacing the follow-up-only lease.
+
+### B28 — A run whose check failed for good stayed "checking" forever (S2, fixed 2026-11-28)
+
+- After the fifth failed try the job was given up but the run stayed `validating`. A worker that
+  stopped mid-try on the last attempt left any queue's job claimed forever.
+- Fix: the last failed try rejects the run as `processing_failed` in the same statement, and
+  `failExpiredFinalAttempts` (was follow-ups only) fails expired last tries in every queue and
+  closes their runs. Migration 062 closes runs already stuck. The app says it in words.
+
+### B29 — One account that couldn't be erased blocked every erasure behind it (S2 legal, fixed 2026-11-28)
+
+- `convergeAccountDeletion` erased pending accounts oldest first in one loop and stopped at the
+  first failure; the next sweep started from the same account, so nobody behind it was erased,
+  against ADR-0012's "within minutes", and only a worker log line showed it.
+- Fix: each account is erased on its own; a failure rolls back that account alone, is logged by
+  account id and database error code (never the message, which can quote erased values), and
+  waits before the next try on the B27 schedule (migration 063), never giving up.
+
+### B30 — App requests had no time limit (S3, fixed 2026-11-29, needs an app build)
+
+- React Native's fetch never times out, so a connection that opened and then lost signal left a
+  screen spinning, or an upload waiting, until the app was closed.
+- Fix: every request is aborted after 25 s (`withRequestTimeout`, `api-client.ts`); the abort is
+  a dropped connection, so screens show their offline state and uploads retry.
+
+### B31 — Sign-in guesses were limited per address only (S3, fixed 2026-11-29)
+
+- The login limit was keyed on address plus identifier, so rotating addresses allowed unlimited
+  guesses at one account.
+- Fix: also at most 20 failed sign-ins per account per 15 minutes from any address, keyed by the
+  matched account (email and username share it); only failures count.
+
+### B32 — A claim took the season of the button press, not of the run (S4, fixed 2026-11-29)
+
+- A run on the last evening of a month, claimed after midnight, landed in the new season.
+- Fix: `claimSeasonFor` (domain) uses the run's first point; a run whose season has ended is
+  refused as `season_ended` instead of written into a closed season no reset would archive.
+
+### B33 — The outbox was never cleaned up (S4, fixed 2026-11-29)
+
+- Processed events were kept forever, and lookups by `aggregate_id` (run delete, erasure,
+  challenge enqueue) scanned the whole table.
+- Fix: the worker's `outbox_prune` job deletes events processed over 30 days ago, in batches,
+  keeping failed and pending ones and a live challenge's marker; migration 064 adds the indexes.
+
+### B34 — The live run clock froze and jumped (S2, fixed 2026-11-29, needs an app build)
+
+- Reported on the v2 Play build: the run time sat still, then jumped 10–15 s. The recorder adds
+  time only when a GPS point is saved (5 s apart at best), and the screen showed only that total.
+- Worse, a point after an anchor (first clear fix after weak GPS, a 60 s gap, or a resume) was
+  itself made an anchor, so after one weak fix the live time and distance stopped for the rest of
+  the run. Display only: the server works its totals out from the raw points.
+- Fix: anchors connect to the next point (`appendSample`); the screen counts on each second from
+  the latest clear point (`liveDurationSeconds`), adding nothing while paused, on weak GPS, or
+  past the gap.
+
+### B35 — A locked phone's GPS points were counted more than once (S2, fixed 2026-11-29, needs an app build)
+
+- Android hands screen-off points over in a batch, and each was saved without waiting for the
+  one before, so several measured from the same earlier point: 15 s of running read as 30 s,
+  with the distance inflated the same way. Display only; the server recomputes from raw points.
+- Fix: `appendSample` saves points one at a time, in arrival order.
+
+### B36 — The live totals parted from the server's after a GPS spike (S3, fixed 2026-11-29, needs an app build)
+
+- The server judges each pair of points on its own; the phone also dropped the step after a
+  too-fast one, and measured speed over at least 1 s. Now both follow `validateTrace`.
+
+### B37 — Pause or Finish could do nothing straight after a resume (S2, fixed 2026-11-29, needs an app build)
+
+- The first point after a resume makes the saved run `active`; a tap before the screen reread
+  it asked for a transition from `resumed`, which was silently not applied, so the run kept
+  recording. The screen also restarted the GPS stream on that switch, which could drop points.
+- Fix: Pause, Resume and Finish read the saved state first (a second tap is a no-op), and the
+  stream is keyed on recording or not. The quest countdown now ticks each second and starts at
+  the first clear point, as the server times it.
+
+### B38 — A pause under 60 s counts as running time on the server (S3, open)
+
+- Pauses are not uploaded, so `validateTrace` and `computeRunMetrics` join the points either
+  side of a short pause (a wait at a signal) and count its time, and any distance moved, while
+  the live clock leaves it out. Moving time still drops a stationary pause.
+- Fix needs a point flag in `ActivityChunkRequest` (the schema is strict, so deploy the API
+  before any app sends it) and a recorder schema flag, so a part-uploaded run's chunks keep
+  their checksums.
+
+### B39 — The live clock ran backwards on weak GPS and in tunnels (S2, fixed 2026-11-29, needs an app build)
+
+- Found by replaying a run on a real SQLite database (`activity-recorder.sqlite.test.ts`). The
+  clock showed counted time, which takes a stretch back once the GPS can't vouch for it: about
+  6 s at a weak fix, 60 s after a tunnel.
+- Fix: the screen shows a stopwatch (recorder schema 12, `active_seconds`/`active_since`): real
+  time, stopped while paused, and for a run the app was closed in, at its last heartbeat.
+  Counted time still drives distance, pace and the ghost.
+
+### B40 — Run metrics measured distance 0.11% long (S3, fixed 2026-11-29)
+
+- `computeRunMetrics` used the WGS84 equatorial radius; `validateTrace` and the phone use
+  6,371 km, so a run credited 5.00 km read 5.01 km in its detail and splits.
+- Fix: metrics measure on the validation sphere; `RUN_METRICS_VERSION` 2 has the worker's
+  backfill recompute stored rows whose points are still kept. Credited totals are unchanged.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

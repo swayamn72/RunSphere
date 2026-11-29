@@ -15,6 +15,7 @@ import type {
 import { darkTokens, ownerPalette } from '@runsphere/ui';
 import { crewCharacters, type CrewCharacter } from '../crew';
 import { ApiFailure } from '../api-client';
+import { failureMessage } from '../failure-copy';
 import { CLUBS_ENABLED } from '../launch-features';
 
 /**
@@ -576,12 +577,18 @@ export const TURF_LEGEND: readonly { readonly label: string; readonly colour: st
 /**
  * What the claim button says when the request itself fails. A 429 is the claim
  * rate limit (R5): nothing is wrong with the run, so say to wait rather than
- * imply the claim was refused. Every other failure keeps the run claimable.
+ * imply the claim was refused. A 403 is a refusal that trying again won't
+ * change (a Free or Quest run, a sharing pause), so the server's own words
+ * say why. Every other failure keeps the run claimable.
  */
-export const claimFailureNotice = (error: unknown): string =>
-  error instanceof ApiFailure && error.status === 429
-    ? 'Lots of claims just now. Wait a minute, then try again.'
-    : "Couldn't claim right now. Your run is safe; try again.";
+export const claimFailureNotice = (error: unknown): string => {
+  if (error instanceof ApiFailure && error.status === 429)
+    return 'Lots of claims just now. Wait a minute, then try again.';
+  const fallback = "Couldn't claim right now. Your run is safe; try again.";
+  return error instanceof ApiFailure && error.status === 403
+    ? failureMessage(error, fallback)
+    : fallback;
+};
 
 /**
  * The ground a camera will show, worked out before the map has drawn.

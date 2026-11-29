@@ -686,6 +686,15 @@ describe('claimFailureNotice (R5)', () => {
   it('keeps every other failure retryable and says the run is safe', () => {
     expect(claimFailureNotice(new Error('offline'))).toMatch(/run is safe/);
   });
+
+  it('says why a refused claim was refused, in the server’s words', () => {
+    const freeRun = 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
+    expect(claimFailureNotice(new ApiFailure(403, freeRun))).toBe(freeRun);
+    // Technical text never reaches the runner.
+    expect(claimFailureNotice(new ApiFailure(403, 'Request to /v1/x failed (403).'))).toMatch(
+      /run is safe/
+    );
+  });
 });
 
 describe('boundsAround (Map asks for ground before it has drawn)', () => {

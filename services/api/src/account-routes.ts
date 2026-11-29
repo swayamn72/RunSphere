@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { normalizeUsername } from '@runsphere/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ActivityAuthorizationHeadersSchema,
@@ -21,7 +22,7 @@ import {
   type PublicDeletionRequest,
   type StaffRolesResponse
 } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 import { hashPassword, verifyAccessToken } from './auth.js';
 import { staffRoles } from './staff-roles.js';
 
@@ -51,7 +52,7 @@ const requireAccount = (
 };
 
 const audit = (
-  database: Database,
+  database: Pick<Database, 'query'>,
   accountId: string,
   eventType: string,
   resourceType: string,
@@ -64,7 +65,10 @@ const audit = (
     [accountId, eventType, resourceType, resourceId ?? null, JSON.stringify(metadata)]
   );
 
-const revokeAllSessions = async (database: Database, accountId: string): Promise<void> => {
+const revokeAllSessions = async (
+  database: Pick<Database, 'query'>,
+  accountId: string
+): Promise<void> => {
   await database.query(
     `UPDATE refresh_token_families SET revoked_at = coalesce(revoked_at, now())
      WHERE account_id = $1 AND revoked_at IS NULL`,
@@ -107,15 +111,24 @@ export const registerAccountLifecycleRoutes = ({
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      const email = request.body.email.trim().toLowerCase();
-      if (!allowAttempt(`password-reset:${request.ip}:${email}`))
+      const body = request.body;
+      const byEmail = 'email' in body;
+      const identifier = byEmail
+        ? body.email.trim().toLowerCase()
+        : normalizeUsername(body.username);
+      if (!allowAttempt(`password-reset:${request.ip}:${identifier}`))
         return reply.code(429).send({ message: 'Too many attempts' });
       const account = await database.query<{ id: string }>(
         `INSERT INTO password_reset_tokens (account_id, token_hash, expires_at)
-         SELECT id, encode(digest($1, 'sha256'), 'hex'), now() + $2::interval
-         FROM accounts WHERE lower(email) = lower($3) AND deleted_at IS NULL
+         SELECT id, $1, now() + $2::interval
+         FROM accounts WHERE lower(${byEmail ? 'email' : 'username'}) = lower($3)
+           AND deleted_at IS NULL AND deletion_requested_at IS NULL
          RETURNING account_id AS id`,
-        [randomBytes(32).toString('base64url'), passwordResetLifetime, email]
+        [
+          createHash('sha256').update(randomBytes(32)).digest('hex'),
+          passwordResetLifetime,
+          identifier
+        ]
       );
       // Generic on purpose: never reveal whether the address exists.
       if (account.rows[0]) {
@@ -146,21 +159,25 @@ export const registerAccountLifecycleRoutes = ({
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      const completed = await database.query<{ account_id: string }>(
-        `UPDATE password_reset_tokens SET consumed_at = now()
-         WHERE token_hash = encode(digest($1, 'sha256'), 'hex')
-           AND consumed_at IS NULL AND expires_at > now()
-         RETURNING account_id`,
-        [request.body.token]
-      );
-      const accountId = completed.rows[0]?.account_id;
-      if (!accountId) return reply.code(400).send({ message: 'Invalid or expired reset token' });
-      await database.query(
-        'UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1',
-        [accountId, await hashPassword(request.body.newPassword)]
-      );
-      await revokeAllSessions(database, accountId);
-      await audit(database, accountId, 'password_reset.completed', 'account', accountId);
+      const tokenHash = createHash('sha256').update(request.body.token).digest('hex');
+      const completed = await withTransaction(database, async (client) => {
+        const { rows } = await client.query<{ account_id: string }>(
+          `UPDATE password_reset_tokens SET consumed_at = now()
+           WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
+           RETURNING account_id`,
+          [tokenHash]
+        );
+        const accountId = rows[0]?.account_id;
+        if (!accountId) return false;
+        await client.query(
+          'UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1',
+          [accountId, await hashPassword(request.body.newPassword)]
+        );
+        await revokeAllSessions(client, accountId);
+        await audit(client, accountId, 'password_reset.completed', 'account', accountId);
+        return true;
+      });
+      if (!completed) return reply.code(400).send({ message: 'Invalid or expired reset token' });
       return reply.code(204).send();
     }
   );

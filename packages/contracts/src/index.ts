@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { ActivityMetricsSchema } from './run-metrics.js';
-import { PrivacySettingsSchema } from './social-identity.js';
+import { PrivacySettingsSchema, UsernameSchema } from './social-identity.js';
+import { EmailSchema } from './common.js';
 
 const UuidSchema = Type.String({ format: 'uuid' });
 const Strict = { additionalProperties: false };
@@ -182,12 +183,13 @@ export const RegisterRequestSchema = Type.Object(
   },
   { ...Strict, $id: 'RegisterRequest' }
 );
-export const LoginRequestSchema = Type.Object(
-  {
-    email: Type.String({ format: 'email', maxLength: 320 }),
-    password: Type.String({ minLength: 1, maxLength: 256 })
-  },
-  { ...Strict, $id: 'LoginRequest' }
+const LoginPasswordSchema = Type.String({ minLength: 1, maxLength: 256 });
+export const LoginRequestSchema = Type.Union(
+  [
+    Type.Object({ email: EmailSchema, password: LoginPasswordSchema }, Strict),
+    Type.Object({ username: UsernameSchema, password: LoginPasswordSchema }, Strict)
+  ],
+  { $id: 'LoginRequest' }
 );
 export const RefreshRequestSchema = Type.Object(
   { refreshToken: Type.String({ minLength: 32, maxLength: 1024 }) },
@@ -613,7 +615,10 @@ const PointSchema = Type.Object(
 );
 export const ActivityChunkRequestSchema = Type.Object(
   {
-    sequence: Type.Integer({ minimum: 0 }),
+    // Finalize accepts at most 10,000 chunks, so a sequence past 9,999 can
+    // never be part of a finished run. Bounded so one upload can't store
+    // chunks without end.
+    sequence: Type.Integer({ minimum: 0, maximum: 9_999 }),
     points: Type.Array(PointSchema, { minItems: 1, maxItems: 500 })
   },
   { ...Strict, $id: 'ActivityChunkRequest' }

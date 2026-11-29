@@ -631,6 +631,22 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
         await client.query('DELETE FROM activity_derivations WHERE activity_id = $1', [
           request.params.activityId
         ]);
+        // The ground this run claimed is released, not deleted (ADR-0011
+        // amendment, B26): no run backs it any more, but its history stays.
+        // A claim a faster loop is taking right now is locked by that claim;
+        // this waits, then skips it if it was released meanwhile.
+        await client.query(
+          `UPDATE territory_claims SET released_at = now(), run_deleted_at = now()
+           WHERE activity_id = $1 AND released_at IS NULL`,
+          [request.params.activityId]
+        );
+        // The ghost is this run's route, so it goes with the run, whether or
+        // not the claim was still held.
+        await client.query(
+          `DELETE FROM territory_claim_ghost_traces
+           WHERE claim_id IN (SELECT id FROM territory_claims WHERE activity_id = $1)`,
+          [request.params.activityId]
+        );
         await client.query(
           'UPDATE outbox_events SET processed_at = now(), last_error = $2 WHERE aggregate_id = $1 AND processed_at IS NULL',
           [request.params.activityId, 'activity deleted']

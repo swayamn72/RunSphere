@@ -5,6 +5,7 @@ import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
+import { signInIdentifier } from '../onboarding';
 import {
   BAD_LINK_NOTICE,
   EMAIL_CHANGE_REQUESTED_NOTICE,
@@ -24,9 +25,8 @@ type Api = Pick<
 export type RecoveryKind = 'forgot-password' | 'change-email';
 
 /**
- * Forgot password and change email (M3.5). Two steps each: ask for the email,
- * then paste the link (or its code) from it. The emailed link points at a web
- * page that isn't built yet (M3.4), so pasting is the way back into the app.
+ * Password reset and email change links can finish on the web or be pasted
+ * here with the same one-use token.
  */
 export function AccountRecoveryScreen({
   api,
@@ -52,11 +52,13 @@ export function AccountRecoveryScreen({
   const [confirm, setConfirm] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const identity = forgot ? signInIdentifier(email) : undefined;
 
   const ask = async () => {
+    if (forgot && !identity) return;
     setBusy(true);
     try {
-      if (forgot) await api.requestPasswordReset(email.trim());
+      if (identity) await api.requestPasswordReset(identity);
       else await api.requestEmailChange(email.trim());
       setNotice(forgot ? RESET_REQUESTED_NOTICE : EMAIL_CHANGE_REQUESTED_NOTICE);
       setStep('finish');
@@ -121,16 +123,16 @@ export function AccountRecoveryScreen({
         <>
           <Text style={styles.lead}>
             {forgot
-              ? "Enter your email and we'll send a link to set a new password."
+              ? "Enter your email or username. We'll send a password reset link to the email on the account."
               : "Enter your new email. We'll send a link there to confirm it."}
           </Text>
-          {input(forgot ? 'Your email' : 'New email', email, setEmail, {
-            placeholder: 'you@example.com',
+          {input(forgot ? 'Email or username' : 'New email', email, setEmail, {
+            placeholder: forgot ? 'Email or @username' : 'you@example.com',
             email: true
           })}
           <PrimaryButton
             label={busy ? 'Sending…' : 'Send link'}
-            disabled={busy || !validEmail(email)}
+            disabled={busy || (forgot ? !identity : !validEmail(email))}
             onPress={() => void ask()}
           />
         </>
@@ -138,7 +140,7 @@ export function AccountRecoveryScreen({
         <>
           <Text style={styles.lead}>
             {forgot
-              ? 'Paste the link from the email, then choose a new password.'
+              ? 'Open the link in the email, or paste it here to set a new password.'
               : 'Paste the link from the email to finish.'}
           </Text>
           {input('Link or code from the email', pasted, setPasted, {

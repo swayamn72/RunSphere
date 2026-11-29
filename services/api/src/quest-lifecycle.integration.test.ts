@@ -3,7 +3,8 @@ import {
   createDatabase,
   defaultDatabaseUrl,
   migrate,
-  postgisIntegrationEnabled
+  postgisIntegrationEnabled,
+  withTransaction
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
@@ -162,6 +163,24 @@ describePostgis('quest lifecycle (M6.3)', () => {
 
     const later = Date.now() + 60_000;
     const covering = await run(me.id, AREA_LNG - 0.0002, ROUTE_TO + 0.0001, later);
+    const updateStatus = 'UPDATE activity_submissions SET status = $2 WHERE id = $1';
+    const queued = () =>
+      db.query(
+        "SELECT id FROM outbox_events WHERE aggregate_id = $1 AND topic = 'quest.completion_requested'",
+        [covering]
+      );
+    await db.query(updateStatus, [covering, 'validating']);
+    await expect(
+      withTransaction(db, async (client) => {
+        await client.query(updateStatus, [covering, 'derived']);
+        throw new Error('worker stopped before commit');
+      })
+    ).rejects.toThrow('worker stopped before commit');
+    expect((await queued()).rows).toHaveLength(0);
+    await db.query(updateStatus, [covering, 'derived']);
+    await db.query(updateStatus, [covering, 'validating']);
+    await db.query(updateStatus, [covering, 'derived']);
+    expect((await queued()).rows).toHaveLength(1);
     expect(await completeQuestsForActivity(db, covering)).toEqual([questId]);
     // A retried worker event changes nothing.
     expect(await completeQuestsForActivity(db, covering)).toEqual([]);

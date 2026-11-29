@@ -17,7 +17,7 @@ describe('account deletion model (ADR-0012)', () => {
   });
 
   it('names a wrong password as a wrong password, without ending the session', () => {
-    const failure = deletionFailure(new AuthFailure('invalid-credentials', 403));
+    const failure = deletionFailure(new ApiFailure(403, 'Password is incorrect'));
     expect(failure.message).toMatch(/password is not right/);
     expect(failure.sessionExpired).toBe(false);
   });

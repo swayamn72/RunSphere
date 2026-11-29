@@ -409,6 +409,26 @@ export const carvingDecision = (
  */
 export const seasonMonthFor = (instant: Date): string => kolkataDate(instant).slice(0, 7);
 
+/**
+ * The season a run's claim belongs to (B32): the month the run *started* in,
+ * not the month the claim button was pressed. A run on the last evening of a
+ * month, claimed after midnight, used to land in the new season. A run whose
+ * season has already ended can't claim: that season's ground was archived
+ * when it closed, and a claim written into it would stay live with no reset
+ * left to archive it. A start in the future (a phone clock running fast), or
+ * none at all, counts as now.
+ */
+export const claimSeasonFor = (
+  runStartedAt: Date | undefined,
+  now: Date
+): { seasonMonth: string } | { refusal: 'season_ended' } => {
+  const current = seasonMonthFor(now);
+  if (!runStartedAt || Number.isNaN(runStartedAt.getTime()) || runStartedAt > now)
+    return { seasonMonth: current };
+  const season = seasonMonthFor(runStartedAt);
+  return season < current ? { refusal: 'season_ended' } : { seasonMonth: season };
+};
+
 export type ClaimRefusal =
   | 'not_closed'
   | 'too_few_points'
@@ -418,7 +438,9 @@ export type ClaimRefusal =
   | 'slower_than_holder'
   | 'privacy_zone'
   /** This run already made a claim; a run claims at most once (B4). */
-  | 'already_claimed';
+  | 'already_claimed'
+  /** The run started in a season that has since ended (B32). */
+  | 'season_ended';
 
 export interface ClaimCandidate {
   boundary: ClaimRing;
@@ -745,7 +767,9 @@ export const CLAIM_REFUSAL_MESSAGE: Readonly<Record<ClaimRefusal, string>> = {
     'Every part of this loop is already held by someone with a faster loop, so there was nothing left to claim. Beat one of them on speed — a longer loop counts for a little more — and their ground is yours.',
   privacy_zone:
     'This loop passes through one of your private areas. Claiming it would put that area on a public map, so it was not claimed. The run itself is saved as normal.',
-  already_claimed: 'This run has already claimed its ground. Run a new loop to claim more.'
+  already_claimed: 'This run has already claimed its ground. Run a new loop to claim more.',
+  season_ended:
+    'This run belongs to a season that has ended, so it can’t claim ground now. Your next loop counts toward this month.'
 };
 
 /**

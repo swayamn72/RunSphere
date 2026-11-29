@@ -33,6 +33,14 @@ describe('activity acquisition gate', () => {
     expect(state).toMatchObject({ status: 'acquiring', usableFixes: 0 });
   });
 
+  it('allows a single fix only for an explicitly synthetic test run', () => {
+    expect(advanceAcquisition(startAcquisition(0, true), fix(12), 1_000)).toMatchObject({
+      status: 'ready',
+      requiredFixes: 1
+    });
+    expect(advanceAcquisition(startAcquisition(0), fix(12), 1_000).status).toBe('acquiring');
+  });
+
   it('times out into preparation recovery and supports cancellation', () => {
     expect(acquisitionTimeout(startAcquisition(0), ACQUISITION_TIMEOUT_MS)).toMatchObject({
       status: 'timed-out'

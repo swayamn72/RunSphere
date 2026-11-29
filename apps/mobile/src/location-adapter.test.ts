@@ -23,6 +23,7 @@ import {
   markRunLocationTaskReady,
   nativeLocationAdapter,
   publishRunLocations,
+  recordingLocationAdapter,
   screenOffLocationAdapter
 } from './location-adapter.js';
 import { parseSyntheticNdjson } from './location-adapter-core.js';
@@ -50,6 +51,20 @@ describe('foreground location adapter', () => {
     location.watchPositionAsync.mockResolvedValue({ remove: vi.fn() });
     await nativeLocationAdapter.subscribe(callback);
     expect(location.watchPositionAsync).toHaveBeenCalledOnce();
+  });
+
+  it('asks for stationary fixes during warm-up and preserves the movement filter while recording', async () => {
+    location.watchPositionAsync.mockResolvedValue({ remove: vi.fn() });
+    await recordingLocationAdapter.subscribe(vi.fn());
+    expect(location.watchPositionAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeInterval: 1_000, distanceInterval: 0 }),
+      expect.any(Function)
+    );
+    await nativeLocationAdapter.subscribe(vi.fn());
+    expect(location.watchPositionAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeInterval: 5_000, distanceInterval: 5 }),
+      expect.any(Function)
+    );
   });
 
   it('replays synthetic fixes through the same subscription seam', async () => {

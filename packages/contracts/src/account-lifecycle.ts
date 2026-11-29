@@ -1,11 +1,12 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { EmailSchema, Strict } from './common.js';
+import { UsernameSchema } from './social-identity.js';
 
 const TokenSchema = Type.String({ minLength: 32, maxLength: 1024 });
 
-export const PasswordResetRequestSchema = Type.Object(
-  { email: EmailSchema },
-  { ...Strict, $id: 'PasswordResetRequest' }
+export const PasswordResetRequestSchema = Type.Union(
+  [Type.Object({ email: EmailSchema }, Strict), Type.Object({ username: UsernameSchema }, Strict)],
+  { $id: 'PasswordResetRequest' }
 );
 export const PasswordResetRequestedResponseSchema = Type.Object(
   { status: Type.Literal('requested') },

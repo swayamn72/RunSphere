@@ -3,6 +3,7 @@ import {
   GPS_LABEL,
   PANEL_SWIPE_DISTANCE,
   classifyLiveGps,
+  liveDurationSeconds,
   panelOpenAfterSwipe,
   liveLoopFeedback,
   liveRouteGeometry,
@@ -118,5 +119,60 @@ describe('the run panel', () => {
     for (const label of Object.values(GPS_LABEL))
       expect(label.split(' ').length).toBeLessThanOrEqual(2);
     expect(GPS_LABEL.strong).toBe('GPS good');
+  });
+});
+
+describe('the run clock', () => {
+  const at = (iso: string) => Date.parse(iso);
+  const trace = [sample('usable', 0), sample('usable', 1)];
+
+  it('counts on each second from the latest clear point', () => {
+    for (const second of [1, 2, 3, 10])
+      expect(
+        liveDurationSeconds({
+          state: 'active',
+          durationSeconds: 60,
+          samples: trace,
+          now: at('2026-08-28T10:01:00Z') + second * 1_000
+        })
+      ).toBe(60 + second);
+  });
+
+  it('adds nothing while paused, on weak GPS, past a gap or before the first point after a resume', () => {
+    const now = at('2026-08-28T10:01:10Z');
+    expect(liveDurationSeconds({ state: 'paused', durationSeconds: 60, samples: trace, now })).toBe(
+      60
+    );
+    expect(
+      liveDurationSeconds({ state: 'resumed', durationSeconds: 60, samples: trace, now })
+    ).toBe(60);
+    expect(
+      liveDurationSeconds({
+        state: 'active',
+        durationSeconds: 60,
+        samples: [...trace, sample('weak-accuracy', 1)],
+        now
+      })
+    ).toBe(60);
+    expect(
+      liveDurationSeconds({
+        state: 'active',
+        durationSeconds: 60,
+        samples: trace,
+        now: at('2026-08-28T10:02:01Z')
+      })
+    ).toBe(60);
+    expect(liveDurationSeconds({ state: 'active', durationSeconds: 0, samples: [], now })).toBe(0);
+  });
+
+  it('counts on from an anchor, which the next point connects to', () => {
+    expect(
+      liveDurationSeconds({
+        state: 'active',
+        durationSeconds: 60,
+        samples: [sample('resume-anchor', 1)],
+        now: at('2026-08-28T10:01:05Z')
+      })
+    ).toBe(65);
   });
 });

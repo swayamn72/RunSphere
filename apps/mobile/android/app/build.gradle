@@ -92,11 +92,12 @@ android {
         applicationId 'com.runsphere.app'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        versionCode 2
         versionName "0.1.0"
 
         ndk {
-            abiFilters "arm64-v8a"
+            // Keep the Play build arm64. Local release tests can target an x86_64 emulator.
+            abiFilters (findProperty('turfrAndroidAbi') ?: 'arm64-v8a').toString()
         }
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { computeRunMetrics } from '@runsphere/domain';
 import {
   distanceMeters,
   chunkHash,
@@ -74,5 +75,20 @@ describe('canonical activity summaries', () => {
       rejectedPointCount: 1,
       rejectedGapCount: 1
     });
+  });
+});
+
+describe('run metrics and the credited totals', () => {
+  it('measure the same distance and time, so a run reads the same everywhere (B39)', () => {
+    const trace: TracePoint[] = Array.from({ length: 400 }, (_, index) => ({
+      latitude: 19.07 + (index * 15 * Math.cos(index / 60)) / 111_195,
+      longitude: 72.87 + (index * 15 * Math.sin(index / 60)) / 105_000,
+      recordedAt: new Date(Date.UTC(2026, 10, 29, 1, 0, 0) + index * 5_000).toISOString(),
+      accuracyMeters: index % 37 === 0 ? 70 : 8
+    }));
+    const credited = validateTrace(trace);
+    const metrics = computeRunMetrics(trace);
+    expect(metrics.distanceMeters).toBeCloseTo(credited.distanceMeters, 0);
+    expect(metrics.activeSeconds).toBeCloseTo(credited.activeDurationSeconds, 0);
   });
 });

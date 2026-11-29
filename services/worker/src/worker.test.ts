@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
 import {
@@ -7,7 +7,9 @@ import {
   processMaintenance,
   processNextChallengeFinish,
   processNextDelivery,
+  pruneProcessedOutbox,
   purgeExpiredRawTraces,
+  retryDelays,
   runWorkerCycle,
   startWorker,
   type MaintenanceJob
@@ -28,6 +30,16 @@ const transactionDatabase = () => {
 };
 
 describe('privacy maintenance', () => {
+  it('prunes only processed events past their retention, keeping a live challenge marker', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: 'event-id' }] });
+    await expect(pruneProcessedOutbox({ query } as never)).resolves.toBe(1);
+    const [sql, values] = query.mock.calls[0]!;
+    expect(sql).toContain('event.processed_at IS NOT NULL');
+    expect(sql).toContain("challenge.status = 'active'");
+    expect(sql).toContain('LIMIT 5000');
+    expect(values).toEqual(['30 days', 'challenge.finished']);
+  });
+
   it('purges every expired raw trace, including empty traces', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ id: 'activity-id' }] });
     await expect(purgeExpiredRawTraces({ query } as never)).resolves.toBe(1);
@@ -105,13 +117,56 @@ describe('privacy maintenance', () => {
       return { rows: [] };
     });
 
-    await expect(convergeAccountDeletion(database as unknown as Database)).rejects.toThrow(
-      'storage unavailable'
-    );
+    const logger: Logger = { info: vi.fn(), error: vi.fn() };
+    await expect(convergeAccountDeletion(database as unknown as Database, logger)).resolves.toBe(0);
     expect(database.clientQuery.mock.calls.at(-1)![0]).toBe('ROLLBACK');
+    // The failure is recorded on the account so it waits before its next try.
+    const recorded = database.query.mock.calls.at(-1)!;
+    expect(recorded[0]).toContain('erasure_next_attempt_at = now()');
+    expect(recorded[1]).toEqual(['account-id', retryDelays]);
+  });
+
+  it('keeps erasing the queue when one account fails (B29)', async () => {
+    const database = transactionDatabase();
+    database.query.mockResolvedValueOnce({
+      rows: [{ id: 'stuck-account' }, { id: 'next-account' }]
+    });
+    let current = '';
+    database.clientQuery.mockImplementation(async (sql: string, values?: readonly unknown[]) => {
+      if (sql.includes('SELECT id FROM accounts')) {
+        current = String(values?.[0]);
+        return { rows: [{ id: current }] };
+      }
+      if (sql.includes('account_deletion_tombstones') && current === 'stuck-account') {
+        // A database error can quote the values being erased; it must not be logged.
+        throw Object.assign(new Error('Key (email)=(runner@example.test) violates'), {
+          code: '23503',
+          constraint: 'some_fkey'
+        });
+      }
+      return { rows: [] };
+    });
+    const logger: Logger = { info: vi.fn(), error: vi.fn() };
+
+    await expect(convergeAccountDeletion(database as unknown as Database, logger)).resolves.toBe(1);
+    const erasedNext = database.clientQuery.mock.calls.some(
+      ([sql, values]) =>
+        sql === 'DELETE FROM accounts WHERE id = $1' && values?.[0] === 'next-account'
+    );
+    expect(erasedNext).toBe(true);
+    expect(logger.error).toHaveBeenCalledWith('worker.account_erasure_failed', {
+      accountId: 'stuck-account',
+      code: '23503',
+      constraint: 'some_fkey'
+    });
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain('runner@example');
   });
 
   it('runs competing maintenance jobs sequentially', async () => {
+    // Mid-month: in a season's last days the season-ending warning also runs,
+    // so the expected order would depend on the day the tests are run.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-16T06:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
     const calls: string[] = [];
     const database = {
       query: vi.fn(async (sql: string) => {
@@ -125,12 +180,24 @@ describe('privacy maintenance', () => {
           calls.push('purge:end');
           return { rows: [{ id: 'activity-id' }] };
         }
+        if (sql.includes('upload_incomplete')) {
+          calls.push('abandoned-uploads');
+          return { rows: [] };
+        }
         if (sql.includes('deletion_requested_at')) {
           calls.push('delete');
           return { rows: [] };
         }
         if (sql.includes('invite_expires_at')) {
           calls.push('lapsed-invites');
+          return { rows: [] };
+        }
+        if (sql.includes('DELETE FROM outbox_events WHERE id IN')) {
+          calls.push('outbox-prune');
+          return { rows: [] };
+        }
+        if (sql.includes('Worker claim expired on the final attempt')) {
+          calls.push('activity-follow-up-expiry');
           return { rows: [] };
         }
         if (sql.includes('outbox_events')) {
@@ -205,6 +272,8 @@ describe('privacy maintenance', () => {
       'metrics-backfill',
       'purge:start',
       'purge:end',
+      'abandoned-uploads',
+      'activity-follow-up-expiry',
       'delete',
       'expire',
       'lapsed-invites',
@@ -227,12 +296,68 @@ describe('privacy maintenance', () => {
       // proposal jobs make no query at all without a training service, which
       // is the state this deployment is in.
       'ml-features',
-      'campaigns'
+      'campaigns',
+      // Last, once every job above is done with this sweep's events.
+      'outbox-prune'
     ]);
   });
 });
 
 describe('processNextDelivery', () => {
+  it.each(['quest.completion_requested', 'achievement.sync_requested'])(
+    'keeps a failed %s job pending and completes it on a later worker attempt',
+    async (topic) => {
+      const complete =
+        topic === 'quest.completion_requested'
+          ? vi
+              .spyOn(await import('@runsphere/api/quests'), 'completeQuestsForActivity')
+              .mockResolvedValue(['quest-id'])
+          : vi
+              .spyOn(await import('@runsphere/api/achievements'), 'syncAchievementsForActivity')
+              .mockResolvedValue({ status: 'synced', newlyAwarded: 1 });
+      complete.mockRejectedValueOnce(new Error('database temporarily unavailable'));
+      onTestFinished(() => {
+        complete.mockRestore();
+      });
+      const job = {
+        id: 'event-id',
+        topic,
+        aggregate_id: 'activity-id',
+        payload: {},
+        attempts: 1
+      };
+      const retry = { ...job, attempts: 2 };
+      const query = vi
+        .fn<MockQuery>()
+        .mockResolvedValueOnce({ rows: [job] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [retry] })
+        .mockResolvedValueOnce({ rows: [] });
+      const db = { query } as unknown as Database;
+      const deliver = vi.fn();
+
+      await expect(processNextDelivery(db, deliver)).resolves.toBe(true);
+      expect(query.mock.calls[0]?.[1]?.[0]).toContain(job.topic);
+      // The next try waits (B27) rather than holding the lease.
+      expect(query.mock.calls[1]?.[0]).toContain('next_attempt_at = CASE');
+      expect(query.mock.calls[1]?.[1]).toEqual([
+        job.id,
+        'database temporarily unavailable',
+        5,
+        retryDelays,
+        1
+      ]);
+      await expect(processNextDelivery(db, deliver)).resolves.toBe(false);
+      await expect(processNextDelivery(db, deliver)).resolves.toBe(true);
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(complete).toHaveBeenLastCalledWith(db, job.aggregate_id);
+      expect(query.mock.calls[4]?.[0]).toContain('SET processed_at = now()');
+      expect(query.mock.calls[4]?.[1]).toEqual([job.id, 2]);
+      expect(deliver).not.toHaveBeenCalled();
+    }
+  );
+
   it('claims and completes a fan-out event through the injected delivery handler', async () => {
     const query = vi.fn().mockResolvedValue({
       rows: [

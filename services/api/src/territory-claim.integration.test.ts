@@ -7,6 +7,7 @@ import {
   requirePostgisInCi
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seasonMonthFor } from '@runsphere/domain';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
 
@@ -486,7 +487,10 @@ describePostgis('territory claims on real PostGIS', () => {
         }
       }
       path.push(corners[0]!);
-      const start = Date.UTC(2026, 8, 6, 5, 0, 0);
+      // Run this season (B32: a claim takes its run's season): just before now,
+      // and never before this Kolkata month began, so it holds on the 1st too.
+      const monthStart = Date.parse(`${seasonMonthFor(new Date())}-01T00:00:00+05:30`);
+      const start = Math.max(monthStart, Date.now() - totalSeconds * 1000 - 60_000);
       const gap = (totalSeconds * 1000) / (path.length - 1);
       const points = path.map(([lng, lat], index) => ({
         longitude: lng,

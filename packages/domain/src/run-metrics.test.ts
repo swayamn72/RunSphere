@@ -3,16 +3,16 @@ import {
   BEST_EFFORT_DISTANCES,
   DEFAULT_RUN_METRICS_RULE,
   RUN_METRICS_VERSION,
+  VALIDATION_EARTH_RADIUS_METRES,
   computeRunMetrics,
   type RunMetricsPoint
 } from './run-metrics.js';
-import { EARTH_RADIUS_METRES } from './territory-claim.js';
 
 const BASE_LAT = 19.028;
 const BASE_LNG = 72.838;
 const START = Date.UTC(2026, 10, 22, 0, 30, 0);
-/** Pure latitude steps on the same sphere as `haversineMetres`, so distances are exact. */
-const METRES_PER_DEGREE = (EARTH_RADIUS_METRES * Math.PI) / 180;
+/** Pure latitude steps on the sphere run metrics measure on, so distances are exact. */
+const METRES_PER_DEGREE = (VALIDATION_EARTH_RADIUS_METRES * Math.PI) / 180;
 
 /** A trace builder: legs of steady running north or south at one fix per second. */
 class Trace {
