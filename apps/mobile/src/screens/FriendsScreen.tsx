@@ -181,6 +181,7 @@ export function FriendsScreen({
   const [byEmail, setByEmail] = useState(false);
   /** The runner whose profile is open, from search (SI.6). */
   const [openProfile, setOpenProfile] = useState<string>();
+  const [searchReset, setSearchReset] = useState(0);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   /** The account a reason is being chosen for, or none. */
@@ -244,8 +245,8 @@ export function FriendsScreen({
       <Text style={styles.eyebrow}>MUTUAL ONLY</Text>
       <Text style={styles.homeTitle}>Friends</Text>
       <Text style={styles.lead}>
-        A challenge and the friend board both need a friend on each side. Nobody sees your route,
-        pace, or where you went — only the counted minutes you both agree to share.
+        Friends see your counted runs, with their routes, unless you change that in Privacy &
+        visibility. Parts near your privacy zones are always cut.
       </Text>
 
       {notice !== '' && (
@@ -358,10 +359,14 @@ export function FriendsScreen({
             api={api}
             username={openProfile}
             onClose={() => setOpenProfile(undefined)}
-            onBlocked={reload}
+            onBlocked={() => {
+              reload();
+              // Results already on screen would still offer to add them.
+              setSearchReset((reset) => reset + 1);
+            }}
           />
         ) : null}
-        <RunnerSearch api={api} onOpenProfile={setOpenProfile} />
+        <RunnerSearch key={searchReset} api={api} onOpenProfile={setOpenProfile} />
         <View style={styles.settingStack}>
           <Pressable
             accessibilityRole="button"

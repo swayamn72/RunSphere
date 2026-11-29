@@ -26,6 +26,13 @@ export const initialsOf = (name: string): string =>
     .map((part) => part[0]!.toUpperCase())
     .join('') || '?';
 
+/** Title on the left, Close on the right; a list row's style misaligned them. */
+const HEADER_ROW = {
+  alignItems: 'center',
+  flexDirection: 'row',
+  justifyContent: 'space-between'
+} as const;
+
 export const BLOCKED_NOTICE = 'Blocked. You can undo this from Blocked accounts in Friends.';
 
 /** Why a profile can't be shown: hidden and missing read the same (ADR-0014). */
@@ -118,7 +125,7 @@ export function RunnerProfileSheet({
 
   return (
     <View style={styles.recordCard} accessibilityViewIsModal>
-      <View style={styles.contactRow}>
+      <View style={HEADER_ROW}>
         <Text style={styles.eyebrow}>RUNNER</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close profile" onPress={onClose}>
           <Text style={styles.textButton}>Close</Text>

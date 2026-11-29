@@ -1055,7 +1055,7 @@ export function PlayScreen({
         <>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>
-              Season 1 Turf Wars
+              Turf Wars
             </Text>
           </View>
           <Text style={styles.lead}>{seasonCountdown(new Date())}</Text>
@@ -1215,8 +1215,8 @@ function ComposeChallenge({
       {!hasFriends && (
         <>
           <Text style={styles.body}>
-            A challenge needs a mutual friend. Adding someone takes the exact email they signed up
-            with, and they choose whether to accept.
+            A challenge needs a mutual friend. Find them by username or share an invite link; they
+            choose whether to accept.
           </Text>
           <Pressable
             accessibilityRole="button"

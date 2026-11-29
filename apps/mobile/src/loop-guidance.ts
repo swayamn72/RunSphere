@@ -63,7 +63,7 @@ export const loopGuidance: Readonly<Record<LoopGuidanceCue, LoopGuidanceCopy>> =
     character: 'coda',
     speaker: 'Coda',
     message:
-      'Challenges and the friend board need a friend on both sides. Adding someone takes the exact email they signed up with, and they choose whether to accept.',
+      'Challenges and the friend board need a friend on both sides. Find them by username or share an invite link; they choose whether to accept.',
     maxPerDay: 1,
     dismissalDays: 7
   },

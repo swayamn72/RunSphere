@@ -3,7 +3,7 @@ import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, Pressable, ScrollView, Switch, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, Switch, View } from 'react-native';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/Text';
@@ -498,7 +498,11 @@ export function Onboarding({
               <PermissionCard
                 icon="⌁"
                 title="Track with the screen off"
-                detail="During a run, a notification shows while TURFR records with your screen locked. It stops when you pause or finish."
+                detail={
+                  Platform.OS === 'ios'
+                    ? 'During a run, TURFR keeps recording with your screen locked, and your phone shows it’s using your location. It stops when you pause or finish.'
+                    : 'During a run, a notification shows while TURFR records with your screen locked. It stops when you pause or finish.'
+                }
                 badge="During runs"
               />
               <View style={styles.privacyRow}>

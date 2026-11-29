@@ -37,8 +37,11 @@ const profile: Profile = {
 
 describe('Home progression model', () => {
   it('rolls the countdown into the new month at midnight in Kolkata', () => {
-    expect(seasonCountdown(new Date('2026-11-30T18:29:59Z'))).toBe('SEASON 1  RESETS IN 1D');
-    expect(seasonCountdown(new Date('2026-11-30T18:30:00Z'))).toBe('SEASON 1  RESETS IN 31D');
+    expect(seasonCountdown(new Date('2026-11-30T18:29:59Z'))).toBe('NOVEMBER SEASON  RESETS IN 1D');
+    // Midnight in India: December's season has started.
+    expect(seasonCountdown(new Date('2026-11-30T18:30:00Z'))).toBe(
+      'DECEMBER SEASON  RESETS IN 31D'
+    );
   });
 
   it('formats server-reported area and distinguishes unavailable from zero', () => {
