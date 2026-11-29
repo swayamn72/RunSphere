@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { LegalContact } from '@runsphere/config';
-import { LEGAL_PAGES, LEGAL_POLICY_VERSION, isDraftPolicy } from '@runsphere/domain';
+import { LEGAL_PAGES, LEGAL_POLICY_VERSION, SUPPORT_PAGE, isDraftPolicy } from '@runsphere/domain';
 import { page, securityHeaders } from './web-page.js';
 
 /**
@@ -230,6 +230,29 @@ about a problem, and Block to stop a runner seeing or reaching you. The other pe
 warn, hide content, or suspend accounts. You can appeal a decision in the app.</p>
 ${contactBlock(contact)}`;
 
+const supportBody = (contact: LegalContact): string => `<p>Help with your TURFR account, runs
+and ground.</p>
+
+<h2>Common questions</h2>
+<ul>
+<li><strong>My run shows too little distance.</strong> Allow precise location for TURFR in your
+phone's settings, and start the run outdoors with a clear view of the sky. Stretches with weak GPS
+aren't counted.</li>
+<li><strong>My run hasn't uploaded.</strong> Runs are saved on your phone first. Open TURFR with a
+connection and it uploads.</li>
+<li><strong>I forgot my password.</strong> Tap Forgot password on the sign-in screen, or write to
+the address below.</li>
+<li><strong>Someone is bothering me.</strong> Open their profile or your friends list, then use
+Report or Block.</li>
+<li><strong>Delete my account.</strong> In the app: Profile → Settings → Data and account → Delete
+account, or ${webDeletionRoute(contact)}.</li>
+</ul>
+<p>TURFR is not an emergency service. In an emergency in India, call 112.</p>
+<p>See also the <a href="${LEGAL_PAGES.privacy}">privacy notice</a>,
+<a href="${LEGAL_PAGES.terms}">terms of use</a> and
+<a href="${LEGAL_PAGES.communityGuidelines}">community guidelines</a>.</p>
+${contactBlock(contact)}`;
+
 const titles = {
   privacy: 'Privacy notice',
   terms: 'Terms of use',
@@ -248,10 +271,12 @@ export const registerLegalPages = ({
     terms: termsBody(contact),
     communityGuidelines: guidelinesBody(contact)
   };
-  for (const key of Object.keys(LEGAL_PAGES) as (keyof typeof LEGAL_PAGES)[]) {
-    const html = page(titles[key], bodies[key], '');
-    routes.get(LEGAL_PAGES[key], { schema: { hide: true } }, async (_request, reply) =>
+  const pages: [path: string, html: string][] = (
+    Object.keys(LEGAL_PAGES) as (keyof typeof LEGAL_PAGES)[]
+  ).map((key) => [LEGAL_PAGES[key], page(titles[key], bodies[key], '')]);
+  pages.push([SUPPORT_PAGE, page('Help and support', supportBody(contact), '')]);
+  for (const [path, html] of pages)
+    routes.get(path, { schema: { hide: true } }, async (_request, reply) =>
       reply.headers(securityHeaders).type('text/html; charset=utf-8').send(html)
     );
-  }
 };

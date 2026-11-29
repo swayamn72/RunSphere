@@ -31,6 +31,23 @@ describe('legal pages', () => {
     }
   );
 
+  it('has a public support page with a way to reach a person', async () => {
+    const response = await get('/support', {
+      config: {
+        legalContact: {
+          grievanceOfficerName: 'A. Officer',
+          grievanceOfficerEmail: 'help@example.com'
+        }
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(response.body).toContain('mailto:help@example.com');
+    expect(response.body).toContain('Delete my account');
+    expect(response.body).toContain('Report or Block');
+  });
+
   it('states the facts the code enforces', async () => {
     const privacy = (await get('/privacy')).body;
 
