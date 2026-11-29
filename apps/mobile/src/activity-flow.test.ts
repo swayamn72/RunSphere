@@ -3,6 +3,7 @@ import {
   activityFlowReducer,
   activityOriginReturn,
   initialActivityRoute,
+  mayInterrupt,
   type ActivityOrigin
 } from './activity-flow.js';
 
@@ -105,5 +106,32 @@ describe('activity flow', () => {
     expect(activityFlowReducer(route, { type: 'select-tab' })).toEqual(initialActivityRoute);
     expect(activityFlowReducer(route, { type: 'logout' })).toEqual(initialActivityRoute);
     expect(activityFlowReducer(route, { type: 'exit' })).toEqual(initialActivityRoute);
+  });
+});
+
+describe('full-screen sheets and a run', () => {
+  const live = { screen: 'live', origin: { kind: 'home' } } as const;
+
+  it('wait while a run is being set up', () => {
+    expect(
+      mayInterrupt({ screen: 'prepare', origin: { kind: 'home' }, start: { mode: 'free' } })
+    ).toBe(false);
+  });
+
+  it.each(['active', 'resumed', 'paused', 'finishing'] as const)(
+    'wait while a run is %s, so GPS keeps recording',
+    (state) => {
+      expect(mayInterrupt(live, state)).toBe(false);
+      // A run restored after a restart has the same protection.
+      expect(mayInterrupt(initialActivityRoute, state)).toBe(false);
+    }
+  );
+
+  it('show once nothing is recording', () => {
+    expect(mayInterrupt(initialActivityRoute)).toBe(true);
+    expect(mayInterrupt({ screen: 'result', origin: { kind: 'home' } }, 'completed-local')).toBe(
+      true
+    );
+    expect(mayInterrupt(initialActivityRoute, 'processed')).toBe(true);
   });
 });

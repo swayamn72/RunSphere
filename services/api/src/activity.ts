@@ -11,6 +11,8 @@ export interface TracePoint {
   recordedAt: string;
   accuracyMeters?: number;
   altitudeMeters?: number;
+  /** First point after a pause: the step into it doesn't count. */
+  afterPause?: boolean;
 }
 interface ZoneProvenance {
   id: string;
@@ -56,6 +58,8 @@ export const validateTrace = (points: TracePoint[]): ValidationOutput => {
   for (let index = 1; index < points.length; index += 1) {
     const prior = points[index - 1]!;
     const current = points[index]!;
+    // A deliberate pause, not a rejected gap, however short it was.
+    if (current.afterPause) continue;
     if (!accepted[index - 1] || !accepted[index]) continue;
     const seconds = (Date.parse(current.recordedAt) - Date.parse(prior.recordedAt)) / 1_000;
     const segmentDistance = distanceMeters(prior, current);

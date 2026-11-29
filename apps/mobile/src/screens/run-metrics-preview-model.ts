@@ -82,7 +82,8 @@ export const metricsPointsFromSamples = (samples: readonly LocationSample[]): Ru
     longitude: sample.longitude,
     recordedAt: sample.recordedAt,
     accuracyMeters: sample.accuracy,
-    altitudeMeters: sample.altitude
+    altitudeMeters: sample.altitude,
+    afterPause: sample.afterPause
   }));
 
 const two = (value: number) => Math.floor(value).toString().padStart(2, '0');

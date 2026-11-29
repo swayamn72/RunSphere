@@ -1,5 +1,6 @@
 import type { QuestSummary } from '@runsphere/contracts';
 import type { Tab } from './navigation/types';
+import type { RecordingState } from './activity-recorder-core';
 import type { RunStart } from './run-start';
 
 export type ActivityOrigin =
@@ -85,6 +86,16 @@ export const activityOriginReturn = (
   if (origin.kind === 'map') return { activeTab: 'Map', focus: 'none' };
   return { activeTab: 'Home', focus: 'none' };
 };
+
+/**
+ * Whether a full-screen sheet (an invite, changed terms) may take over. Not
+ * while a run is being set up or recorded: the run screen owns the location
+ * stream, so replacing it stopped GPS while the run's clock kept going. The
+ * sheet waits and shows once the run is finished.
+ */
+export const mayInterrupt = (route: ActivityRoute, recordingState?: RecordingState): boolean =>
+  route.screen !== 'prepare' &&
+  !(recordingState && ['active', 'resumed', 'paused', 'finishing'].includes(recordingState));
 
 export const routeOrigin = (route: ActivityRoute): ActivityOrigin | undefined =>
   route.screen === 'idle' ? undefined : route.origin;

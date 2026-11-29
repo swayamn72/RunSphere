@@ -14,7 +14,7 @@ import {
  * own samples for the instant preview on the finish screen (9.12).
  *
  * **Same segments as validation.** A pair of consecutive points counts only if
- * both are accurate to 50 m, they are 0–60 s apart and the step is under
+ * the second doesn't follow a pause, both are accurate to 50 m, they are 0–60 s apart and the step is under
  * 25 km/h: the rule `validateTrace` in `services/api/src/activity.ts` applies.
  * So the distance here is the distance the run was credited with, and a GPS
  * spike or a pause never adds distance or time.
@@ -53,6 +53,8 @@ export interface RunMetricsPoint {
   accuracyMeters?: number | null | undefined;
   /** GPS altitude. Missing on some fixes and on runs uploaded before 9.9. */
   altitudeMeters?: number | null | undefined;
+  /** First point after a pause: the step into it doesn't count. */
+  afterPause?: boolean | undefined;
 }
 
 export interface RunMetricsRule {
@@ -256,6 +258,7 @@ export const computeRunMetrics = (
   const segmentMetres = new Array<number>(points.length).fill(0);
   const counted = new Array<boolean>(points.length).fill(false);
   for (let index = 1; index < points.length; index += 1) {
+    if (points[index]!.afterPause) continue;
     if (!accurate[index - 1] || !accurate[index]) continue;
     const seconds = (times[index]! - times[index - 1]!) / 1_000;
     const metres = haversineMetres(points[index - 1]!, points[index]!);

@@ -609,7 +609,14 @@ const PointSchema = Type.Object(
      * before it never send it, and a run already part-uploaded without it keeps
      * uploading without it, or its finalize checksum would stop matching.
      */
-    altitudeMeters: Type.Optional(Type.Number({ minimum: -1000, maximum: 10000 }))
+    altitudeMeters: Type.Optional(Type.Number({ minimum: -1000, maximum: 10000 })),
+    /**
+     * The first point saved after the runner resumed: the step into it was made
+     * while paused, so it adds no distance or time. Sent only when true, and
+     * only by runs recorded from recorder schema 13, whose chunks were never
+     * uploaded without it. It can only ever lower a run's totals.
+     */
+    afterPause: Type.Optional(Type.Boolean())
   },
   Strict
 );

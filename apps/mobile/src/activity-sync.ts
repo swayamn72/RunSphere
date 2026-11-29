@@ -25,14 +25,15 @@ export const samplesToChunks = (
       sequence: chunks.length,
       points: samples
         .slice(index, index + SYNC_CHUNK_SIZE)
-        .map(({ latitude, longitude, recordedAt, accuracy, altitude }) => ({
+        .map(({ latitude, longitude, recordedAt, accuracy, altitude, afterPause }) => ({
           latitude,
           longitude,
           recordedAt,
           ...(accuracy === null ? {} : { accuracyMeters: accuracy }),
           ...(withAltitude && altitude !== null && altitude >= -1_000 && altitude <= 10_000
             ? { altitudeMeters: altitude }
-            : {})
+            : {}),
+          ...(afterPause ? { afterPause: true } : {})
         }))
     });
   return chunks;

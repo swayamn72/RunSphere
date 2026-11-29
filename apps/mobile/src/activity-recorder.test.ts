@@ -531,11 +531,13 @@ describe('activity recorder', () => {
     ]);
     expect(calls.some((sql) => sql.includes('ADD COLUMN run_mode'))).toBe(false);
   });
-  it('records new runs with the altitude upload flag on', async () => {
+  it('records new runs with the altitude and pause-mark upload flags on', async () => {
     const database = new MemoryDatabase();
     const run = vi.spyOn(database, 'runAsync');
     await createActivityRecorder(database).create({ ...base, state: 'active' });
-    expect(String(run.mock.calls[0]![0])).toMatch(/upload_altitude\)\s+VALUES \([^)]*, 1\)/);
+    expect(String(run.mock.calls[0]![0])).toMatch(
+      /upload_altitude, upload_pause_marks\)\s+VALUES \([^)]*, 1, 1\)/
+    );
   });
   it.each([
     [{ mode: 'free' as const }, [null, null]],

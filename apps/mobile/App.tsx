@@ -79,6 +79,7 @@ import {
   activityFlowReducer,
   activityOriginReturn,
   initialActivityRoute,
+  mayInterrupt,
   routeOrigin,
   type FocusedSurface
 } from './src/activity-flow';
@@ -462,7 +463,10 @@ function RunSphereApp() {
         </View>
       </SafeAreaView>
     );
-  if (onboarding.step === 'complete' && pendingInvite && accountId)
+  // An invite or changed terms waits while a run is being set up or recorded:
+  // taking over the screen would stop the run's GPS.
+  const interruptible = mayInterrupt(activityRoute, recording?.state);
+  if (onboarding.step === 'complete' && pendingInvite && accountId && interruptible)
     return (
       <SafeAreaView style={styles.screen}>
         <FocusedScrollShell>
@@ -474,7 +478,7 @@ function RunSphereApp() {
         </FocusedScrollShell>
       </SafeAreaView>
     );
-  if (onboarding.step === 'complete' && accountId && legalPrompt !== 'none')
+  if (onboarding.step === 'complete' && accountId && legalPrompt !== 'none' && interruptible)
     return (
       <SafeAreaView style={styles.screen}>
         <FocusedScrollShell>

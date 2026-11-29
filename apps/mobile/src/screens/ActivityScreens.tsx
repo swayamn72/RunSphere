@@ -103,6 +103,9 @@ import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from '
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
 
+const POINT_NOT_SAVED =
+  "A GPS point couldn't be saved. Check your phone has free space; your earlier route is safe.";
+
 export function ActivityPreparation({
   accountId,
   start,
@@ -584,8 +587,13 @@ export function ActivityRecording({
     if (recording) {
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
-          await activityRecorder.appendSample(current.id, accountId, sample);
-          if (!cancelled) await refresh();
+          try {
+            await activityRecorder.appendSample(current.id, accountId, sample);
+            if (!cancelled) await refresh();
+          } catch {
+            // A full or locked database must say so, not drop points in silence.
+            if (!cancelled && mounted.current) setSubscriptionError(POINT_NOT_SAVED);
+          }
         })
         .then((next) => {
           if (cancelled) next.remove();

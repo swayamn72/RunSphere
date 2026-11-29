@@ -10,8 +10,12 @@ export interface LocationAdapter {
   subscribe(onSample: (sample: LocationSample) => void): Promise<Location.LocationSubscription>;
 }
 
+/**
+ * The most accurate fix the phone gives. `High` is `NearestTenMeters` on iOS,
+ * which is too coarse to measure a run along; on Android both ask for GPS.
+ */
 const recordingOptions: Location.LocationOptions = {
-  accuracy: Location.Accuracy.High,
+  accuracy: Location.Accuracy.Highest,
   timeInterval: 5_000,
   distanceInterval: 5
 };
@@ -36,7 +40,7 @@ export const nativeLocationAdapter: LocationAdapter = {
 const warmupLocationAdapter: LocationAdapter = {
   subscribe: async (onSample) =>
     Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, timeInterval: 1_000, distanceInterval: 0 },
+      { accuracy: Location.Accuracy.Highest, timeInterval: 1_000, distanceInterval: 0 },
       (location) => onSample(toLocationSample(location))
     )
 };

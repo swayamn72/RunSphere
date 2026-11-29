@@ -69,7 +69,12 @@ const register = async () => {
 };
 
 /** A finalized activity in `validating`, with a short synthetic trace. */
-const finalizedActivity = async (token: string, withAltitude = false) => {
+const finalizedActivity = async (
+  token: string,
+  withAltitude = false,
+  /** Index of the first point saved after a pause. */
+  resumedAt?: number
+) => {
   const headers = { authorization: `Bearer ${token}` };
   const created = await app.inject({
     method: 'POST',
@@ -86,7 +91,8 @@ const finalizedActivity = async (token: string, withAltitude = false) => {
       longitude: 1.0,
       recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, index * 5)).toISOString(),
       accuracyMeters: 5,
-      ...(withAltitude ? { altitudeMeters: 10 + index * 4 } : {})
+      ...(withAltitude ? { altitudeMeters: 10 + index * 4 } : {}),
+      ...(index === resumedAt ? { afterPause: true } : {})
     }))
   };
   const put = await app.inject({
@@ -251,6 +257,24 @@ describePostgis('activity processing (B8, B9)', () => {
       headers: { authorization: `Bearer ${await register()}` }
     });
     expect(response.statusCode).toBe(404);
+  });
+});
+
+describePostgis('a pause shorter than the gap limit (B38)', () => {
+  it('survives upload and adds no distance or time to the derived run', async () => {
+    // The helper's finalize checks the checksum over the stored chunk, so this
+    // also proves the API kept the field rather than stripping it.
+    const id = await finalizedActivity(await register(), false, 3);
+    await processActivity(db, id);
+
+    const output = await db.query<{ active_duration_seconds: number; distance_meters: number }>(
+      `SELECT active_duration_seconds, distance_meters FROM activity_validation_outputs
+       WHERE activity_id = $1`,
+      [id]
+    );
+    // Six points 5 s and about 11 m apart: five steps, one of them paused.
+    expect(Number(output.rows[0]!.active_duration_seconds)).toBe(20);
+    expect(Number(output.rows[0]!.distance_meters)).toBeCloseTo(4 * 11.12, 0);
   });
 });
 

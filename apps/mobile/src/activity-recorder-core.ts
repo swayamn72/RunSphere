@@ -31,6 +31,12 @@ export interface LocationSample {
   longitude: number;
   accuracy: number | null;
   altitude: number | null;
+  /**
+   * The first point saved after a resume: the step into it was made while
+   * paused, so the server counts nothing for it, as the recorder doesn't.
+   * Only `samples()` sets it, and only for runs that upload it (schema 13).
+   */
+  afterPause?: boolean;
 }
 
 export type SampleDisposition =
@@ -90,6 +96,11 @@ export interface ActivitySession {
    */
   uploadsAltitude?: boolean | undefined;
   /**
+   * Mark the first point after each pause when uploading (schema 13). False on
+   * rows recorded before it, for the same checksum reason as altitude.
+   */
+  uploadsPauseMarks?: boolean | undefined;
+  /**
    * The run's stopwatch (schema 12): seconds recorded in stretches already
    * ended by a pause or finish, and when the current stretch began. Real time,
    * unlike `durationSeconds`, which counts only time the GPS could vouch for.
@@ -108,7 +119,7 @@ export interface RecorderDatabase {
   getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]>;
 }
 
-export const ACTIVITY_RECORDER_SCHEMA_VERSION = 12;
+export const ACTIVITY_RECORDER_SCHEMA_VERSION = 13;
 export const MAX_SAMPLE_ACCURACY_METERS = 50;
 export const MAX_SEGMENT_SPEED_METERS_PER_SECOND = 25_000 / 3_600;
 export const EXCLUDED_GAP_SECONDS = 60;
@@ -152,7 +163,9 @@ export const activityRecorderSchema = `
     upload_altitude INTEGER NOT NULL DEFAULT 0,
     -- The stopwatch (schema 12): see ActivitySession.activeSeconds.
     active_seconds REAL NOT NULL DEFAULT 0,
-    active_since TEXT
+    active_since TEXT,
+    -- 1 on runs recorded from schema 13, whose chunks mark where a pause ended.
+    upload_pause_marks INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS activity_location_samples (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -201,6 +214,7 @@ const rowToSession = (row: Record<string, unknown>): ActivitySession => ({
   runStart: runStartFromColumns(row.runMode, row.questId, row.ghostClaimId),
   refusedRunMode: (row.refusedRunMode as RunMode | null) ?? undefined,
   uploadsAltitude: Boolean(row.uploadAltitude),
+  uploadsPauseMarks: Boolean(row.uploadPauseMarks),
   activeSeconds: row.activeSeconds === undefined ? undefined : Number(row.activeSeconds),
   activeSince: (row.activeSince as string | null | undefined) ?? undefined
 });
@@ -289,7 +303,8 @@ const sessionSelect = `SELECT id, account_id AS accountId, movement_type AS move
   accepted_samples AS acceptedSamples, last_heartbeat_at AS lastHeartbeatAt, remote_id AS remoteId, remote_status AS remoteStatus, sync_error AS syncError,
   verification_method AS verificationMethod, verified_at AS verifiedAt, verification_device_id AS verificationDeviceId,
   run_mode AS runMode, quest_id AS questId, ghost_claim_id AS ghostClaimId, refused_run_mode AS refusedRunMode,
-  upload_altitude AS uploadAltitude, active_seconds AS activeSeconds, active_since AS activeSince FROM recorded_activities`;
+  upload_altitude AS uploadAltitude, active_seconds AS activeSeconds, active_since AS activeSince,
+  upload_pause_marks AS uploadPauseMarks FROM recorded_activities`;
 
 const migrationChecksum = (
   rows: readonly Pick<ActivitySession, 'id' | 'remoteId' | 'updatedAt'>[]
@@ -411,6 +426,17 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         if (!activityColumns.some((column) => column.name === 'active_since'))
           await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN active_since TEXT;');
       }
+      if (current > 0 && current < 13) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
+        // Rows already here default to 0 and keep uploading exactly as before.
+        if (!activityColumns.some((column) => column.name === 'upload_pause_marks'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN upload_pause_marks INTEGER NOT NULL DEFAULT 0;'
+          );
+      }
       await database.execAsync(activityRecorderSchema);
       // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
       // cannot become orphaned recovery/history entries; recording never reached route retention.
@@ -431,8 +457,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const mode = session.runStart ? runStartFields(session.runStart) : undefined;
       await database.runAsync(
         `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, paused_at, pause_reason, completed_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at,
-         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_altitude)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1)`,
+         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_altitude, upload_pause_marks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
         session.id,
         session.accountId,
         session.movementType,
@@ -649,9 +675,16 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
       if (!session) return [];
-      return database.getAllAsync<LocationSample>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+      const rows = await database.getAllAsync<
+        LocationSample & { disposition?: SampleDisposition }
+      >(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
+      );
+      return rows.map(({ disposition, ...sample }) =>
+        session.uploadsPauseMarks && disposition === 'resume-anchor'
+          ? { ...sample, afterPause: true }
+          : sample
       );
     },
     async list(accountId: string): Promise<ActivitySession[]> {

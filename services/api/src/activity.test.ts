@@ -78,6 +78,34 @@ describe('canonical activity summaries', () => {
   });
 });
 
+describe('a pause shorter than the gap limit', () => {
+  // About 11 m north every 10 s; the third point was saved 20 s later, after a resume.
+  const paused: TracePoint[] = [0, 10, 30, 40].map((second, index) => ({
+    latitude: 19.07 + index * 0.0001,
+    longitude: 72.87,
+    recordedAt: new Date(Date.UTC(2026, 10, 29, 1, 0, second)).toISOString(),
+    accuracyMeters: 8,
+    ...(index === 2 ? { afterPause: true } : {})
+  }));
+
+  it('adds no distance or time, and is not counted as a rejected gap', () => {
+    const output = validateTrace(paused);
+
+    expect(output.activeDurationSeconds).toBe(20);
+    expect(output.distanceMeters).toBeCloseTo(2 * 11.12, 1);
+    expect(output.rejectedGapCount).toBe(0);
+    expect(output.acceptedPointCount).toBe(4);
+  });
+
+  it('reads the same in the run metrics', () => {
+    const credited = validateTrace(paused);
+    const metrics = computeRunMetrics(paused);
+
+    expect(metrics.distanceMeters).toBeCloseTo(credited.distanceMeters, 0);
+    expect(metrics.activeSeconds).toBeCloseTo(credited.activeDurationSeconds, 0);
+  });
+});
+
 describe('run metrics and the credited totals', () => {
   it('measure the same distance and time, so a run reads the same everywhere (B39)', () => {
     const trace: TracePoint[] = Array.from({ length: 400 }, (_, index) => ({

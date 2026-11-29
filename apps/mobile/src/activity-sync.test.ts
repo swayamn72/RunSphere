@@ -100,6 +100,13 @@ describe('samplesToChunks altitude (M9 9.9)', () => {
     expect(JSON.stringify(samplesToChunks(withAltitude))).not.toContain('altitude');
     expect(samplesToChunks(withAltitude)).toEqual(samplesToChunks(samples));
   });
+  it('sends the pause mark only on the point that carries it', () => {
+    const [chunk] = samplesToChunks([samples[0]!, { ...samples[1]!, afterPause: true }], true);
+
+    expect(chunk!.points[0]).not.toHaveProperty('afterPause');
+    expect(chunk!.points[1]).toMatchObject({ afterPause: true });
+  });
+
   it('uploads altitude for a run recorded with it', async () => {
     const recorded = { ...session, uploadsAltitude: true };
     const api = {

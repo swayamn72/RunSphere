@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { computeRunMetrics } from '@runsphere/domain';
 import {
+  ACTIVITY_RECORDER_SCHEMA_VERSION,
   activityRecorderSchema,
   createActivityRecorder,
   type LocationSample,
@@ -171,11 +172,63 @@ describe('a run replayed on a real database', () => {
     expect(recovered).toMatchObject({ state: 'paused', activeSeconds: 300 });
   });
 
+  it('marks the first point after a pause for upload, so the server skips that step', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(5));
+    await recorder.appendSample(ID, ACCOUNT, fix(10));
+    // Paused for 20 s, well inside the 60 s the server would otherwise bridge.
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(11), 'manual');
+    await recorder.transition(ID, ACCOUNT, 'paused', 'resumed', at(31));
+    await recorder.appendSample(ID, ACCOUNT, fix(32));
+    await recorder.appendSample(ID, ACCOUNT, fix(37));
+
+    const samples = await recorder.samples(ID, ACCOUNT);
+
+    expect(samples.map((sample) => sample.afterPause ?? false)).toEqual([false, false, true, false]);
+    const session = (await recorder.get(ID, ACCOUNT))!;
+    const metrics = computeRunMetrics(metricsPointsFromSamples(samples));
+    expect(metrics.distanceMeters).toBeCloseTo(session.distanceMeters, 0);
+    expect(metrics.activeSeconds).toBeCloseTo(session.durationSeconds, 0);
+  });
+
+  it('uploads a run recorded before schema 13 exactly as it did', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, last_heartbeat_at)
+         VALUES (?, ?, 'run', 'completed-local', ?, ?, ?)`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    sqlite
+      .prepare(
+        `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, disposition)
+         VALUES (?, ?, 10, 20, 8, 'resume-anchor')`
+      )
+      .run(ID, at(5));
+
+    const [sample] = await recorder.samples(ID, ACCOUNT);
+
+    expect(sample).not.toHaveProperty('afterPause');
+    expect(sample).not.toHaveProperty('disposition');
+  });
+
   it('adds the stopwatch to a schema 11 database, leaving a run in progress on counted time', async () => {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(
       activityRecorderSchema
         .replace(/,\s*-- The stopwatch[^\n]*\n\s*active_seconds[^\n]*\n\s*active_since TEXT/, '')
+        .replace(/,\s*-- 1 on runs recorded from schema 13[^\n]*\n\s*upload_pause_marks[^\n]*/, '')
         .replace(/user_version = \d+/, 'user_version = 11')
     );
     sqlite
@@ -193,6 +246,9 @@ describe('a run replayed on a real database', () => {
     expect(runClockSeconds({ session, samples: [], now })).toBe(
       liveDurationSeconds({ state: 'active', durationSeconds: 42, samples: [], now })
     );
-    expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
+    expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(
+      ACTIVITY_RECORDER_SCHEMA_VERSION
+    );
+    expect(session.uploadsPauseMarks).toBe(false);
   });
 });
