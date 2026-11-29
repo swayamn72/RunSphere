@@ -26,7 +26,8 @@ concurrency:
 jobs:
   simulator-build:
     name: Build for iOS Simulator
-    runs-on: macos-15
+    # App Store uploads need Xcode 26 or later.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -44,21 +45,32 @@ jobs:
       - name: Build workspace packages the app imports
         run: pnpm --filter @runsphere/ui --filter @runsphere/contracts --filter @runsphere/domain build
 
-      - name: Native project matches app.config.ts
-        # Fails when someone edits app.config.ts without regenerating ios/.
+      - name: Regenerate the native project
+        # Prebuild clears ios/, lockfile included; the committed lock keeps the
+        # pod versions.
         working-directory: apps/mobile
         run: |
           pnpm prebuild:ios
-          git diff --exit-code --ignore-cr-at-eol -- ios ':!ios/Podfile.lock'
+          git checkout -- ios/Podfile.lock
 
+      # After prebuild, which would otherwise delete the restored pods.
       - uses: actions/cache@v4
         with:
           path: apps/mobile/ios/Pods
           key: pods-${{ hashFiles('apps/mobile/ios/Podfile.lock') }}
 
+      # Also rewrites Info.plist and the privacy manifest, so the comparison
+      # below has to come after it.
       - name: Install pods
         working-directory: apps/mobile/ios
-        run: pod install --deployment
+        run: pod install
+
+      - name: Native project matches app.config.ts
+        # Fails when someone edits app.config.ts without regenerating ios/.
+        # project.pbxproj is left out: CocoaPods gives its references new ids
+        # on every run, so it never compares equal.
+        working-directory: apps/mobile
+        run: git diff --exit-code --ignore-cr-at-eol -- ios/TURFR ios/Podfile ios/Podfile.properties.json
 
       - name: Build (no signing)
         working-directory: apps/mobile
