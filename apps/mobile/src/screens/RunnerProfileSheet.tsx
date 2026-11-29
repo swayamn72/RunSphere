@@ -6,6 +6,7 @@ import { ApiFailure, type MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
 import { ReportPanel } from '../components/ReportPanel';
 import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
+import { BLOCK_CONSEQUENCE_HINT, blockFailureNotice } from './friends-model';
 import { failureMessage } from '../failure-copy';
 import { RunLogSection } from './RunLogSection';
 import { useOpenRun } from './RunDetailHost';
@@ -25,6 +26,8 @@ export const initialsOf = (name: string): string =>
     .map((part) => part[0]!.toUpperCase())
     .join('') || '?';
 
+export const BLOCKED_NOTICE = 'Blocked. You can undo this from Blocked accounts in Friends.';
+
 /** Why a profile can't be shown: hidden and missing read the same (ADR-0014). */
 export const profileUnavailableMessage = (error: unknown): string =>
   error instanceof ApiFailure && error.status === 404
@@ -38,20 +41,24 @@ export const profileUnavailableMessage = (error: unknown): string =>
 export function RunnerProfileSheet({
   api,
   username,
-  onClose
+  onClose,
+  onBlocked
 }: {
   api: Pick<
     MobileApiClient,
-    'getRunnerProfile' | 'getRunnerRuns' | 'sendFriendRequest' | 'fileReport'
+    'getRunnerProfile' | 'getRunnerRuns' | 'sendFriendRequest' | 'fileReport' | 'blockAccount'
   >;
   username: string;
   onClose: () => void;
+  /** The runner was blocked: whatever is behind the sheet should reload. */
+  onBlocked?: () => void;
 }) {
   const styles = useAppStyles();
   const [profile, setProfile] = useState<PublicProfile>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -79,6 +86,25 @@ export function RunnerProfileSheet({
       setNotice('Request sent.');
     } catch (error) {
       setNotice(addFailureMessage(error));
+    }
+    setBusy(false);
+  };
+
+  /**
+   * Blocking from the place a name was seen (App Review guideline 1.2), not
+   * only from the friends list. What was shown of them goes at once.
+   */
+  const block = async () => {
+    if (!profile) return;
+    setBusy(true);
+    try {
+      await api.blockAccount({ accountId: profile.id });
+      setProfile(undefined);
+      setConfirmingBlock(false);
+      setNotice(BLOCKED_NOTICE);
+      onBlocked?.();
+    } catch (error) {
+      setNotice(blockFailureNotice(error));
     }
     setBusy(false);
   };
@@ -139,6 +165,39 @@ export function RunnerProfileSheet({
                 onPress={() => setReporting(true)}
               >
                 <Text style={styles.textButton}>Report</Text>
+              </Pressable>
+            ))}
+          {profile.relationship !== 'self' &&
+            !reporting &&
+            (confirmingBlock ? (
+              <View style={styles.settingStack}>
+                <Text style={styles.rowDetail}>{BLOCK_CONSEQUENCE_HINT}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Confirm blocking @${profile.username}`}
+                  disabled={busy}
+                  onPress={() => void block()}
+                >
+                  <Text style={[styles.textButton, styles.destructive]}>
+                    {`Block @${profile.username}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel blocking"
+                  onPress={() => setConfirmingBlock(false)}
+                >
+                  <Text style={styles.textButton}>Cancel</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Block @${profile.username}`}
+                accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+                onPress={() => setConfirmingBlock(true)}
+              >
+                <Text style={[styles.textButton, styles.destructive]}>Block</Text>
               </Pressable>
             ))}
           <RunLogSection

@@ -3,7 +3,9 @@ import {
   kolkataDate,
   MINIMUM_AGE_YEARS,
   normalizeUsername,
-  usernameProblem
+  usernameProblem,
+  OBJECTIONABLE_NAME_MESSAGE,
+  containsObjectionableText
 } from '@runsphere/domain';
 
 export type LocationStatus = 'idle' | 'granted' | 'denied' | 'blocked';
@@ -116,6 +118,7 @@ export const accountFieldProblems = (
     const nameLength = [...state.name.trim()].length;
     if (!nameLength) problems.name = 'Add a display name.';
     else if (nameLength > 40) problems.name = 'Use 40 characters or fewer for your display name.';
+    else if (containsObjectionableText(state.name)) problems.name = OBJECTIONABLE_NAME_MESSAGE;
     const username = normalizeUsername(state.username);
     if (!username) problems.username = 'Pick a username.';
     else if (usernameProblem(username))

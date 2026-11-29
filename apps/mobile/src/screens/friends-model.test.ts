@@ -124,6 +124,7 @@ describe('rows', () => {
   it('labels a request by who is waiting on an answer', () => {
     const rows = requestRows([request('r1', profile('a', 'Ravi'))]);
     expect(rows[0]!.accessibilityLabel).toBe('Ravi sent you a friend request.');
+    expect(rows[0]!.accountId).toBe('a');
   });
 
   it('labels a blocked account as blocked', () => {

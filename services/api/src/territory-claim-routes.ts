@@ -82,6 +82,13 @@ import {
 import { verifyAccessToken } from './auth.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
 import { settingFor, usernameFor } from './privacy-sql.js';
+import {
+  ANONYMOUS_HOLDER,
+  NO_RELATIONS,
+  blockedIdsOf,
+  relationsOf,
+  type Relations
+} from './runner-relations.js';
 import { adviseOnRun, type MlScorer } from './ml-scoring.js';
 import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
 
@@ -307,14 +314,6 @@ const avatarKeyFrom = (cosmetic: unknown): string => {
   return typeof key === 'string' && key.length > 0 && key.length <= 64 ? key : 'default';
 };
 
-/**
- * ADR-0014. A holder who turned "name on my ground" off shows to strangers as
- * an anonymous Runner with the default avatar; they and their friends still
- * see the name. Accounts with no settings row read as off, the conservative
- * default migration 050 gave existing accounts.
- */
-export const ANONYMOUS_HOLDER = 'Runner';
-
 /** Why a run in this mode can't claim ground, or nothing if it can (M9 9.4). */
 export const claimModeRefusal = (mode: RunMode | null): string | undefined => {
   if (mode === 'free') return 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
@@ -322,17 +321,14 @@ export const claimModeRefusal = (mode: RunMode | null): string | undefined => {
   return undefined;
 };
 
-/** The reader's friends, loaded once per request so names can be shown to them. */
-const friendIdsOf = async (database: Database, readerId: string): Promise<ReadonlySet<string>> =>
-  new Set(
-    (
-      await database.query<{ friend_account_id: string }>(
-        'SELECT friend_account_id FROM friendships WHERE account_id = $1',
-        [readerId]
-      )
-    ).rows.map((row) => row.friend_account_id)
-  );
-
+/**
+ * ADR-0014. A holder who turned "name on my ground" off shows to strangers as
+ * an anonymous Runner with the default avatar; they and their friends still
+ * see the name. Accounts with no settings row read as off, the conservative
+ * default migration 050 gave existing accounts.
+ * A runner on either side of a block shows the same way, whatever their
+ * setting, and so does the reader to them.
+ */
 export const holderView = (
   holder: {
     id: string;
@@ -342,10 +338,12 @@ export const holderView = (
     named: boolean;
   },
   readerId: string,
-  friends: ReadonlySet<string>
+  relations: Relations
 ) => {
   const isSelf = holder.id === readerId;
-  const shown = isSelf || holder.named || friends.has(holder.id);
+  const shown =
+    isSelf ||
+    (!relations.blocked.has(holder.id) && (holder.named || relations.friends.has(holder.id)));
   return {
     id: holder.id,
     displayName: shown ? (holder.displayName ?? 'RunSphere member') : ANONYMOUS_HOLDER,
@@ -401,7 +399,7 @@ const CLAIM_COLUMNS = `claim.id, claim.account_id, profile.display_name, profile
 const claimView = (
   row: ClaimRow,
   readerId: string,
-  friends: ReadonlySet<string> = new Set()
+  relations: Relations = NO_RELATIONS
 ): TerritoryClaim | undefined => {
   const boundary = ringFromGeoJson(row.boundary);
   const centroid = pointFromGeoJson(row.centroid);
@@ -417,7 +415,7 @@ const claimView = (
         named: row.name_on_ground ?? false
       },
       readerId,
-      friends
+      relations
     ),
     boundary: boundary.slice(0, 256),
     centroid,
@@ -697,12 +695,12 @@ export const registerTerritoryClaimRoutes = ({
 
       const truncated = found.rows.length > MAP_LIMIT;
       let gridBudget = 3000;
-      const friends = await friendIdsOf(database, accountId);
+      const relations = await relationsOf(database, accountId);
       const response: TerritoryClaimMapResponse = {
         claims: found.rows.slice(0, MAP_LIMIT).flatMap((row) => {
           // ADR-0014 "draw my ground": off hides it from everyone but its holder.
           if (row.draw_ground === false && row.account_id !== accountId) return [];
-          const view = claimView(row, accountId, friends);
+          const view = claimView(row, accountId, relations);
           if (!view) return [];
           const cells = row.h3_cell_set ?? [];
           const polygons = heldCellPolygons(cells);
@@ -1037,6 +1035,10 @@ export const registerTerritoryClaimRoutes = ({
           for (const profile of profiles.rows) holderProfiles.set(profile.account_id, profile);
         }
 
+        // A holder the challenger has a block with is carved like any other,
+        // but not named to them.
+        const blocked = await blockedIdsOf(client, accountId);
+
         // The challenger's own name, for the notices the holders get. Read
         // separately because the challenger is only in `holderProfiles` when
         // they are contesting their own earlier claim, which is a case that
@@ -1095,14 +1097,17 @@ export const registerTerritoryClaimRoutes = ({
         const carveView = (entry: ContestedHolder, carved: boolean): TerritoryCarve => {
           const row = contested.rows.find((candidateRow) => candidateRow.id === entry.id);
           const profile = holderProfiles.get(row?.account_id ?? '');
+          const hidden = blocked.has(row?.account_id ?? '');
           return {
             carved,
             ...(row
               ? {
                   holder: {
                     id: row.account_id,
-                    displayName: profile?.display_name ?? 'RunSphere member',
-                    avatarKey: avatarKeyFrom(profile?.cosmetic ?? null),
+                    displayName: hidden
+                      ? ANONYMOUS_HOLDER
+                      : (profile?.display_name ?? 'RunSphere member'),
+                    avatarKey: hidden ? 'default' : avatarKeyFrom(profile?.cosmetic ?? null),
                     isSelf: row.account_id === accountId
                   }
                 }
@@ -1545,7 +1550,7 @@ export const registerTerritoryClaimRoutes = ({
         [accountId]
       );
 
-      const friends = await friendIdsOf(database, accountId);
+      const relations = await relationsOf(database, accountId);
       const response: TerritoryClaimActivityResponse = {
         data: events.rows.map((row) => ({
           id: row.id,
@@ -1560,7 +1565,7 @@ export const registerTerritoryClaimRoutes = ({
                     named: row.rival_named
                   },
                   accountId,
-                  friends
+                  relations
                 )
               }
             : {}),
@@ -1704,7 +1709,7 @@ export const registerTerritoryClaimRoutes = ({
             named: row.named
           },
           accountId,
-          await friendIdsOf(database, accountId)
+          await relationsOf(database, accountId)
         ),
         points: coordinates.map((coordinate, index) => ({
           at: [coordinate[0], coordinate[1]] as Coordinate,
@@ -1789,7 +1794,7 @@ export const registerTerritoryClaimRoutes = ({
       );
       const failedAttempts = Number(battles.rows[0]?.attempts ?? 0);
 
-      const friends = await friendIdsOf(database, accountId);
+      const relations = await relationsOf(database, accountId);
       const response: TerritoryClaimHistoryResponse = {
         lineageId,
         captureCount: entries.rows.length,
@@ -1816,7 +1821,7 @@ export const registerTerritoryClaimRoutes = ({
               named: row.named
             },
             accountId,
-            friends
+            relations
           ),
           durationSeconds: Number(row.duration_seconds),
           areaSqm: Number(row.area_sqm),
@@ -1985,10 +1990,11 @@ export const registerTerritoryClaimRoutes = ({
         [west, south, east, north, accountId, seasonMonthFor(new Date())]
       );
 
+      const relations = await relationsOf(database, accountId);
       const views = new Map<string, TerritoryClaim>();
       const candidates: CandidateTerritory[] = [];
       for (const row of nearby.rows) {
-        const view = claimView(row, accountId);
+        const view = claimView(row, accountId, relations);
         if (!view) continue;
         views.set(view.id, view);
         candidates.push({

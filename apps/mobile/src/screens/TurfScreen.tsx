@@ -1393,6 +1393,10 @@ export function TurfScreen({
                     api={api}
                     username={holderProfile}
                     onClose={() => setHolderProfile(undefined)}
+                    onBlocked={() => {
+                      // The map stops naming them once it's read again.
+                      if (lastBounds.current) void loadClaims(lastBounds.current);
+                    }}
                   />
                 ) : null}
                 {chosen.owner.isSelf ? (

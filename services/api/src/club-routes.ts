@@ -63,6 +63,8 @@ import {
   clubChallengeModeEnabled,
   clubChallengeOpen,
   competitionRanking,
+  containsObjectionableText,
+  OBJECTIONABLE_NAME_MESSAGE,
   isPlausibleInviteCode,
   kolkataDate,
   normalizeInviteCode,
@@ -404,6 +406,8 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       if (!accountId) return;
       const name = request.body.name.trim().replace(/\s+/g, ' ');
       if (!name) return reply.code(400).send({ message: 'A club needs a name' });
+      if (containsObjectionableText(name))
+        return reply.code(400).send({ message: OBJECTIONABLE_NAME_MESSAGE });
       // Starting a club puts a name and an owner in front of other people.
       if (!(await requireSharingAllowed(database, reply, accountId))) return;
 

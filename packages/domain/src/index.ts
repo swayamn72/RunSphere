@@ -32,6 +32,7 @@ export * from './club.js';
 export * from './global-board.js';
 export * from './competition.js';
 export * from './moderation.js';
+export * from './content-filter.js';
 export * from './campaign.js';
 export * from './territory.js';
 export * from './territory-scoring.js';

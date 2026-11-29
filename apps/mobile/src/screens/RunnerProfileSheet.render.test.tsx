@@ -44,14 +44,30 @@ const open = async (getRunnerProfile: (u: string) => Promise<PublicProfile>) => 
     getRunnerProfile: vi.fn(getRunnerProfile),
     getRunnerRuns: vi.fn(async () => ({ visible: true, data: [], nextCursor: null })),
     sendFriendRequest: vi.fn(async () => ({ status: 'recorded' as const })),
-    fileReport: vi.fn(async () => ({ received: true, message: 'Thanks.' }))
+    fileReport: vi.fn(async () => ({ received: true, message: 'Thanks.' })),
+    blockAccount: vi.fn(async () => ({ accountId: ravi.id, status: 'blocked' as const }))
   };
+  const onBlocked = vi.fn();
   let renderer!: ReactTestRenderer;
   await act(async () => {
-    renderer = create(<RunnerProfileSheet api={api} username="ravi_runs" onClose={() => {}} />);
+    renderer = create(
+      <RunnerProfileSheet
+        api={api}
+        username="ravi_runs"
+        onClose={() => {}}
+        onBlocked={onBlocked}
+      />
+    );
   });
-  return { api, renderer };
+  return { api, renderer, onBlocked };
 };
+
+const labelled = (renderer: ReactTestRenderer, label: string) =>
+  renderer.root.findAll(
+    (node) => (node.props as { accessibilityLabel?: string }).accessibilityLabel === label
+  );
+const press = (renderer: ReactTestRenderer, label: string) =>
+  act(async () => (labelled(renderer, label)[0]!.props as { onPress: () => void }).onPress());
 
 describe('runner profile sheet (SI.6)', () => {
   it('shows the runner and lets the reader add them', async () => {
@@ -98,6 +114,27 @@ describe('runner profile sheet (SI.6)', () => {
           (node.props as { accessibilityLabel?: string }).accessibilityLabel === 'Report @ravi_runs'
       )
     ).toHaveLength(0);
+  });
+
+  it('blocks a runner from their profile after a second tap', async () => {
+    const { api, renderer, onBlocked } = await open(async () => ravi);
+
+    await press(renderer, 'Block @ravi_runs');
+    expect(api.blockAccount).not.toHaveBeenCalled();
+    await press(renderer, 'Confirm blocking @ravi_runs');
+
+    expect(api.blockAccount).toHaveBeenCalledWith({ accountId: ravi.id });
+    expect(onBlocked).toHaveBeenCalledOnce();
+    // Nothing of theirs stays on screen.
+    expect(texts(renderer)).not.toContain('Ravi Shah');
+    expect(texts(renderer)).toContain(
+      'Blocked. You can undo this from Blocked accounts in Friends.'
+    );
+  });
+
+  it('never offers to block yourself', async () => {
+    const { renderer } = await open(async () => ({ ...ravi, relationship: 'self' }));
+    expect(labelled(renderer, 'Block @ravi_runs')).toHaveLength(0);
   });
 
   it('makes initials from up to two words', () => {

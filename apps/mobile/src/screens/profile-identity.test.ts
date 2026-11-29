@@ -19,6 +19,13 @@ describe('display name validation', () => {
     expect(validateDisplayName('   ')).toMatchObject({ ok: false });
   });
 
+  it('refuses a name other runners shouldn’t have to read, before sending it', () => {
+    expect(validateDisplayName('f u c k')).toEqual({
+      ok: false,
+      message: "That name isn't allowed. Try another."
+    });
+  });
+
   it('holds to the 40-character contract limit', () => {
     expect(validateDisplayName('a'.repeat(40))).toMatchObject({ ok: true });
     expect(validateDisplayName('a'.repeat(41))).toMatchObject({ ok: false });

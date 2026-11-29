@@ -288,6 +288,28 @@ export function FriendsScreen({
               >
                 <Text style={styles.textButton}>Not now</Text>
               </Pressable>
+              <View style={styles.filterRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Report ${row.nameLabel}`}
+                  accessibilityHint={REPORT_CONSEQUENCE_HINT}
+                  disabled={busy}
+                  onPress={() =>
+                    setReporting({ accountId: row.accountId, nameLabel: row.nameLabel })
+                  }
+                >
+                  <Text style={styles.settingValue}>Report</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Block ${row.nameLabel}`}
+                  accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+                  disabled={busy}
+                  onPress={() => void act(block(row.accountId))}
+                >
+                  <Text style={[styles.settingValue, styles.destructive]}>Block</Text>
+                </Pressable>
+              </View>
             </View>
           ))}
         </SettingsGroup>
@@ -336,6 +358,7 @@ export function FriendsScreen({
             api={api}
             username={openProfile}
             onClose={() => setOpenProfile(undefined)}
+            onBlocked={reload}
           />
         ) : null}
         <RunnerSearch api={api} onOpenProfile={setOpenProfile} />
