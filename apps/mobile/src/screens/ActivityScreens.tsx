@@ -6,6 +6,7 @@ import { Text } from '../components/Text';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
 import { linesFromGeometry } from './run-detail-layout-model';
+import { routeBounds } from './route-draw-model';
 import { runShareCard } from './run-share-model';
 import { RunShareSheet } from './RunShareSheet';
 import { activityRecorder } from '../activity-recorder.native';
@@ -58,14 +59,15 @@ import {
   calculatedPace,
   derivedResultRouteLayers,
   derivedRouteCenter,
-  VERIFYING_RUN_TITLE
+  VERIFYING_RUN_TITLE,
+  RESULT_CHECK_DELAYS_MS
 } from './activity-results-model';
 import { LoopCallout } from '../components/LoopCallout';
 import { PrimaryButton } from '../components/primitives';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
 import { rhoCue } from '../rho-coach';
-import { useAppStyles } from '../components/styles';
+import { LIVE_PANEL_OVERLAP, useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
 import {
@@ -808,6 +810,7 @@ export function ActivityRecording({
       <MapSurface
         localLayers={layers}
         accessibilityLabel="Map of your run"
+        bottomCover={LIVE_PANEL_OVERLAP}
         {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
         recenterEnabled={Boolean(center)}
         onEnterFreePan={() => setCameraMode('free-pan')}
@@ -1103,6 +1106,22 @@ export function ActivityDetail({
       refreshGeneration.current += 1;
     };
   }, [currentKey, current, currentRemoteId, updateFromServer]);
+  const awaitingResult =
+    Boolean(currentRemoteId) &&
+    presentation.state === 'pending' &&
+    !terminalRemoteStatus(current.remoteStatus);
+  const latestRun = useRef(current);
+  latestRun.current = current;
+  const [checks, setChecks] = useState(0);
+  useEffect(() => {
+    const delay = RESULT_CHECK_DELAYS_MS[checks];
+    if (!awaitingResult || delay === undefined) return;
+    const timer = setTimeout(() => {
+      void updateFromServer(latestRun.current);
+      setChecks(checks + 1);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [awaitingResult, checks, updateFromServer]);
   const retry = async () => {
     // Parent reconciliation may have learned a remote ID before its state effect commits.
     const latest = reseedActivityDetailSession(current, session);
@@ -1493,6 +1512,9 @@ function ActivityDetailMap({
       ? localRoute
       : [];
   const activeCenter = isDerived ? derivedCenter : localCenter;
+  // The whole route fills the card; at the default zoom it was a dot on a city.
+  const geometry = activeRoute[0]?.data.features[0]?.geometry;
+  const bounds = routeBounds(linesFromGeometry(geometry) ?? []);
 
   if (!activeRoute.length || !activeCenter) {
     return null;
@@ -1504,7 +1526,9 @@ function ActivityDetailMap({
         localLayers={activeRoute}
         accessibilityLabel={isDerived ? 'Your checked private run route.' : 'Your run route.'}
         initialCenter={activeCenter as LngLat}
-        recenterEnabled={false}
+        {...(bounds ? { fitBounds: { bounds, padding: space.xxxl, duration: 0 } } : {})}
+        // A route preview: zoom buttons would cover most of a card this size.
+        showControls={false}
         showAttribution
       />
     </View>

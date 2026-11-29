@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MapCredit } from '../maps/MapCredit';
 import {
   Camera,
   GeoJSONSource,
@@ -79,6 +81,9 @@ export function TurfStoryScreen({
   const world = useGameWorld();
   const buildings = useMapBuildings();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
+  // The story covers the whole window, so it keeps its own controls clear of
+  // the status bar and the home indicator.
+  const insets = useSafeAreaInsets();
   const day = colorScheme === 'light';
   const plan = useMemo(() => resolveMapRenderPlan(), []);
   const providerUrl = plan.kind === 'provider' ? plan.provider.styleUrl : undefined;
@@ -295,7 +300,7 @@ export function TurfStoryScreen({
         )}
       </View>
 
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingTop: insets.top + space.md }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={index === 0 ? 'Close' : 'Back'}
@@ -334,7 +339,9 @@ export function TurfStoryScreen({
         <Text style={styles.body}>{scene.body}</Text>
       </View>
 
-      <View style={styles.bottom}>
+      <View
+        style={[styles.bottom, { paddingBottom: Math.max(space.xxl, insets.bottom + space.sm) }]}
+      >
         {frame.counter ? (
           <View
             style={styles.counter}
@@ -345,6 +352,7 @@ export function TurfStoryScreen({
             <Text style={styles.counterLabel}>{frame.counter.label}</Text>
           </View>
         ) : null}
+        <MapCredit style={{ alignSelf: 'center' }} />
         <PrimaryButton
           label={last ? (onStartRun ? 'Start a run' : 'Done') : 'Next'}
           onPress={() => (last ? (onStartRun ?? onDone)() : setIndex(index + 1))}
@@ -360,8 +368,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     topBar: {
       flexDirection: 'row',
       justifyContent: 'space-between',
-      paddingHorizontal: space.lg,
-      paddingTop: space.md
+      paddingHorizontal: space.lg
     },
     roundButton: {
       alignItems: 'center',
@@ -412,7 +419,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       gap: space.md,
       left: 0,
       padding: space.lg,
-      paddingBottom: space.xxl,
       position: 'absolute',
       right: 0
     },

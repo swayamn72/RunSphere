@@ -54,6 +54,7 @@ import { CrewMascot } from '../components/CrewMascot';
 import { TerritoryDetailScreen } from './TerritoryDetailScreen';
 import { GhostRaceSheet } from './GhostRaceSheet';
 import { RunnerProfileSheet } from './RunnerProfileSheet';
+import { MapCredit } from '../maps/MapCredit';
 import { seasonDaysLeft } from './home-progression-model';
 import {
   dashboardPreviewEnabled,
@@ -1099,6 +1100,7 @@ export function TurfScreen({
               <Text style={styles.hudLabel}>{seasonDaysLeft(new Date())}d left</Text>
             </View>
           </View>
+          <MapCredit />
           {filtersOpen && (
             <ScrollView
               horizontal

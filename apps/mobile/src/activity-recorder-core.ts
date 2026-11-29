@@ -318,6 +318,19 @@ const migrationChecksum = (
   return (hash >>> 0).toString(16);
 };
 
+/**
+ * The pause mark, on runs that upload it. Every read of a run's samples has to
+ * carry it, or the app's own totals would count a step the server skips.
+ */
+const withPauseMark = <T extends LocationSample>(
+  session: ActivitySession,
+  sample: T,
+  disposition: SampleDisposition | undefined
+): T =>
+  session.uploadsPauseMarks && disposition === 'resume-anchor'
+    ? { ...sample, afterPause: true }
+    : sample;
+
 export const createActivityRecorder = (database: RecorderDatabase) => {
   let appendQueue: Promise<unknown> = Promise.resolve();
   return {
@@ -670,7 +683,9 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
       );
-      return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+      return rows.map((row) =>
+        withPauseMark(session, { ...row, segmentBreak: Boolean(row.segmentBreak) }, row.disposition)
+      );
     },
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
@@ -679,11 +694,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
       );
-      return rows.map(({ disposition, ...sample }) =>
-        session.uploadsPauseMarks && disposition === 'resume-anchor'
-          ? { ...sample, afterPause: true }
-          : sample
-      );
+      return rows.map(({ disposition, ...sample }) => withPauseMark(session, sample, disposition));
     },
     async list(accountId: string): Promise<ActivitySession[]> {
       const rows = await database.getAllAsync<Record<string, unknown>>(

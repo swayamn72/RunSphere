@@ -18,7 +18,10 @@ export const applyNativeCameraState = (
   userInteraction: boolean
 ): MapCameraState => ({
   mode: userInteraction ? 'free-pan' : camera.mode,
-  zoom: viewState.zoom,
+  // While following, the zoom is the one asked for. The map also reports its
+  // opening city view once the style loads, which arrived after following had
+  // started and left a whole run drawn as a dot (found on the iOS Simulator).
+  zoom: !userInteraction && camera.mode === 'follow' ? camera.zoom : viewState.zoom,
   bearing: viewState.bearing
 });
 

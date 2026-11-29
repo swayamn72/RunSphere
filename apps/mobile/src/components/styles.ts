@@ -4,6 +4,9 @@ import type { SemanticTokens } from '@runsphere/ui';
 import { radius, space } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 
+/** How far the live run's panel overlaps the bottom of its map. */
+export const LIVE_PANEL_OVERLAP = 28;
+
 export const createAppStyles = (t: SemanticTokens) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: t.background.canvas },
@@ -1143,11 +1146,13 @@ export const createAppStyles = (t: SemanticTokens) =>
     liveGpsDot: { borderRadius: 4, height: 8, width: 8 },
     liveGpsText: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
     liveOverlay: {
+      // The panel's rounded top sits over the map by this much; the map keeps
+      // its credit above it (`LIVE_PANEL_OVERLAP`).
       backgroundColor: t.background.surface,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       gap: space.sm,
-      marginTop: -28,
+      marginTop: -LIVE_PANEL_OVERLAP,
       padding: 18,
       paddingBottom: 26
     },

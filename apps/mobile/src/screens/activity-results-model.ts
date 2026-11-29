@@ -122,6 +122,13 @@ export const derivedRouteCenter = (geometry: Geometry): [number, number] | undef
   return [(minimumLongitude + maximumLongitude) / 2, (minimumLatitude + maximumLatitude) / 2];
 };
 
+/**
+ * When to look again for a result that isn't ready. The check usually takes
+ * seconds, so the totals arrive without a tap; after the last of these the
+ * "Check again" button is there for anything slower.
+ */
+export const RESULT_CHECK_DELAYS_MS = [3_000, 5_000, 10_000, 20_000, 30_000] as const;
+
 export const calculatedPace = (
   summary: Pick<NonNullable<ActivityResultDetail['summary']>, 'distanceMeters' | 'durationSeconds'>
 ): string => {

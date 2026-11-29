@@ -60,7 +60,10 @@ vi.mock('../location-adapter', () => ({
   recordingLocationAdapter: { subscribe: mocks.warmUp },
   runRecordingLocationAdapter: { subscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }) }
 }));
-vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
+vi.mock('../components/styles', () => ({
+  LIVE_PANEL_OVERLAP: 28,
+  useAppStyles: () => new Proxy({}, { get: () => ({}) })
+}));
 // The live screen reads one token directly: the ghost comparison card takes a
 // status colour that changes as the race does, so it cannot come from a
 // stylesheet entry.
@@ -363,6 +366,51 @@ describe('activity render lifecycle regressions', () => {
     expect(onDeleted).toHaveBeenCalledExactlyOnceWith(session);
     expect(onExit).toHaveBeenCalledTimes(1);
     await act(async () => renderer.unmount());
+  });
+
+  it('looks again on its own while a run is still being checked, then stops', async () => {
+    vi.useFakeTimers();
+    try {
+      const sync = {
+        refresh: vi.fn().mockResolvedValue({ id: 'remote-1', status: 'validating' }),
+        sync: vi.fn(),
+        delete: vi.fn(),
+        syncPending: vi.fn()
+      };
+      const waiting = {
+        ...session,
+        state: 'queued' as const,
+        remoteId: 'remote-1',
+        remoteStatus: 'validating' as const
+      };
+      mocks.recorder.get.mockResolvedValue(waiting);
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityDetail session={waiting} sync={sync as never} onExit={vi.fn()} />
+        );
+      });
+      const onOpen = sync.refresh.mock.calls.length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(sync.refresh.mock.calls.length).toBeGreaterThan(onOpen);
+
+      // Bounded: after the last delay it waits for "Check again".
+      for (const delay of [5_000, 10_000, 20_000, 30_000])
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(delay);
+        });
+      const settled = sync.refresh.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600_000);
+      });
+      expect(sync.refresh.mock.calls.length).toBe(settled);
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reseeds from monotonic parent remote updates, then fetches once per stable remote key', async () => {

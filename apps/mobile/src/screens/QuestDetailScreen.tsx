@@ -88,7 +88,6 @@ export function QuestDetailScreen({
           accessibilityLabel={`Map of ${quest.title} with its stops`}
           localLayers={layers}
           world
-          showAttribution={false}
           {...(from ? { initialCenter: from } : {})}
           {...(bounds
             ? { fitBounds: { bounds, padding: 48, duration: reduceMotion ? 0 : 400 } }

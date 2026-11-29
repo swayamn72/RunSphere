@@ -35,6 +35,10 @@ vi.mock('@maplibre/maplibre-react-native', async () => {
   };
 });
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
+// An iPhone with a Dynamic Island.
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 62, bottom: 34, left: 0, right: 0 })
+}));
 vi.mock('../components/primitives', async () => {
   const React = await import('react');
   return {
@@ -122,6 +126,17 @@ describe('How Turf works story', () => {
     for (let step = 1; step < STORY_SCENES.length; step += 1) await press(plain.renderer, 'Next');
     await press(plain.renderer, 'Done');
     expect(plain.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Back and Skip below the status bar, and Next above the home indicator', async () => {
+    const { renderer } = await render();
+    const styles = renderer.root
+      .findAll((node) => (node.type as unknown) === 'View' && Array.isArray(node.props.style))
+      .map(
+        (node) => Object.assign({}, ...(node.props.style as object[])) as Record<string, number>
+      );
+    expect(styles.some((style) => style.paddingTop! > 62)).toBe(true);
+    expect(styles.some((style) => style.paddingBottom! >= 34)).toBe(true);
   });
 
   it('draws the made-up ground, never a real claim', async () => {

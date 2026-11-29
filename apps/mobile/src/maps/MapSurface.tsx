@@ -67,6 +67,12 @@ export interface MapSurfaceProps {
   };
   /** Called once the map style has loaded and layers can draw. */
   readonly onStyleReady?: () => void;
+  /**
+   * How much of the bottom edge the host's own panel overlaps. Attribution and
+   * the recenter button stay above it: the map's licence requires the credit
+   * to be visible.
+   */
+  readonly bottomCover?: number;
   /** Hide the zoom and recenter buttons, for a map that only shows a route. */
   readonly showControls?: boolean;
   /** Map children drawn over the local layers, such as a quest's numbered stop markers. */
@@ -99,6 +105,7 @@ export function MapSurface({
   fitBounds,
   onStyleReady,
   showControls = true,
+  bottomCover = 0,
   children,
   world = true
 }: MapSurfaceProps) {
@@ -326,6 +333,7 @@ export function MapSurface({
           onZoomOut={() => zoom(-1)}
           onResetNorth={resetNorth}
           onRecenter={recenter}
+          bottomCover={bottomCover}
           recenterDisabled={!(recenterEnabled ?? Boolean(onRequestRecenter))}
         />
       )}
@@ -335,7 +343,11 @@ export function MapSurface({
           accessibilityLabel={`Map attribution: ${providerConfig.provider.attribution}`}
           style={[
             styles.attribution,
-            { backgroundColor: tokens.map.scrim, color: tokens.map.controlText }
+            {
+              backgroundColor: tokens.map.scrim,
+              bottom: space.sm + bottomCover,
+              color: tokens.map.controlText
+            }
           ]}
         >
           {providerConfig.provider.attribution}
@@ -389,6 +401,7 @@ function MapControls({
   onZoomOut,
   onResetNorth,
   onRecenter,
+  bottomCover,
   recenterDisabled
 }: {
   camera: MapCameraState;
@@ -397,6 +410,7 @@ function MapControls({
   onZoomOut: () => void;
   onResetNorth: () => void;
   onRecenter: () => void;
+  bottomCover: number;
   recenterDisabled: boolean;
 }) {
   const control = [
@@ -439,7 +453,7 @@ function MapControls({
         </Pressable>
       </View>
       {/* Recenter sits in the thumb zone, bottom right (component plan 4.8). */}
-      <View style={styles.locate} pointerEvents="box-none">
+      <View style={[styles.locate, { bottom: 36 + bottomCover }]} pointerEvents="box-none">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -501,7 +515,7 @@ const styles = StyleSheet.create({
     fontSize: assertAttributionFontSize(attributionFontSize),
     left: 8,
     lineHeight: 16,
-    maxWidth: '72%',
+    maxWidth: '94%',
     paddingHorizontal: 6,
     paddingVertical: space.xs,
     position: 'absolute'

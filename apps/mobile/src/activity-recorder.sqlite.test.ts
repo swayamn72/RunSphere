@@ -201,9 +201,13 @@ describe('a run replayed on a real database', () => {
       false
     ]);
     const session = (await recorder.get(ID, ACCOUNT))!;
-    const metrics = computeRunMetrics(metricsPointsFromSamples(samples));
-    expect(metrics.distanceMeters).toBeCloseTo(session.distanceMeters, 0);
-    expect(metrics.activeSeconds).toBeCloseTo(session.durationSeconds, 0);
+    // The upload and the screens read different lists; both must agree with the
+    // recorder (a result screen once showed the paused step as distance).
+    for (const list of [samples, await recorder.liveSamples(ID, ACCOUNT)]) {
+      const metrics = computeRunMetrics(metricsPointsFromSamples(list));
+      expect(metrics.distanceMeters).toBeCloseTo(session.distanceMeters, 0);
+      expect(metrics.activeSeconds).toBeCloseTo(session.durationSeconds, 0);
+    }
   });
 
   it('uploads a run recorded before schema 13 exactly as it did', async () => {
