@@ -303,6 +303,36 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   the latest clear point (`liveDurationSeconds`), adding nothing while paused, on weak GPS, or
   past the gap.
 
+### B35 — A locked phone's GPS points were counted more than once (S2, fixed 2026-11-29, needs an app build)
+
+- Android hands screen-off points over in a batch, and each was saved without waiting for the
+  one before, so several measured from the same earlier point: 15 s of running read as 30 s,
+  with the distance inflated the same way. Display only; the server recomputes from raw points.
+- Fix: `appendSample` saves points one at a time, in arrival order.
+
+### B36 — The live totals parted from the server's after a GPS spike (S3, fixed 2026-11-29, needs an app build)
+
+- The server judges each pair of points on its own; the phone also dropped the step after a
+  too-fast one, and measured speed over at least 1 s. Now both follow `validateTrace`.
+
+### B37 — Pause or Finish could do nothing straight after a resume (S2, fixed 2026-11-29, needs an app build)
+
+- The first point after a resume makes the saved run `active`; a tap before the screen reread
+  it asked for a transition from `resumed`, which was silently not applied, so the run kept
+  recording. The screen also restarted the GPS stream on that switch, which could drop points.
+- Fix: Pause, Resume and Finish read the saved state first (a second tap is a no-op), and the
+  stream is keyed on recording or not. The quest countdown now ticks each second and starts at
+  the first clear point, as the server times it.
+
+### B38 — A pause under 60 s counts as running time on the server (S3, open)
+
+- Pauses are not uploaded, so `validateTrace` and `computeRunMetrics` join the points either
+  side of a short pause (a wait at a signal) and count its time, and any distance moved, while
+  the live clock leaves it out. Moving time still drops a stationary pause.
+- Fix needs a point flag in `ActivityChunkRequest` (the schema is strict, so deploy the API
+  before any app sends it) and a recorder schema flag, so a part-uploaded run's chunks keep
+  their checksums.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

@@ -225,6 +225,43 @@ describe('activity render lifecycle regressions', () => {
     expect(text(renderer)).toContain('New ground covered');
   });
 
+  it('finishes from the saved state when a point has moved the run on since the screen read it', async () => {
+    // On screen the run is still 'resumed'; the first point after the resume
+    // has already made the saved run 'active'.
+    let stored: ActivitySession = { ...session, state: 'active' };
+    // The screen's own reread on opening still sees 'resumed'.
+    let reads = 0;
+    mocks.recorder.get.mockImplementation(async () =>
+      reads++ === 0 ? { ...stored, state: 'resumed' as const } : stored
+    );
+    mocks.recorder.transition.mockImplementation(async (_id, _account, from, to) => {
+      if (from !== stored.state) return false;
+      stored = { ...stored, state: to as ActivitySession['state'] };
+      return true;
+    });
+    const sync = { sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() };
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={{ ...session, state: 'resumed' }}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={sync as never}
+        />
+      );
+    });
+    const finish = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'End run');
+    await act(async () => {
+      finish!.props.onPress();
+    });
+    expect(stored.state).toBe('completed-local');
+  });
+
   it('merges runs across devices with one list request and keeps pending local uploads', async () => {
     const pending = { ...session, id: 'pending', state: 'queued' as const };
     const uploaded = { ...session, remoteId: 'uploaded' };

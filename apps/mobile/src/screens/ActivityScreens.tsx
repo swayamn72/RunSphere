@@ -9,7 +9,11 @@ import { linesFromGeometry } from './run-detail-layout-model';
 import { runShareCard } from './run-share-model';
 import { RunShareSheet } from './RunShareSheet';
 import { activityRecorder } from '../activity-recorder.native';
-import { type ActivitySession, type RecordingState } from '../activity-recorder-core';
+import {
+  canTransition,
+  type ActivitySession,
+  type RecordingState
+} from '../activity-recorder-core';
 import {
   isSyntheticLocationEnabled,
   recordingLocationAdapter,
@@ -566,11 +570,17 @@ export function ActivityRecording({
       refreshGeneration.current += 1;
     };
   }, []);
+  // Keyed on recording or not, never on the exact state: the first point after
+  // a resume turns 'resumed' into 'active', and restarting the location
+  // stream then could drop the points that follow.
+  const recording = current.state === 'active' || current.state === 'resumed';
+  useEffect(() => {
+    void refresh();
+  }, [current.state, refresh]);
   useEffect(() => {
     let subscription: Location.LocationSubscription | undefined;
     let cancelled = false;
-    void refresh();
-    if (['active', 'resumed'].includes(current.state)) {
+    if (recording) {
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
           await activityRecorder.appendSample(current.id, accountId, sample);
@@ -591,9 +601,9 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, current.id, current.state, refresh]);
+  }, [accountId, current.id, recording, refresh]);
   useEffect(() => {
-    if (!['active', 'resumed'].includes(current.state)) return;
+    if (!recording) return;
     // The clock ticks every second; the heartbeat and reread stay at five.
     const clock = setInterval(() => setNow(Date.now()), 1_000);
     const interval = setInterval(() => {
@@ -605,10 +615,21 @@ export function ActivityRecording({
       clearInterval(clock);
       clearInterval(interval);
     };
-  }, [accountId, current.id, current.state, refresh]);
+  }, [accountId, current.id, recording, refresh]);
 
+  // The saved state, not the one on screen: a point can turn 'resumed' into
+  // 'active' after the last reread, and a transition from the wrong state is
+  // silently not applied, so Pause or Finish would do nothing.
+  const savedState = async (): Promise<RecordingState> =>
+    (await activityRecorder.get(current.id, accountId))?.state ?? current.state;
   const transition = async (to: RecordingState) => {
-    const from = current.state;
+    const from = await savedState();
+    // A second tap, after the first already moved the run on.
+    if (!canTransition(from, to)) {
+      const fresh = await refresh();
+      if (fresh) onChange(fresh);
+      return;
+    }
     await activityRecorder.transition(
       current.id,
       accountId,
@@ -623,7 +644,9 @@ export function ActivityRecording({
   const finish = async () => {
     const at = new Date().toISOString();
     await activityRecorder.heartbeat(current.id, accountId, at);
-    await activityRecorder.transition(current.id, accountId, current.state, 'finishing', at);
+    const from = await savedState();
+    if (canTransition(from, 'finishing'))
+      await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
     await activityRecorder.transition(
       current.id,
       accountId,
@@ -694,7 +717,10 @@ export function ActivityRecording({
   );
   // The quest's time limit runs from the run's first point, pauses included,
   // the same way the server checks it.
-  const questStartMs = samples[0] ? Date.parse(samples[0].recordedAt) : undefined;
+  // From the first clear point, as the server times a quest (`withinTimeLimit`
+  // runs over points accurate to 50 m).
+  const questStart = samples.find((sample) => sample.disposition !== 'weak-accuracy');
+  const questStartMs = questStart ? Date.parse(questStart.recordedAt) : undefined;
   const questTime = panels.questStops
     ? questTimeLine(
         questSecondsLeft(quest?.timeLimitMinutes, questStartMs, now),

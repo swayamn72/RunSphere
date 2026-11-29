@@ -221,7 +221,8 @@ export const acceptedSegment = (
   if (
     elapsed <= 0 ||
     elapsed > EXCLUDED_GAP_SECONDS ||
-    distance / Math.max(elapsed, 1) > MAX_SEGMENT_SPEED_METERS_PER_SECOND
+    // Over the real interval, as the server measures it.
+    distance / elapsed > MAX_SEGMENT_SPEED_METERS_PER_SECOND
   )
     return { distanceMeters: 0, durationSeconds: 0 };
   return { distanceMeters: distance, durationSeconds: elapsed };
@@ -265,435 +266,462 @@ const migrationChecksum = (
   return (hash >>> 0).toString(16);
 };
 
-export const createActivityRecorder = (database: RecorderDatabase) => ({
-  async initialize(): Promise<void> {
-    const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-    const current = version?.user_version ?? 0;
-    if (current > 0 && current < 5)
-      await database.execAsync(
-        'ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT; ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;'
+export const createActivityRecorder = (database: RecorderDatabase) => {
+  let appendQueue: Promise<unknown> = Promise.resolve();
+  return {
+    async initialize(): Promise<void> {
+      const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+      const current = version?.user_version ?? 0;
+      if (current > 0 && current < 5)
+        await database.execAsync(
+          'ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT; ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;'
+        );
+      if (current > 0 && current < 7) {
+        const sampleColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(activity_location_samples)'
+        );
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        if (!sampleColumns.some((column) => column.name === 'disposition'))
+          await database.execAsync(
+            // SQLite cannot add this CHECK without rebuilding the table; keep the legacy data
+            // additive and validate all new writes through the typed recorder disposition.
+            "ALTER TABLE activity_location_samples ADD COLUMN disposition TEXT NOT NULL DEFAULT 'usable';"
+          );
+        if (!sampleColumns.some((column) => column.name === 'segment_break'))
+          await database.execAsync(
+            'ALTER TABLE activity_location_samples ADD COLUMN segment_break INTEGER NOT NULL DEFAULT 0;'
+          );
+        if (!activityColumns.some((column) => column.name === 'pause_reason'))
+          await database.execAsync(
+            "ALTER TABLE recorded_activities ADD COLUMN pause_reason TEXT CHECK (pause_reason IN ('manual', 'recovered'));"
+          );
+      }
+      if (current > 0 && current < 8) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        // Additive and metadata-checked so an interrupted upgrade can safely run again.
+        // Existing processed rows intentionally remain unknown until a server refresh.
+        if (!activityColumns.some((column) => column.name === 'remote_status'))
+          await database.execAsync(
+            "ALTER TABLE recorded_activities ADD COLUMN remote_status TEXT CHECK (remote_status IN ('received', 'validating', 'accepted', 'rejected', 'derived', 'deleted'));"
+          );
+      }
+      if (current > 0 && current < 9) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
+        // Rows already here stay unverified, which is the truth about them: they
+        // were recorded by a build that never asked.
+        if (!activityColumns.some((column) => column.name === 'verification_method'))
+          await database.execAsync(
+            "ALTER TABLE recorded_activities ADD COLUMN verification_method TEXT CHECK (verification_method IN ('biometric', 'device-credential', 'unenrolled', 'unsupported'));"
+          );
+        if (!activityColumns.some((column) => column.name === 'verified_at'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN verified_at TEXT;');
+        if (!activityColumns.some((column) => column.name === 'verification_device_id'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN verification_device_id TEXT;'
+          );
+      }
+      if (current > 0 && current < 10) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
+        // Rows already here keep no mode: they were started before modes existed
+        // and upload exactly as they would have.
+        if (!activityColumns.some((column) => column.name === 'run_mode'))
+          await database.execAsync(
+            "ALTER TABLE recorded_activities ADD COLUMN run_mode TEXT CHECK (run_mode IN ('free', 'turf', 'quest', 'ghost'));"
+          );
+        if (!activityColumns.some((column) => column.name === 'quest_id'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN quest_id TEXT;');
+        if (!activityColumns.some((column) => column.name === 'ghost_claim_id'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN ghost_claim_id TEXT;'
+          );
+        if (!activityColumns.some((column) => column.name === 'refused_run_mode'))
+          await database.execAsync(
+            "ALTER TABLE recorded_activities ADD COLUMN refused_run_mode TEXT CHECK (refused_run_mode IN ('quest', 'ghost'));"
+          );
+      }
+      if (current > 0 && current < 11) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
+        // Rows already here default to 0 and keep uploading exactly as before.
+        if (!activityColumns.some((column) => column.name === 'upload_altitude'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN upload_altitude INTEGER NOT NULL DEFAULT 0;'
+          );
+      }
+      await database.execAsync(activityRecorderSchema);
+      // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
+      // cannot become orphaned recovery/history entries; recording never reached route retention.
+      await database.runAsync(
+        "DELETE FROM recorded_activities WHERE state IN ('prepare', 'acquiring')"
       );
-    if (current > 0 && current < 7) {
-      const sampleColumns = await database.getAllAsync<{ name: string }>(
-        'PRAGMA table_info(activity_location_samples)'
-      );
-      const activityColumns = await database.getAllAsync<{ name: string }>(
-        'PRAGMA table_info(recorded_activities)'
-      );
-      if (!sampleColumns.some((column) => column.name === 'disposition'))
-        await database.execAsync(
-          // SQLite cannot add this CHECK without rebuilding the table; keep the legacy data
-          // additive and validate all new writes through the typed recorder disposition.
-          "ALTER TABLE activity_location_samples ADD COLUMN disposition TEXT NOT NULL DEFAULT 'usable';"
-        );
-      if (!sampleColumns.some((column) => column.name === 'segment_break'))
-        await database.execAsync(
-          'ALTER TABLE activity_location_samples ADD COLUMN segment_break INTEGER NOT NULL DEFAULT 0;'
-        );
-      if (!activityColumns.some((column) => column.name === 'pause_reason'))
-        await database.execAsync(
-          "ALTER TABLE recorded_activities ADD COLUMN pause_reason TEXT CHECK (pause_reason IN ('manual', 'recovered'));"
-        );
-    }
-    if (current > 0 && current < 8) {
-      const activityColumns = await database.getAllAsync<{ name: string }>(
-        'PRAGMA table_info(recorded_activities)'
-      );
-      // Additive and metadata-checked so an interrupted upgrade can safely run again.
-      // Existing processed rows intentionally remain unknown until a server refresh.
-      if (!activityColumns.some((column) => column.name === 'remote_status'))
-        await database.execAsync(
-          "ALTER TABLE recorded_activities ADD COLUMN remote_status TEXT CHECK (remote_status IN ('received', 'validating', 'accepted', 'rejected', 'derived', 'deleted'));"
-        );
-    }
-    if (current > 0 && current < 9) {
-      const activityColumns = await database.getAllAsync<{ name: string }>(
-        'PRAGMA table_info(recorded_activities)'
-      );
-      // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
-      // Rows already here stay unverified, which is the truth about them: they
-      // were recorded by a build that never asked.
-      if (!activityColumns.some((column) => column.name === 'verification_method'))
-        await database.execAsync(
-          "ALTER TABLE recorded_activities ADD COLUMN verification_method TEXT CHECK (verification_method IN ('biometric', 'device-credential', 'unenrolled', 'unsupported'));"
-        );
-      if (!activityColumns.some((column) => column.name === 'verified_at'))
-        await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN verified_at TEXT;');
-      if (!activityColumns.some((column) => column.name === 'verification_device_id'))
-        await database.execAsync(
-          'ALTER TABLE recorded_activities ADD COLUMN verification_device_id TEXT;'
-        );
-    }
-    if (current > 0 && current < 10) {
-      const activityColumns = await database.getAllAsync<{ name: string }>(
-        'PRAGMA table_info(recorded_activities)'
-      );
-      // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
-      // Rows already here keep no mode: they were started before modes existed
-      // and upload exactly as they would have.
-      if (!activityColumns.some((column) => column.name === 'run_mode'))
-        await database.execAsync(
-          "ALTER TABLE recorded_activities ADD COLUMN run_mode TEXT CHECK (run_mode IN ('free', 'turf', 'quest', 'ghost'));"
-        );
-      if (!activityColumns.some((column) => column.name === 'quest_id'))
-        await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN quest_id TEXT;');
-      if (!activityColumns.some((column) => column.name === 'ghost_claim_id'))
-        await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN ghost_claim_id TEXT;');
-      if (!activityColumns.some((column) => column.name === 'refused_run_mode'))
-        await database.execAsync(
-          "ALTER TABLE recorded_activities ADD COLUMN refused_run_mode TEXT CHECK (refused_run_mode IN ('quest', 'ghost'));"
-        );
-    }
-    if (current > 0 && current < 11) {
-      const activityColumns = await database.getAllAsync<{ name: string }>(
-        'PRAGMA table_info(recorded_activities)'
-      );
-      // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
-      // Rows already here default to 0 and keep uploading exactly as before.
-      if (!activityColumns.some((column) => column.name === 'upload_altitude'))
-        await database.execAsync(
-          'ALTER TABLE recorded_activities ADD COLUMN upload_altitude INTEGER NOT NULL DEFAULT 0;'
-        );
-    }
-    await database.execAsync(activityRecorderSchema);
-    // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
-    // cannot become orphaned recovery/history entries; recording never reached route retention.
-    await database.runAsync(
-      "DELETE FROM recorded_activities WHERE state IN ('prepare', 'acquiring')"
-    );
-  },
-  async discardLegacyPreparation(accountId: string): Promise<number> {
-    const result = await database.runAsync(
-      "DELETE FROM recorded_activities WHERE account_id = ? AND state IN ('prepare', 'acquiring')",
-      accountId
-    );
-    return result.changes;
-  },
-  async create(
-    session: Omit<ActivitySession, 'durationSeconds' | 'distanceMeters' | 'acceptedSamples'>
-  ): Promise<void> {
-    const mode = session.runStart ? runStartFields(session.runStart) : undefined;
-    await database.runAsync(
-      `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, paused_at, pause_reason, completed_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at,
-         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_altitude)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      session.id,
-      session.accountId,
-      session.movementType,
-      session.state,
-      session.startedAt,
-      session.updatedAt,
-      session.pausedAt ?? null,
-      session.pauseReason ?? null,
-      session.completedAt ?? null,
-      session.lastHeartbeatAt,
-      session.verification?.method ?? null,
-      session.verification?.verifiedAt ?? null,
-      session.verification?.deviceId ?? null,
-      mode?.runMode ?? null,
-      mode?.questId ?? null,
-      mode?.ghostClaimId ?? null
-    );
-  },
-  async get(id: string, accountId: string): Promise<ActivitySession | undefined> {
-    const row = await database.getFirstAsync<Record<string, unknown>>(
-      `${sessionSelect} WHERE id = ? AND account_id = ?`,
-      id,
-      accountId
-    );
-    return row ? rowToSession(row) : undefined;
-  },
-  async recover(accountId: string): Promise<ActivitySession | undefined> {
-    const row = await database.getFirstAsync<Record<string, unknown>>(
-      `${sessionSelect} WHERE account_id = ? AND state IN ('active', 'paused', 'resumed', 'finishing') ORDER BY updated_at DESC LIMIT 1`,
-      accountId
-    );
-    return row ? rowToSession(row) : undefined;
-  },
-  async recoverPaused(accountId: string, at: string): Promise<ActivitySession | undefined> {
-    const recovered = await this.recover(accountId);
-    if (!recovered) return undefined;
-    if (recovered.state === 'active' || recovered.state === 'resumed')
-      await this.transition(recovered.id, accountId, recovered.state, 'paused', at, 'recovered');
-    return this.get(recovered.id, accountId);
-  },
-  async transition(
-    id: string,
-    accountId: string,
-    from: RecordingState,
-    to: RecordingState,
-    at: string,
-    pauseReason?: 'manual' | 'recovered'
-  ): Promise<boolean> {
-    if (!canTransition(from, to)) throw new Error(`Invalid recording transition: ${from} -> ${to}`);
-    const result = await database.runAsync(
-      `UPDATE recorded_activities SET state = ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, paused_at = CASE WHEN ? = 'paused' THEN ? ELSE paused_at END,
-       pause_reason = CASE WHEN ? = 'paused' THEN ? WHEN ? = 'resumed' THEN NULL ELSE pause_reason END, completed_at = CASE WHEN ? = 'completed-local' THEN ? ELSE completed_at END WHERE id = ? AND account_id = ? AND state = ?`,
-      to,
-      at,
-      at,
-      to,
-      at,
-      to,
-      pauseReason ?? 'manual',
-      to,
-      to,
-      at,
-      id,
-      accountId,
-      from
-    );
-    return result.changes === 1;
-  },
-  async heartbeat(id: string, accountId: string, at: string): Promise<void> {
-    await database.runAsync(
-      'UPDATE recorded_activities SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ?',
-      at,
-      at,
-      at,
-      at,
-      id,
-      accountId
-    );
-  },
-  async appendSample(id: string, accountId: string, sample: LocationSample): Promise<boolean> {
-    const session = await this.get(id, accountId);
-    if (!session || !['active', 'resumed'].includes(session.state)) return false;
-    const previousRow = await database.getFirstAsync<RecordedLocationSample>(
-      'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at DESC LIMIT 1',
-      id
-    );
-    const previous = previousRow && {
-      ...previousRow,
-      disposition: previousRow.disposition ?? 'usable',
-      segmentBreak: Boolean(previousRow.segmentBreak)
-    };
-    if (
-      previous &&
-      previous.recordedAt === sample.recordedAt &&
-      previous.latitude === sample.latitude &&
-      previous.longitude === sample.longitude
-    )
-      return false;
-
-    if (
-      sample.accuracy === null ||
-      sample.accuracy < 0 ||
-      sample.accuracy > 100 ||
-      (sample.altitude !== null && !Number.isFinite(sample.altitude))
-    )
-      return false;
-    if (previous && Date.parse(sample.recordedAt) <= Date.parse(previous.recordedAt)) return false;
-    const weak = sample.accuracy > MAX_SAMPLE_ACCURACY_METERS;
-    const elapsed = previous ? elapsedSeconds(previous.recordedAt, sample.recordedAt) : 0;
-    // An anchor is a clear fix that only starts a new stretch, so the next point
-    // connects to it. Counting only 'usable' here made every point after the
-    // first weak fix, gap or resume another anchor, and the run stopped adding
-    // time and distance for good.
-    const previousCanConnect =
-      previous?.disposition === 'usable' ||
-      previous?.disposition === 'gap-anchor' ||
-      previous?.disposition === 'resume-anchor';
-    const segment =
-      previousCanConnect && !weak
-        ? acceptedSegment(previous, sample)
-        : { distanceMeters: 0, durationSeconds: 0 };
-    const impossible = Boolean(
-      !weak &&
-      previousCanConnect &&
-      elapsed <= EXCLUDED_GAP_SECONDS &&
-      segment.durationSeconds === 0
-    );
-    const gapAnchor = Boolean(
-      !weak && previous && (elapsed > EXCLUDED_GAP_SECONDS || !previousCanConnect)
-    );
-    const resumeAnchor = Boolean(!weak && session.state === 'resumed');
-    const disposition: SampleDisposition = weak
-      ? 'weak-accuracy'
-      : impossible
-        ? 'impossible-segment'
-        : resumeAnchor
-          ? 'resume-anchor'
-          : gapAnchor
-            ? 'gap-anchor'
-            : 'usable';
-    const segmentBreak = disposition !== 'usable';
-    const inserted = await database.runAsync(
-      'INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      id,
-      sample.recordedAt,
-      sample.latitude,
-      sample.longitude,
-      sample.accuracy,
-      sample.altitude === null ? null : sample.altitude,
-      disposition,
-      segmentBreak ? 1 : 0
-    );
-    if (inserted.changes !== 1) return false;
-    const contributes = disposition === 'usable';
-    await database.runAsync(
-      "UPDATE recorded_activities SET state = CASE WHEN state = 'resumed' THEN 'active' ELSE state END, distance_meters = distance_meters + ?, duration_seconds = duration_seconds + ?, accepted_samples = accepted_samples + ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ?",
-      contributes ? segment.distanceMeters : 0,
-      contributes ? segment.durationSeconds : 0,
-      contributes ? 1 : 0,
-      sample.recordedAt,
-      sample.recordedAt,
-      sample.recordedAt,
-      sample.recordedAt,
-      id,
-      accountId
-    );
-    return true;
-  },
-  async liveSamples(id: string, accountId: string): Promise<RecordedLocationSample[]> {
-    const session = await this.get(id, accountId);
-    if (!session) return [];
-    const rows = await database.getAllAsync<RecordedLocationSample>(
-      'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
-      id
-    );
-    return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
-  },
-  async samples(id: string, accountId: string): Promise<LocationSample[]> {
-    const session = await this.get(id, accountId);
-    if (!session) return [];
-    return database.getAllAsync<LocationSample>(
-      'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
-      id
-    );
-  },
-  async list(accountId: string): Promise<ActivitySession[]> {
-    const rows = await database.getAllAsync<Record<string, unknown>>(
-      `${sessionSelect} WHERE account_id = ? AND state NOT IN ('prepare', 'acquiring', 'discarded') ORDER BY updated_at DESC`,
-      accountId
-    );
-    return rows.map(rowToSession);
-  },
-  async rekeyLegacyScopes(accountId: string, legacyScopes: readonly string[]): Promise<number> {
-    const scopes = [...new Set(legacyScopes.filter((scope) => scope !== accountId))];
-    let moved = 0;
-    for (const scope of scopes) {
-      const sourceRows = await database.getAllAsync<Record<string, unknown>>(
-        `${sessionSelect} WHERE account_id = ? ORDER BY id`,
-        scope
-      );
-      if (!sourceRows.length) continue;
-      const sourceChecksum = migrationChecksum(sourceRows.map(rowToSession));
+    },
+    async discardLegacyPreparation(accountId: string): Promise<number> {
       const result = await database.runAsync(
-        'UPDATE recorded_activities SET account_id = ? WHERE account_id = ?',
-        accountId,
-        scope
-      );
-      const sourceRemaining = await database.getFirstAsync<{ count: number | string }>(
-        'SELECT count(*) AS count FROM recorded_activities WHERE account_id = ?',
-        scope
-      );
-      const destinationRows = await database.getAllAsync<Record<string, unknown>>(
-        `${sessionSelect} WHERE account_id = ? ORDER BY id`,
+        "DELETE FROM recorded_activities WHERE account_id = ? AND state IN ('prepare', 'acquiring')",
         accountId
       );
-      const destinationChecksum = migrationChecksum(
-        destinationRows
-          .map(rowToSession)
-          .filter((row) => sourceRows.some((source) => source.id === row.id))
-      );
-      if (
-        result.changes !== sourceRows.length ||
-        Number(sourceRemaining?.count ?? 0) !== 0 ||
-        destinationChecksum !== sourceChecksum
-      )
-        throw new Error(
-          'Local activity account-scope migration count/checksum verification failed.'
-        );
-      moved += result.changes;
-    }
-    return moved;
-  },
-  async setRemote(
-    id: string,
-    accountId: string,
-    remoteId: string,
-    remoteStatus?: RemoteActivityStatus
-  ): Promise<void> {
-    await database.runAsync(
-      'UPDATE recorded_activities SET remote_id = ?, remote_status = coalesce(?, remote_status), sync_error = NULL WHERE id = ? AND account_id = ?',
-      remoteId,
-      remoteStatus ?? null,
-      id,
-      accountId
-    );
-  },
-  /**
-   * Re-save a run in its fallback mode after the server refused the one it
-   * started with (`runStartFallback`). Only before the run exists remotely:
-   * once created, the server's copy holds the mode and this one must match.
-   */
-  async setRunStart(
-    id: string,
-    accountId: string,
-    start: RunStart,
-    refused: 'quest' | 'ghost'
-  ): Promise<void> {
-    const mode = runStartFields(start);
-    await database.runAsync(
-      'UPDATE recorded_activities SET run_mode = ?, quest_id = ?, ghost_claim_id = ?, refused_run_mode = ? WHERE id = ? AND account_id = ? AND remote_id IS NULL',
-      mode.runMode,
-      mode.questId ?? null,
-      mode.ghostClaimId ?? null,
-      refused,
-      id,
-      accountId
-    );
-  },
-  async setRemoteStatus(
-    id: string,
-    accountId: string,
-    remoteStatus: RemoteActivityStatus
-  ): Promise<void> {
-    await database.runAsync(
-      'UPDATE recorded_activities SET remote_status = ? WHERE id = ? AND account_id = ?',
-      remoteStatus,
-      id,
-      accountId
-    );
-  },
-  async applyRemoteStatus(
-    session: ActivitySession,
-    remoteStatus: RemoteActivityStatus
-  ): Promise<ActivitySession | undefined> {
-    await this.setRemoteStatus(session.id, session.accountId, remoteStatus);
-    if (
-      ['derived', 'rejected', 'deleted'].includes(remoteStatus) &&
-      ['queued', 'failed', 'syncing'].includes(session.state)
-    )
-      await this.transition(
+      return result.changes;
+    },
+    async create(
+      session: Omit<ActivitySession, 'durationSeconds' | 'distanceMeters' | 'acceptedSamples'>
+    ): Promise<void> {
+      const mode = session.runStart ? runStartFields(session.runStart) : undefined;
+      await database.runAsync(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, paused_at, pause_reason, completed_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at,
+         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_altitude)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1)`,
         session.id,
         session.accountId,
+        session.movementType,
         session.state,
-        'processed',
-        new Date().toISOString()
+        session.startedAt,
+        session.updatedAt,
+        session.pausedAt ?? null,
+        session.pauseReason ?? null,
+        session.completedAt ?? null,
+        session.lastHeartbeatAt,
+        session.verification?.method ?? null,
+        session.verification?.verifiedAt ?? null,
+        session.verification?.deviceId ?? null,
+        mode?.runMode ?? null,
+        mode?.questId ?? null,
+        mode?.ghostClaimId ?? null
       );
-    return this.get(session.id, session.accountId);
-  },
-  async markSyncFailure(id: string, accountId: string, at: string, message: string): Promise<void> {
-    await database.runAsync(
-      "UPDATE recorded_activities SET state = 'failed', updated_at = ?, sync_error = ? WHERE id = ? AND account_id = ?",
-      at,
-      message.slice(0, 160),
-      id,
-      accountId
-    );
-  },
-  async remove(id: string, accountId: string): Promise<void> {
-    await database.runAsync(
-      'DELETE FROM recorded_activities WHERE id = ? AND account_id = ?',
-      id,
-      accountId
-    );
-  },
-  async clearAccount(accountId: string): Promise<void> {
-    await database.runAsync('DELETE FROM recorded_activities WHERE account_id = ?', accountId);
-  }
-});
+    },
+    async get(id: string, accountId: string): Promise<ActivitySession | undefined> {
+      const row = await database.getFirstAsync<Record<string, unknown>>(
+        `${sessionSelect} WHERE id = ? AND account_id = ?`,
+        id,
+        accountId
+      );
+      return row ? rowToSession(row) : undefined;
+    },
+    async recover(accountId: string): Promise<ActivitySession | undefined> {
+      const row = await database.getFirstAsync<Record<string, unknown>>(
+        `${sessionSelect} WHERE account_id = ? AND state IN ('active', 'paused', 'resumed', 'finishing') ORDER BY updated_at DESC LIMIT 1`,
+        accountId
+      );
+      return row ? rowToSession(row) : undefined;
+    },
+    async recoverPaused(accountId: string, at: string): Promise<ActivitySession | undefined> {
+      const recovered = await this.recover(accountId);
+      if (!recovered) return undefined;
+      if (recovered.state === 'active' || recovered.state === 'resumed')
+        await this.transition(recovered.id, accountId, recovered.state, 'paused', at, 'recovered');
+      return this.get(recovered.id, accountId);
+    },
+    async transition(
+      id: string,
+      accountId: string,
+      from: RecordingState,
+      to: RecordingState,
+      at: string,
+      pauseReason?: 'manual' | 'recovered'
+    ): Promise<boolean> {
+      if (!canTransition(from, to))
+        throw new Error(`Invalid recording transition: ${from} -> ${to}`);
+      const result = await database.runAsync(
+        `UPDATE recorded_activities SET state = ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, paused_at = CASE WHEN ? = 'paused' THEN ? ELSE paused_at END,
+       pause_reason = CASE WHEN ? = 'paused' THEN ? WHEN ? = 'resumed' THEN NULL ELSE pause_reason END, completed_at = CASE WHEN ? = 'completed-local' THEN ? ELSE completed_at END WHERE id = ? AND account_id = ? AND state = ?`,
+        to,
+        at,
+        at,
+        to,
+        at,
+        to,
+        pauseReason ?? 'manual',
+        to,
+        to,
+        at,
+        id,
+        accountId,
+        from
+      );
+      return result.changes === 1;
+    },
+    async heartbeat(id: string, accountId: string, at: string): Promise<void> {
+      await database.runAsync(
+        'UPDATE recorded_activities SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ?',
+        at,
+        at,
+        at,
+        at,
+        id,
+        accountId
+      );
+    },
+    /**
+     * Saves points one at a time, in arrival order. Each point is measured from
+     * the one saved before it, and Android hands a locked phone's points over in
+     * a batch without waiting, so unqueued saves all measured from the same
+     * earlier point and counted the time and distance more than once.
+     */
+    appendSample(id: string, accountId: string, sample: LocationSample): Promise<boolean> {
+      const saved = appendQueue.then(() => this.appendSampleInOrder(id, accountId, sample));
+      appendQueue = saved.catch(() => undefined);
+      return saved;
+    },
+    /** One point, saved after the one before it; call `appendSample` instead. */
+    async appendSampleInOrder(
+      id: string,
+      accountId: string,
+      sample: LocationSample
+    ): Promise<boolean> {
+      const session = await this.get(id, accountId);
+      if (!session || !['active', 'resumed'].includes(session.state)) return false;
+      const previousRow = await database.getFirstAsync<RecordedLocationSample>(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at DESC LIMIT 1',
+        id
+      );
+      const previous = previousRow && {
+        ...previousRow,
+        disposition: previousRow.disposition ?? 'usable',
+        segmentBreak: Boolean(previousRow.segmentBreak)
+      };
+      if (
+        previous &&
+        previous.recordedAt === sample.recordedAt &&
+        previous.latitude === sample.latitude &&
+        previous.longitude === sample.longitude
+      )
+        return false;
+
+      if (
+        sample.accuracy === null ||
+        sample.accuracy < 0 ||
+        sample.accuracy > 100 ||
+        (sample.altitude !== null && !Number.isFinite(sample.altitude))
+      )
+        return false;
+      if (previous && Date.parse(sample.recordedAt) <= Date.parse(previous.recordedAt))
+        return false;
+      const weak = sample.accuracy > MAX_SAMPLE_ACCURACY_METERS;
+      const elapsed = previous ? elapsedSeconds(previous.recordedAt, sample.recordedAt) : 0;
+      // Any clear fix is a point the next one connects to, as `validateTrace`
+      // on the server judges each pair on its own: an anchor only starts a new
+      // stretch, and a point whose step from the one before was too fast still
+      // starts the next one. Counting only 'usable' here made every point after
+      // the first weak fix, gap or resume another anchor, and the run stopped
+      // adding time and distance for good.
+      const previousCanConnect = Boolean(previous) && previous?.disposition !== 'weak-accuracy';
+      const segment =
+        previousCanConnect && !weak
+          ? acceptedSegment(previous ?? undefined, sample)
+          : { distanceMeters: 0, durationSeconds: 0 };
+      const impossible = Boolean(
+        !weak &&
+        previousCanConnect &&
+        elapsed <= EXCLUDED_GAP_SECONDS &&
+        segment.durationSeconds === 0
+      );
+      const gapAnchor = Boolean(
+        !weak && previous && (elapsed > EXCLUDED_GAP_SECONDS || !previousCanConnect)
+      );
+      const resumeAnchor = Boolean(!weak && session.state === 'resumed');
+      const disposition: SampleDisposition = weak
+        ? 'weak-accuracy'
+        : impossible
+          ? 'impossible-segment'
+          : resumeAnchor
+            ? 'resume-anchor'
+            : gapAnchor
+              ? 'gap-anchor'
+              : 'usable';
+      const segmentBreak = disposition !== 'usable';
+      const inserted = await database.runAsync(
+        'INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        id,
+        sample.recordedAt,
+        sample.latitude,
+        sample.longitude,
+        sample.accuracy,
+        sample.altitude === null ? null : sample.altitude,
+        disposition,
+        segmentBreak ? 1 : 0
+      );
+      if (inserted.changes !== 1) return false;
+      const contributes = disposition === 'usable';
+      await database.runAsync(
+        "UPDATE recorded_activities SET state = CASE WHEN state = 'resumed' THEN 'active' ELSE state END, distance_meters = distance_meters + ?, duration_seconds = duration_seconds + ?, accepted_samples = accepted_samples + ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ?",
+        contributes ? segment.distanceMeters : 0,
+        contributes ? segment.durationSeconds : 0,
+        contributes ? 1 : 0,
+        sample.recordedAt,
+        sample.recordedAt,
+        sample.recordedAt,
+        sample.recordedAt,
+        id,
+        accountId
+      );
+      return true;
+    },
+    async liveSamples(id: string, accountId: string): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
+      const rows = await database.getAllAsync<RecordedLocationSample>(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+        id
+      );
+      return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+    },
+    async samples(id: string, accountId: string): Promise<LocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
+      return database.getAllAsync<LocationSample>(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+        id
+      );
+    },
+    async list(accountId: string): Promise<ActivitySession[]> {
+      const rows = await database.getAllAsync<Record<string, unknown>>(
+        `${sessionSelect} WHERE account_id = ? AND state NOT IN ('prepare', 'acquiring', 'discarded') ORDER BY updated_at DESC`,
+        accountId
+      );
+      return rows.map(rowToSession);
+    },
+    async rekeyLegacyScopes(accountId: string, legacyScopes: readonly string[]): Promise<number> {
+      const scopes = [...new Set(legacyScopes.filter((scope) => scope !== accountId))];
+      let moved = 0;
+      for (const scope of scopes) {
+        const sourceRows = await database.getAllAsync<Record<string, unknown>>(
+          `${sessionSelect} WHERE account_id = ? ORDER BY id`,
+          scope
+        );
+        if (!sourceRows.length) continue;
+        const sourceChecksum = migrationChecksum(sourceRows.map(rowToSession));
+        const result = await database.runAsync(
+          'UPDATE recorded_activities SET account_id = ? WHERE account_id = ?',
+          accountId,
+          scope
+        );
+        const sourceRemaining = await database.getFirstAsync<{ count: number | string }>(
+          'SELECT count(*) AS count FROM recorded_activities WHERE account_id = ?',
+          scope
+        );
+        const destinationRows = await database.getAllAsync<Record<string, unknown>>(
+          `${sessionSelect} WHERE account_id = ? ORDER BY id`,
+          accountId
+        );
+        const destinationChecksum = migrationChecksum(
+          destinationRows
+            .map(rowToSession)
+            .filter((row) => sourceRows.some((source) => source.id === row.id))
+        );
+        if (
+          result.changes !== sourceRows.length ||
+          Number(sourceRemaining?.count ?? 0) !== 0 ||
+          destinationChecksum !== sourceChecksum
+        )
+          throw new Error(
+            'Local activity account-scope migration count/checksum verification failed.'
+          );
+        moved += result.changes;
+      }
+      return moved;
+    },
+    async setRemote(
+      id: string,
+      accountId: string,
+      remoteId: string,
+      remoteStatus?: RemoteActivityStatus
+    ): Promise<void> {
+      await database.runAsync(
+        'UPDATE recorded_activities SET remote_id = ?, remote_status = coalesce(?, remote_status), sync_error = NULL WHERE id = ? AND account_id = ?',
+        remoteId,
+        remoteStatus ?? null,
+        id,
+        accountId
+      );
+    },
+    /**
+     * Re-save a run in its fallback mode after the server refused the one it
+     * started with (`runStartFallback`). Only before the run exists remotely:
+     * once created, the server's copy holds the mode and this one must match.
+     */
+    async setRunStart(
+      id: string,
+      accountId: string,
+      start: RunStart,
+      refused: 'quest' | 'ghost'
+    ): Promise<void> {
+      const mode = runStartFields(start);
+      await database.runAsync(
+        'UPDATE recorded_activities SET run_mode = ?, quest_id = ?, ghost_claim_id = ?, refused_run_mode = ? WHERE id = ? AND account_id = ? AND remote_id IS NULL',
+        mode.runMode,
+        mode.questId ?? null,
+        mode.ghostClaimId ?? null,
+        refused,
+        id,
+        accountId
+      );
+    },
+    async setRemoteStatus(
+      id: string,
+      accountId: string,
+      remoteStatus: RemoteActivityStatus
+    ): Promise<void> {
+      await database.runAsync(
+        'UPDATE recorded_activities SET remote_status = ? WHERE id = ? AND account_id = ?',
+        remoteStatus,
+        id,
+        accountId
+      );
+    },
+    async applyRemoteStatus(
+      session: ActivitySession,
+      remoteStatus: RemoteActivityStatus
+    ): Promise<ActivitySession | undefined> {
+      await this.setRemoteStatus(session.id, session.accountId, remoteStatus);
+      if (
+        ['derived', 'rejected', 'deleted'].includes(remoteStatus) &&
+        ['queued', 'failed', 'syncing'].includes(session.state)
+      )
+        await this.transition(
+          session.id,
+          session.accountId,
+          session.state,
+          'processed',
+          new Date().toISOString()
+        );
+      return this.get(session.id, session.accountId);
+    },
+    async markSyncFailure(
+      id: string,
+      accountId: string,
+      at: string,
+      message: string
+    ): Promise<void> {
+      await database.runAsync(
+        "UPDATE recorded_activities SET state = 'failed', updated_at = ?, sync_error = ? WHERE id = ? AND account_id = ?",
+        at,
+        message.slice(0, 160),
+        id,
+        accountId
+      );
+    },
+    async remove(id: string, accountId: string): Promise<void> {
+      await database.runAsync(
+        'DELETE FROM recorded_activities WHERE id = ? AND account_id = ?',
+        id,
+        accountId
+      );
+    },
+    async clearAccount(accountId: string): Promise<void> {
+      await database.runAsync('DELETE FROM recorded_activities WHERE account_id = ?', accountId);
+    }
+  };
+};
 
 export type ActivityRecorder = ReturnType<typeof createActivityRecorder>;

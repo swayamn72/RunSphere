@@ -212,7 +212,8 @@ export const liveDurationSeconds = ({
 }): number => {
   if (state !== 'active') return durationSeconds;
   const latest = samples.at(-1);
-  if (!latest || !usable(latest)) return durationSeconds;
+  // Any clear point, even one after a too-fast step: the next point connects to it.
+  if (!latest || latest.disposition === 'weak-accuracy') return durationSeconds;
   const since = (now - Date.parse(latest.recordedAt)) / 1_000;
   return since > 0 && since <= EXCLUDED_GAP_SECONDS ? durationSeconds + since : durationSeconds;
 };
