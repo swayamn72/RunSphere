@@ -398,6 +398,45 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - An Xcode Archive reads `apps/mobile/.env` (`http://localhost:3001`). A Release build now stops
   without a public HTTPS address.
 
+### B50 — A restored iPhone was stuck on "Secure storage unavailable" (S2, fixed 2026-11-29)
+
+- A backup restores the encrypted database but not its Keychain key, and "Try again" could never
+  work. Reproduced on the Simulator. The screen now offers to start fresh, after a second tap.
+
+### B51 — "Browse running routes" left the app stuck (S1, fixed 2026-11-29)
+
+- The mode picker was drawn ahead of the routes screen while the tab bar was hidden, so there
+  was no way out. Found on the Simulator.
+
+### B52 — The live map stayed at city zoom (S2, fixed 2026-11-29)
+
+- The map's opening view report overwrote the street-level zoom set when following started.
+
+### B53 — The OpenStreetMap credit was hidden or missing (S2, fixed 2026-11-29)
+
+- Under the live run panel, and absent from the Turf map, story, replay, quest and route maps.
+  The map data licence requires it.
+
+### B54 — The result screen misled (S3, fixed 2026-11-29)
+
+- It never rechecked a run being verified, showed the route as a dot, and its on-device preview
+  counted paused steps. The story's Back and Skip also sat under the status bar.
+
+### B55 — Friends screen misstated privacy; stale copy (S2, fixed 2026-11-29)
+
+- "Nobody sees your route" while friends see counted runs by default (ADR-0015). Also email-only
+  friend instructions, a hardcoded "Season 1" and Android wording on iPhone.
+
+### B56 — Erasing anyone who signed a route or model promotion failed forever (S1, fixed 2026-11-29)
+
+- The CHECKs on `curated_routes` and `ml_models` required the signer that erasure empties.
+  Reproduced on the Simulator. Migration 065 keeps the signer mandatory at publish and promotion
+  time only.
+
+### B57 — A dropped database connection killed the API or worker (S2, fixed 2026-11-29)
+
+- The pool had no `error` listener. Seen when the test database restarted under the worker.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
