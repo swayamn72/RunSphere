@@ -4,6 +4,7 @@ import {
   activityOriginReturn,
   initialActivityRoute,
   mayInterrupt,
+  showsModePicker,
   type ActivityOrigin
 } from './activity-flow.js';
 
@@ -133,5 +134,25 @@ describe('full-screen sheets and a run', () => {
       true
     );
     expect(mayInterrupt(initialActivityRoute, 'processed')).toBe(true);
+  });
+});
+
+describe('the mode picker', () => {
+  it('is the Run tab at rest, and whenever a mode is being chosen', () => {
+    expect(showsModePicker(initialActivityRoute, 'Run', 'none')).toBe(true);
+    expect(showsModePicker({ screen: 'choose', origin: { kind: 'home' } }, 'Home', 'none')).toBe(
+      true
+    );
+    expect(showsModePicker(initialActivityRoute, 'Home', 'none')).toBe(false);
+  });
+
+  it('gives way to the routes screen opened from it', () => {
+    // "Browse running routes" exits the choice and opens the surface.
+    const afterBrowse = activityFlowReducer(
+      { screen: 'choose', origin: { kind: 'home' } },
+      { type: 'exit' }
+    );
+
+    expect(showsModePicker(afterBrowse, 'Run', 'route-preview')).toBe(false);
   });
 });

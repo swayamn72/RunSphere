@@ -23,7 +23,7 @@ describe('native activity queue adapter', () => {
     expect(openDatabaseSync).toHaveBeenCalledWith('runsphere-activity-queue.db');
     await expect(activityQueue.initialize()).resolves.toBeUndefined();
     expect(prepareEncryptedDatabase).toHaveBeenCalledWith(
-      database,
+      expect.objectContaining({ execAsync: expect.any(Function) }),
       'runsphere.activity-queue.sqlcipher-key.v1'
     );
     expect(database.execAsync).toHaveBeenCalledWith(expect.stringContaining('CREATE TABLE'));

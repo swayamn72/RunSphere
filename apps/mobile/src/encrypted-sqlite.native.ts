@@ -32,6 +32,14 @@ const verifySqlCipher = async (database: SqlCipherDatabase): Promise<void> => {
   if (!cipher?.cipher_version) throw new Error('SQLCipher is required for local storage.');
 };
 
+/** The file is there, and this phone's key doesn't open it. */
+export class LocalDataLockedError extends Error {
+  constructor() {
+    super('Local encrypted storage cannot be opened with its device key.');
+    this.name = 'LocalDataLockedError';
+  }
+}
+
 /** Opens an Expo SQLite database under its distinct Keystore-backed SQLCipher key. */
 export const prepareEncryptedDatabase = async (
   database: SqlCipherDatabase,
@@ -48,6 +56,6 @@ export const prepareEncryptedDatabase = async (
       "SELECT name FROM sqlite_master WHERE type = 'table' LIMIT 1"
     );
   } catch {
-    throw new Error('Local encrypted storage cannot be opened with its device key.');
+    throw new LocalDataLockedError();
   }
 };

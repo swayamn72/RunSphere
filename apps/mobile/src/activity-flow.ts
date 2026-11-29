@@ -88,6 +88,14 @@ export const activityOriginReturn = (
 };
 
 /**
+ * Whether the mode picker is the screen: asked for, or the Run tab at rest. A
+ * surface opened over the tab (Browse running routes) comes first, or the tap
+ * left the picker up with the tab bar hidden and no way out.
+ */
+export const showsModePicker = (route: ActivityRoute, tab: Tab, focus: FocusedSurface): boolean =>
+  route.screen === 'choose' || (tab === 'Run' && route.screen === 'idle' && focus === 'none');
+
+/**
  * Whether a full-screen sheet (an invite, changed terms) may take over. Not
  * while a run is being set up or recorded: the run screen owns the location
  * stream, so replacing it stopped GPS while the run's clock kept going. The

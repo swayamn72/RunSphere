@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
-import { Text } from './src/components/Text';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
 import { activityRecorder } from './src/activity-recorder.native';
+import { LocalDataLockedError } from './src/encrypted-sqlite.native';
+import { StorageRecovery } from './src/components/StorageRecovery';
 import type { ActivitySession } from './src/activity-recorder-core';
 import type { QuestDetail, QuestSummary } from '@runsphere/contracts';
 import type { AuthSession } from './src/auth-storage-core';
@@ -53,7 +54,6 @@ import { RunsSharingPrompt } from './src/screens/RunsSharingPrompt';
 import { RunDetailProvider } from './src/screens/RunDetailHost';
 import { RunDetailScreen } from './src/screens/RunDetailScreen';
 import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-prompt-model';
-import { PrimaryButton } from './src/components/primitives';
 import { useAppStyles } from './src/components/styles';
 import { coordinateLogout } from './src/logout-coordinator';
 import { setGuidanceStore } from './src/loop-guidance';
@@ -81,6 +81,7 @@ import {
   initialActivityRoute,
   mayInterrupt,
   routeOrigin,
+  showsModePicker,
   type FocusedSurface
 } from './src/activity-flow';
 import { FREE_RUN, TURF_RUN, type RunStart } from './src/run-start';
@@ -279,6 +280,8 @@ function RunSphereApp() {
     'profile' | 'notifications' | 'settings' | 'privacy'
   >('profile');
   const [storageAttempt, retryStorage] = useReducer((attempt: number) => attempt + 1, 0);
+  /** This phone's key can't open the saved run data, so retrying won't help. */
+  const [storageLocked, setStorageLocked] = useState(false);
   /**
    * A friend's invite link, opened from outside the app. Kept until the reader
    * is signed in, so a link opened before sign-up still works afterwards.
@@ -359,7 +362,10 @@ function RunSphereApp() {
         dispatch({ type: 'restoreSession' });
       } catch (error) {
         console.error('Unable to initialize encrypted activity storage', error);
-        if (mounted) setInitializationState('storage-failure');
+        if (mounted) {
+          setStorageLocked(error instanceof LocalDataLockedError);
+          setInitializationState('storage-failure');
+        }
       } finally {
         if (mounted)
           setInitializationState((state) => (state === 'storage-failure' ? state : 'ready'));
@@ -453,14 +459,15 @@ function RunSphereApp() {
         edges={['top']}
         style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
       >
-        <View style={styles.loading}>
-          <Text style={styles.onboardingTitle}>Secure storage unavailable</Text>
-          <Text style={styles.lead}>
-            TURFR could not unlock encrypted activity data. Recording stays disabled to protect your
-            local data.
-          </Text>
-          <PrimaryButton label="Try again" onPress={retryStorage} />
-        </View>
+        <StorageRecovery
+          canStartFresh={storageLocked}
+          onRetry={retryStorage}
+          onStartFresh={async () => {
+            await activityRecorder.eraseLocalData();
+            await activityQueue.eraseLocalData();
+            retryStorage();
+          }}
+        />
       </SafeAreaView>
     );
   // An invite or changed terms waits while a run is being set up or recorded:
@@ -619,9 +626,7 @@ function RunSphereApp() {
         }}
         sync={activitySync}
       />
-    ) : (activityRoute.screen === 'choose' ||
-        (activeTab === 'Run' && activityRoute.screen === 'idle')) &&
-      accountId ? (
+    ) : showsModePicker(activityRoute, activeTab, focus) && accountId ? (
       <RunModePicker
         onBrowseRoutes={() => {
           dispatchActivityRoute({ type: 'exit' });
