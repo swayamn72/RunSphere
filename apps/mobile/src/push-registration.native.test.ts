@@ -7,6 +7,9 @@ const notifications = vi.hoisted(() => ({
   setNotificationHandler: vi.fn()
 }));
 
+const platform = vi.hoisted(() => ({ OS: 'android' }));
+
+vi.mock('react-native', () => ({ Platform: platform }));
 vi.mock('expo-notifications', () => notifications);
 vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(),
@@ -34,6 +37,17 @@ const registeredHandler = notifications.setNotificationHandler.mock.calls[0]?.[0
  */
 beforeEach(() => {
   vi.clearAllMocks();
+  platform.OS = 'android';
+});
+
+describe('on iOS, where push is held back', () => {
+  it('never prompts and reports push as unavailable', async () => {
+    platform.OS = 'ios';
+
+    expect(await nativePushTokenSource.ensurePermission()).toBe('unavailable');
+    expect(notifications.getPermissionsAsync).not.toHaveBeenCalled();
+    expect(notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
 });
 
 describe('asking for notification permission', () => {

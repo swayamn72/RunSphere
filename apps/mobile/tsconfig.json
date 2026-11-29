@@ -14,5 +14,5 @@
     { "path": "../../packages/domain" },
     { "path": "../../packages/ui" }
   ],
-  "include": ["App.tsx", "src"]
+  "include": ["app.config.ts", "App.tsx", "src"]
 }

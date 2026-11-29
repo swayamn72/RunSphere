@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Platform, Pressable, Switch, View } from 'react-native';
+import { pushSupportedOn } from '../launch-features';
 import { Text, TextInput } from '../components/Text';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
@@ -148,6 +149,7 @@ export function NotificationsScreen({
   const [capDraft, setCapDraft] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const pushSupported = pushSupportedOn(Platform.OS);
   const markedFor = useRef<string | undefined>(undefined);
 
   // Adopt server preferences once, then keep local edits until they are saved.
@@ -195,8 +197,10 @@ export function NotificationsScreen({
       <Text style={styles.eyebrow}>YOUR INBOX</Text>
       <Text style={styles.homeTitle}>Notifications</Text>
       <Text style={styles.lead}>
-        Everything TURFR sends you arrives here, whether or not a push reaches your phone. A
-        notification never carries your route, pace, or location.
+        {pushSupported
+          ? 'Everything TURFR sends you arrives here, whether or not a push reaches your phone.'
+          : 'Everything TURFR sends you arrives here.'}{' '}
+        A notification never carries your route, pace, or location.
       </Text>
 
       {notice !== '' && (
@@ -257,7 +261,10 @@ export function NotificationsScreen({
 
       {edited && (
         <>
-          <SettingsGroup title="What you hear about">
+          {/* Categories, quiet hours and the cap only decide what pushes, so
+              without push they would be switches that do nothing. */}
+          {pushSupported && (
+            <SettingsGroup title="What you hear about">
             {NOTIFICATION_CATEGORY_ORDER.map((category) => (
               <View key={category} style={styles.setting}>
                 <View style={styles.flexCopy}>
@@ -274,19 +281,22 @@ export function NotificationsScreen({
               </View>
             ))}
           </SettingsGroup>
+          )}
 
-          <SettingsGroup title="How you hear about it">
-            <View style={styles.setting}>
-              <View style={styles.flexCopy}>
-                <Text style={styles.rowTitle}>Push to this phone</Text>
-                <Text style={styles.rowDetail}>{PUSH_UNAVAILABLE_HINT}</Text>
+          <SettingsGroup title={pushSupported ? 'How you hear about it' : 'Email'}>
+            {pushSupported && (
+              <View style={styles.setting}>
+                <View style={styles.flexCopy}>
+                  <Text style={styles.rowTitle}>Push to this phone</Text>
+                  <Text style={styles.rowDetail}>{PUSH_UNAVAILABLE_HINT}</Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Push to this phone"
+                  onValueChange={(next) => setEdited(setPushEnabled(edited, next))}
+                  value={edited.channels.push}
+                />
               </View>
-              <Switch
-                accessibilityLabel="Push to this phone"
-                onValueChange={(next) => setEdited(setPushEnabled(edited, next))}
-                value={edited.channels.push}
-              />
-            </View>
+            )}
             <View style={styles.setting}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Product news by email</Text>
@@ -298,6 +308,8 @@ export function NotificationsScreen({
                 value={edited.marketingConsent}
               />
             </View>
+            {pushSupported && (
+              <>
             <View style={styles.setting}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Quiet hours</Text>
@@ -352,6 +364,8 @@ export function NotificationsScreen({
                 your phone.
               </Text>
             </View>
+              </>
+            )}
           </SettingsGroup>
 
           <PrimaryButton

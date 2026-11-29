@@ -1,5 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { pushSupportedOn } from './launch-features';
 import {
   createPushRegistrationStore,
   type PushPermission,
@@ -51,6 +53,8 @@ Notifications.setNotificationHandler({
  */
 export const nativePushTokenSource: PushTokenSource = {
   async ensurePermission(): Promise<PushPermission> {
+    // Never prompts, and lets go of any address registered before.
+    if (!pushSupportedOn(Platform.OS)) return 'unavailable';
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return 'granted';
     // `canAskAgain === false` means the OS will not show a prompt, so asking

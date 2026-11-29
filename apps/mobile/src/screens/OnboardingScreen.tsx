@@ -156,6 +156,14 @@ export function Onboarding({
     return permission;
   }, [dispatch]);
   const requestLocation = async () => {
+    try {
+      await askForLocation();
+    } catch {
+      // The prompt couldn't be shown: the next screen still offers a way in.
+      dispatch({ type: 'setLocation', status: 'denied' });
+    }
+  };
+  const askForLocation = async () => {
     const currentPermission = await Location.getForegroundPermissionsAsync();
     const currentStatus = getLocationPermissionState(currentPermission);
 
@@ -485,7 +493,7 @@ export function Onboarding({
                 icon="⌖"
                 title="Precise location"
                 detail="While you run; encrypted on your phone and sent only to check a saved run"
-                badge="Required"
+                badge="For runs"
               />
               <PermissionCard
                 icon="⌁"
@@ -512,17 +520,13 @@ export function Onboarding({
                 Change who sees your runs any time in Privacy & visibility. Declining location still
                 lets you browse TURFR, but mapping runs and nearby quests won’t work.
               </Text>
+              {/* App Review 5.1.1(iv): the button before the system's own
+                  prompt says Continue, not Allow, and leads to it. Declining
+                  there still leads into the app. */}
               {state.location !== 'granted' ? (
-                <PrimaryButton label="Allow location" onPress={() => void requestLocation()} />
+                <PrimaryButton label="Continue" onPress={() => void requestLocation()} />
               ) : (
-                <>
-                  <PrimaryButton label="Continue to TURFR" onPress={finishOnboarding} />
-                </>
-              )}
-              {state.location !== 'granted' && (
-                <Pressable accessibilityRole="button" onPress={finishOnboarding}>
-                  <Text style={styles.textButton}>Continue without location</Text>
-                </Pressable>
+                <PrimaryButton label="Continue to TURFR" onPress={finishOnboarding} />
               )}
             </>
           )}
@@ -532,12 +536,12 @@ export function Onboarding({
               <Text style={styles.eyebrow}>LOCATION IS OFF</Text>
               <Text style={styles.onboardingTitle}>You can keep browsing.</Text>
               <Text style={styles.lead}>
-                Without location, TURFR can’t map your runs or show nearby quests. Background
-                location is optional, and we only ask when you choose to track with the screen off.
+                Without location, TURFR can’t map your runs or show nearby quests. You can turn it
+                on whenever you want to run.
               </Text>
               {state.location === 'blocked' && (
                 <Text style={styles.privateNote}>
-                  Location is disabled for TURFR. Enable it in Android Settings, then return here.
+                  Location is off for TURFR. Turn it on in Settings, then come back.
                 </Text>
               )}
               <PrimaryButton

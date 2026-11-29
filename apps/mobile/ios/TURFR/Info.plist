@@ -60,9 +60,11 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Expo Dev Launcher uses the local network to discover and connect to development servers running on your computer.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Allow TURFR to keep recording your run while your screen is locked.</string>
+	<string>TURFR uses your location during a run you started, including with the screen locked, to record your route and distance.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Allow TURFR to use your location while you record an activity.</string>
+	<string>TURFR uses your location to record your runs, including with the screen locked until you pause or finish, to show you on the map, to find routes and quests near you, and to set privacy zones.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>TURFR saves your run image to your photos when you choose Save Image.</string>
 	<key>RCTMetroPort</key>
 	<string>$(RCT_METRO_PORT)</string>
 	<key>RCTNewArchEnabled</key>

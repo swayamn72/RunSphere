@@ -40,6 +40,71 @@ const resolveGoogleServiceInfoPlist = (): string | undefined => {
 const googleServiceInfoPlist = resolveGoogleServiceInfoPlist();
 
 /**
+ * What the app sends off the phone and keeps, for Apple's privacy manifest. It
+ * has to say the same as the privacy notice and the App Store privacy answers
+ * (docs/ios-app-store.md). All of it is tied to the account; none is used for
+ * tracking.
+ */
+const collected = (
+  type: string,
+  purposes: readonly ('AppFunctionality' | 'ProductPersonalization')[] = ['AppFunctionality']
+) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: true,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: purposes.map(
+    (purpose) => `NSPrivacyCollectedDataTypePurpose${purpose}`
+  )
+});
+
+const IOS_COLLECTED_DATA_TYPES = [
+  collected('Name'),
+  collected('EmailAddress'),
+  collected('UserID'),
+  // The per-installation id sent with a run's verification.
+  collected('DeviceID'),
+  collected('PreciseLocation'),
+  // Runs: distance, time, pace and splits.
+  collected('Fitness'),
+  // Friends, and the email of anyone added as a safety contact.
+  collected('Contacts'),
+  // Club names, report notes and appeals.
+  collected('OtherUserContent'),
+  // Which suggested routes were taken or turned down.
+  collected('ProductInteraction', ['AppFunctionality', 'ProductPersonalization']),
+  // Request logs: IP address and device type.
+  collected('OtherDiagnosticData')
+];
+
+/**
+ * A release build must talk to a real server. Xcode's own Archive reads `.env`,
+ * which points at this machine, and would ship an app that fails on every
+ * screen; an EAS environment with no address would do the same. Debug builds,
+ * prebuild and tests are not checked.
+ */
+export const releaseApiProblem = (
+  env: Readonly<Record<string, string | undefined>>
+): string | undefined => {
+  const release =
+    env.CONFIGURATION === 'Release' ||
+    (env.EAS_BUILD === 'true' && env.EAS_BUILD_PROFILE === 'production');
+  if (!release) return undefined;
+  const value = env.EXPO_PUBLIC_API_BASE_URL?.trim() ?? '';
+  const host = /^https:\/\/([^/:?#]+)/i.exec(value)?.[1]?.toLowerCase();
+  const local =
+    !host ||
+    /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(host);
+  return local
+    ? `A release build needs a public HTTPS EXPO_PUBLIC_API_BASE_URL (got "${value}"). ` +
+        'Use `pnpm --filter @runsphere/mobile ios:release`, set it in the EAS environment, ' +
+        'or put it in apps/mobile/.env.production.local before archiving in Xcode.'
+    : undefined;
+};
+
+const releaseProblem = releaseApiProblem(process.env);
+if (releaseProblem) throw new Error(releaseProblem);
+
+/**
  * `expo-location` always writes a motion-activity purpose string, and the
  * pre-iOS 11 "Always" one, even though nothing reads motion data (the Android
  * `ACTIVITY_RECOGNITION` permission is blocked for the same reason). Dropping
@@ -75,6 +140,9 @@ const withR8InReleaseBuilds: ConfigPlugin = (expoConfig) =>
     return modConfig;
   });
 
+/** Expo runs a plugin given as a function; `ExpoConfig`'s type only names the string forms. */
+const inline = (plugin: ConfigPlugin) => plugin as unknown as string;
+
 const config: ExpoConfig = {
   name: 'TURFR',
   slug: 'runsphere',
@@ -85,7 +153,9 @@ const config: ExpoConfig = {
   // Light by default; the runner can pick Dark or Match phone (ADR-0016). The
   // app sets the scheme itself, which needs the platform to allow either.
   userInterfaceStyle: 'automatic',
-  newArchEnabled: true,
+  // Always on since SDK 55 and gone from the type;
+  // `verify-maplibre-compatibility.mjs` still asks for it to be stated.
+  ...({ newArchEnabled: true } as object),
   android: {
     package: 'com.runsphere.app',
     versionCode: 2,
@@ -140,6 +210,10 @@ const config: ExpoConfig = {
       // each TestFlight upload skips the export-compliance prompt. Revisit
       // before adding any custom cipher.
       ITSAppUsesNonExemptEncryption: false,
+      // "Save Image" in the share sheet for a run's card. iOS closes an app
+      // that offers it without saying why.
+      NSPhotoLibraryAddUsageDescription:
+        'TURFR saves your run image to your photos when you choose Save Image.',
       // Raw-HTTP fetches are limited to local development; production API and
       // map origins must be HTTPS (see `.env.example`).
       NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
@@ -148,7 +222,7 @@ const config: ExpoConfig = {
     // ship their own manifests; Xcode merges them into the app's privacy report.
     privacyManifests: {
       NSPrivacyTracking: false,
-      NSPrivacyCollectedDataTypes: [],
+      NSPrivacyCollectedDataTypes: IOS_COLLECTED_DATA_TYPES,
       NSPrivacyAccessedAPITypes: [
         {
           NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp',
@@ -168,8 +242,8 @@ const config: ExpoConfig = {
   plugins: [
     // Listed first: config mods run in reverse order, so this one sees the
     // Info.plist after `expo-location` has written its keys.
-    withoutUnusedIosPurposeStrings,
-    withR8InReleaseBuilds,
+    inline(withoutUnusedIosPurposeStrings),
+    inline(withR8InReleaseBuilds),
     // Apps built with the iOS 27 SDK are terminated at launch unless they use
     // the UIKit scene life cycle (Apple TN3187). SDK 57 opts in with this
     // flag (expo 57.0.23+); remove it when moving to SDK 58, which always does.
@@ -186,8 +260,9 @@ const config: ExpoConfig = {
     [
       'expo-location',
       {
+        // Names every use, as App Review 5.1.1 asks, not only recording.
         locationWhenInUsePermission:
-          'Allow TURFR to use your location while you record an activity.',
+          'TURFR uses your location to record your runs, including with the screen locked until you pause or finish, to show you on the map, to find routes and quests near you, and to set privacy zones.',
         // A location foreground service keeps a run recording with the screen
         // locked, started from the Start tap, without ACCESS_BACKGROUND_LOCATION
         // (still blocked below). Adds FOREGROUND_SERVICE(_LOCATION) (M8 C.3).
@@ -196,8 +271,10 @@ const config: ExpoConfig = {
         // recording with the screen locked, under When-In-Use permission only
         // (the blue status pill shows). No "Always" permission is requested.
         isIosBackgroundLocationEnabled: true,
+        // Never requested; iOS upload checks expect the key beside the
+        // background mode.
         locationAlwaysAndWhenInUsePermission:
-          'Allow TURFR to keep recording your run while your screen is locked.'
+          'TURFR uses your location during a run you started, including with the screen locked, to record your route and distance.'
       }
     ],
     ['@maplibre/maplibre-react-native', { android: { nativeVariant: 'opengl' } }],

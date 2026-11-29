@@ -9,6 +9,8 @@ import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import type { NotificationTarget } from './notifications-model';
 
+const platform = vi.hoisted(() => ({ OS: 'android' }));
+
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -16,6 +18,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: platform,
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles },
     Switch: native('Switch'),
@@ -164,6 +167,21 @@ describe('Notifications screen', () => {
     const renderer = await render(stubApi());
     expect(text(renderer)).toContain('not being delivered yet');
     expect(text(renderer)).toContain('Everything still arrives here');
+  });
+
+  it('offers only what works on iOS, where push is held back', async () => {
+    platform.OS = 'ios';
+    try {
+      const renderer = await render(stubApi());
+      expect(text(renderer)).not.toContain('push');
+      expect(byLabel(renderer, 'Push to this phone')).toHaveLength(0);
+      expect(byLabel(renderer, 'Quiet hours')).toHaveLength(0);
+      expect(byLabel(renderer, 'Most pushes per day')).toHaveLength(0);
+      expect(byLabel(renderer, 'Challenges')).toHaveLength(0);
+      expect(byLabel(renderer, 'Product news by email').length).toBeGreaterThan(0);
+    } finally {
+      platform.OS = 'android';
+    }
   });
 
   it('marks toggles that nothing produces yet rather than implying the feature exists', async () => {

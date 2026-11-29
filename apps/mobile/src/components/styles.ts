@@ -359,7 +359,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       justifyContent: 'center',
       marginTop: space.md,
       minHeight: 54,
-      paddingHorizontal: space.xl
+      // Clears the arrow on both sides: a button only as wide as its label drew
+      // the arrow across the last letters.
+      paddingHorizontal: space.xxxl + space.sm
     },
     primaryText: { color: t.text.onAccent, fontSize: 15, fontWeight: '700' },
     primaryArrow: { position: 'absolute', right: 19 },
