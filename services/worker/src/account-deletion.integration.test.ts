@@ -198,3 +198,58 @@ describePostgis('one failing erasure does not block the queue (B29)', () => {
     }
   });
 });
+
+describePostgis('erasing somebody who signed something (migration 065)', () => {
+  it('erases a route reviewer and a model promoter, and keeps what they signed', async () => {
+    const signer = (
+      await db.query<{ id: string }>(
+        `INSERT INTO accounts (email, password_hash, age_asserted_at, age_policy_version,
+           deletion_requested_at)
+         VALUES ($1, 'x', now(), '2026-01', '2000-01-01T00:00:00Z') RETURNING id`,
+        [`erase-signer-${randomUUID()}@example.test`]
+      )
+    ).rows[0]!.id;
+    const key = `signed-${randomUUID()}`;
+    const version = `signed-${randomUUID().slice(0, 8)}`;
+    await db.query(
+      `INSERT INTO curated_routes (stable_key, name, family_key, path, start_point,
+         distance_metres, city_tag, country_tag, surface, lit, traffic_exposure, accessibility,
+         provenance, reviewed_by_account_id, reviewed_at, status, published_at, revalidate_after)
+       SELECT $1, 'Signed loop', $1, line, ST_StartPoint(line), 2000, 'Mumbai', 'IN', 'paved',
+         true, 'low', 'step-free', '{"source":"test"}'::jsonb, $2, now(), 'published', now(),
+         now() + interval '30 days'
+       FROM (SELECT ST_GeomFromText(
+         'LINESTRING(72.87 19.07, 72.875 19.07, 72.875 19.075, 72.87 19.07)', 4326) AS line) l`,
+      [key, signer]
+    );
+    // Retired as it is promoted, so it never competes for the one live slot.
+    await db.query(
+      `INSERT INTO ml_models (kind, version, trained_on_runs, promoted_at,
+         promoted_by_account_id, retired_at)
+       VALUES ('anticheat', $1, 0, now(), $2, now())`,
+      [version, signer]
+    );
+    try {
+      await convergeAccountDeletion(db, { info: () => undefined, error: () => undefined });
+
+      const left = await db.query('SELECT 1 FROM accounts WHERE id = $1', [signer]);
+      expect(left.rows).toHaveLength(0);
+      const route = await db.query<{ status: string; reviewed_by_account_id: string | null }>(
+        'SELECT status, reviewed_by_account_id FROM curated_routes WHERE stable_key = $1',
+        [key]
+      );
+      expect(route.rows[0]).toEqual({ status: 'published', reviewed_by_account_id: null });
+      // Nobody can publish or promote without a name on it all the same.
+      await expect(
+        db.query(`UPDATE curated_routes SET status = 'draft' WHERE stable_key = $1`, [key])
+      ).resolves.toBeDefined();
+      await expect(
+        db.query(`UPDATE curated_routes SET status = 'published' WHERE stable_key = $1`, [key])
+      ).rejects.toThrow(/published_is_reviewed/);
+    } finally {
+      await db.query('DELETE FROM curated_routes WHERE stable_key = $1', [key]);
+      await db.query('DELETE FROM ml_models WHERE version = $1', [version]);
+      await db.query('DELETE FROM accounts WHERE id = $1', [signer]);
+    }
+  });
+});
