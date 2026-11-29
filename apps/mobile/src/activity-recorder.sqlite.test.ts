@@ -194,7 +194,12 @@ describe('a run replayed on a real database', () => {
 
     const samples = await recorder.samples(ID, ACCOUNT);
 
-    expect(samples.map((sample) => sample.afterPause ?? false)).toEqual([false, false, true, false]);
+    expect(samples.map((sample) => sample.afterPause ?? false)).toEqual([
+      false,
+      false,
+      true,
+      false
+    ]);
     const session = (await recorder.get(ID, ACCOUNT))!;
     const metrics = computeRunMetrics(metricsPointsFromSamples(samples));
     expect(metrics.distanceMeters).toBeCloseTo(session.distanceMeters, 0);

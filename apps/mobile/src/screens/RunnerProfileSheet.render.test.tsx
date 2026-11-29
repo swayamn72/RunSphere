@@ -51,12 +51,7 @@ const open = async (getRunnerProfile: (u: string) => Promise<PublicProfile>) => 
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
-      <RunnerProfileSheet
-        api={api}
-        username="ravi_runs"
-        onClose={() => {}}
-        onBlocked={onBlocked}
-      />
+      <RunnerProfileSheet api={api} username="ravi_runs" onClose={() => {}} onBlocked={onBlocked} />
     );
   });
   return { api, renderer, onBlocked };

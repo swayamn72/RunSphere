@@ -1,11 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { LegalContact } from '@runsphere/config';
-import {
-  LEGAL_PAGES,
-  LEGAL_POLICY_VERSION,
-  SUPPORT_PAGE,
-  isDraftPolicy
-} from '@runsphere/domain';
+import { LEGAL_PAGES, LEGAL_POLICY_VERSION, SUPPORT_PAGE, isDraftPolicy } from '@runsphere/domain';
 import { page, securityHeaders } from './web-page.js';
 
 /**

@@ -16,4 +16,3 @@ export const CLUBS_ENABLED = false;
 export const IOS_PUSH_ENABLED = false;
 
 export const pushSupportedOn = (os: string): boolean => os !== 'ios' || IOS_PUSH_ENABLED;
-

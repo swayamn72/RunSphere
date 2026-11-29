@@ -675,9 +675,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
       if (!session) return [];
-      const rows = await database.getAllAsync<
-        LocationSample & { disposition?: SampleDisposition }
-      >(
+      const rows = await database.getAllAsync<LocationSample & { disposition?: SampleDisposition }>(
         'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
       );

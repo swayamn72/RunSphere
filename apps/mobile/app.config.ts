@@ -92,8 +92,7 @@ export const releaseApiProblem = (
   const value = env.EXPO_PUBLIC_API_BASE_URL?.trim() ?? '';
   const host = /^https:\/\/([^/:?#]+)/i.exec(value)?.[1]?.toLowerCase();
   const local =
-    !host ||
-    /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(host);
+    !host || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(host);
   return local
     ? `A release build needs a public HTTPS EXPO_PUBLIC_API_BASE_URL (got "${value}"). ` +
         'Use `pnpm --filter @runsphere/mobile ios:release`, set it in the EAS environment, ' +

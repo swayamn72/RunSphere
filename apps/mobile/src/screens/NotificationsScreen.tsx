@@ -265,22 +265,22 @@ export function NotificationsScreen({
               without push they would be switches that do nothing. */}
           {pushSupported && (
             <SettingsGroup title="What you hear about">
-            {NOTIFICATION_CATEGORY_ORDER.map((category) => (
-              <View key={category} style={styles.setting}>
-                <View style={styles.flexCopy}>
-                  <Text style={styles.rowTitle}>{NOTIFICATION_CATEGORY_LABEL[category]}</Text>
-                  {NOTIFICATION_CATEGORY_HINT[category] && (
-                    <Text style={styles.rowDetail}>{NOTIFICATION_CATEGORY_HINT[category]}</Text>
-                  )}
+              {NOTIFICATION_CATEGORY_ORDER.map((category) => (
+                <View key={category} style={styles.setting}>
+                  <View style={styles.flexCopy}>
+                    <Text style={styles.rowTitle}>{NOTIFICATION_CATEGORY_LABEL[category]}</Text>
+                    {NOTIFICATION_CATEGORY_HINT[category] && (
+                      <Text style={styles.rowDetail}>{NOTIFICATION_CATEGORY_HINT[category]}</Text>
+                    )}
+                  </View>
+                  <Switch
+                    accessibilityLabel={NOTIFICATION_CATEGORY_LABEL[category]}
+                    onValueChange={() => setEdited(toggleCategory(edited, category))}
+                    value={edited.categories[category] === true}
+                  />
                 </View>
-                <Switch
-                  accessibilityLabel={NOTIFICATION_CATEGORY_LABEL[category]}
-                  onValueChange={() => setEdited(toggleCategory(edited, category))}
-                  value={edited.categories[category] === true}
-                />
-              </View>
-            ))}
-          </SettingsGroup>
+              ))}
+            </SettingsGroup>
           )}
 
           <SettingsGroup title={pushSupported ? 'How you hear about it' : 'Email'}>
@@ -310,60 +310,60 @@ export function NotificationsScreen({
             </View>
             {pushSupported && (
               <>
-            <View style={styles.setting}>
-              <View style={styles.flexCopy}>
-                <Text style={styles.rowTitle}>Quiet hours</Text>
-                <Text style={styles.rowDetail}>{quietHoursSummary(edited)}</Text>
-              </View>
-              <Switch
-                accessibilityLabel="Quiet hours"
-                onValueChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
-                value={edited.quietHours !== undefined}
-              />
-            </View>
-            {edited.quietHours && (
-              <View style={styles.settingStack}>
-                <Text style={styles.fieldLabel}>QUIET FROM</Text>
-                <TextInput
-                  accessibilityLabel="Quiet hours start, 24 hour clock"
-                  keyboardType="numbers-and-punctuation"
-                  onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
-                  placeholder="22:00"
-                  placeholderTextColor={tokens.text.secondary}
-                  style={styles.input}
-                  value={edited.quietHours.start}
-                />
-                <Text style={styles.fieldLabel}>QUIET UNTIL</Text>
-                <TextInput
-                  accessibilityLabel="Quiet hours end, 24 hour clock"
-                  keyboardType="numbers-and-punctuation"
-                  onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
-                  placeholder="07:00"
-                  placeholderTextColor={tokens.text.secondary}
-                  style={styles.input}
-                  value={edited.quietHours.end}
-                />
-                <Text style={styles.rowDetail}>
-                  Quiet hours hold a push back; the notification still arrives in this inbox.
-                </Text>
-              </View>
-            )}
-            <View style={styles.settingStack}>
-              <Text style={styles.fieldLabel}>MOST PUSHES PER DAY</Text>
-              <TextInput
-                accessibilityLabel="Most pushes per day"
-                keyboardType="number-pad"
-                onChangeText={editCap}
-                placeholder="50"
-                placeholderTextColor={tokens.text.secondary}
-                style={styles.input}
-                value={capDraft}
-              />
-              <Text style={styles.rowDetail}>
-                Between 1 and 200. Beyond the cap a notification still arrives here, without waking
-                your phone.
-              </Text>
-            </View>
+                <View style={styles.setting}>
+                  <View style={styles.flexCopy}>
+                    <Text style={styles.rowTitle}>Quiet hours</Text>
+                    <Text style={styles.rowDetail}>{quietHoursSummary(edited)}</Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Quiet hours"
+                    onValueChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
+                    value={edited.quietHours !== undefined}
+                  />
+                </View>
+                {edited.quietHours && (
+                  <View style={styles.settingStack}>
+                    <Text style={styles.fieldLabel}>QUIET FROM</Text>
+                    <TextInput
+                      accessibilityLabel="Quiet hours start, 24 hour clock"
+                      keyboardType="numbers-and-punctuation"
+                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
+                      placeholder="22:00"
+                      placeholderTextColor={tokens.text.secondary}
+                      style={styles.input}
+                      value={edited.quietHours.start}
+                    />
+                    <Text style={styles.fieldLabel}>QUIET UNTIL</Text>
+                    <TextInput
+                      accessibilityLabel="Quiet hours end, 24 hour clock"
+                      keyboardType="numbers-and-punctuation"
+                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
+                      placeholder="07:00"
+                      placeholderTextColor={tokens.text.secondary}
+                      style={styles.input}
+                      value={edited.quietHours.end}
+                    />
+                    <Text style={styles.rowDetail}>
+                      Quiet hours hold a push back; the notification still arrives in this inbox.
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.settingStack}>
+                  <Text style={styles.fieldLabel}>MOST PUSHES PER DAY</Text>
+                  <TextInput
+                    accessibilityLabel="Most pushes per day"
+                    keyboardType="number-pad"
+                    onChangeText={editCap}
+                    placeholder="50"
+                    placeholderTextColor={tokens.text.secondary}
+                    style={styles.input}
+                    value={capDraft}
+                  />
+                  <Text style={styles.rowDetail}>
+                    Between 1 and 200. Beyond the cap a notification still arrives here, without
+                    waking your phone.
+                  </Text>
+                </View>
               </>
             )}
           </SettingsGroup>
