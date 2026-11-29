@@ -1,5 +1,8 @@
 import type { ActivityMetrics } from '@runsphere/contracts';
-import { haversineMetres } from './territory-claim.js';
+import {
+  EARTH_RADIUS_METRES as WGS84_EQUATORIAL_RADIUS_METRES,
+  haversineMetres as wgs84HaversineMetres
+} from './territory-claim.js';
 
 /**
  * Run metrics (M9 9.8, `docs/plans/m9-run-modes-metrics-tutorial.md` section 3).
@@ -23,8 +26,24 @@ import { haversineMetres } from './territory-claim.js';
  * Metrics never affect XP, claims or scores (ADR-0005); they are for the runner.
  */
 
-/** Bump when any definition below changes, so stored rows can be recomputed. */
-export const RUN_METRICS_VERSION = 1;
+/**
+ * Bump when any definition below changes, so stored rows can be recomputed.
+ * 2: distances on the 6,371 km sphere `validateTrace` uses (B39).
+ */
+export const RUN_METRICS_VERSION = 2;
+
+/**
+ * The Earth radius `validateTrace` and the phone's recorder measure a run on.
+ * The territory code's WGS84 equatorial radius read 0.11% long here, so a run
+ * credited 5.00 km showed 5.01 km in its own detail.
+ */
+export const VALIDATION_EARTH_RADIUS_METRES = 6_371_000;
+const haversineMetres = (
+  from: { latitude: number; longitude: number },
+  to: { latitude: number; longitude: number }
+): number =>
+  (wgs84HaversineMetres(from, to) / WGS84_EQUATORIAL_RADIUS_METRES) *
+  VALIDATION_EARTH_RADIUS_METRES;
 
 export interface RunMetricsPoint {
   latitude: number;

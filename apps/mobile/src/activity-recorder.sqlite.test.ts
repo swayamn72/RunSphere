@@ -1,0 +1,198 @@
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, it } from 'vitest';
+import { computeRunMetrics } from '@runsphere/domain';
+import {
+  activityRecorderSchema,
+  createActivityRecorder,
+  type LocationSample,
+  type RecorderDatabase
+} from './activity-recorder-core';
+import { liveDurationSeconds, runClockSeconds } from './screens/live-activity-model';
+import { metricsPointsFromSamples } from './screens/run-metrics-preview-model';
+
+/**
+ * The recorder on a real SQLite database, replaying a run the way a phone
+ * delivers it. Found B34–B37, which the hand-written database double in
+ * `activity-recorder.test.ts` could not: every call here yields first, as
+ * expo-sqlite's native queue does, so unqueued saves interleave as on a phone.
+ */
+const sqliteRecorder = (sqlite = new DatabaseSync(':memory:')) => {
+  const values = (params: unknown[]) =>
+    params.map((value) => (value === undefined ? null : value)) as never[];
+  const database: RecorderDatabase = {
+    async execAsync(sql) {
+      await Promise.resolve();
+      sqlite.exec(sql);
+    },
+    async runAsync(sql, ...params) {
+      await Promise.resolve();
+      return { changes: Number(sqlite.prepare(sql).run(...values(params)).changes) };
+    },
+    async getFirstAsync(sql, ...params) {
+      await Promise.resolve();
+      return (sqlite.prepare(sql).get(...values(params)) as never) ?? null;
+    },
+    async getAllAsync(sql, ...params) {
+      await Promise.resolve();
+      return sqlite.prepare(sql).all(...values(params)) as never;
+    }
+  };
+  return { sqlite, recorder: createActivityRecorder(database) };
+};
+
+const T0 = Date.parse('2026-11-29T01:00:00Z');
+const at = (second: number) => new Date(T0 + second * 1_000).toISOString();
+const ID = 'run-1';
+const ACCOUNT = 'account-1';
+
+/** About 3 m/s along a gentle curve; synthetic, nowhere in particular. */
+const fix = (second: number, accuracy = 8, northOffset = 0): LocationSample => ({
+  recordedAt: at(second),
+  latitude: 10 + (second * 3 * Math.cos(second / 900)) / 111_195 + northOffset,
+  longitude: 20 + (second * 3 * Math.sin(second / 900)) / 109_500,
+  accuracy,
+  altitude: 10
+});
+
+const PAUSE_AT = 1_400;
+const RESUME_AT = 1_520;
+const FINISH_AT = 1_800;
+/** Where the screen is locked and Android hands points over six at a time. */
+const LOCKED = [600, 900] as const;
+/** GPS fix time lags the phone's clock a little. */
+const GPS_LAG = 0.7;
+
+/** Every point the phone would deliver, with the second it arrives. */
+const deliveries = (): { arrives: number; samples: LocationSample[] }[] => {
+  const out: { arrives: number; samples: LocationSample[] }[] = [];
+  let batch: LocationSample[] = [];
+  let jitter = 0;
+  for (let second = 1; second < FINISH_AT; second += 4 + (jitter = (jitter + 0.37) % 2)) {
+    const t = Math.round(second * 10) / 10;
+    if (t >= 1_100 && t < 1_180) continue; // a tunnel: no fix for 80 s
+    if (t >= PAUSE_AT && t < RESUME_AT + 3) continue; // paused: the stream is stopped
+    const sample = fix(
+      t,
+      t >= 900 && t < 930 ? 70 : 8, // weak GPS between buildings
+      Math.abs(t - 1_250) < 2.5 ? 0.008 : 0 // one spike, nearly 1 km off
+    );
+    if (t >= LOCKED[0] && t < LOCKED[1]) {
+      batch.push(sample);
+      if (batch.length === 6) {
+        out.push({ arrives: t + GPS_LAG, samples: batch });
+        batch = [];
+      }
+      continue;
+    }
+    if (batch.length) {
+      out.push({ arrives: t, samples: batch });
+      batch = [];
+    }
+    out.push({ arrives: t + GPS_LAG, samples: [sample] });
+    // The same fix twice, as a foreground watcher can call back.
+    if (Math.abs(t - 1_600) < 3) out.push({ arrives: t + GPS_LAG + 0.2, samples: [sample] });
+  }
+  return out;
+};
+
+const replay = async () => {
+  const { recorder } = sqliteRecorder();
+  await recorder.initialize();
+  await recorder.create({
+    id: ID,
+    accountId: ACCOUNT,
+    movementType: 'run',
+    state: 'active',
+    startedAt: at(0),
+    updatedAt: at(0),
+    lastHeartbeatAt: at(0)
+  });
+  const queue = deliveries();
+  const clock: { second: number; shown: number; state: string }[] = [];
+  for (let now = 1; now <= FINISH_AT; now += 1) {
+    if (now === PAUSE_AT) await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(now));
+    if (now === RESUME_AT) await recorder.transition(ID, ACCOUNT, 'paused', 'resumed', at(now));
+    const saving: Promise<boolean>[] = [];
+    // Each point of a batch goes to the listener without waiting for the last.
+    while (queue[0] && queue[0].arrives <= now)
+      for (const sample of queue.shift()!.samples)
+        saving.push(recorder.appendSample(ID, ACCOUNT, sample));
+    await Promise.all(saving);
+    const session = (await recorder.get(ID, ACCOUNT))!;
+    const samples = await recorder.liveSamples(ID, ACCOUNT);
+    clock.push({
+      second: now,
+      shown: Math.floor(runClockSeconds({ session, samples, now: T0 + now * 1_000 })),
+      state: session.state
+    });
+  }
+  await recorder.transition(ID, ACCOUNT, 'active', 'finishing', at(FINISH_AT));
+  return { recorder, clock };
+};
+
+describe('a run replayed on a real database', () => {
+  it('keeps the same totals the server credits', async () => {
+    const { recorder } = await replay();
+    const session = (await recorder.get(ID, ACCOUNT))!;
+    const server = computeRunMetrics(metricsPointsFromSamples(await recorder.samples(ID, ACCOUNT)));
+    expect(session.durationSeconds).toBeCloseTo(server.activeSeconds, 3);
+    // Run metrics round to 0.1 m.
+    expect(session.distanceMeters).toBeCloseTo(server.distanceMeters, 1);
+  });
+
+  it('shows a stopwatch: one second a second, never backwards, stopped while paused', async () => {
+    const { recorder, clock } = await replay();
+    for (let index = 1; index < clock.length; index += 1) {
+      const step = clock[index]!.shown - clock[index - 1]!.shown;
+      if (clock[index]!.second > PAUSE_AT && clock[index]!.second <= RESUME_AT)
+        expect(step).toBe(0);
+      else expect(step).toBe(1);
+    }
+    const session = (await recorder.get(ID, ACCOUNT))!;
+    expect(session.activeSeconds).toBe(FINISH_AT - (RESUME_AT - PAUSE_AT));
+    expect(session.activeSince).toBeUndefined();
+  });
+
+  it('stops the stopwatch at the last heartbeat for a run the app was closed in', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.heartbeat(ID, ACCOUNT, at(300));
+    // Reopened half an hour later: that half hour wasn't running.
+    const recovered = await recorder.recoverPaused(ACCOUNT, at(2_100));
+    expect(recovered).toMatchObject({ state: 'paused', activeSeconds: 300 });
+  });
+
+  it('adds the stopwatch to a schema 11 database, leaving a run in progress on counted time', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema
+        .replace(/,\s*-- The stopwatch[^\n]*\n\s*active_seconds[^\n]*\n\s*active_since TEXT/, '')
+        .replace(/user_version = \d+/, 'user_version = 11')
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at)
+         VALUES (?, ?, 'run', 'active', ?, ?, 42, 120, 9, ?)`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    const session = (await recorder.get(ID, ACCOUNT))!;
+    expect(session).toMatchObject({ activeSeconds: 0, durationSeconds: 42 });
+    expect(session.activeSince).toBeUndefined();
+    const now = T0 + 61_000;
+    expect(runClockSeconds({ session, samples: [], now })).toBe(
+      liveDurationSeconds({ state: 'active', durationSeconds: 42, samples: [], now })
+    );
+    expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
+  });
+});

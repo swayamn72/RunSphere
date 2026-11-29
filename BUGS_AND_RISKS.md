@@ -333,6 +333,22 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   before any app sends it) and a recorder schema flag, so a part-uploaded run's chunks keep
   their checksums.
 
+### B39 — The live clock ran backwards on weak GPS and in tunnels (S2, fixed 2026-11-29, needs an app build)
+
+- Found by replaying a run on a real SQLite database (`activity-recorder.sqlite.test.ts`). The
+  clock showed counted time, which takes a stretch back once the GPS can't vouch for it: about
+  6 s at a weak fix, 60 s after a tunnel.
+- Fix: the screen shows a stopwatch (recorder schema 12, `active_seconds`/`active_since`): real
+  time, stopped while paused, and for a run the app was closed in, at its last heartbeat.
+  Counted time still drives distance, pace and the ghost.
+
+### B40 — Run metrics measured distance 0.11% long (S3, fixed 2026-11-29)
+
+- `computeRunMetrics` used the WGS84 equatorial radius; `validateTrace` and the phone use
+  6,371 km, so a run credited 5.00 km read 5.01 km in its detail and splits.
+- Fix: metrics measure on the validation sphere; `RUN_METRICS_VERSION` 2 has the worker's
+  backfill recompute stored rows whose points are still kept. Credited totals are unchanged.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

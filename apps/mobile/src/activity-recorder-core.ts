@@ -89,6 +89,14 @@ export interface ActivitySession {
    * checksums, so the server would refuse to finalize it.
    */
   uploadsAltitude?: boolean | undefined;
+  /**
+   * The run's stopwatch (schema 12): seconds recorded in stretches already
+   * ended by a pause or finish, and when the current stretch began. Real time,
+   * unlike `durationSeconds`, which counts only time the GPS could vouch for.
+   * `activeSince` is absent while paused, and on runs started before schema 12.
+   */
+  activeSeconds?: number | undefined;
+  activeSince?: string | undefined;
 }
 
 export type RemoteActivityStatus = ActivityLifecycleStatus;
@@ -100,7 +108,7 @@ export interface RecorderDatabase {
   getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]>;
 }
 
-export const ACTIVITY_RECORDER_SCHEMA_VERSION = 11;
+export const ACTIVITY_RECORDER_SCHEMA_VERSION = 12;
 export const MAX_SAMPLE_ACCURACY_METERS = 50;
 export const MAX_SEGMENT_SPEED_METERS_PER_SECOND = 25_000 / 3_600;
 export const EXCLUDED_GAP_SECONDS = 60;
@@ -141,7 +149,10 @@ export const activityRecorderSchema = `
     ghost_claim_id TEXT,
     refused_run_mode TEXT CHECK (refused_run_mode IN ('quest', 'ghost')),
     -- 1 on runs recorded from schema 11, whose chunks carry altitude.
-    upload_altitude INTEGER NOT NULL DEFAULT 0
+    upload_altitude INTEGER NOT NULL DEFAULT 0,
+    -- The stopwatch (schema 12): see ActivitySession.activeSeconds.
+    active_seconds REAL NOT NULL DEFAULT 0,
+    active_since TEXT
   );
   CREATE TABLE IF NOT EXISTS activity_location_samples (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -189,7 +200,9 @@ const rowToSession = (row: Record<string, unknown>): ActivitySession => ({
       : undefined,
   runStart: runStartFromColumns(row.runMode, row.questId, row.ghostClaimId),
   refusedRunMode: (row.refusedRunMode as RunMode | null) ?? undefined,
-  uploadsAltitude: Boolean(row.uploadAltitude)
+  uploadsAltitude: Boolean(row.uploadAltitude),
+  activeSeconds: row.activeSeconds === undefined ? undefined : Number(row.activeSeconds),
+  activeSince: (row.activeSince as string | null | undefined) ?? undefined
 });
 
 export const distanceBetween = (a: LocationSample, b: LocationSample): number => {
@@ -228,6 +241,30 @@ export const acceptedSegment = (
   return { distanceMeters: distance, durationSeconds: elapsed };
 };
 
+const RECORDING: readonly RecordingState[] = ['active', 'resumed'];
+
+/** Whether a transition starts or stops the stopwatch. */
+const stopwatchMoves = (from: RecordingState, to: RecordingState): boolean =>
+  RECORDING.includes(to) !== RECORDING.includes(from);
+
+/**
+ * The stopwatch after a transition. A stretch ends at the pause or finish, or,
+ * for a run the app was closed in (paused as 'recovered' when reopened), at
+ * its last heartbeat: the time the app wasn't running isn't time on the run.
+ */
+export const nextStopwatch = (
+  before: Pick<ActivitySession, 'activeSeconds' | 'activeSince' | 'lastHeartbeatAt'>,
+  to: RecordingState,
+  at: string,
+  pauseReason?: 'manual' | 'recovered'
+): { activeSeconds: number; activeSince?: string } => {
+  const total = before.activeSeconds ?? 0;
+  if (RECORDING.includes(to)) return { activeSeconds: total, activeSince: at };
+  if (!before.activeSince) return { activeSeconds: total };
+  const end = pauseReason === 'recovered' ? before.lastHeartbeatAt : at;
+  return { activeSeconds: total + elapsedSeconds(before.activeSince, end) };
+};
+
 /** The recorder's lifecycle; exported so test doubles keep to it. */
 export const canTransition = (from: RecordingState, to: RecordingState): boolean => {
   const transitions: Record<RecordingState, readonly RecordingState[]> = {
@@ -252,7 +289,7 @@ const sessionSelect = `SELECT id, account_id AS accountId, movement_type AS move
   accepted_samples AS acceptedSamples, last_heartbeat_at AS lastHeartbeatAt, remote_id AS remoteId, remote_status AS remoteStatus, sync_error AS syncError,
   verification_method AS verificationMethod, verified_at AS verifiedAt, verification_device_id AS verificationDeviceId,
   run_mode AS runMode, quest_id AS questId, ghost_claim_id AS ghostClaimId, refused_run_mode AS refusedRunMode,
-  upload_altitude AS uploadAltitude FROM recorded_activities`;
+  upload_altitude AS uploadAltitude, active_seconds AS activeSeconds, active_since AS activeSince FROM recorded_activities`;
 
 const migrationChecksum = (
   rows: readonly Pick<ActivitySession, 'id' | 'remoteId' | 'updatedAt'>[]
@@ -360,6 +397,20 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
             'ALTER TABLE recorded_activities ADD COLUMN upload_altitude INTEGER NOT NULL DEFAULT 0;'
           );
       }
+      if (current > 0 && current < 12) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        // Additive and metadata-checked, so an interrupted upgrade re-runs safely.
+        // A run in progress during the upgrade has no stopwatch and shows its
+        // counted time instead, as every run did before.
+        if (!activityColumns.some((column) => column.name === 'active_seconds'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN active_seconds REAL NOT NULL DEFAULT 0;'
+          );
+        if (!activityColumns.some((column) => column.name === 'active_since'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN active_since TEXT;');
+      }
       await database.execAsync(activityRecorderSchema);
       // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
       // cannot become orphaned recovery/history entries; recording never reached route retention.
@@ -399,6 +450,14 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         mode?.questId ?? null,
         mode?.ghostClaimId ?? null
       );
+      // A run is created already recording, so its stopwatch starts with it.
+      if (session.state === 'active')
+        await database.runAsync(
+          'UPDATE recorded_activities SET active_since = ? WHERE id = ? AND account_id = ?',
+          session.startedAt,
+          session.id,
+          session.accountId
+        );
     },
     async get(id: string, accountId: string): Promise<ActivitySession | undefined> {
       const row = await database.getFirstAsync<Record<string, unknown>>(
@@ -432,6 +491,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     ): Promise<boolean> {
       if (!canTransition(from, to))
         throw new Error(`Invalid recording transition: ${from} -> ${to}`);
+      const before = stopwatchMoves(from, to) ? await this.get(id, accountId) : undefined;
       const result = await database.runAsync(
         `UPDATE recorded_activities SET state = ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, paused_at = CASE WHEN ? = 'paused' THEN ? ELSE paused_at END,
        pause_reason = CASE WHEN ? = 'paused' THEN ? WHEN ? = 'resumed' THEN NULL ELSE pause_reason END, completed_at = CASE WHEN ? = 'completed-local' THEN ? ELSE completed_at END WHERE id = ? AND account_id = ? AND state = ?`,
@@ -449,6 +509,16 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         accountId,
         from
       );
+      if (result.changes === 1 && before) {
+        const stopwatch = nextStopwatch(before, to, at, pauseReason);
+        await database.runAsync(
+          'UPDATE recorded_activities SET active_seconds = ?, active_since = ? WHERE id = ? AND account_id = ?',
+          stopwatch.activeSeconds,
+          stopwatch.activeSince ?? null,
+          id,
+          accountId
+        );
+      }
       return result.changes === 1;
     },
     async heartbeat(id: string, accountId: string, at: string): Promise<void> {

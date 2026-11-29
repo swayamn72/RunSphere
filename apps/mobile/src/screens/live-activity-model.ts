@@ -218,6 +218,40 @@ export const liveDurationSeconds = ({
   return since > 0 && since <= EXCLUDED_GAP_SECONDS ? durationSeconds + since : durationSeconds;
 };
 
+/**
+ * The clock on the live screen: a stopwatch, real time that stops only while
+ * paused. Counted time (`liveDurationSeconds`) takes back a stretch once the
+ * GPS turns out not to vouch for it, a weak fix or a tunnel, so as a clock it
+ * ran backwards; it still drives distance, pace and the ghost. A run started
+ * before the recorder kept a stopwatch shows its counted time, as before.
+ */
+export const runClockSeconds = ({
+  session,
+  samples,
+  now
+}: {
+  readonly session: Pick<
+    ActivitySession,
+    'state' | 'durationSeconds' | 'activeSeconds' | 'activeSince'
+  >;
+  readonly samples: readonly RecordedLocationSample[];
+  readonly now: number;
+}): number => {
+  const recording = session.state === 'active' || session.state === 'resumed';
+  if (recording && !session.activeSince)
+    return liveDurationSeconds({
+      state: session.state,
+      durationSeconds: session.durationSeconds,
+      samples,
+      now
+    });
+  const running =
+    recording && session.activeSince
+      ? Math.max(0, (now - Date.parse(session.activeSince)) / 1_000)
+      : 0;
+  return (session.activeSeconds ?? 0) + running;
+};
+
 export const formatLastClear = (recordedAt: string | undefined, now: number): string => {
   if (!recordedAt) return 'Waiting for GPS';
   const seconds = Math.max(0, Math.floor((now - Date.parse(recordedAt)) / 1_000));

@@ -78,6 +78,7 @@ import {
   liveRouteLayers,
   liveDurationSeconds,
   liveLoopFeedback,
+  runClockSeconds,
   panelOpenAfterSwipe,
   provisionalPace
 } from './live-activity-model';
@@ -662,10 +663,9 @@ export function ActivityRecording({
     const latest = latestUsableSample(samples);
     return latest ? ([latest.longitude, latest.latitude] as LngLat) : undefined;
   }, [samples]);
-  // Elapsed seconds of the recording, which is what the ghost advances on.
-  // Derived from the session rather than from a separate timer so the ghost
-  // and the clock on screen can never disagree. Floored, not rounded, so the
-  // clock never shows a second before it has passed.
+  // Counted seconds, which the ghost advances on: it is raced on the same
+  // time and distance the run is credited with. Floored, not rounded, so no
+  // second shows before it has passed.
   const elapsedSeconds = Math.max(
     0,
     Math.floor(
@@ -677,6 +677,8 @@ export function ActivityRecording({
       })
     )
   );
+  // The stopwatch on screen: real time, stopping only while paused.
+  const clockSeconds = Math.max(0, Math.floor(runClockSeconds({ session: current, samples, now })));
   // Guide, then ghost, then the runner's own trace on top: the line that
   // matters most is the one they are drawing.
   const loop = useMemo(
@@ -901,7 +903,7 @@ export function ActivityRecording({
             <Text style={styles.metricCellLabel}>Distance</Text>
           </View>
           <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{formatProvisionalDuration(elapsedSeconds)}</Text>
+            <Text style={styles.metricCellValue}>{formatProvisionalDuration(clockSeconds)}</Text>
             <Text style={styles.metricCellLabel}>Time</Text>
           </View>
           <View style={styles.metricCell}>
