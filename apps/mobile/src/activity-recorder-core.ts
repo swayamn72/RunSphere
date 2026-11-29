@@ -486,7 +486,14 @@ export const createActivityRecorder = (database: RecorderDatabase) => ({
     if (previous && Date.parse(sample.recordedAt) <= Date.parse(previous.recordedAt)) return false;
     const weak = sample.accuracy > MAX_SAMPLE_ACCURACY_METERS;
     const elapsed = previous ? elapsedSeconds(previous.recordedAt, sample.recordedAt) : 0;
-    const previousCanConnect = previous?.disposition === 'usable';
+    // An anchor is a clear fix that only starts a new stretch, so the next point
+    // connects to it. Counting only 'usable' here made every point after the
+    // first weak fix, gap or resume another anchor, and the run stopped adding
+    // time and distance for good.
+    const previousCanConnect =
+      previous?.disposition === 'usable' ||
+      previous?.disposition === 'gap-anchor' ||
+      previous?.disposition === 'resume-anchor';
     const segment =
       previousCanConnect && !weak
         ? acceptedSegment(previous, sample)

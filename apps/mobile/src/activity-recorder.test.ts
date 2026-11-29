@@ -273,10 +273,10 @@ describe('activity recorder', () => {
     await recorder.appendSample(base.id, base.accountId, duplicate);
     // Duplicate foreground watcher callbacks must not inflate distance.
     await expect(recorder.appendSample(base.id, base.accountId, duplicate)).resolves.toBe(false);
-    await expect(recorder.get(base.id, base.accountId)).resolves.toMatchObject({
-      acceptedSamples: 0,
-      distanceMeters: 0
-    });
+    // Only the one segment from the clear anchor at 10:00:05 counts, once.
+    const totals = await recorder.get(base.id, base.accountId);
+    expect(totals).toMatchObject({ acceptedSamples: 1, durationSeconds: 55 });
+    expect(totals?.distanceMeters).toBeCloseTo(22.24, 1);
   });
   it('rejects malformed altitude values before they can enter encrypted storage', async () => {
     const database = new MemoryDatabase();
@@ -388,6 +388,34 @@ describe('activity recorder', () => {
     await expect(recorder.get(base.id, base.accountId)).resolves.toMatchObject({
       acceptedSamples: 1,
       distanceMeters: 0
+    });
+  });
+  it('counts time and distance again from the point after a break', async () => {
+    const recorder = createActivityRecorder(new MemoryDatabase());
+    await recorder.create(base);
+    await recorder.transition(base.id, base.accountId, 'prepare', 'acquiring', base.startedAt);
+    await recorder.transition(base.id, base.accountId, 'acquiring', 'active', base.startedAt);
+    const at = (second: number, accuracy = 8) => ({
+      recordedAt: new Date(Date.parse('2026-08-28T10:00:00Z') + second * 1_000).toISOString(),
+      latitude: 19 + second * 0.00002,
+      longitude: 72,
+      accuracy,
+      altitude: null
+    });
+    await recorder.appendSample(base.id, base.accountId, at(0));
+    await recorder.appendSample(base.id, base.accountId, at(5, 80));
+    await recorder.appendSample(base.id, base.accountId, at(10));
+    await recorder.appendSample(base.id, base.accountId, at(15));
+    await recorder.appendSample(base.id, base.accountId, at(20));
+    await expect(recorder.liveSamples(base.id, base.accountId)).resolves.toMatchObject([
+      { disposition: 'usable' },
+      { disposition: 'weak-accuracy' },
+      { disposition: 'gap-anchor' },
+      { disposition: 'usable' },
+      { disposition: 'usable' }
+    ]);
+    await expect(recorder.get(base.id, base.accountId)).resolves.toMatchObject({
+      durationSeconds: 10
     });
   });
   it('recovers an interrupted session paused so GPS needs explicit resume', async () => {

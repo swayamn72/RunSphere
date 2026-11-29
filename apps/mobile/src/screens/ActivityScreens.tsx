@@ -72,6 +72,7 @@ import {
   formatProvisionalDuration,
   latestUsableSample,
   liveRouteLayers,
+  liveDurationSeconds,
   liveLoopFeedback,
   panelOpenAfterSwipe,
   provisionalPace
@@ -593,13 +594,17 @@ export function ActivityRecording({
   }, [accountId, current.id, current.state, refresh]);
   useEffect(() => {
     if (!['active', 'resumed'].includes(current.state)) return;
+    // The clock ticks every second; the heartbeat and reread stay at five.
+    const clock = setInterval(() => setNow(Date.now()), 1_000);
     const interval = setInterval(() => {
-      setNow(Date.now());
       void activityRecorder
         .heartbeat(current.id, accountId, new Date().toISOString())
         .then(() => void refresh());
     }, 5_000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(clock);
+      clearInterval(interval);
+    };
   }, [accountId, current.id, current.state, refresh]);
 
   const transition = async (to: RecordingState) => {
@@ -636,8 +641,19 @@ export function ActivityRecording({
   }, [samples]);
   // Elapsed seconds of the recording, which is what the ghost advances on.
   // Derived from the session rather than from a separate timer so the ghost
-  // and the clock on screen can never disagree.
-  const elapsedSeconds = Math.max(0, Math.round(current.durationSeconds));
+  // and the clock on screen can never disagree. Floored, not rounded, so the
+  // clock never shows a second before it has passed.
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor(
+      liveDurationSeconds({
+        state: current.state,
+        durationSeconds: current.durationSeconds,
+        samples,
+        now
+      })
+    )
+  );
   // Guide, then ghost, then the runner's own trace on top: the line that
   // matters most is the one they are drawing.
   const loop = useMemo(
@@ -692,12 +708,14 @@ export function ActivityRecording({
     const timer = setInterval(() => setLoopBright((bright) => !bright), 900);
     return () => clearInterval(timer);
   }, [loopReady, reduceMotion]);
+  // Only a ghost moves with the clock; without one the map need not redraw each second.
+  const ghostSeconds = ghost ? elapsedSeconds : 0;
   const layers = useMemo(() => {
     const liveRoute = liveRouteLayers(samples);
     return [
       ...questLayers,
       ...routeGuideLayers(guide),
-      ...ghostLayers(ghost, elapsedSeconds),
+      ...ghostLayers(ghost, ghostSeconds),
       ...liveRoute.map((layer) => ({
         ...layer,
         id: `${layer.id}-glow`,
@@ -708,7 +726,7 @@ export function ActivityRecording({
         ? [{ ...loop.layer, opacity: !reduceMotion && loop.ready && !loopBright ? 0.5 : 1 }]
         : [])
     ];
-  }, [elapsedSeconds, ghost, guide, loop, loopBright, questLayers, reduceMotion, samples]);
+  }, [ghost, ghostSeconds, guide, loop, loopBright, questLayers, reduceMotion, samples]);
   const ghostStatus = useMemo(
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]
@@ -857,9 +875,7 @@ export function ActivityRecording({
             <Text style={styles.metricCellLabel}>Distance</Text>
           </View>
           <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>
-              {formatProvisionalDuration(current.durationSeconds)}
-            </Text>
+            <Text style={styles.metricCellValue}>{formatProvisionalDuration(elapsedSeconds)}</Text>
             <Text style={styles.metricCellLabel}>Time</Text>
           </View>
           <View style={styles.metricCell}>

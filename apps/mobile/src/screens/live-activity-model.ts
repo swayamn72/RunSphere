@@ -1,10 +1,11 @@
 import type { FeatureCollection, GeoJsonProperties, Geometry, Position } from 'geojson';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 import { DEFAULT_CLAIM_RULE, haversineMetres, ringAreaSqm } from '@runsphere/domain';
-import type {
-  ActivitySession,
-  RecordedLocationSample,
-  RecordingState
+import {
+  EXCLUDED_GAP_SECONDS,
+  type ActivitySession,
+  type RecordedLocationSample,
+  type RecordingState
 } from '../activity-recorder-core';
 
 export type LiveGpsState = 'acquiring' | 'strong' | 'weak' | 'gap' | 'recovered' | 'paused';
@@ -188,6 +189,33 @@ export const formatProvisionalDuration = (seconds: number): string =>
     .padStart(2, '0')}:${Math.floor(seconds % 60)
     .toString()
     .padStart(2, '0')}`;
+
+/**
+ * The run clock between GPS points. The recorder adds time only when a point
+ * is saved, which Android spaces seconds apart, so showing that total alone
+ * froze the clock and then jumped it. Counting on from the latest clear point
+ * lands exactly on the recorder's total when the next point connects to it.
+ * Nothing is added while paused, before the first point after a resume (the
+ * latest point is from before the pause), on weak GPS, or past the gap after
+ * which the next point starts a new stretch: none of that time will count.
+ */
+export const liveDurationSeconds = ({
+  state,
+  durationSeconds,
+  samples,
+  now
+}: {
+  readonly state: RecordingState;
+  readonly durationSeconds: number;
+  readonly samples: readonly RecordedLocationSample[];
+  readonly now: number;
+}): number => {
+  if (state !== 'active') return durationSeconds;
+  const latest = samples.at(-1);
+  if (!latest || !usable(latest)) return durationSeconds;
+  const since = (now - Date.parse(latest.recordedAt)) / 1_000;
+  return since > 0 && since <= EXCLUDED_GAP_SECONDS ? durationSeconds + since : durationSeconds;
+};
 
 export const formatLastClear = (recordedAt: string | undefined, now: number): string => {
   if (!recordedAt) return 'Waiting for GPS';

@@ -292,6 +292,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - Fix: the worker's `outbox_prune` job deletes events processed over 30 days ago, in batches,
   keeping failed and pending ones and a live challenge's marker; migration 064 adds the indexes.
 
+### B34 — The live run clock froze and jumped (S2, fixed 2026-11-29, needs an app build)
+
+- Reported on the v2 Play build: the run time sat still, then jumped 10–15 s. The recorder adds
+  time only when a GPS point is saved (5 s apart at best), and the screen showed only that total.
+- Worse, a point after an anchor (first clear fix after weak GPS, a 60 s gap, or a resume) was
+  itself made an anchor, so after one weak fix the live time and distance stopped for the rest of
+  the run. Display only: the server works its totals out from the raw points.
+- Fix: anchors connect to the next point (`appendSample`); the screen counts on each second from
+  the latest clear point (`liveDurationSeconds`), adding nothing while paused, on weak GPS, or
+  past the gap.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
