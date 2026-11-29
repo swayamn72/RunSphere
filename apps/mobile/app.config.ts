@@ -170,6 +170,10 @@ const config: ExpoConfig = {
     // Info.plist after `expo-location` has written its keys.
     withoutUnusedIosPurposeStrings,
     withR8InReleaseBuilds,
+    // Apps built with the iOS 27 SDK are terminated at launch unless they use
+    // the UIKit scene life cycle (Apple TN3187). SDK 57 opts in with this
+    // flag (expo 57.0.23+); remove it when moving to SDK 58, which always does.
+    ['expo-build-properties', { ios: { enableSceneSupport: true } }],
     'expo-secure-store',
     [
       'expo-local-authentication',
