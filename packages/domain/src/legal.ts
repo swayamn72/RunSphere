@@ -11,7 +11,8 @@
 // 2026-11-22b: others may see your runs and routes per your settings (M9 9.26, ADR-0015).
 // 2026-11-26: friend board and Ghost Races named, what the export covers, processors and
 // courts from config, app labels corrected. Published (no longer a draft) for launch.
-export const LEGAL_POLICY_VERSION = '2026-11-26';
+// 2026-11-29: covers iPhone as well as Android, and says what run verification keeps.
+export const LEGAL_POLICY_VERSION = '2026-11-29';
 
 export const LEGAL_PAGES = {
   privacy: '/privacy',

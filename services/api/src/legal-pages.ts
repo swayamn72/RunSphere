@@ -80,8 +80,9 @@ out the ground you claim in Turf. We record only while a run is in progress, nev
 otherwise.</li>
 <li><strong>Privacy zones:</strong> places you mark (for example home). We cut the part of every run
 near them on our servers before anything is saved or shown.</li>
-<li><strong>Run verification:</strong> if you choose to verify a run, your phone asks for your screen
-lock. The check happens on your phone; we only learn whether it passed.</li>
+<li><strong>Run verification:</strong> before a run starts, your phone confirms it's you with your
+face, fingerprint or screen lock, if it has one set up. The check happens on your phone; we keep
+which kind of check ran, when, and an id for this installation, never your face or fingerprint.</li>
 <li><strong>Social and game activity:</strong> friends, clubs, challenges, blocks, reports you make,
 territory claims, XP and achievements.</li>
 <li><strong>Safety contacts:</strong> the email address of anyone you add as a safety contact, and
@@ -145,7 +146,7 @@ blocks, safety contacts, reports you made, notification choices and what you agr
 <li><strong>Delete it:</strong> open a run and tap Delete run to delete that run, or delete
 your whole account in the app (Profile → Settings → Data and account → Delete account) or
 ${webDeletionRoute(contact)}, which erases all your runs too.</li>
-<li><strong>Withdraw consent:</strong> turn off location for TURFR in Android settings (you can
+<li><strong>Withdraw consent:</strong> turn off location for TURFR in your phone's settings (you can
 still browse), turn off leaderboards, safety sharing and news emails in the app, or delete your
 account. Withdrawing doesn't undo what was done before.</li>
 <li><strong>Nominate someone</strong> to use these rights for you if you die or can't act: write to
