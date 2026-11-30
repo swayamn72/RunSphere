@@ -1,6 +1,7 @@
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Text';
+import { Icon } from '../components/Icon';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { TurfrMark } from '../components/TurfrMark';
 import Svg, { Path } from 'react-native-svg';
@@ -95,8 +96,11 @@ export function HomeStartButton({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       style={({ pressed }) => [styles.start, pressed && styles.pressed]}
     >
-      <NavigationIcon name="runner" color={tokens.text.onSelected} size={30} />
+      <NavigationIcon name="runner" color={tokens.text.onAccent} size={26} />
       <Text style={styles.startLabel}>Start a run</Text>
+      <View style={styles.startArrow}>
+        <Icon name="arrow-right" color={tokens.text.onAccent} />
+      </View>
     </Pressable>
   );
 }
@@ -267,8 +271,8 @@ export function DashboardGrid({ tiles }: { tiles: readonly DashboardTile[] }) {
   if (!tiles.length) return null;
   return (
     <View style={styles.grid}>
-      {tiles.map((tile) => (
-        <View key={tile.key} style={[styles.card, styles.tile]}>
+      {tiles.map((tile, index) => (
+        <View key={tile.key} style={[styles.tile, index > 0 && styles.tileDivider]}>
           <NavigationIcon name={statIcons[tile.key]} color={tokens.text.onPaper} size={23} />
           <View style={styles.copy}>
             <Text style={styles.value}>
@@ -391,7 +395,7 @@ const createStyles = (tokens: SemanticTokens) =>
     },
     start: {
       alignItems: 'center',
-      backgroundColor: tokens.brand.lime,
+      backgroundColor: tokens.action.primary,
       borderRadius: radius.card,
       flexDirection: 'row',
       gap: space.md,
@@ -400,7 +404,8 @@ const createStyles = (tokens: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingVertical: space.md
     },
-    startLabel: { color: tokens.text.onSelected, flexShrink: 1, fontSize: 24, fontWeight: '700' },
+    startLabel: { color: tokens.text.onAccent, flex: 1, fontSize: 20, fontWeight: '700' },
+    startArrow: { flexShrink: 0 },
     sectionTitle: {
       color: tokens.text.primary,
       fontSize: 24,
@@ -431,16 +436,22 @@ const createStyles = (tokens: SemanticTokens) =>
     ink: { color: tokens.text.onPaper },
     paperDetail: { color: tokens.text.onPaperMuted, fontSize: 14, fontWeight: '500' },
     questCard: { backgroundColor: tokens.background.paper, borderColor: tokens.border.paper },
-    grid: { flexDirection: 'row', gap: space.md },
+    grid: {
+      borderColor: tokens.border.paper,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      flexDirection: 'row',
+      marginBottom: space.sm
+    },
     tile: {
       alignItems: 'center',
-      backgroundColor: tokens.background.paper,
-      borderColor: tokens.border.paper,
       flex: 1,
       flexDirection: 'row',
       gap: space.sm,
-      minHeight: 66
+      minHeight: 66,
+      padding: space.md
     },
+    tileDivider: { borderLeftColor: tokens.border.paper, borderLeftWidth: 1 },
     value: {
       color: tokens.text.onPaper,
       fontSize: 24,
