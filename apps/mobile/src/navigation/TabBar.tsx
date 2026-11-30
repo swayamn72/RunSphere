@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { space } from '@runsphere/ui';
+import { radius, space } from '@runsphere/ui';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
@@ -42,13 +42,12 @@ export function TabBar({
             style={({ pressed }) => [styles.navItem, pressed && styles.pressed]}
           >
             <TutorialTarget id={`tab-${tab.toLowerCase()}`}>
-              <View style={styles.iconWell}>
+              <View style={[styles.iconWell, selected && styles.selectedWell]}>
                 <NavigationIcon
                   name={tabIcons[tab]}
-                  color={selected ? tokens.text.accent : tokens.text.primary}
+                  color={selected ? tokens.text.onSelected : tokens.text.primary}
                 />
                 <Text style={[styles.label, selected && styles.selectedLabel]}>{tab}</Text>
-                {selected && <View style={styles.indicator} />}
               </View>
             </TutorialTarget>
           </Pressable>
@@ -61,7 +60,7 @@ export function TabBar({
 const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
     nav: {
-      backgroundColor: tokens.background.canvas,
+      backgroundColor: tokens.background.surfaceRaised,
       borderColor: tokens.border.subtle,
       borderTopWidth: 1,
       bottom: 0,
@@ -79,24 +78,22 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       justifyContent: 'center',
       minHeight: 50
     },
-    iconWell: { alignItems: 'center', gap: 3 },
+    iconWell: {
+      alignItems: 'center',
+      borderRadius: radius.control,
+      gap: 3,
+      paddingHorizontal: space.sm,
+      paddingVertical: space.xs
+    },
+    selectedWell: { backgroundColor: tokens.action.selected },
     label: {
       color: tokens.text.primary,
       fontSize: 11,
       fontWeight: '600'
     },
     selectedLabel: {
-      // Accent as text: olive on light, lime on dark. Lime is 1.14:1 on the light canvas.
-      color: tokens.text.accent,
+      color: tokens.text.onSelected,
       fontWeight: '700'
-    },
-    indicator: {
-      position: 'absolute',
-      bottom: -7,
-      width: 38,
-      height: 3,
-      borderRadius: 2,
-      backgroundColor: tokens.text.accent
     },
     pressed: {
       opacity: 0.74,

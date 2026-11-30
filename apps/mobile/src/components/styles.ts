@@ -354,15 +354,18 @@ export const createAppStyles = (t: SemanticTokens) =>
     primaryButton: {
       alignItems: 'center',
       backgroundColor: t.action.primary,
-      borderRadius: radius.pill,
+      borderRadius: radius.card,
       flexDirection: 'row',
+      gap: space.sm,
       justifyContent: 'center',
       marginTop: space.md,
       minHeight: 54,
-      paddingHorizontal: space.xl
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md
     },
     primaryText: { color: t.text.onAccent, fontSize: 15, fontWeight: '700' },
-    primaryArrow: { position: 'absolute', right: 19 },
+    primaryCenteredLabel: { flex: 1, textAlign: 'center' },
+    primaryArrow: { flexShrink: 0, width: 20 },
     buttonPressed: { opacity: 0.8 },
     buttonDisabled: { backgroundColor: t.action.disabled },
     /**
@@ -1035,19 +1038,19 @@ export const createAppStyles = (t: SemanticTokens) =>
      * ---------------------------------------------------------------- */
 
     settingsGroup: {
-      backgroundColor: t.background.surface,
+      backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      borderRadius: radius.card,
       borderWidth: 1,
-      marginBottom: 14,
+      marginBottom: space.lg,
       overflow: 'hidden'
     },
     settingsTitle: {
       color: t.text.primary,
       fontSize: 15,
       fontWeight: '700',
-      paddingHorizontal: 15,
-      paddingTop: 15
+      paddingHorizontal: space.lg,
+      paddingTop: space.lg
     },
     setting: {
       alignItems: 'center',
@@ -1056,7 +1059,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       minHeight: 54,
-      paddingHorizontal: 15,
+      paddingHorizontal: space.lg,
       paddingVertical: space.md
     },
     settingDisabled: { opacity: 0.55 },

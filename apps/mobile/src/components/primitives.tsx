@@ -79,7 +79,8 @@ export function PrimaryButton({
         disabled && styles.buttonDisabled
       ]}
     >
-      <Text style={styles.primaryText}>{label}</Text>
+      <View style={styles.primaryArrow} />
+      <Text style={[styles.primaryText, styles.primaryCenteredLabel]}>{label}</Text>
       <View style={styles.primaryArrow}>
         <Icon name="arrow-right" color={tokens.text.onAccent} size={20} />
       </View>

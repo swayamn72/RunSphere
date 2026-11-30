@@ -51,6 +51,10 @@ skipped**.
 
 ## Milestone 2.5 — UI, UX & Copy Overhaul ("Tactical Night / Neon Turf")
 
+The Astryx-inspired mobile refresh updates shared navigation, buttons and settings
+cards, along with the Home metrics and Map controls. See the
+[TURFR handoff](docs/plans/turfr-ui-rebrand.md) for the visual changes and device checks.
+
 Goal: before anyone outside the team runs with the app (M5 field validation), replace the flat
 dark-green look and the legal/technical copy with a high-contrast, game-like identity that is
 legible outdoors at a glance, and put the two things that make RunSphere different, **Turf** and

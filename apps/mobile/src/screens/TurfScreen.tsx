@@ -852,17 +852,6 @@ export function TurfScreen({
                   'fill-opacity': ['case', ['get', 'isSelf'], 0.23, 0.17]
                 }}
               />
-              <Layer
-                id="turf-claims-glow"
-                type="line"
-                paint={{
-                  'line-color': ['get', 'colour'],
-                  'line-width': 11,
-                  'line-blur': 6,
-                  // A glow is light on night ground; on paper it only blurs the edge.
-                  'line-opacity': day ? 0.3 : 0.7
-                }}
-              />
               {day && (
                 // Lime is 1.14:1 on paper: the casing is what draws the edge.
                 <Layer
@@ -1058,38 +1047,40 @@ export function TurfScreen({
             <ProgressionBadge summary={hudProgression} turf hud={world.hud} />
           </View>
           <View style={styles.tools} pointerEvents="box-none">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Territory filters"
-              accessibilityState={{ expanded: filtersOpen }}
-              onPress={() => setFiltersOpen((open) => !open)}
-              style={[
-                styles.control,
-                (filtersOpen || zoneFilter !== 'all') && styles.controlActive
-              ]}
-            >
-              <NavigationIcon name="layers" color={world.hud.tool} />
-            </Pressable>
-            {providerUrl && (
+            <View style={styles.toolbar} accessibilityRole="toolbar">
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Center on my location"
-                accessibilityState={{ selected: following }}
-                onPress={() => void recenter()}
-                style={[styles.control, following && styles.controlActive]}
+                accessibilityLabel="Territory filters"
+                accessibilityState={{ expanded: filtersOpen }}
+                onPress={() => setFiltersOpen((open) => !open)}
+                style={[
+                  styles.control,
+                  (filtersOpen || zoneFilter !== 'all') && styles.controlActive
+                ]}
               >
-                <NavigationIcon name="locate" color={world.hud.tool} />
+                <NavigationIcon name="layers" color={world.hud.tool} />
               </Pressable>
-            )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open map intel"
-              accessibilityState={{ expanded: mapInfoOpen }}
-              onPress={() => setMapInfoOpen((open) => !open)}
-              style={styles.control}
-            >
-              <NavigationIcon name="info" color={world.hud.tool} />
-            </Pressable>
+              {providerUrl && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Center on my location"
+                  accessibilityState={{ selected: following }}
+                  onPress={() => void recenter()}
+                  style={[styles.control, styles.controlDivider, following && styles.controlActive]}
+                >
+                  <NavigationIcon name="locate" color={world.hud.tool} />
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open map intel"
+                accessibilityState={{ expanded: mapInfoOpen }}
+                onPress={() => setMapInfoOpen((open) => !open)}
+                style={[styles.control, styles.controlDivider, mapInfoOpen && styles.controlActive]}
+              >
+                <NavigationIcon name="info" color={world.hud.tool} />
+              </Pressable>
+            </View>
             <View
               style={styles.seasonPill}
               accessible
@@ -1647,6 +1638,15 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       flexWrap: 'wrap',
       gap: space.xs
     },
+    toolbar: {
+      alignItems: 'center',
+      backgroundColor: world.hud.sheet,
+      borderColor: world.hud.edgeSoft,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      flexDirection: 'row',
+      overflow: 'hidden'
+    },
     hudHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1703,7 +1703,8 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       paddingVertical: 5,
       fontSize: 12
     },
-    controlActive: { borderColor: SELF_RING },
+    controlActive: { backgroundColor: tokens.background.surfaceRaised },
+    controlDivider: { borderLeftColor: world.hud.edgeSoft, borderLeftWidth: 1 },
     playerBeacon: { alignItems: 'center', height: 72, justifyContent: 'center', width: 72 },
     radar: {
       ...StyleSheet.absoluteFill,
@@ -1743,10 +1744,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     filterChipTextActive: { color: tokens.text.onAccent },
     control: {
       alignItems: 'center',
-      backgroundColor: world.hud.glass,
-      borderColor: world.hud.edgeSoft,
-      borderRadius: radius.control,
-      borderWidth: 1,
       height: 44,
       justifyContent: 'center',
       width: 44
