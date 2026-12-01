@@ -211,7 +211,7 @@ const config: ExpoConfig = {
     mapStyleOrigins: process.env.EXPO_PUBLIC_MAP_STYLE_ORIGINS ?? '',
     mapAttribution: process.env.EXPO_PUBLIC_MAP_ATTRIBUTION ?? '',
     eas: {
-      projectId: '164582a7-92e6-4b2b-ab0d-41ab012b45ef'
+      projectId: 'b155e8a2-2310-4031-a31f-7fa5a2516d86'
     }
   }
 };
