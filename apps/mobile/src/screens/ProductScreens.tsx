@@ -49,6 +49,12 @@ import {
 import { RunLogSection } from './RunLogSection';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { useOpenRun } from './RunDetailHost';
+import { googleTokens } from '../google-sign-in';
+import {
+  GOOGLE_DELETE_BUTTON_LABEL,
+  googleTokenProblem,
+  type GoogleTokenSource
+} from '../google-sign-in-model';
 import {
   achievementMedallions,
   FAIR_PLAY_PRIVACY,
@@ -58,10 +64,13 @@ import {
   DELETION_DONE_MESSAGE,
   DELETION_DONE_TITLE,
   DELETION_EXPLANATION,
+  DELETION_GOOGLE_NOTE,
   DELETION_RETENTION_NOTE,
   DELETION_TITLE,
   canSubmitDeletion,
-  deletionFailure
+  deletionFailure,
+  deletionProofFor,
+  type DeletionProof
 } from './account-deletion-model';
 import {
   APPEAL_CONSEQUENCE,
@@ -610,9 +619,11 @@ function DeleteAccountScreen({
   api,
   onBack,
   onDeleted,
-  onSessionExpired
+  onSessionExpired,
+  google = googleTokens
 }: {
   api: MobileApiClient;
+  google?: GoogleTokenSource;
   onBack: () => void;
   onDeleted: () => Promise<void>;
   onSessionExpired: () => void;
@@ -622,14 +633,38 @@ function DeleteAccountScreen({
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [proof, setProof] = useState<DeletionProof>('password');
+  useEffect(() => {
+    let current = true;
+    void api
+      .getIdentity()
+      .then((identity) => {
+        if (current) setProof(deletionProofFor(identity));
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [api]);
   const submit = async () => {
-    if (!canSubmitDeletion(password, submitting)) return;
+    if (!canSubmitDeletion(password, submitting, proof)) return;
     setSubmitting(true);
     setFailure(undefined);
     try {
-      await api.requestAccountDeletion(password);
+      if (proof === 'google') {
+        const outcome = await google.requestIdToken();
+        if (outcome.kind !== 'token') {
+          setSubmitting(false);
+          const problem = googleTokenProblem(outcome);
+          if (problem) setFailure(problem);
+          return;
+        }
+        await api.requestAccountDeletionWithGoogle(outcome.idToken);
+      } else {
+        await api.requestAccountDeletion(password);
+      }
     } catch (error) {
-      const next = deletionFailure(error);
+      const next = deletionFailure(error, proof);
       setSubmitting(false);
       if (next.sessionExpired) {
         onSessionExpired();
@@ -647,27 +682,39 @@ function DeleteAccountScreen({
       <Text style={styles.homeTitle}>{DELETION_TITLE}</Text>
       <Text style={styles.lead}>{DELETION_EXPLANATION}</Text>
       <Text style={styles.privateNote}>{DELETION_RETENTION_NOTE}</Text>
-      <Text style={styles.fieldLabel}>CURRENT PASSWORD</Text>
-      <TextInput
-        accessibilityLabel="Current password"
-        secureTextEntry
-        autoCapitalize="none"
-        autoComplete="current-password"
-        textContentType="password"
-        value={password}
-        onChangeText={setPassword}
-        style={styles.input}
-        placeholderTextColor={tokens.text.secondary}
-      />
+      {proof === 'google' ? (
+        <Text style={styles.lead}>{DELETION_GOOGLE_NOTE}</Text>
+      ) : (
+        <>
+          <Text style={styles.fieldLabel}>CURRENT PASSWORD</Text>
+          <TextInput
+            accessibilityLabel="Current password"
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="current-password"
+            textContentType="password"
+            value={password}
+            onChangeText={setPassword}
+            style={styles.input}
+            placeholderTextColor={tokens.text.secondary}
+          />
+        </>
+      )}
       {failure && (
         <Text accessibilityRole="alert" style={styles.privateNote}>
           {failure}
         </Text>
       )}
       <PrimaryButton
-        label={submitting ? 'Deleting…' : 'Delete my account permanently'}
+        label={
+          submitting
+            ? 'Deleting…'
+            : proof === 'google'
+              ? GOOGLE_DELETE_BUTTON_LABEL
+              : 'Delete my account permanently'
+        }
         accessibilityLabel="Delete my account permanently"
-        disabled={!canSubmitDeletion(password, submitting)}
+        disabled={!canSubmitDeletion(password, submitting, proof)}
         onPress={() => void submit()}
       />
     </>

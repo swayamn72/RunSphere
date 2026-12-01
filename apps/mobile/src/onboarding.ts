@@ -69,6 +69,12 @@ export type OnboardingAction =
   | { type: 'setAcceptedLegal'; value: boolean }
   | { type: 'socialDone' }
   | { type: 'authenticationSucceeded' }
+  /**
+   * Google sign-in (ADR-0018) finished. `created` is whether the server made a
+   * new account: a new one goes on to the sign-up steps, an existing one
+   * straight to the location step, exactly like signing in.
+   */
+  | { type: 'googleSucceeded'; created: boolean }
   | { type: 'restoreSession' }
   | { type: 'setHideStartFinish'; value: boolean }
   | { type: 'setLocation'; status: LocationStatus }
@@ -105,27 +111,47 @@ export const dateOfBirthFrom = (state: OnboardingState): string | undefined => {
   return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 };
 
+type AccountFieldName = 'name' | 'username' | 'birthDate' | 'email' | 'password' | 'terms';
+
+/** What a new account needs beyond how it signs in: name, username, 18+ check. */
+const newAccountProblems = (
+  state: OnboardingState,
+  today: string
+): Partial<Record<AccountFieldName, string>> => {
+  const problems: Partial<Record<AccountFieldName, string>> = {};
+  const nameLength = [...state.name.trim()].length;
+  if (!nameLength) problems.name = 'Add a display name.';
+  else if (nameLength > 40) problems.name = 'Use 40 characters or fewer for your display name.';
+  const username = normalizeUsername(state.username);
+  if (!username) problems.username = 'Pick a username.';
+  else if (usernameProblem(username))
+    problems.username = 'Usernames are 3–20 letters, numbers or _, starting with a letter.';
+  const dob = dateOfBirthFrom(state);
+  const age = dob ? ageOn(dob, today) : undefined;
+  if (age === undefined || age > 120) problems.birthDate = 'Enter a valid date of birth.';
+  else if (age < MINIMUM_AGE_YEARS) problems.birthDate = 'You need to be 18 or older to use TURFR.';
+  return problems;
+};
+
+/**
+ * The details step after a first Google sign-in (ADR-0018): the same checks
+ * as sign-up, minus the email and password Google stands in for.
+ */
+export const googleDetailsProblems = (
+  state: OnboardingState,
+  today: string = kolkataDate(new Date())
+): Partial<Record<AccountFieldName, string>> => {
+  const problems = newAccountProblems(state, today);
+  if (!state.acceptedLegal) problems.terms = 'Tick the box to agree to the terms.';
+  return problems;
+};
+
 export const accountFieldProblems = (
   state: OnboardingState,
   today: string = kolkataDate(new Date())
 ) => {
-  const problems: Partial<
-    Record<'name' | 'username' | 'birthDate' | 'email' | 'password' | 'terms', string>
-  > = {};
-  if (state.accountMode === 'register') {
-    const nameLength = [...state.name.trim()].length;
-    if (!nameLength) problems.name = 'Add a display name.';
-    else if (nameLength > 40) problems.name = 'Use 40 characters or fewer for your display name.';
-    const username = normalizeUsername(state.username);
-    if (!username) problems.username = 'Pick a username.';
-    else if (usernameProblem(username))
-      problems.username = 'Usernames are 3–20 letters, numbers or _, starting with a letter.';
-    const dob = dateOfBirthFrom(state);
-    const age = dob ? ageOn(dob, today) : undefined;
-    if (age === undefined || age > 120) problems.birthDate = 'Enter a valid date of birth.';
-    else if (age < MINIMUM_AGE_YEARS)
-      problems.birthDate = 'You need to be 18 or older to use TURFR.';
-  }
+  const problems: Partial<Record<AccountFieldName, string>> =
+    state.accountMode === 'register' ? newAccountProblems(state, today) : {};
   const email = state.email.trim();
   if (state.accountMode === 'login') {
     if (!signInIdentifier(email)) problems.email = 'Enter your email address or username.';
@@ -168,6 +194,13 @@ export const onboardingReducer = (
       };
     case 'authenticationSucceeded':
       return { ...state, step: state.accountMode === 'register' ? 'social' : 'privacy' };
+    case 'googleSucceeded':
+      return {
+        ...state,
+        accountMode: action.created ? 'register' : 'login',
+        step: action.created ? 'social' : 'privacy',
+        password: ''
+      };
     case 'setAcceptedLegal':
       return { ...state, acceptedLegal: action.value };
     case 'socialDone':
