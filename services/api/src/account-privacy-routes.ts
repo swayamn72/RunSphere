@@ -10,6 +10,7 @@ import {
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
 import { verifyPassword } from './auth.js';
+import { isFreshGoogleSignIn, type GoogleIdTokenVerifier } from './google-id-token.js';
 import { allowAuthAttempt, audit, requireAccount } from './auth-routes.js';
 import { settingsFrom, type SettingsRow } from './social-identity-routes.js';
 
@@ -225,12 +226,14 @@ export interface AccountPrivacyRouteDeps {
   routes: FastifyInstance;
   database: Database | undefined;
   authSecret: string;
+  googleIdTokens?: GoogleIdTokenVerifier | undefined;
 }
 
 export const registerAccountPrivacyRoutes = ({
   routes,
   database,
-  authSecret
+  authSecret,
+  googleIdTokens
 }: AccountPrivacyRouteDeps) => {
   routes.get(
     '/v1/account/export',
@@ -257,10 +260,14 @@ export const registerAccountPrivacyRoutes = ({
         cosmetic: unknown;
         age_asserted_at: Date;
         created_at: Date;
+        google_linked_at: Date | null;
       }>(
         `SELECT account.email, account.email_verified_at, account.username, profile.display_name,
-           account.home_area, profile.cosmetic, account.age_asserted_at, account.created_at
+           account.home_area, profile.cosmetic, account.age_asserted_at, account.created_at,
+           identity.linked_at AS google_linked_at
          FROM accounts account LEFT JOIN profiles profile ON profile.account_id = account.id
+         LEFT JOIN account_identities identity
+           ON identity.account_id = account.id AND identity.provider = 'google'
          WHERE account.id = $1 AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL`,
         [accountId]
       );
@@ -283,7 +290,8 @@ export const registerAccountPrivacyRoutes = ({
             homeArea: profile.home_area,
             avatar: profile.cosmetic ?? null,
             ageCheckedAt: iso(profile.age_asserted_at),
-            createdAt: iso(profile.created_at)
+            createdAt: iso(profile.created_at),
+            googleSignInLinkedAt: isoOrNull(profile.google_linked_at)
           },
           ...data
         }
@@ -320,13 +328,41 @@ export const registerAccountPrivacyRoutes = ({
       if (!accountId) return;
       if (!allowAuthAttempt(`account-deletion:${accountId}`))
         return reply.code(429).send({ message: 'Too many attempts' });
-      const account = await database.query<{ password_hash: string }>(
-        'SELECT password_hash FROM accounts WHERE id = $1 AND deleted_at IS NULL',
+      const account = await database.query<{
+        password_hash: string | null;
+        google_subject: string | null;
+      }>(
+        `SELECT account.password_hash, identity.provider_subject AS google_subject
+         FROM accounts account
+         LEFT JOIN account_identities identity
+           ON identity.account_id = account.id AND identity.provider = 'google'
+         WHERE account.id = $1 AND account.deleted_at IS NULL`,
         [accountId]
       );
-      if (!account.rows[0]) return reply.code(401).send({ message: 'Unauthorized' });
-      if (!(await verifyPassword(account.rows[0].password_hash, request.body.password)))
-        return reply.code(403).send({ message: 'Password is incorrect' });
+      const stored = account.rows[0];
+      if (!stored) return reply.code(401).send({ message: 'Unauthorized' });
+      if ('password' in request.body) {
+        // No password on file (a Google sign-up) can never match one.
+        if (
+          !stored.password_hash ||
+          !(await verifyPassword(stored.password_hash, request.body.password))
+        )
+          return reply.code(403).send({ message: 'Password is incorrect' });
+      } else {
+        // ADR-0018: a fresh sign-in to the linked Google account stands in for
+        // the password. It must be the same Google account, and recent, so an
+        // old token lifted from the phone is not enough.
+        const google = googleIdTokens
+          ? await googleIdTokens(request.body.googleIdToken)
+          : undefined;
+        if (
+          !google ||
+          !stored.google_subject ||
+          google.subject !== stored.google_subject ||
+          !isFreshGoogleSignIn(google)
+        )
+          return reply.code(403).send({ message: 'Google sign-in did not match this account' });
+      }
       await withTransaction(database, async (client) => {
         await client.query(
           `UPDATE accounts SET deletion_requested_at = coalesce(deletion_requested_at, now()),

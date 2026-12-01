@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@maplibre/maplibre-react-native": "11.3.7",
+    "@react-native-google-signin/google-signin": "17.0.0",
     "@runsphere/contracts": "workspace:*",
     "@runsphere/domain": "workspace:*",
     "@runsphere/ui": "workspace:*",

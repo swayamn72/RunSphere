@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@runsphere/db';
 import { buildApp } from './app.js';
 import { createAccessToken, hashPassword } from './auth.js';
+import type { GoogleIdentity } from './google-id-token.js';
 
 /**
  * ADR-0012: in-app erasure needs the current password, signs every device out
@@ -18,12 +19,26 @@ beforeAll(async () => {
   passwordHash = await hashPassword(PASSWORD);
 });
 
-const fakeDatabase = (options: { accountExists?: boolean } = {}) => {
+const GOOGLE_SUBJECT = 'google-subject-e1';
+
+const fakeDatabase = (
+  options: { accountExists?: boolean; googleOnly?: boolean; googleLinked?: boolean } = {}
+) => {
   const calls: { sql: string; values: readonly unknown[] | undefined }[] = [];
   const query = vi.fn(async (sql: string, values?: readonly unknown[]) => {
     calls.push({ sql, values });
-    if (sql.includes('SELECT password_hash FROM accounts'))
-      return { rows: options.accountExists === false ? [] : [{ password_hash: passwordHash }] };
+    if (sql.includes('SELECT account.password_hash'))
+      return {
+        rows:
+          options.accountExists === false
+            ? []
+            : [
+                {
+                  password_hash: options.googleOnly ? null : passwordHash,
+                  google_subject: options.googleOnly || options.googleLinked ? GOOGLE_SUBJECT : null
+                }
+              ]
+      };
     return { rows: [] };
   });
   const client = { query, release: vi.fn() };
@@ -43,8 +58,21 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
+/** A stand-in for Google's checks: `good:<sub>:<age seconds>` is a valid token. */
+const fakeGoogle = async (idToken: string): Promise<GoogleIdentity | undefined> => {
+  const [kind, subject, age] = idToken.split(':');
+  if (kind !== 'good' || !subject) return undefined;
+  return {
+    subject,
+    email: 'runner@example.test',
+    issuedAt: Math.floor(Date.now() / 1000) - Number(age ?? 0)
+  };
+};
+const googleToken = (subject: string, ageSeconds = 0) =>
+  `good:${subject}:${ageSeconds}`.padEnd(24, '-');
+
 const appWith = (db: ReturnType<typeof fakeDatabase>) => {
-  const app = buildApp({ db: db.database(), authSecret: SECRET });
+  const app = buildApp({ db: db.database(), authSecret: SECRET, googleIdTokens: fakeGoogle });
   apps.push(app);
   return app;
 };
@@ -108,6 +136,44 @@ describe('DELETE /v1/account', () => {
     });
     expect(forged.statusCode).toBe(401);
     expect(db.calls).toHaveLength(0);
+  });
+
+  it('never matches a password against an account that has none', async () => {
+    const db = fakeDatabase({ googleOnly: true });
+    const response = await deleteAccount(db, { password: PASSWORD });
+
+    expect(response.statusCode).toBe(403);
+    expect(db.calls.some((call) => call.sql.includes('deletion_requested_at'))).toBe(false);
+  });
+
+  describe('with a fresh Google sign-in instead of a password (ADR-0018)', () => {
+    it('schedules erasure for the linked Google account', async () => {
+      const db = fakeDatabase({ googleOnly: true });
+      const response = await deleteAccount(db, { googleIdToken: googleToken(GOOGLE_SUBJECT) });
+
+      expect(response.statusCode).toBe(202);
+      expect(db.calls.map((call) => call.sql).join('\n')).toContain('deletion_requested_at');
+    });
+
+    it.each([
+      ['a different Google account', { googleOnly: true }, googleToken('someone-else')],
+      ['a sign-in older than ten minutes', { googleOnly: true }, googleToken(GOOGLE_SUBJECT, 900)],
+      ['a token Google would not accept', { googleOnly: true }, 'bad-token-that-fails-checks'],
+      ['an account with no Google link', {}, googleToken(GOOGLE_SUBJECT)]
+    ])('refuses %s and changes nothing', async (_label, options, token) => {
+      const db = fakeDatabase(options);
+      const response = await deleteAccount(db, { googleIdToken: token });
+
+      expect(response.statusCode).toBe(403);
+      expect(db.calls.some((call) => call.sql.includes('deletion_requested_at'))).toBe(false);
+    });
+
+    it('accepts Google for an account that also has a password', async () => {
+      const db = fakeDatabase({ googleLinked: true });
+      const response = await deleteAccount(db, { googleIdToken: googleToken(GOOGLE_SUBJECT) });
+
+      expect(response.statusCode).toBe(202);
+    });
   });
 
   it('answers 401 for an account that is already gone', async () => {

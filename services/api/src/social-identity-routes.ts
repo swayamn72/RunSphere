@@ -226,8 +226,14 @@ export const registerSocialIdentityRoutes = ({
         username: string;
         home_area: string | null;
         has_dob: boolean;
+        has_password: boolean;
+        google_linked: boolean;
       }>(
-        `SELECT username, home_area, age_checked_by_birth_date AS has_dob
+        `SELECT username, home_area, age_checked_by_birth_date AS has_dob,
+           password_hash IS NOT NULL AS has_password,
+           EXISTS (SELECT 1 FROM account_identities identity
+                   WHERE identity.account_id = accounts.id AND identity.provider = 'google')
+             AS google_linked
          FROM accounts WHERE id = $1 AND deleted_at IS NULL`,
         [accountId]
       );
@@ -236,7 +242,9 @@ export const registerSocialIdentityRoutes = ({
       return {
         username: account.username,
         ...(account.home_area ? { homeArea: account.home_area } : {}),
-        hasDateOfBirth: account.has_dob
+        hasDateOfBirth: account.has_dob,
+        hasPassword: account.has_password !== false,
+        googleLinked: account.google_linked === true
       };
     }
   );

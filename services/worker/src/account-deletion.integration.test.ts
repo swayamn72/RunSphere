@@ -62,6 +62,12 @@ describePostgis('account erasure (ADR-0012)', () => {
        VALUES ($1, encode(digest($2, 'sha256'), 'hex'), now() + interval '1 day')`,
       [email, randomUUID()]
     );
+    // A linked Google sign-in (ADR-0018) goes with the account.
+    await db.query(
+      `INSERT INTO account_identities (account_id, provider, provider_subject)
+       VALUES ($1, 'google', $2)`,
+      [me.accountId, `erase-sub-${randomUUID()}`]
+    );
 
     const wrong = await app.inject({
       method: 'DELETE',
@@ -110,6 +116,7 @@ describePostgis('account erasure (ADR-0012)', () => {
        UNION ALL SELECT 'consent_history', count(*)::text FROM consent_history WHERE account_id = $1
        UNION ALL SELECT 'refresh_token_families', count(*)::text FROM refresh_token_families WHERE account_id = $1
        UNION ALL SELECT 'privacy_audit_events', count(*)::text FROM privacy_audit_events WHERE account_id = $1
+       UNION ALL SELECT 'account_identities', count(*)::text FROM account_identities WHERE account_id = $1
        UNION ALL SELECT 'public_deletion_requests', count(*)::text FROM public_deletion_requests WHERE lower(email) = lower($2)`,
       [me.accountId, email]
     );
