@@ -23,7 +23,7 @@ const db = createDatabase(defaultDatabaseUrl(process.env));
 const fakeGoogle = async (idToken: string): Promise<GoogleIdentity | undefined> => {
   const [kind, subject, email] = idToken.split('|');
   if (kind !== 'google' || !subject || !email) return undefined;
-  return { subject, email, issuedAt: Math.floor(Date.now() / 1000) };
+  return { subject, email, issuedAt: Math.floor(Date.now() / 1000), authoritative: true };
 };
 const app = buildApp({
   db,

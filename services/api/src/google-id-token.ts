@@ -17,6 +17,14 @@ export interface GoogleIdentity {
   readonly email: string;
   /** Seconds since the epoch, from `iat`. */
   readonly issuedAt: number;
+  /**
+   * Whether Google is the authority for this address today: a Gmail address,
+   * or a Google Workspace account (`hd` set). For any other address,
+   * `email_verified` only means it was verified once, and the mailbox may
+   * have changed hands since (Google's backend-auth guide), so it must never
+   * be enough to take over an existing account.
+   */
+  readonly authoritative: boolean;
 }
 
 export type GoogleIdTokenVerifier = (idToken: string) => Promise<GoogleIdentity | undefined>;
@@ -40,12 +48,15 @@ export const createGoogleIdTokenVerifier = (
         clockTolerance: CLOCK_TOLERANCE_SECONDS,
         requiredClaims: ['sub', 'exp', 'iat']
       });
-      const { sub, email, email_verified: emailVerified, iat } = payload;
+      const { sub, email, email_verified: emailVerified, iat, hd } = payload;
       if (typeof sub !== 'string' || sub.length === 0 || sub.length > 255) return undefined;
       if (typeof email !== 'string' || email.length === 0 || email.length > 320) return undefined;
       if (emailVerified !== true && emailVerified !== 'true') return undefined;
       if (typeof iat !== 'number') return undefined;
-      return { subject: sub, email: email.trim().toLowerCase(), issuedAt: iat };
+      const address = email.trim().toLowerCase();
+      const authoritative =
+        address.endsWith('@gmail.com') || (typeof hd === 'string' && hd.length > 0);
+      return { subject: sub, email: address, issuedAt: iat, authoritative };
     } catch {
       // A bad signature, wrong audience, expired token or unreachable key set
       // all mean the same thing to the caller: not proven.

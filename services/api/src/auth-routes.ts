@@ -424,9 +424,12 @@ export const registerAuthRoutes = ({
    *
    * - A Google account already linked signs in to its RunSphere account.
    * - Otherwise, an existing account with the same address is linked only when
-   *   that account has verified the address itself. Linking an unverified one
+   *   that account has verified the address itself **and** Google is the
+   *   authority for it (Gmail or Workspace). Linking an unverified account
    *   would let somebody who registered a victim's address with their own
-   *   password keep a way in after the victim signs in with Google.
+   *   password keep a way in after the victim signs in with Google; trusting
+   *   a non-Google address would let whoever holds a recycled mailbox's
+   *   Google account take over the TURFR account.
    * - Otherwise a new account is created, after the same 18+ check as
    *   register. Without a date of birth the answer is 428 `needs_details`
    *   and nothing is stored, so the app asks and sends the token again.
@@ -499,7 +502,7 @@ export const registerAuthRoutes = ({
       const existing = sameEmail.rows[0];
       if (existing) {
         if (existing.withdrawn) return reply.code(401).send(genericAuthError);
-        if (!existing.email_verified)
+        if (!existing.email_verified || !google.authoritative)
           return reply.code(409).send({
             message: 'You already have an account with this email. Sign in with your password.'
           });

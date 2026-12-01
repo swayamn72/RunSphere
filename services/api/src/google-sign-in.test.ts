@@ -54,7 +54,13 @@ const fakeDatabase = (state: FakeState = {}) => {
 
 const google = async (idToken: string): Promise<GoogleIdentity | undefined> =>
   idToken.startsWith('good')
-    ? { subject: 'google-sub-1', email: 'runner@example.test', issuedAt: Date.now() / 1000 }
+    ? {
+        subject: 'google-sub-1',
+        email: 'runner@example.test',
+        issuedAt: Date.now() / 1000,
+        // `good-other…`: a non-Gmail, non-Workspace address Google verified once.
+        authoritative: !idToken.startsWith('good-other')
+      }
     : undefined;
 
 const apps: ReturnType<typeof buildApp>[] = [];
@@ -73,9 +79,17 @@ const signIn = (
     ...(verifier ? { googleIdTokens: verifier } : {})
   });
   apps.push(app);
-  return app.inject({ method: 'POST', url: '/v1/auth/google', payload });
+  // Its own address each time: sign-in allows 10 tries a minute per address.
+  nextClient += 1;
+  return app.inject({
+    method: 'POST',
+    url: '/v1/auth/google',
+    remoteAddress: `198.51.100.${nextClient}`,
+    payload
+  });
 };
 
+let nextClient = 0;
 const GOOD = 'good-google-id-token-000';
 
 describe('POST /v1/auth/google', () => {
@@ -130,6 +144,16 @@ describe('POST /v1/auth/google', () => {
     expect(response.statusCode).toBe(200);
     expect(calls.some((sql) => sql.includes('INSERT INTO account_identities'))).toBe(true);
     expect(calls.some((sql) => sql.includes('INSERT INTO accounts'))).toBe(false);
+  });
+
+  it('never links when Google is not the authority for the address', async () => {
+    const { db, calls } = fakeDatabase({
+      sameEmail: { id: EXISTING, email_verified: true, withdrawn: false }
+    });
+    const response = await signIn(db, { idToken: 'good-other-address-token' });
+
+    expect(response.statusCode).toBe(409);
+    expect(calls.some((sql) => sql.includes('INSERT INTO account_identities'))).toBe(false);
   });
 
   it('never links an account whose address is unverified', async () => {
