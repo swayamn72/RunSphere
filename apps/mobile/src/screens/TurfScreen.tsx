@@ -89,6 +89,8 @@ import {
   detailTierFor,
   recommendationLine,
   showsClusters,
+  mapPixelDistance,
+  spacedClaimAvatars,
   statusLabel,
   summaryLine,
   takeoverLine,
@@ -219,6 +221,8 @@ export function TurfScreen({
   const renderPlan = useMemo(() => resolveMapRenderPlan(), []);
   const providerUrl = renderPlan.kind === 'provider' ? renderPlan.provider.styleUrl : undefined;
   const cameraRef = useRef<CameraRef>(null);
+  const restoreLocationZoom = useRef(false);
+  const [recenterRequest, setRecenterRequest] = useState(0);
   const mapRef = useRef<MapRef>(null);
   const [styleReady, setStyleReady] = useState(
     () => !providerUrl || hasTurfWorldStyle(providerUrl)
@@ -369,9 +373,20 @@ export function TurfScreen({
     cameraRef.current.setStop({
       center: position.center,
       ...(following ? { bearing: position.bearing } : {}),
+      ...(restoreLocationZoom.current ? { zoom: INITIAL_ZOOM } : {}),
       duration: reduceMotion ? 0 : 450
     });
-  }, [following, ghostClaimId, position, reduceMotion, showDetail, styleReady, visible]);
+    restoreLocationZoom.current = false;
+  }, [
+    following,
+    ghostClaimId,
+    position,
+    recenterRequest,
+    reduceMotion,
+    showDetail,
+    styleReady,
+    visible
+  ]);
 
   useEffect(() => {
     // Hidden behind another tab, the back button belongs to that tab.
@@ -575,7 +590,7 @@ export function TurfScreen({
   }, [loadViewport, visible, zoom]);
 
   const tier = detailTierFor(zoom);
-  const clustered = !dashboardPreviewEnabled && showsClusters(tier);
+  const clustered = showsClusters(tier);
   useEffect(() => {
     if (!visible || !mapInfoOpen || dashboardPreviewEnabled) return;
     let active = true;
@@ -631,7 +646,7 @@ export function TurfScreen({
     () => fogFeatures(clustered ? undefined : viewport, visited),
     [clustered, viewport, visited]
   );
-  const showGrid = !clustered && (dashboardPreviewEnabled || zoom >= 15.5);
+  const showGrid = zoom >= 15.5;
   const gridFeatures = useMemo(
     () => claimGridFeatures(showGrid ? visibleClaims : []),
     [showGrid, visibleClaims]
@@ -647,8 +662,31 @@ export function TurfScreen({
     () => (clustered ? [] : claimMarkers(visibleClaims)),
     [visibleClaims, clustered]
   );
-  const bubbles = useMemo(() => (clustered ? clusterMarkers(clusters) : []), [clusters, clustered]);
+  const avatarIds = useMemo(
+    () => (tier === 'street' ? spacedClaimAvatars(markers, Math.floor(zoom * 2) / 2) : undefined),
+    [markers, tier, zoom]
+  );
+  const bubbles = useMemo(() => {
+    if (!clustered) return [];
+    if (!dashboardPreviewEnabled) return clusterMarkers(clusters);
+    return clusterMarkers([
+      {
+        centroid: INITIAL_CENTRE,
+        claimCount: previewClaims.length,
+        holderCount: new Set(previewClaims.map(({ owner }) => owner.id)).size,
+        totalAreaSqm: previewClaims.reduce((total, claim) => total + claim.areaSqm, 0),
+        includesSelf: true
+      }
+    ]);
+  }, [clusters, clustered]);
+  const showPosition =
+    position &&
+    !bubbles.some(
+      (bubble) => mapPixelDistance(bubble.lngLat, position.center, zoom) < bubble.size / 2 + 8
+    );
+  const onlyBubble = bubbles.length === 1 ? bubbles[0] : undefined;
   const chosen = useMemo(() => claims.find((claim) => claim.id === selected), [claims, selected]);
+  const chosenMarker = chosen ? claimMarkers([chosen])[0] : undefined;
   const live = useMemo(() => activeEvents(events, new Date()), [events]);
   const liveEventFeatures = useMemo(() => eventFeatures(live), [live]);
   const boardRows = useMemo(() => (board ? leaderboardRows(board) : []), [board]);
@@ -680,6 +718,8 @@ export function TurfScreen({
   }, [api, selected]);
 
   const recenter = async () => {
+    restoreLocationZoom.current = true;
+    setRecenterRequest((request) => request + 1);
     setFollowing(true);
     setNotice('');
     try {
@@ -688,7 +728,15 @@ export function TurfScreen({
       // Browsing remains available when location services cannot start.
     }
     setFollowing(false);
+    restoreLocationZoom.current = false;
     setNotice('Turn on location access to see yourself on the map.');
+  };
+
+  const zoomIntoCluster = (center: [number, number]) => {
+    initialLocationHandled.current = true;
+    setFollowing(false);
+    restoreLocationZoom.current = false;
+    cameraRef.current?.setStop({ center, zoom: INITIAL_ZOOM, duration: reduceMotion ? 0 : 450 });
   };
 
   const hudProgression = dashboardPreviewEnabled ? previewProgression : progression;
@@ -787,6 +835,9 @@ export function TurfScreen({
                 initialLocationHandled.current = true;
                 setFollowing(false);
               }
+            }}
+            onRegionIsChanging={({ nativeEvent }) => {
+              if (visible) setZoom(Math.floor(nativeEvent.zoom * 2) / 2);
             }}
             onRegionDidChange={onRegionChanged}
           >
@@ -901,24 +952,29 @@ export function TurfScreen({
             )}
 
             {bubbles.map((bubble) => (
-              <Marker key={bubble.key} id={bubble.key} lngLat={[...bubble.lngLat]}>
-                <View
-                  accessible
+              <Marker
+                key={bubble.key}
+                id={bubble.key}
+                lngLat={bubble.lngLat}
+                onPress={() => zoomIntoCluster(bubble.lngLat)}
+              >
+                <Pressable
+                  accessibilityRole="button"
                   accessibilityLabel={bubble.accessibilityLabel}
+                  accessibilityHint="Zooms into this area"
+                  onPress={() => zoomIntoCluster(bubble.lngLat)}
                   style={[
                     styles.bubble,
                     {
                       width: bubble.size,
                       height: bubble.size,
                       borderRadius: bubble.size / 2,
-                      borderColor: bubble.includesSelf ? SELF_RING : styles.bubble.borderColor
+                      borderColor: bubble.includesSelf ? SELF_RING : tokens.border.strong
                     }
                   ]}
                 >
-                  <Text style={styles.bubbleText} allowFontScaling={false}>
-                    {bubble.label}
-                  </Text>
-                </View>
+                  <Text style={styles.bubbleText}>{bubble.label}</Text>
+                </Pressable>
               </Marker>
             ))}
 
@@ -948,63 +1004,31 @@ export function TurfScreen({
                     to. Drawn locally, so no image host ever learns who is on
                     this map and the map issues no request of its own.
                   */}
-                  {marker.revenge && !marker.revengeLocation && (
-                    <View
-                      style={[
-                        styles.revengeBadge,
-                        !reduceMotion && !pulseBright && styles.revengeDim
-                      ]}
-                    >
-                      <Text style={styles.badgeText}>⚔ REVENGE</Text>
+                  {avatarIds?.has(marker.claimId) ? (
+                    <View style={[styles.pin, { borderColor: marker.colour }]}>
+                      <CrewMascot
+                        character={crewForAvatar(marker.avatarKey)}
+                        size={28}
+                        accessibility={{ mode: 'decorative' }}
+                      />
                     </View>
-                  )}
-                  <View style={[styles.pin, { borderColor: marker.colour }]}>
-                    <CrewMascot
-                      character={crewForAvatar(marker.avatarKey)}
-                      size={28}
-                      accessibility={{ mode: 'decorative' }}
-                    />
-                  </View>
-                  <View style={[styles.pinStem, { backgroundColor: marker.colour }]} />
-                  {marker.crowned && <Text style={styles.crownBadge}>♛</Text>}
-                  {marker.defendedCount > 0 && (
-                    <View style={styles.defenseBadge}>
-                      <Text style={styles.badgeText}>🛡 {marker.defendedCount}</Text>
-                    </View>
+                  ) : (
+                    <View style={[styles.ownerDot, { backgroundColor: marker.colour }]} />
                   )}
                 </Pressable>
               </Marker>
             ))}
-            {markers.map(
-              (marker) =>
-                marker.revengeLocation && (
-                  <Marker
-                    key={`${marker.claimId}-revenge`}
-                    id={`${marker.claimId}-revenge`}
-                    lngLat={marker.revengeLocation}
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Revenge against ${marker.displayName}`}
-                      onPress={() => selectClaim(marker.claimId)}
-                      style={[
-                        styles.revengeBadge,
-                        styles.revengeBeacon,
-                        !reduceMotion && !pulseBright && styles.revengeDim
-                      ]}
-                    >
-                      <Text style={styles.badgeText}>⚔ REVENGE</Text>
-                    </Pressable>
-                  </Marker>
-                )
-            )}
-            {position && (
+            {position && showPosition && (
               <Marker id="turf-player" lngLat={position.center}>
-                <PlayerBeacon
-                  bearing={position.bearing - bearing}
-                  reduceMotion={reduceMotion}
-                  styles={styles}
-                />
+                {clustered ? (
+                  <View accessible accessibilityLabel="Your position" style={styles.positionDot} />
+                ) : (
+                  <PlayerBeacon
+                    bearing={position.bearing - bearing}
+                    reduceMotion={reduceMotion}
+                    styles={styles}
+                  />
+                )}
               </Marker>
             )}
           </Map>
@@ -1139,7 +1163,16 @@ export function TurfScreen({
             <Text style={styles.bannerText}>{ghostRaceHint(claims, summary?.ghostRacesLeft)}</Text>
           </View>
         ) : null}
-        {TIER_HINT[tier] ? (
+        {onlyBubble ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${onlyBubble.accessibilityLabel} Zoom into this area.`}
+            onPress={() => zoomIntoCluster(onlyBubble.lngLat)}
+            style={styles.banner}
+          >
+            <Text style={styles.bannerText}>Zoom in to see territories</Text>
+          </Pressable>
+        ) : TIER_HINT[tier] ? (
           <View style={styles.banner}>
             <Text style={styles.bannerText}>{TIER_HINT[tier]}</Text>
           </View>
@@ -1370,6 +1403,18 @@ export function TurfScreen({
                 <Text style={styles.helper}>
                   Held by {chosen.owner.isSelf ? 'you' : chosen.owner.displayName}
                 </Text>
+                {chosenMarker?.crowned && (
+                  <Text style={styles.helper}>Held for at least seven days.</Text>
+                )}
+                {!!chosenMarker?.defendedCount && (
+                  <Text style={styles.helper}>
+                    {chosenMarker.defendedCount} successful{' '}
+                    {chosenMarker.defendedCount === 1 ? 'defense' : 'defenses'}
+                  </Text>
+                )}
+                {chosenMarker?.revenge && (
+                  <Text style={styles.helper}>Revenge available. This rival took your turf.</Text>
+                )}
                 {!chosen.owner.isSelf && chosen.owner.username ? (
                   <Pressable
                     accessibilityRole="button"
@@ -1578,36 +1623,25 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       justifyContent: 'center',
       width: 40
     },
-    pinAnchor: { alignItems: 'center', justifyContent: 'center', width: 88, height: 72 },
-    pinStem: { borderRadius: 2, height: 7, width: 2 },
-    crownBadge: { position: 'absolute', top: 2, fontSize: 20, color: world.badge.crown },
-    defenseBadge: {
-      position: 'absolute',
-      right: 0,
-      bottom: 10,
-      borderRadius: radius.control,
-      backgroundColor: world.badge.shield,
-      borderColor: world.badge.shieldRim,
-      borderWidth: 1,
-      paddingHorizontal: 5
+    pinAnchor: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44 },
+    ownerDot: {
+      borderColor: world.map.casing,
+      borderRadius: 7,
+      borderWidth: 2,
+      height: 14,
+      width: 14
     },
-    revengeBadge: {
-      position: 'absolute',
-      top: 0,
-      borderRadius: radius.control,
-      backgroundColor: world.badge.revenge,
-      borderColor: world.badge.revengeRim,
-      borderWidth: 1,
-      paddingHorizontal: 6,
-      paddingVertical: space.xxs
+    positionDot: {
+      backgroundColor: world.player.arrow,
+      borderColor: world.player.core,
+      borderRadius: radius.sm,
+      borderWidth: 2,
+      height: 12,
+      width: 12
     },
-    revengeDim: { opacity: 0.64 },
-    revengeBeacon: { position: 'relative', minHeight: 30, justifyContent: 'center' },
-    badgeText: { color: world.badge.text, fontSize: 11, fontWeight: '700' },
     bubble: {
       alignItems: 'center',
       backgroundColor: tokens.background.surface,
-      borderColor: tokens.border.strong,
       borderWidth: 3,
       justifyContent: 'center'
     },

@@ -6,3 +6,5 @@
  * decision 2026-11-24, not in v1, wanted later.
  */
 export const CLUBS_ENABLED = false;
+// Enable after reviewed routes are available (roadmap M6.1).
+export const ROUTE_BROWSING_ENABLED = false;

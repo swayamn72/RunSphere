@@ -227,6 +227,26 @@ const moveMap = async (renderer: ReactTestRenderer, bounds: number[], zoom: numb
 };
 
 describe('the turf map', () => {
+  it('opens the city view when a regional cluster is tapped', async () => {
+    const centroid = [72.88, 19.07];
+    const renderer = await renderTurf(
+      stubApi({
+        clusters: [
+          { centroid, claimCount: 3, holderCount: 2, totalAreaSqm: 90000, includesSelf: true }
+        ]
+      })
+    );
+    await moveMap(renderer, [72.6, 18.8, 73.1, 19.4], 10);
+    expect(claimSource(renderer)?.props.data.features).toEqual([]);
+    location.setStop.mockClear();
+    await press(renderer, '2 runners hold ground here, including you. 900 Turf points in total.');
+    expect(location.setStop).toHaveBeenCalledExactlyOnceWith({
+      center: centroid,
+      zoom: 14.5,
+      duration: 0
+    });
+  });
+
   it('shows and centers on the first location fix without tapping recenter', async () => {
     location.position.mockReturnValue({ center: [72.9, 19.1], bearing: 10 });
     location.setStop.mockClear();

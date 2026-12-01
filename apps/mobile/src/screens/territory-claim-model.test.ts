@@ -23,6 +23,7 @@ import {
   crewForAvatar,
   activeEvents,
   detailTierFor,
+  spacedClaimAvatars,
   efficiencyLabel,
   eventFeatures,
   eventLine,
@@ -273,8 +274,23 @@ describe('how much detail a zoom level shows', () => {
   it('runs from a globe to a street', () => {
     expect(detailTierFor(2)).toBe('world');
     expect(detailTierFor(8)).toBe('region');
-    expect(detailTierFor(13)).toBe('city');
+    expect(detailTierFor(10.99)).toBe('region');
+    expect(detailTierFor(11)).toBe('city');
+    expect(detailTierFor(14.99)).toBe('city');
+    expect(detailTierFor(15)).toBe('street');
     expect(detailTierFor(17)).toBe('street');
+  });
+
+  it('shows nearby crew avatars separately once there is room at street zoom', () => {
+    const [first] = claimMarkers([claim()]);
+    const [longitude, latitude] = first!.lngLat;
+    const second = {
+      ...first!,
+      claimId: 'nearby',
+      lngLat: [longitude + 0.0005, latitude] as [number, number]
+    };
+    expect([...spacedClaimAvatars([first!, second], 15)]).toEqual([first!.claimId]);
+    expect([...spacedClaimAvatars([first!, second], 17)]).toEqual([first!.claimId, 'nearby']);
   });
 
   it('draws blobs zoomed out and territories zoomed in', () => {

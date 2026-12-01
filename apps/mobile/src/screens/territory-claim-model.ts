@@ -268,6 +268,29 @@ export const detailTierFor = (zoom: number): MapDetailTier => {
 export const showsClusters = (tier: MapDetailTier): boolean =>
   tier === 'world' || tier === 'region';
 
+/** Reserve room around each street-level avatar in map pixels. */
+export function spacedClaimAvatars(markers: readonly ClaimMarker[], zoom: number): Set<string> {
+  const accepted: ClaimMarker[] = [];
+  for (const marker of markers) {
+    const overlaps = accepted.some(
+      (other) => mapPixelDistance(marker.lngLat, other.lngLat, zoom) < 52
+    );
+    if (!overlaps) accepted.push(marker);
+  }
+  return new Set(accepted.map(({ claimId }) => claimId));
+}
+
+/** Approximate distance in unpitched Web Mercator map pixels. */
+export function mapPixelDistance(
+  [longitude, latitude]: readonly [number, number],
+  [otherLongitude, otherLatitude]: readonly [number, number],
+  zoom: number
+): number {
+  const dx = Math.abs(longitude - otherLongitude);
+  const dy = (latitude - otherLatitude) / Math.cos((latitude * Math.PI) / 180);
+  return (Math.hypot(Math.min(dx, 360 - dx), dy) * 512 * 2 ** zoom) / 360;
+}
+
 export interface ClusterMarker {
   key: string;
   lngLat: [number, number];

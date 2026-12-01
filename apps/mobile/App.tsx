@@ -616,7 +616,7 @@ function RunSphereApp() {
         sync={activitySync}
       />
     ) : (activityRoute.screen === 'choose' ||
-        (activeTab === 'Run' && activityRoute.screen === 'idle')) &&
+        (activeTab === 'Run' && activityRoute.screen === 'idle' && focus === 'none')) &&
       accountId ? (
       <RunModePicker
         onBrowseRoutes={() => {

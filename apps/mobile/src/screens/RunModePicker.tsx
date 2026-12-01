@@ -4,6 +4,7 @@ import { useAppStyles } from '../components/styles';
 import { Chevron } from '../components/Chevron';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { useAppTheme } from '../theme/theme';
+import { ROUTE_BROWSING_ENABLED } from '../launch-features';
 import { RUN_MODE_CARDS, type LaunchRunMode } from './run-mode-model';
 
 const modeIcons = { free: 'run', turf: 'loop', quest: 'flag' } as const;
@@ -62,7 +63,7 @@ export function RunModePicker({
           </Pressable>
         );
       })}
-      {onBrowseRoutes && (
+      {ROUTE_BROWSING_ENABLED && onBrowseRoutes && (
         <Pressable
           accessibilityRole="button"
           onPress={onBrowseRoutes}
