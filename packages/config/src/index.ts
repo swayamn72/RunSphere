@@ -103,6 +103,12 @@ export interface ApiConfig {
   staffReviewAccountIds: readonly string[];
   metricsCollectorToken?: string;
   /**
+   * OAuth client ids whose Google ID tokens the API accepts for Sign in with
+   * Google (ADR-0018), from `GOOGLE_OAUTH_CLIENT_IDS`. Empty turns the route
+   * off (503). The app's tokens carry the **web** client id as their audience.
+   */
+  googleOAuthClientIds: readonly string[];
+  /**
    * Who runs RunSphere and who handles complaints, shown on the legal pages
    * (IT Rules 2021 grievance officer; DPDP contact). Unset values show as "to be
    * named", so set the operator, officer, host and courts in production. The
@@ -160,6 +166,10 @@ export const loadApiConfig = (environment: NodeJS.ProcessEnv): ApiConfig => {
     .map((accountId) => accountId.trim())
     .filter(Boolean);
   const metricsCollectorToken = environment.METRICS_COLLECTOR_TOKEN?.trim() || undefined;
+  const googleOAuthClientIds = (environment.GOOGLE_OAUTH_CLIENT_IDS ?? '')
+    .split(',')
+    .map((clientId) => clientId.trim())
+    .filter(Boolean);
   const legalContact = legalContactFrom(environment);
 
   return {
@@ -167,6 +177,7 @@ export const loadApiConfig = (environment: NodeJS.ProcessEnv): ApiConfig => {
     port,
     allowedOrigins,
     staffReviewAccountIds,
+    googleOAuthClientIds,
     ...(metricsCollectorToken ? { metricsCollectorToken } : {}),
     ...(legalContact ? { legalContact } : {})
   };
