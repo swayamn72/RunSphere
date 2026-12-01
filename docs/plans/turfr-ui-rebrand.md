@@ -35,7 +35,8 @@ The [Play submission guide](../play-store-submission.md) covers launch assets an
 
 The Astryx-inspired mobile refresh uses filled selected tabs, common primary
 button and settings card shapes, and a single divided weekly metrics group on
-Home. The Turf map groups its available controls in a toolbar and uses crisp
+Home. The Turf map groups its available controls in a toolbar (an active one is
+filled lime) and uses crisp
 claim outlines in both themes. The bundled screenshots show the earlier layout.
 Map appearance follows the app theme under [ADR-0017](../adr/0017-maps-follow-app-theme.md).
 

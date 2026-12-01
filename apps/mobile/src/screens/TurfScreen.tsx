@@ -215,6 +215,8 @@ export function TurfScreen({
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
   const world = useGameWorld();
   const styles = useMemo(() => createStyles(tokens, world), [tokens, world]);
+  /** An active tool sits on a lime fill, and lime always carries ink. */
+  const toolColor = (active: boolean) => (active ? tokens.text.onSelected : world.hud.tool);
   const buildings = useMapBuildings();
   const day = colorScheme === 'light';
   const renderPlan = useMemo(() => resolveMapRenderPlan(), []);
@@ -1059,7 +1061,10 @@ export function TurfScreen({
                   (filtersOpen || zoneFilter !== 'all') && styles.controlActive
                 ]}
               >
-                <NavigationIcon name="layers" color={world.hud.tool} />
+                <NavigationIcon
+                  name="layers"
+                  color={toolColor(filtersOpen || zoneFilter !== 'all')}
+                />
               </Pressable>
               {providerUrl && (
                 <Pressable
@@ -1069,7 +1074,7 @@ export function TurfScreen({
                   onPress={() => void recenter()}
                   style={[styles.control, styles.controlDivider, following && styles.controlActive]}
                 >
-                  <NavigationIcon name="locate" color={world.hud.tool} />
+                  <NavigationIcon name="locate" color={toolColor(following)} />
                 </Pressable>
               )}
               <Pressable
@@ -1079,7 +1084,7 @@ export function TurfScreen({
                 onPress={() => setMapInfoOpen((open) => !open)}
                 style={[styles.control, styles.controlDivider, mapInfoOpen && styles.controlActive]}
               >
-                <NavigationIcon name="info" color={world.hud.tool} />
+                <NavigationIcon name="info" color={toolColor(mapInfoOpen)} />
               </Pressable>
             </View>
             <View
@@ -1709,7 +1714,9 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       paddingVertical: 5,
       fontSize: 12
     },
-    controlActive: { backgroundColor: tokens.background.surfaceRaised },
+    // A fill, not a tint: the toolbar is near white on light and near black on
+    // dark, so a raised-surface background cannot be told apart from it.
+    controlActive: { backgroundColor: tokens.action.selected },
     controlDivider: { borderLeftColor: world.hud.edgeSoft, borderLeftWidth: 1 },
     playerBeacon: { alignItems: 'center', height: 72, justifyContent: 'center', width: 72 },
     radar: {

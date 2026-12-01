@@ -61,11 +61,11 @@ vi.mock('../theme/theme', () => ({
     colorScheme: 'light',
     reduceMotion: true,
     tokens: {
-      action: { primary: '#0A6' },
+      action: { primary: '#0A6', selected: '#C9F44A' },
       background: { canvas: '#fff', surface: '#f7f7f7', surfaceInset: '#eee' },
       border: { subtle: '#ddd' },
       map: { control: '#fff', controlText: '#111', scrim: '#000a' },
-      text: { primary: '#111', secondary: '#555', onAccent: '#fff' },
+      text: { primary: '#111', secondary: '#555', onAccent: '#fff', onSelected: '#141414' },
       // The avatar pins render a crew mascot, which reads these.
       mascot: {
         body: '#D9EAE0',
@@ -752,6 +752,21 @@ describe('the zone bar', () => {
 
     await chooseFilter(renderer, 'Contested');
     expect(drawnIds(renderer)).toEqual(['00000000-0000-4000-8000-0000000000d2']);
+  });
+
+  it('fills the filter tool while it is open or narrowing the map', async () => {
+    const renderer = await renderTurf(stubApi({ map: mixedMap }));
+    const filled = () => {
+      const [button] = byLabel(renderer, 'Territory filters');
+      const { style } = button!.props as { style: unknown[] };
+      return style.some(
+        (entry) => (entry as { backgroundColor?: string }).backgroundColor === '#C9F44A'
+      );
+    };
+
+    expect(filled()).toBe(false);
+    await chooseFilter(renderer, 'My Turf');
+    expect(filled()).toBe(true);
   });
 
   it('says a filtered view is filtered, so it never reads as unclaimed ground', async () => {

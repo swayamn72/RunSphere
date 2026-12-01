@@ -367,7 +367,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingVertical: space.md
     },
     primaryText: { color: t.text.onAccent, fontSize: 15, fontWeight: '700' },
-    primaryCenteredLabel: { flex: 1, textAlign: 'center' },
+    // Not `flex: 1`: its zero basis collapses the label in a button that is only
+    // as wide as its content.
+    primaryCenteredLabel: { flexGrow: 1, flexShrink: 1, textAlign: 'center' },
     primaryArrow: { flexShrink: 0, width: 20 },
     buttonPressed: { opacity: 0.8 },
     buttonDisabled: { backgroundColor: t.action.disabled },
