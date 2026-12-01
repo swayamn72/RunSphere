@@ -4,6 +4,7 @@ import {
   isSuccessResponse,
   statusCodes
 } from '@react-native-google-signin/google-signin';
+import { Platform } from 'react-native';
 import type { GoogleTokenSource } from './google-sign-in-model';
 
 /**
@@ -15,7 +16,12 @@ import type { GoogleTokenSource } from './google-sign-in-model';
  * Google matches it from the package name and signing certificate. Unset, the
  * button stays hidden and sign-in works exactly as before.
  */
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || undefined;
+// Android only: iOS needs its own OAuth client and the config plugin's
+// `iosUrlScheme`, without which the SDK fails at sign-in (ADR-0018).
+const webClientId =
+  Platform.OS === 'android'
+    ? process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || undefined
+    : undefined;
 let configured = false;
 
 export const googleTokens: GoogleTokenSource = {

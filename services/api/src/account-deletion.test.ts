@@ -65,7 +65,8 @@ const fakeGoogle = async (idToken: string): Promise<GoogleIdentity | undefined> 
   return {
     subject,
     email: 'runner@example.test',
-    issuedAt: Math.floor(Date.now() / 1000) - Number(age ?? 0)
+    issuedAt: Math.floor(Date.now() / 1000) - Number(age ?? 0),
+    authoritative: true
   };
 };
 const googleToken = (subject: string, ageSeconds = 0) =>

@@ -45,7 +45,20 @@ describe('createGoogleIdTokenVerifier', () => {
   it('accepts a good token and keys it on the subject', async () => {
     const identity = await verify(await token());
 
-    expect(identity).toMatchObject({ subject: '109876543210', email: 'runner@example.test' });
+    expect(identity).toMatchObject({
+      subject: '109876543210',
+      email: 'runner@example.test',
+      authoritative: false
+    });
+  });
+
+  it('treats Google as the authority only for Gmail and Workspace addresses', async () => {
+    expect(await verify(await token({ email: 'Runner@Gmail.com' }))).toMatchObject({
+      authoritative: true
+    });
+    expect(await verify(await token({ hd: 'example.test' }))).toMatchObject({
+      authoritative: true
+    });
   });
 
   it('accepts the bare issuer form Google also uses', async () => {
