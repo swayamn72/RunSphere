@@ -488,7 +488,11 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 52,
       paddingHorizontal: space.lg
     },
-    accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20 },
+    accountInput: {
+      backgroundColor: t.background.surfaceInset,
+      borderColor: t.border.strong
+    },
+    accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20, marginTop: space.xs },
     formPanel: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
@@ -527,13 +531,13 @@ export const createAppStyles = (t: SemanticTokens) =>
     formLink: { justifyContent: 'center', minHeight: 48 },
     passwordRow: {
       alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
+      backgroundColor: t.background.surfaceInset,
+      borderColor: t.border.strong,
       borderRadius: radius.control,
       borderWidth: 1,
       flexDirection: 'row'
     },
-    passwordInput: { borderWidth: 0, flex: 1 },
+    passwordInput: { backgroundColor: 'transparent', borderWidth: 0, flex: 1 },
     passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.sm },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
@@ -549,11 +553,28 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     searchGlyph: { color: t.text.secondary, fontSize: 15 },
     searchInput: { color: t.text.primary, flex: 1, fontSize: 14, padding: 0 },
+    legalAgreement: {
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      marginTop: space.xl,
+      paddingTop: space.sm
+    },
+    legalLinks: { marginTop: space.sm },
+    legalLink: {
+      alignItems: 'center',
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: space.sm,
+      minHeight: 44,
+      paddingVertical: space.sm
+    },
+    legalLinkLabel: { color: t.text.accent, flex: 1, fontSize: 14, fontWeight: '600' },
     checkRow: {
       alignItems: 'center',
       flexDirection: 'row',
-      marginTop: space.xl,
-      paddingVertical: 5
+      minHeight: 48,
+      paddingVertical: space.sm
     },
     checkbox: {
       alignItems: 'center',
