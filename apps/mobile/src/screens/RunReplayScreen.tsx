@@ -18,6 +18,7 @@ import { useAppTheme } from '../theme/theme';
 import { useGameWorld } from '../theme/use-game-world';
 import { resolveMapRenderPlan } from '../maps/map-config';
 import { useMapBuildings } from '../maps/map-preferences';
+import { useDeferredFit } from '../maps/use-deferred-fit';
 import {
   cachedTurfWorldStyle,
   hasTurfWorldStyle,
@@ -98,6 +99,7 @@ export function RunReplayScreen({
   const providerUrl = plan.kind === 'provider' ? plan.provider.styleUrl : undefined;
   const [styleLoads, setStyleLoads] = useState(0);
   const cameraRef = useRef<CameraRef>(null);
+  const { onLayout, onFrame, requestFit } = useDeferredFit();
   const [progress, setProgress] = useState(reduceMotion ? 1 : 0);
   const [playing, setPlaying] = useState(!reduceMotion);
   const [readyStyle, setReadyStyle] = useState<StyleSpecification | string>();
@@ -163,7 +165,7 @@ export function RunReplayScreen({
 
   return (
     <View style={styles.root}>
-      <View style={StyleSheet.absoluteFill}>
+      <View style={StyleSheet.absoluteFill} onLayout={onLayout}>
         {mapStyle ? (
           <Map
             key={`replay-${typeof mapStyle === 'string' ? 'provider' : colorScheme}-${buildings ? '3d' : 'flat'}`}
@@ -175,18 +177,21 @@ export function RunReplayScreen({
             compass={false}
             scaleBar={false}
             onDidFinishLoadingStyle={() => {
-              if (bounds)
-                cameraRef.current?.fitBounds(bounds, {
-                  padding: {
-                    top: insets.top + 155,
-                    right: insets.right + FIT_PADDING,
-                    bottom: insets.bottom + 105,
-                    left: insets.left + FIT_PADDING
-                  },
-                  duration: 0
-                });
+              if (bounds) {
+                const padding = {
+                  top: insets.top + 155,
+                  right: insets.right + FIT_PADDING,
+                  bottom: insets.bottom + 105,
+                  left: insets.left + FIT_PADDING
+                };
+                requestFit(padding, () =>
+                  cameraRef.current?.fitBounds(bounds, { padding, duration: 0 })
+                );
+              }
               setReadyStyle(mapStyle);
             }}
+            onDidFinishRenderingFrame={onFrame}
+            onDidFinishRenderingFrameFully={onFrame}
           >
             <Camera
               ref={cameraRef}

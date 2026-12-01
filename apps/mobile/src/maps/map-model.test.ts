@@ -8,6 +8,7 @@ import {
   startingView,
   startFollowing,
   FOLLOW_ZOOM,
+  hasRoomFor,
   recenterMap,
   resetCompass,
   shouldAnimateCamera,
@@ -104,5 +105,20 @@ describe('following you on a run', () => {
       bearing: 0
     });
     expect(startFollowing({ ...initialMapCameraState, zoom: 18 }).zoom).toBe(18);
+  });
+});
+
+describe('room to fit bounds', () => {
+  const padding = { top: 40, right: 40, bottom: 40, left: 40 };
+
+  it('has none before the view is measured, or when the padding fills it', () => {
+    expect(hasRoomFor(undefined, padding)).toBe(false);
+    expect(hasRoomFor({ width: 0, height: 0 }, padding)).toBe(false);
+    expect(hasRoomFor({ width: 360, height: 80 }, padding)).toBe(false);
+    expect(hasRoomFor({ width: 80, height: 240 }, padding)).toBe(false);
+  });
+
+  it('has room once both sides are larger than their padding', () => {
+    expect(hasRoomFor({ width: 360, height: 240 }, padding)).toBe(true);
   });
 });

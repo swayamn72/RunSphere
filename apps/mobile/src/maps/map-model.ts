@@ -123,3 +123,22 @@ export const startingView = (
     ? { center: [known[0], known[1]], zoom: initialMapCameraState.zoom }
     : { center: [LAUNCH_CITY_CENTRE[0], LAUNCH_CITY_CENTRE[1]], zoom: CITY_ZOOM };
 };
+
+export interface MapSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Space kept clear on each side of fitted bounds. */
+export interface FitPadding {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+/** Whether a view has any area left once the padding is taken off. */
+export const hasRoomFor = (size: MapSize | undefined, padding: FitPadding): boolean =>
+  size !== undefined &&
+  size.width > padding.left + padding.right &&
+  size.height > padding.top + padding.bottom;

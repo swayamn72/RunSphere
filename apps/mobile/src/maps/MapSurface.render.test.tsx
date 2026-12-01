@@ -20,10 +20,14 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
+const camera = vi.hoisted(() => ({ fitBounds: vi.fn() }));
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
-    Camera: React.forwardRef(() => null),
+    Camera: React.forwardRef((_, ref) => {
+      React.useImperativeHandle(ref, () => ({ fitBounds: camera.fitBounds }));
+      return null;
+    }),
     Map: ({ children, ...props }: Record<string, unknown>) =>
       React.createElement('Map' as React.ElementType, props, children as React.ReactNode)
   };
@@ -51,6 +55,7 @@ vi.mock('./map-config', () => ({
 vi.mock('./LocalGeoJsonLayers', () => ({ LocalGeoJsonLayers: () => null }));
 
 const { MapSurface } = await import('./MapSurface.js');
+const { FIT_FALLBACK_MS } = await import('./use-deferred-fit.js');
 const { resetTurfWorldStyleCache } = await import('./turf-world-style-cache.js');
 
 describe('map render interaction', () => {
@@ -92,6 +97,76 @@ describe('map render interaction', () => {
       recenter!.props.onPress();
     });
     expect(onRequestRecenter).toHaveBeenCalledTimes(1);
+  });
+
+  it('fits bounds only once the map has drawn and its view has room', async () => {
+    const bounds: [number, number, number, number] = [72.81, 19.04, 72.83, 19.05];
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <MapSurface
+          accessibilityLabel="Route map"
+          world={false}
+          fitBounds={{ bounds, padding: 40, duration: 0 }}
+        />
+      );
+    });
+    const map = () => renderer.root.findByType('Map' as React.ElementType);
+    const measure = async (width: number, height: number) => {
+      const [root] = renderer.root.findAll(
+        (node) => typeof (node.props as { onLayout?: unknown }).onLayout === 'function'
+      );
+      await act(async () => root!.props.onLayout({ nativeEvent: { layout: { width, height } } }));
+    };
+
+    await act(async () => map().props.onDidFinishLoadingStyle());
+    await measure(0, 0);
+    expect(camera.fitBounds).not.toHaveBeenCalled();
+
+    // Measured by React, but the native map has not drawn: still too early.
+    await measure(360, 240);
+    expect(camera.fitBounds).not.toHaveBeenCalled();
+
+    await act(async () => map().props.onDidFinishRenderingFrameFully());
+    expect(camera.fitBounds).toHaveBeenCalledTimes(1);
+    expect(camera.fitBounds).toHaveBeenCalledWith(bounds, {
+      // Extra room underneath, so the map credit does not cover the route.
+      padding: { top: 40, right: 40, bottom: 68, left: 40 },
+      duration: 0
+    });
+
+    // Later frames and resizes leave the camera where the runner put it.
+    await act(async () => map().props.onDidFinishRenderingFrame());
+    await measure(360, 300);
+    expect(camera.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it('still fits when the map draws no further frame after its style loads', async () => {
+    vi.useFakeTimers();
+    camera.fitBounds.mockClear();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <MapSurface
+          accessibilityLabel="Route map"
+          world={false}
+          fitBounds={{ bounds: [72.81, 19.04, 72.83, 19.05], padding: 40, duration: 0 }}
+        />
+      );
+    });
+    const [root] = renderer.root.findAll(
+      (node) => typeof (node.props as { onLayout?: unknown }).onLayout === 'function'
+    );
+    await act(async () => {
+      root!.props.onLayout({ nativeEvent: { layout: { width: 360, height: 240 } } });
+      renderer.root.findByType('Map' as React.ElementType).props.onDidFinishLoadingStyle();
+    });
+    expect(camera.fitBounds).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(FIT_FALLBACK_MS);
+    });
+    expect(camera.fitBounds).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('draws the dark game-world style by default, and the provider style if it cannot load', async () => {
