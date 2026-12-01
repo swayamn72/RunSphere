@@ -20,6 +20,8 @@ vi.mock('react-native', async () => {
     View: native('View'),
     ScrollView: native('ScrollView'),
     Switch: native('Switch'),
+    Platform: { OS: 'android' },
+    StyleSheet: { create: <T,>(styles: T) => styles },
     AppState: { addEventListener: () => ({ remove: () => undefined }) },
     Linking: { openURL: vi.fn(), openSettings: vi.fn() }
   };
@@ -30,6 +32,14 @@ vi.mock('react-native-safe-area-context', async () => {
     SafeAreaView: ({ children }: { children: React.ReactNode }) =>
       React.createElement('SafeAreaView', null, children)
   };
+});
+vi.mock('react-native-svg', async () => {
+  const React = await import('react');
+  const native =
+    (name: string) =>
+    ({ children, ...props }: Record<string, unknown>) =>
+      React.createElement(name as React.ElementType, props, children as React.ReactNode);
+  return { default: native('Svg'), Path: native('Path') };
 });
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-location', () => ({
