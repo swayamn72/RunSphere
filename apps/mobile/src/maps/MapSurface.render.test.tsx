@@ -128,4 +128,28 @@ describe('map render interaction', () => {
     );
     vi.unstubAllGlobals();
   });
+
+  it('covers the map in its ground colour until the style has drawn', async () => {
+    // MapLibre clears to white first; in dark mode that flashed before the map.
+    resetTurfWorldStyleCache();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ version: 8, sources: {}, layers: [] }) }))
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<MapSurface accessibilityLabel="Run map" />);
+    });
+    const covers = () =>
+      renderer.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'map-loading-cover'
+      );
+    expect(covers()).toHaveLength(1);
+
+    await act(async () => {
+      renderer.root.findByType('Map' as React.ElementType).props.onDidFinishLoadingStyle();
+    });
+    expect(covers()).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
 });

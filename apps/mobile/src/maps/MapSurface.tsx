@@ -14,6 +14,7 @@ import { useAppTheme } from '../theme/theme';
 import { LocalGeoJsonLayers, type LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { mapProductCopy, resolveMapRenderPlan } from './map-config';
 import { gameWorldFor } from '../theme/game-world';
+import { MapLoadingCover, useMapLoadingCover } from './MapLoadingCover';
 import { useMapBuildings } from './map-preferences';
 import {
   cachedTurfWorldStyle,
@@ -269,13 +270,16 @@ export function MapSurface({
     initialFollow && (initialCenter ?? liveCenter)
       ? { ...startView, zoom: FOLLOW_ZOOM }
       : startView;
+  const mapKey = `${mapInstance}-${worldStyle ? `world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}`;
+  const cover = useMapLoadingCover(mapKey);
+  const groundColour = world ? gameWorldFor(colorScheme).map.night : tokens.background.surfaceInset;
 
   return (
-    <View style={[styles.root, { backgroundColor: tokens.background.surfaceInset }]}>
+    <View style={[styles.root, { backgroundColor: groundColour }]}>
       {showMap && providerConfig.kind === 'provider' && worldStyle === undefined ? null : showMap &&
         providerConfig.kind === 'provider' ? (
         <Map
-          key={`${mapInstance}-${worldStyle ? `world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}`}
+          key={mapKey}
           accessibilityLabel={accessibilityLabel}
           style={StyleSheet.absoluteFill}
           mapStyle={worldStyle ?? providerConfig.provider.styleUrl}
@@ -285,6 +289,7 @@ export function MapSurface({
           scaleBar={false}
           tintColor={tokens.map.controlText}
           onDidFinishLoadingStyle={() => {
+            cover.markDrawn();
             setLifecycle((current) => transitionMapLifecycle(current, 'style-loaded'));
             if (fitBounds) {
               const pad = fitBounds.padding;
@@ -318,6 +323,9 @@ export function MapSurface({
         />
       )}
 
+      {showMap && providerConfig.kind === 'provider' && cover.covered && (
+        <MapLoadingCover colour={groundColour} />
+      )}
       {showMap && showControls && (
         <MapControls
           camera={camera}

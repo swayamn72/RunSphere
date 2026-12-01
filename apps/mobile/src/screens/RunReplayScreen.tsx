@@ -15,6 +15,7 @@ import { radius, space } from '@runsphere/ui';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { useGameWorld } from '../theme/use-game-world';
+import { MapLoadingCover } from '../maps/MapLoadingCover';
 import { resolveMapRenderPlan } from '../maps/map-config';
 import { useMapBuildings } from '../maps/map-preferences';
 import {
@@ -164,90 +165,97 @@ export function RunReplayScreen({
     <View style={styles.root}>
       <View style={StyleSheet.absoluteFill}>
         {mapStyle ? (
-          <Map
-            key={`replay-${typeof mapStyle === 'string' ? 'provider' : colorScheme}-${buildings ? '3d' : 'flat'}`}
-            accessibilityLabel="Your route, replaying"
-            style={StyleSheet.absoluteFill}
-            mapStyle={mapStyle}
-            attribution={false}
-            logo={false}
-            compass={false}
-            scaleBar={false}
-            onDidFinishLoadingStyle={() => {
-              if (bounds)
-                cameraRef.current?.fitBounds(bounds, {
-                  padding: {
-                    top: insets.top + 155,
-                    right: insets.right + FIT_PADDING,
-                    bottom: insets.bottom + 105,
-                    left: insets.left + FIT_PADDING
-                  },
-                  duration: 0
-                });
-              setReadyStyle(mapStyle);
-            }}
-          >
-            <Camera
-              ref={cameraRef}
-              maxZoom={18}
-              {...(start
-                ? {
-                    initialViewState: {
-                      center: [start[0], start[1]] as [number, number],
-                      zoom: 15
+          <>
+            <Map
+              key={`replay-${typeof mapStyle === 'string' ? 'provider' : colorScheme}-${buildings ? '3d' : 'flat'}`}
+              accessibilityLabel="Your route, replaying"
+              style={StyleSheet.absoluteFill}
+              mapStyle={mapStyle}
+              attribution={false}
+              logo={false}
+              compass={false}
+              scaleBar={false}
+              onDidFinishLoadingStyle={() => {
+                if (bounds)
+                  cameraRef.current?.fitBounds(bounds, {
+                    padding: {
+                      top: insets.top + 155,
+                      right: insets.right + FIT_PADDING,
+                      bottom: insets.bottom + 105,
+                      left: insets.left + FIT_PADDING
+                    },
+                    duration: 0
+                  });
+                setReadyStyle(mapStyle);
+              }}
+            >
+              <Camera
+                ref={cameraRef}
+                maxZoom={18}
+                {...(start
+                  ? {
+                      initialViewState: {
+                        center: [start[0], start[1]] as [number, number],
+                        zoom: 15
+                      }
                     }
-                  }
-                : {})}
-            />
-            <GeoJSONSource id="replay-whole" data={multiLine(lines)}>
-              <Layer
-                id="replay-whole-line"
-                type="line"
-                layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-                paint={{ 'line-color': world.route.quick, 'line-width': 3, 'line-opacity': 0.22 }}
+                  : {})}
               />
-            </GeoJSONSource>
-            <GeoJSONSource id="replay-drawn" data={drawn(slice.lines)}>
-              {day && (
+              <GeoJSONSource id="replay-whole" data={multiLine(lines)}>
                 <Layer
-                  id="replay-drawn-casing"
+                  id="replay-whole-line"
                   type="line"
                   layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-                  paint={{ 'line-color': world.map.casing, 'line-width': 8, 'line-opacity': 0.35 }}
+                  paint={{ 'line-color': world.route.quick, 'line-width': 3, 'line-opacity': 0.22 }}
                 />
-              )}
-              <Layer
-                id="replay-drawn-line"
-                type="line"
-                layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-                paint={{ 'line-color': world.route.quick, 'line-width': 5 }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource id="replay-start" data={point(start)}>
-              <Layer
-                id="replay-start-dot"
-                type="circle"
-                paint={{
-                  'circle-color': world.route.start,
-                  'circle-radius': 6,
-                  'circle-stroke-color': world.route.markerRim,
-                  'circle-stroke-width': 2
-                }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource id="replay-head" data={point(slice.head)}>
-              <Layer
-                id="replay-head-dot"
-                type="circle"
-                paint={{
-                  'circle-color': world.route.head,
-                  'circle-radius': 8,
-                  'circle-stroke-color': world.route.markerRim,
-                  'circle-stroke-width': 3
-                }}
-              />
-            </GeoJSONSource>
-          </Map>
+              </GeoJSONSource>
+              <GeoJSONSource id="replay-drawn" data={drawn(slice.lines)}>
+                {day && (
+                  <Layer
+                    id="replay-drawn-casing"
+                    type="line"
+                    layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                    paint={{
+                      'line-color': world.map.casing,
+                      'line-width': 8,
+                      'line-opacity': 0.35
+                    }}
+                  />
+                )}
+                <Layer
+                  id="replay-drawn-line"
+                  type="line"
+                  layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                  paint={{ 'line-color': world.route.quick, 'line-width': 5 }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource id="replay-start" data={point(start)}>
+                <Layer
+                  id="replay-start-dot"
+                  type="circle"
+                  paint={{
+                    'circle-color': world.route.start,
+                    'circle-radius': 6,
+                    'circle-stroke-color': world.route.markerRim,
+                    'circle-stroke-width': 2
+                  }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource id="replay-head" data={point(slice.head)}>
+                <Layer
+                  id="replay-head-dot"
+                  type="circle"
+                  paint={{
+                    'circle-color': world.route.head,
+                    'circle-radius': 8,
+                    'circle-stroke-color': world.route.markerRim,
+                    'circle-stroke-width': 3
+                  }}
+                />
+              </GeoJSONSource>
+            </Map>
+            {!mapReady && <MapLoadingCover colour={world.map.night} />}
+          </>
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.fallback]}>
             {fallbackRoute ? (
