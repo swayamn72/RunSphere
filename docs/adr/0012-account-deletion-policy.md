@@ -39,7 +39,9 @@ RunSphere launches in India and runs territory globally, so the relevant obligat
    pending erasure exactly like an unknown address.
 2. **Identity is verified before erasure.**
    - In app: the **current password** is required (`AccountDeletionRequestSchema`). A wrong password
-     returns 403 and changes nothing. Attempts are rate-limited per account.
+     returns 403 and changes nothing. Attempts are rate-limited per account. _Amended by
+     [ADR-0018](0018-google-sign-in.md): an account with no password (made with Google) proves itself
+     with a fresh sign-in to its linked Google account instead._
    - On the web: possession of the account's **email address** is proven through the existing
      24-hour single-use token (`/v1/account/deletion-request` → email → `/confirm-deletion`).
 3. **Immediate withdrawal on acceptance.** Every refresh-token family is revoked (signed out

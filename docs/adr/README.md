@@ -19,3 +19,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0015: Who sees your runs by default](0015-run-visibility-defaults.md) — **amends ADR-0014** (start and finish may be shown)
 - [ADR-0016: One design system, light by default](0016-design-system-light-default.md) — **amends the TURFR handoff** (light default; lime and Inter kept)
 - [ADR-0017: Maps follow the app theme](0017-maps-follow-app-theme.md) — **amends ADR-0016** (day map in the light theme; 3D buildings)
+- [ADR-0018: Sign in with Google](0018-google-sign-in.md) — **amends ADR-0012** (a fresh Google sign-in can stand in for the password when deleting)
