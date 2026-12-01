@@ -5,7 +5,6 @@ import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton } from '../components/primitives';
 import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
-import { useAppTheme } from '../theme/theme';
 import { signInIdentifier } from '../onboarding';
 import {
   BAD_LINK_NOTICE,
@@ -44,7 +43,6 @@ export function AccountRecoveryScreen({
   onDone: () => void;
 }) {
   const styles = useAppStyles();
-  const { tokens } = useAppTheme();
   const forgot = kind === 'forgot-password';
   const [step, setStep] = useState<'ask' | 'finish'>('ask');
   const [email, setEmail] = useState(initialEmail);
@@ -97,7 +95,7 @@ export function AccountRecoveryScreen({
     label: string,
     value: string,
     onChange: (next: string) => void,
-    options: { placeholder: string; secure?: boolean; email?: boolean }
+    options: { secure?: boolean; email?: boolean }
   ) => (
     <>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -108,9 +106,7 @@ export function AccountRecoveryScreen({
         keyboardType={options.email ? 'email-address' : 'default'}
         secureTextEntry={options.secure ?? false}
         onChangeText={onChange}
-        placeholder={options.placeholder}
-        placeholderTextColor={tokens.text.secondary}
-        style={styles.input}
+        style={[styles.input, styles.accountInput]}
         value={value}
       />
     </>
@@ -132,7 +128,6 @@ export function AccountRecoveryScreen({
                 : "Enter your new email. We'll send a link there to confirm it."}
             </Text>
             {input(forgot ? 'Email or username' : 'New email', email, setEmail, {
-              placeholder: forgot ? 'Email or @username' : 'you@example.com',
               email: true
             })}
             <PrimaryButton
@@ -148,17 +143,13 @@ export function AccountRecoveryScreen({
                 ? 'Open the link in the email, or paste it here to set a new password.'
                 : 'Paste the link from the email to finish.'}
             </Text>
-            {input('Link or code from the email', pasted, setPasted, {
-              placeholder: 'Paste it here'
-            })}
+            {input('Link or code from the email', pasted, setPasted, {})}
             {forgot && (
               <>
                 {input('New password', password, setPassword, {
-                  placeholder: 'At least 8 characters',
                   secure: true
                 })}
                 {input('Confirm new password', confirm, setConfirm, {
-                  placeholder: 'Type it again',
                   secure: true
                 })}
               </>

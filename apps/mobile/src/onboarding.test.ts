@@ -49,7 +49,9 @@ describe('onboarding state machine', () => {
     // Under 18 on the day, said plainly rather than as a dead button.
     const minor = { ...account, birthYear: '2010' };
     expect(accountProblem(minor, '2026-11-21')).toMatch(/18 or older/);
-    expect(accountProblem({ ...account, username: '9lives' }, '2026-11-21')).toMatch(/Usernames/);
+    expect(accountProblem({ ...account, username: '9lives' }, '2026-11-21')).toMatch(
+      /Start with a letter/
+    );
     expect(accountProblem({ ...account, birthDay: '' }, '2026-11-21')).toMatch(/date of birth/);
   });
 
@@ -154,6 +156,32 @@ describe('onboarding state machine', () => {
 
     expect(onboardingReducer(completed, { type: 'logoutComplete' })).toEqual(
       initialOnboardingState
+    );
+  });
+
+  it('records a checked permission without leaving the step', () => {
+    const privacy = { ...initialOnboardingState, step: 'privacy' as const };
+    // A past "no" shows as "Allow location" here, not a jump to another step.
+    expect(onboardingReducer(privacy, { type: 'locationChecked', status: 'denied' })).toEqual({
+      ...privacy,
+      location: 'denied'
+    });
+    expect(
+      onboardingReducer(initialOnboardingState, { type: 'locationChecked', status: 'granted' })
+    ).toEqual({ ...initialOnboardingState, location: 'granted' });
+  });
+
+  it('still moves on from the denied step once location is turned on', () => {
+    const denied = {
+      ...initialOnboardingState,
+      step: 'location-denied' as const,
+      location: 'denied' as const
+    };
+    expect(onboardingReducer(denied, { type: 'locationChecked', status: 'granted' })).toMatchObject(
+      {
+        step: 'privacy',
+        location: 'granted'
+      }
     );
   });
 });

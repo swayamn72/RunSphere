@@ -78,6 +78,14 @@ export type OnboardingAction =
   | { type: 'restoreSession' }
   | { type: 'setHideStartFinish'; value: boolean }
   | { type: 'setLocation'; status: LocationStatus }
+  /**
+   * The permission as the phone reports it, read without asking. Unlike
+   * `setLocation`, which follows the runner answering the prompt, it never
+   * throws the runner onto another screen: a past "no" is shown as "Allow
+   * location" on the location step, not by flashing that step and then
+   * jumping away from it.
+   */
+  | { type: 'locationChecked'; status: LocationStatus }
   | { type: 'retryLocation' }
   | { type: 'continueWithoutLocation' }
   | { type: 'finish' }
@@ -100,7 +108,6 @@ export const signInIdentifier = (
 };
 const SIGN_UP_PASSWORD_MIN = 8;
 const PASSWORD_MAX = 256;
-export const signUpPasswordHint = `Use at least ${SIGN_UP_PASSWORD_MIN} characters.`;
 
 /** `YYYY-MM-DD` from the three fields, or undefined while incomplete. */
 export const dateOfBirthFrom = (state: OnboardingState): string | undefined => {
@@ -120,12 +127,13 @@ const newAccountProblems = (
 ): Partial<Record<AccountFieldName, string>> => {
   const problems: Partial<Record<AccountFieldName, string>> = {};
   const nameLength = [...state.name.trim()].length;
-  if (!nameLength) problems.name = 'Add a display name.';
+  if (!nameLength) problems.name = 'Enter your display name.';
   else if (nameLength > 40) problems.name = 'Use 40 characters or fewer for your display name.';
   const username = normalizeUsername(state.username);
   if (!username) problems.username = 'Pick a username.';
   else if (usernameProblem(username))
-    problems.username = 'Usernames are 3–20 letters, numbers or _, starting with a letter.';
+    problems.username =
+      'Start with a letter. Use 3–20 characters: letters, numbers or underscores.';
   const dob = dateOfBirthFrom(state);
   const age = dob ? ageOn(dob, today) : undefined;
   if (age === undefined || age > 120) problems.birthDate = 'Enter a valid date of birth.';
@@ -214,6 +222,12 @@ export const onboardingReducer = (
         return { ...state, location: action.status, step: 'location-denied' };
       if (action.status === 'granted') return { ...state, location: 'granted', step: 'privacy' };
       return { ...state, location: 'idle' };
+    case 'locationChecked':
+      // On the "you can keep browsing" step, coming back from Settings with
+      // location on (or newly blocked) still moves on, as before.
+      if (state.step === 'location-denied')
+        return onboardingReducer(state, { type: 'setLocation', status: action.status });
+      return state.location === action.status ? state : { ...state, location: action.status };
     case 'retryLocation':
       return { ...state, location: 'idle', step: 'privacy' };
     case 'continueWithoutLocation':

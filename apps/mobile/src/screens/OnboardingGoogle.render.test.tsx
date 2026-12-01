@@ -1,4 +1,5 @@
 import React from 'react';
+import { Linking } from 'react-native';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -6,6 +7,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { GoogleTokenSource } from '../google-sign-in-model';
+import { AuthFailure } from '../auth-failure';
 import type { OnboardingAction, OnboardingState } from '../onboarding';
 
 vi.mock('react-native', async () => {
@@ -170,7 +172,60 @@ const pressGoogle = async (renderer: ReactTestRenderer) => {
   await act(async () => (button.props as { onPress: () => void }).onPress());
 };
 
-describe('Continue with Google', () => {
+const submitAccount = async (renderer: ReactTestRenderer, label: string) => {
+  const [button] = byLabel(renderer, label);
+  expect(button!.props.disabled).toBe(false);
+  await act(async () => button!.props.onPress());
+};
+
+describe('Account forms', () => {
+  it('opens a policy without opting in to the agreement', async () => {
+    const { renderer, state } = await render(
+      { legalPageUrl: (page: string) => `https://example.test/legal/${page}` },
+      google(false)
+    );
+    const [privacy] = byLabel(renderer, 'Privacy notice');
+    expect(privacy!.props.accessibilityRole).toBe('link');
+    expect(byLabel(renderer, 'Terms of use')[0]?.props.accessibilityRole).toBe('link');
+    expect(byLabel(renderer, 'Community guidelines')[0]?.props.accessibilityRole).toBe('link');
+    await act(async () => privacy!.props.onPress());
+    expect(Linking.openURL).toHaveBeenCalledWith('https://example.test/legal/privacy');
+    expect(state().acceptedLegal).toBe(false);
+    expect(texts(renderer).join(' ')).not.toMatch(/check your age without storing/i);
+  });
+
+  it('shows login errors after submission without applying sign-up password rules', async () => {
+    const login = vi.fn().mockRejectedValue(new AuthFailure('invalid-credentials', 401));
+    const { renderer } = await render({ login }, google(false), {
+      ...initialOnboardingState,
+      step: 'account',
+      accountMode: 'login',
+      email: 'maya_runs',
+      password: 'short'
+    });
+    expect(texts(renderer)).toContain('Email or username');
+    expect(texts(renderer).join(' ')).not.toMatch(/@username|at least 8|check your sign-in/i);
+    await submitAccount(renderer, 'Sign in');
+    expect(login).toHaveBeenCalledExactlyOnceWith({ username: 'maya_runs', password: 'short' });
+    expect(texts(renderer)).toContain('Check your sign-in details and try again.');
+  });
+
+  it('shows sign-up requirements only after trying to create an account', async () => {
+    const register = vi.fn();
+    const { renderer } = await render({ register }, google(false), {
+      ...initialOnboardingState,
+      step: 'account',
+      username: '1bad',
+      password: 'short'
+    });
+    expect(texts(renderer).join(' ')).not.toMatch(/display name\.|3–20|at least 8/i);
+    await submitAccount(renderer, 'Create account');
+    expect(register).not.toHaveBeenCalled();
+    expect(texts(renderer)).toContain('Enter your display name.');
+    expect(texts(renderer).join(' ')).toMatch(/3–20/);
+    expect(texts(renderer)).toContain('Use at least 8 characters for your password.');
+  });
+
   it.each(['login', 'register'] as const)(
     'shows the TURFR logo on the %s form',
     async (accountMode) => {
