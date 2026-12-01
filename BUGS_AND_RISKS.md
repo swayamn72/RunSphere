@@ -437,6 +437,29 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 
 - The pool had no `error` listener. Seen when the test database restarted under the worker.
 
+### B58 — A saved route could open off screen behind a map error (S2, fixed 2026-12-01)
+
+- A cached map style loads before the native map has a size, so the camera fit failed and the
+  starting view stayed. Intermittent; reproduced on the Simulator on the result and replay screens.
+  A fit now waits for the map's first drawn frame, and leaves room for the map credit.
+
+### B59 — Your own standings row was unreadable in dark theme (S3, fixed 2026-12-01)
+
+- A see-through lime replaced the row's paper, leaving ink text on a dark card. It now uses the
+  opaque `zone.ownedOnPaper`.
+
+### B60 — "End run" was unreadable in light theme (S2, fixed 2026-12-01)
+
+- The label used the primary text colour, which is near black on light, over deep red.
+
+### B61 — Settings said the maps stay dark (S4, fixed 2026-12-01)
+
+- Maps and the live run have followed the theme since ADR-0017.
+
+### B62 — The location step's artwork was invisible in light theme (S4, fixed 2026-12-01)
+
+- Near-black shapes on the dark map panel. They are lime in both themes now.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

@@ -11,9 +11,11 @@ describe('appearance choices', () => {
     ]);
   });
 
-  it('always says the map and the live run stay dark, and when the phone decides', () => {
-    expect(appearanceHint('light')).toMatch(/always stay dark/);
-    expect(appearanceHint('dark')).toMatch(/always stay dark/);
+  it('says maps and the live run follow the pick, and when the phone decides', () => {
+    for (const preference of ['light', 'dark', 'system'] as const) {
+      expect(appearanceHint(preference)).toMatch(/live run/);
+      expect(appearanceHint(preference)).not.toMatch(/stay dark/);
+    }
     expect(appearanceHint('system')).toMatch(/follows your phone/);
   });
 });

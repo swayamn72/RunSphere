@@ -200,7 +200,7 @@ const createStyles = (t: SemanticTokens) =>
     secondary: {
       alignItems: 'center',
       borderColor: t.border.strong,
-      borderRadius: radius.pill,
+      borderRadius: radius.card,
       borderWidth: 1,
       justifyContent: 'center',
       marginTop: space.md,

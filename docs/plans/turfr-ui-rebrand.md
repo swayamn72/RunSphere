@@ -29,13 +29,13 @@ The [Play submission guide](../play-store-submission.md) covers launch assets an
   The separate H3 cell-season engine remains gated.
 
 > **Amended 2026-11-25 by [ADR-0016](../adr/0016-design-system-light-default.md):** both apps are
-> now light by default with an optional dark theme. The palette above stays. Map and live run stay dark.
+> now light by default with an optional dark theme. The palette above stays. Maps and the live run follow the theme ([ADR-0017](../adr/0017-maps-follow-app-theme.md)).
 
 ## Preview and validation
 
 The Astryx-inspired mobile refresh uses filled selected tabs, common primary
-button and settings card shapes, and a single divided weekly metrics group on
-Home. The Turf map groups its available controls in a toolbar (an active one is
+button and settings card shapes (secondary and destructive buttons share the
+corner radius), and a single divided weekly metrics group on Home. The Turf map groups its available controls in a toolbar (an active one is
 filled lime) and uses crisp
 claim outlines in both themes. The bundled screenshots show the earlier layout.
 Map appearance follows the app theme under [ADR-0017](../adr/0017-maps-follow-app-theme.md).

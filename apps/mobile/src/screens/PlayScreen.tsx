@@ -1479,7 +1479,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       paddingVertical: space.sm
     },
     // Your own row is lime-tinted, the same "yours" fill the map uses.
-    standingSelf: { backgroundColor: t.zone.ownedFill, borderRadius: radius.control },
+    standingSelf: { backgroundColor: t.zone.ownedOnPaper, borderRadius: radius.control },
     rank: { color: t.text.onPaperMuted, fontSize: 14, fontWeight: '700', minWidth: 24 },
     standingName: { color: t.text.onPaper, flex: 1, fontSize: 15, fontWeight: '700' },
     standingScore: { color: t.text.onPaper, fontSize: 15, fontWeight: '700' },

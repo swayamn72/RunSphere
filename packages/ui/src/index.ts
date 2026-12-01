@@ -85,6 +85,12 @@ export interface SemanticTokens {
   readonly zone: {
     readonly owned: string;
     readonly ownedFill: string;
+    /**
+     * `ownedFill` already laid over paper, opaque. For a row that is yours on a
+     * paper surface: the see-through fill takes on whatever is behind it, which
+     * in dark is a dark card under ink text.
+     */
+    readonly ownedOnPaper: string;
     readonly rival: string;
     readonly rivalFill: string;
     readonly neutral: string;
@@ -172,6 +178,7 @@ export const darkTokens: SemanticTokens = {
   zone: {
     owned: appPalette.accent,
     ownedFill: '#C9F44A2E',
+    ownedOnPaper: '#ECF2D0',
     rival: '#F43F5E',
     rivalFill: '#F43F5E2E',
     neutral: '#F59E0B',
@@ -194,8 +201,9 @@ export const darkTokens: SemanticTokens = {
 /**
  * The default appearance (ADR-0016). Primary actions are near-black with paper
  * text; lime marks what is yours or selected and always carries ink. Map-drawn
- * roles (zone, route, checkpoint, map, mascot) are shared with dark on purpose:
- * the Turf map and the live run stay dark in both themes.
+ * roles (zone, route, checkpoint, map, mascot) are shared with dark; the day
+ * basemap has its own palette (`gameWorldDay`, ADR-0017). `ownedOnPaper` is the
+ * one zone role that differs, because the paper under it does.
  */
 export const lightTokens: SemanticTokens = {
   background: {
@@ -244,7 +252,7 @@ export const lightTokens: SemanticTokens = {
     azure: '#0B6E99',
     gold: '#8A6400'
   },
-  zone: darkTokens.zone,
+  zone: { ...darkTokens.zone, ownedOnPaper: '#F5FDDE' },
   route: darkTokens.route,
   checkpoint: darkTokens.checkpoint,
   map: darkTokens.map,

@@ -1235,7 +1235,7 @@ export function ActivityDetail({
             accessibilityRole="button"
             accessibilityLabel="Share your run as an image"
             onPress={() => setShareOpen(true)}
-            style={styles.secondaryButton}
+            style={[styles.secondaryButton, { marginBottom: space.md }]}
           >
             <Text style={styles.secondaryText}>Share your run</Text>
           </Pressable>

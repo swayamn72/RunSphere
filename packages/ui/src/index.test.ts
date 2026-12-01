@@ -45,8 +45,12 @@ describe('design tokens', () => {
   });
 
   it('keeps map-drawn roles identical in both schemes: the map is always dark', () => {
-    for (const role of ['zone', 'route', 'checkpoint', 'map', 'mascot'] as const)
+    for (const role of ['route', 'checkpoint', 'map', 'mascot'] as const)
       expect(lightTokens[role]).toEqual(darkTokens[role]);
+    // The paper tint sits on paper, which differs by scheme; every drawn hue is shared.
+    expect({ ...lightTokens.zone, ownedOnPaper: darkTokens.zone.ownedOnPaper }).toEqual(
+      darkTokens.zone
+    );
   });
 
   it('separates success from the brand lime', () => {
@@ -129,6 +133,16 @@ describe('contrast (WCAG 2.2 AA)', () => {
     expect(contrastRatio(darkTokens.zone.rival, darkTokens.background.surfaceRaised)).toBeLessThan(
       4.5
     );
+  });
+
+  it.each(schemes)('%s: ink reads on your own paper row', (_name, t) => {
+    for (const ink of [t.text.onPaper, t.text.onPaperMuted])
+      expect(contrastRatio(ink, t.zone.ownedOnPaper)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(schemes)('%s: a destructive button label reads on its fill', (_name, t) => {
+    for (const fill of [t.action.danger, t.action.dangerPressed])
+      expect(contrastRatio(t.text.onDanger, fill)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('lime is a fill on light, never text', () => {

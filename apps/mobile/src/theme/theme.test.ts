@@ -109,6 +109,19 @@ describe('light-default theme (ADR-0016)', () => {
     expect(offenders).toEqual([]);
   });
 
+  // The label once used `text.primary`, which is ink on light: unreadable on red.
+  it('writes the destructive button label in the ink made for that fill', () => {
+    const styles = readFileSync('src/components/styles.ts', 'utf8');
+    expect(styles).toMatch(/dangerText: \{ color: t\.text\.onDanger/);
+  });
+
+  // The art sits on dark water in both themes, where the light action colour vanishes.
+  it('draws the location step art in lime', () => {
+    const styles = readFileSync('src/components/styles.ts', 'utf8');
+    expect(styles).toMatch(/mapRoute: \{ color: t\.brand\.lime/);
+    expect(contrast(appPalette.accent, darkTokens.route.water)).toBeGreaterThanOrEqual(3);
+  });
+
   it('keeps paper cards readable', () => {
     for (const ink of [appPalette.ink, appPalette.mutedInk])
       expect(contrast(ink, appPalette.paper)).toBeGreaterThanOrEqual(4.5);

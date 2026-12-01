@@ -54,6 +54,7 @@ skipped**.
 The Astryx-inspired mobile refresh updates shared navigation, buttons and settings
 cards, along with the Home metrics and Map controls. See the
 [TURFR handoff](docs/plans/turfr-ui-rebrand.md) for the visual changes and device checks.
+✅ Follow-up fixes found on the iOS Simulator (2026-12-01): B58–B62.
 
 Goal: before anyone outside the team runs with the app (M5 field validation), replace the flat
 dark-green look and the legal/technical copy with a high-contrast, game-like identity that is

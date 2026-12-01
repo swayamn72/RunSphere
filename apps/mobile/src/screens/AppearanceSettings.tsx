@@ -12,7 +12,7 @@ export function AppearanceSettings() {
   const { preference, setPreference } = useAppTheme();
   return (
     <SettingsGroup title="Appearance">
-      <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
+      <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.lg }}>
         <View
           accessibilityRole="radiogroup"
           accessibilityLabel="Appearance"

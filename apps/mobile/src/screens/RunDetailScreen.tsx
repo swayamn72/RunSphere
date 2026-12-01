@@ -12,6 +12,7 @@ import Animated, {
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ActivityMetrics } from '@runsphere/contracts';
+import { space } from '@runsphere/ui';
 import type { MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
@@ -343,7 +344,7 @@ export function RunDetailScreen({
 
         {shareCard
           ? section(
-              <View>
+              <View style={{ gap: space.sm }}>
                 {lines.some((part) => part.length > 1) ? (
                   <Pressable
                     accessibilityRole="button"

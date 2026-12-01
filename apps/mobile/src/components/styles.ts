@@ -380,18 +380,18 @@ export const createAppStyles = (t: SemanticTokens) =>
     dangerButton: {
       alignItems: 'center',
       backgroundColor: t.action.danger,
-      borderRadius: radius.pill,
+      borderRadius: radius.card,
       justifyContent: 'center',
       marginTop: 10,
       minHeight: 56,
       paddingHorizontal: space.xl
     },
-    dangerText: { color: t.text.primary, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
+    dangerText: { color: t.text.onDanger, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
     secondaryButton: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.pill,
+      borderRadius: radius.card,
       borderWidth: 1,
       justifyContent: 'center',
       minHeight: 50,
@@ -1116,11 +1116,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: 18,
       overflow: 'hidden'
     },
-    mapRoute: { color: t.action.primary, fontSize: 112, transform: [{ rotate: '-20deg' }] },
+    // On the map's water, which is dark in both themes: lime, not the theme's action colour.
+    mapRoute: { color: t.brand.lime, fontSize: 112, transform: [{ rotate: '-20deg' }] },
     mapShield: {
-      backgroundColor: t.action.primary,
+      backgroundColor: t.brand.lime,
       borderRadius: 20,
-      color: t.action.primary,
+      color: t.checkpoint.text,
       fontSize: 17,
       fontWeight: '700',
       paddingHorizontal: 10,

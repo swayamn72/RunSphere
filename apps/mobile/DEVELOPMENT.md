@@ -69,7 +69,7 @@ pnpm --filter @runsphere/mobile ios               # build and run, against the d
 pnpm --filter @runsphere/mobile ios:build:simulator   # CLI build, no signing (what CI runs)
 ```
 
-- **Bundle id** `com.runsphere.app`, iOS 16.4+, iPhone only, light by default with an optional dark theme (ADR-0016; Map and live run stay dark).
+- **Bundle id** `com.runsphere.app`, iOS 16.4+, iPhone only, light by default with an optional dark theme (ADR-0016; maps and the live run follow the theme, ADR-0017).
 - **Background recording:** the `location` background mode (When-In-Use permission, no "Always") is the iOS counterpart of Android's foreground service. `NSMotionUsageDescription` is stripped on purpose; nothing reads motion data.
 - **Scenes:** `expo-build-properties` sets `ios.enableSceneSupport`; without it a build made with the iOS 27 SDK closes at launch. Remove the flag when moving to Expo SDK 58. After any native or Expo upgrade, launch on the newest iOS Simulator.
 - **Push:** held back on iOS (`IOS_PUSH_ENABLED` in `src/launch-features.ts`): the app asks for nothing, because it only has an APNs token and the worker only sends through FCM.
