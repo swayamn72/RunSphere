@@ -151,7 +151,9 @@ export function PrivacySettingsScreen({
   return (
     <>
       <BackHeader label="SETTINGS" onBack={onBack} />
-      <Text style={styles.homeTitle}>Privacy & visibility</Text>
+      <Text accessibilityRole="header" style={styles.formHeading}>
+        Privacy & visibility
+      </Text>
       {notice !== '' && (
         <Text accessibilityLiveRegion="polite" style={styles.settingsHint}>
           {notice}
@@ -160,7 +162,7 @@ export function PrivacySettingsScreen({
 
       <SettingsGroup title="You">
         <View style={styles.settingStack}>
-          <Text style={styles.fieldLabel}>USERNAME</Text>
+          <Text style={styles.fieldLabel}>Username</Text>
           <TextInput
             accessibilityLabel="Your username"
             autoCapitalize="none"

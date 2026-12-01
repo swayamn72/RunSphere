@@ -4,6 +4,7 @@ import { Text } from '../components/Text';
 import { HOME_AREAS } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
 import { PrimaryButton } from '../components/primitives';
+import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
 import {
@@ -80,112 +81,114 @@ export function OnboardingSocialStep({
 
   return (
     <View>
-      <Text style={styles.eyebrow}>STEP 2 OF 3</Text>
-      <Text style={styles.onboardingTitle}>Who can see you?</Text>
-      <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Profile">
-        {AUDIENCE_OPTIONS.map((option) => {
-          const active = option.value === audience;
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`Profile: ${option.label}`}
-              onPress={() => setAudience(option.value)}
-              style={[styles.segment, active && styles.segmentActive]}
-            >
-              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Text style={styles.lead}>{PROFILE_HELP[audience]}</Text>
-
-      <Text style={styles.fieldLabel}>WHO SEES YOUR RUNS</Text>
-      <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Runs">
-        {AUDIENCE_OPTIONS.map((option) => {
-          const active = option.value === runsAudience;
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`Runs: ${option.label}`}
-              onPress={() => setRunsAudience(option.value)}
-              style={[styles.segment, active && styles.segmentActive]}
-            >
-              <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Text style={styles.lead}>{`${RUNS_HELP[runsAudience]} ${RUNS_ALWAYS_CUT}`}</Text>
-
-      <Text style={styles.fieldLabel}>YOUR AREA (OPTIONAL)</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Choose your area"
-        accessibilityState={{ expanded: showAreas }}
-        onPress={() => setShowAreas((open) => !open)}
-        style={styles.pickerField}
-      >
-        <Text style={area ? styles.pickerFieldText : styles.pickerFieldPlaceholder}>
-          {area ?? 'Pick a neighbourhood'}
-        </Text>
-        <Text style={styles.pickerFieldPlaceholder}>{showAreas ? '▲' : '▼'}</Text>
-      </Pressable>
-      {showAreas && (
-        <View style={styles.filterRow}>
-          {HOME_AREAS.map((name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="button"
-              accessibilityLabel={`Set your area to ${name}`}
-              onPress={() => {
-                setArea(name);
-                setShowAreas(false);
-              }}
-              style={[styles.areaChip, area === name && styles.areaChipActive]}
-            >
-              <Text style={[styles.segmentText, area === name && styles.segmentTextActive]}>
-                {name}
-              </Text>
-            </Pressable>
-          ))}
+      <Text style={styles.fieldLabel}>Step 2 of 3</Text>
+      <FormHeading branded title="Who can see you?" />
+      <View style={styles.formPanel}>
+        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Profile">
+          {AUDIENCE_OPTIONS.map((option) => {
+            const active = option.value === audience;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Profile: ${option.label}`}
+                onPress={() => setAudience(option.value)}
+                style={[styles.segment, active && styles.segmentActive]}
+              >
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      )}
+        <Text style={styles.lead}>{PROFILE_HELP[audience]}</Text>
 
-      <Text style={styles.fieldLabel}>HIDE YOUR HOME OR WORK</Text>
-      <Text style={styles.lead}>
-        Most runs start at your door. Hide 200 m around here from your routes and Turf.
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Hide 200 metres around where I am now"
-        disabled={busy}
-        onPress={() => void hideHome()}
-      >
-        <Text style={styles.textButton}>Hide where I am now</Text>
-      </Pressable>
-      {zoneNote !== '' && (
-        <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-          {zoneNote}
+        <Text style={styles.fieldLabel}>Who sees your runs</Text>
+        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Runs">
+          {AUDIENCE_OPTIONS.map((option) => {
+            const active = option.value === runsAudience;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Runs: ${option.label}`}
+                onPress={() => setRunsAudience(option.value)}
+                style={[styles.segment, active && styles.segmentActive]}
+              >
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={styles.lead}>{`${RUNS_HELP[runsAudience]} ${RUNS_ALWAYS_CUT}`}</Text>
+
+        <Text style={styles.fieldLabel}>Your area (optional)</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Choose your area"
+          accessibilityState={{ expanded: showAreas }}
+          onPress={() => setShowAreas((open) => !open)}
+          style={styles.pickerField}
+        >
+          <Text style={area ? styles.pickerFieldText : styles.pickerFieldPlaceholder}>
+            {area ?? 'Pick a neighbourhood'}
+          </Text>
+          <Text style={styles.pickerFieldPlaceholder}>{showAreas ? '▲' : '▼'}</Text>
+        </Pressable>
+        {showAreas && (
+          <View style={styles.filterRow}>
+            {HOME_AREAS.map((name) => (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityLabel={`Set your area to ${name}`}
+                onPress={() => {
+                  setArea(name);
+                  setShowAreas(false);
+                }}
+                style={[styles.areaChip, area === name && styles.areaChipActive]}
+              >
+                <Text style={[styles.segmentText, area === name && styles.segmentTextActive]}>
+                  {name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        <Text style={styles.fieldLabel}>Hide your home or work</Text>
+        <Text style={styles.lead}>
+          Most runs start at your door. Hide 200 m around here from your routes and Turf.
         </Text>
-      )}
-      {notice !== '' && <Text style={styles.rowDetail}>{notice}</Text>}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Hide 200 metres around where I am now"
+          disabled={busy}
+          onPress={() => void hideHome()}
+        >
+          <Text style={styles.textButton}>Hide where I am now</Text>
+        </Pressable>
+        {zoneNote !== '' && (
+          <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
+            {zoneNote}
+          </Text>
+        )}
+        {notice !== '' && <Text style={styles.rowDetail}>{notice}</Text>}
 
-      <PrimaryButton
-        label={busy ? 'Saving…' : 'Continue'}
-        disabled={busy}
-        onPress={() => void finish()}
-      />
-      <Text style={styles.rowDetail}>
-        You can change all of this later in Privacy & visibility.
-      </Text>
+        <PrimaryButton
+          label={busy ? 'Saving…' : 'Continue'}
+          disabled={busy}
+          onPress={() => void finish()}
+        />
+        <Text style={styles.rowDetail}>
+          You can change all of this later in Privacy & visibility.
+        </Text>
+      </View>
     </View>
   );
 }

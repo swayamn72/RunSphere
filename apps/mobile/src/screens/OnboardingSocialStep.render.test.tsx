@@ -17,6 +17,10 @@ vi.mock('react-native', async () => {
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
+vi.mock('../theme/theme', () => ({
+  useAppTheme: () => ({ tokens: { brand: { lime: '#C9F44A' } } })
+}));
+vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
 vi.mock('../components/primitives', async () => {
   const React = await import('react');
   return {

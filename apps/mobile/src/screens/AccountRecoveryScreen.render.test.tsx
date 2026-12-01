@@ -39,8 +39,9 @@ vi.mock('../components/primitives', async () => {
   };
 });
 vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({ tokens: { text: { secondary: '#555' } } })
+  useAppTheme: () => ({ tokens: { brand: { lime: '#C9F44A' }, text: { secondary: '#555' } } })
 }));
+vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
 
 const { AccountRecoveryScreen } = await import('./AccountRecoveryScreen.js');
 

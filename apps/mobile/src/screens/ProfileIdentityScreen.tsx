@@ -97,7 +97,9 @@ export function ProfileIdentityScreen({
         {notice}
       </Text>
       <Text style={styles.eyebrow}>HOW FRIENDS SEE YOU</Text>
-      <Text style={styles.homeTitle}>Display name</Text>
+      <Text accessibilityRole="header" style={styles.formHeading}>
+        Display name
+      </Text>
       <Text style={styles.lead}>
         Friends, challenges, and the friend board show this name. Until you set one, a friend
         request cannot reach you and you will not appear on a board.
@@ -117,7 +119,7 @@ export function ProfileIdentityScreen({
       {(state === 'ready' || state === 'unset') && (
         <SettingsGroup title={state === 'unset' ? 'Choose a name' : 'Your name'}>
           <View style={styles.settingStack}>
-            <Text style={styles.fieldLabel}>DISPLAY NAME</Text>
+            <Text style={styles.fieldLabel}>Display name</Text>
             <TextInput
               accessibilityLabel="Display name"
               autoCapitalize="words"
