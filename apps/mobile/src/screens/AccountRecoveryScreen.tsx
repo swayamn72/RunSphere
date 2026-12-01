@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton } from '../components/primitives';
+import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { signInIdentifier } from '../onboarding';
@@ -99,7 +100,7 @@ export function AccountRecoveryScreen({
     options: { placeholder: string; secure?: boolean; email?: boolean }
   ) => (
     <>
-      <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
+      <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         autoCapitalize="none"
@@ -118,58 +119,63 @@ export function AccountRecoveryScreen({
   return (
     <View>
       <BackHeader label={forgot ? 'SIGN IN' : 'SETTINGS'} onBack={onBack} />
-      <Text style={styles.homeTitle}>{forgot ? 'Forgot your password?' : 'Change your email'}</Text>
-      {step === 'ask' ? (
-        <>
-          <Text style={styles.lead}>
-            {forgot
-              ? "Enter your email or username. We'll send a password reset link to the email on the account."
-              : "Enter your new email. We'll send a link there to confirm it."}
+      <FormHeading
+        branded={forgot}
+        title={forgot ? 'Forgot your password?' : 'Change your email'}
+      />
+      <View style={styles.formPanel}>
+        {step === 'ask' ? (
+          <>
+            <Text style={styles.lead}>
+              {forgot
+                ? "Enter your email or username. We'll send a password reset link to the email on the account."
+                : "Enter your new email. We'll send a link there to confirm it."}
+            </Text>
+            {input(forgot ? 'Email or username' : 'New email', email, setEmail, {
+              placeholder: forgot ? 'Email or @username' : 'you@example.com',
+              email: true
+            })}
+            <PrimaryButton
+              label={busy ? 'Sending…' : 'Send link'}
+              disabled={busy || (forgot ? !identity : !validEmail(email))}
+              onPress={() => void ask()}
+            />
+          </>
+        ) : (
+          <>
+            <Text style={styles.lead}>
+              {forgot
+                ? 'Open the link in the email, or paste it here to set a new password.'
+                : 'Paste the link from the email to finish.'}
+            </Text>
+            {input('Link or code from the email', pasted, setPasted, {
+              placeholder: 'Paste it here'
+            })}
+            {forgot && (
+              <>
+                {input('New password', password, setPassword, {
+                  placeholder: 'At least 8 characters',
+                  secure: true
+                })}
+                {input('Confirm new password', confirm, setConfirm, {
+                  placeholder: 'Type it again',
+                  secure: true
+                })}
+              </>
+            )}
+            <PrimaryButton
+              label={busy ? 'Saving…' : forgot ? 'Set new password' : 'Confirm new email'}
+              disabled={busy || pasted.trim() === ''}
+              onPress={() => void finish()}
+            />
+          </>
+        )}
+        {notice !== '' && (
+          <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
+            {notice}
           </Text>
-          {input(forgot ? 'Email or username' : 'New email', email, setEmail, {
-            placeholder: forgot ? 'Email or @username' : 'you@example.com',
-            email: true
-          })}
-          <PrimaryButton
-            label={busy ? 'Sending…' : 'Send link'}
-            disabled={busy || (forgot ? !identity : !validEmail(email))}
-            onPress={() => void ask()}
-          />
-        </>
-      ) : (
-        <>
-          <Text style={styles.lead}>
-            {forgot
-              ? 'Open the link in the email, or paste it here to set a new password.'
-              : 'Paste the link from the email to finish.'}
-          </Text>
-          {input('Link or code from the email', pasted, setPasted, {
-            placeholder: 'Paste it here'
-          })}
-          {forgot && (
-            <>
-              {input('New password', password, setPassword, {
-                placeholder: 'At least 8 characters',
-                secure: true
-              })}
-              {input('Confirm new password', confirm, setConfirm, {
-                placeholder: 'Type it again',
-                secure: true
-              })}
-            </>
-          )}
-          <PrimaryButton
-            label={busy ? 'Saving…' : forgot ? 'Set new password' : 'Confirm new email'}
-            disabled={busy || pasted.trim() === ''}
-            onPress={() => void finish()}
-          />
-        </>
-      )}
-      {notice !== '' && (
-        <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-          {notice}
-        </Text>
-      )}
+        )}
+      </View>
     </View>
   );
 }

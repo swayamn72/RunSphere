@@ -39,6 +39,12 @@ Home. The Turf map groups its available controls in a toolbar and uses crisp
 claim outlines in both themes. The bundled screenshots show the earlier layout.
 Map appearance follows the app theme under [ADR-0017](../adr/0017-maps-follow-app-theme.md).
 
+The account forms use the TURFR mark and wordmark above the page title. A divider
+separates Google sign-in from password or email registration, and recovery and
+privacy setup use the same form headings and surfaces. Social uses a filled
+selection in its segmented controls, and Profile groups identity and settings in
+one header card.
+
 Use the Android dev client and Metro. Set `EXPO_PUBLIC_HOME_PREVIEW=true` in the
 local mobile environment for labeled sample Home and Turf data in development.
 Use an existing signed-in test session. Validate real account and quest states

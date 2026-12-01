@@ -1053,12 +1053,12 @@ export function PlayScreen({
         </>
       ) : (
         <>
-          <View style={styles.header}>
+          <View style={styles.seasonHeader}>
             <Text accessibilityRole="header" style={styles.title}>
               Season 1 Turf Wars
             </Text>
+            <Text style={styles.lead}>{seasonCountdown(new Date())}</Text>
           </View>
-          <Text style={styles.lead}>{seasonCountdown(new Date())}</Text>
 
           <View accessibilityRole="tablist" style={styles.segmented}>
             {SOCIAL_SEGMENTS.map((segment) => (
@@ -1342,10 +1342,11 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
     liveStatus: { color: t.text.secondary, fontSize: 1, height: 1, opacity: 0, width: 1 },
     header: { justifyContent: 'center', marginBottom: space.xs, minHeight: 64 },
+    seasonHeader: { marginBottom: space.md },
     /** Two-or-three-way switch inside a recessed track, as on the shared sheet. */
     segmented: {
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.pill,
+      borderRadius: radius.card,
       flexDirection: 'row',
       gap: space.xs,
       marginBottom: 14,
@@ -1354,14 +1355,15 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     },
     segment: {
       alignItems: 'center',
-      borderRadius: radius.pill,
+      borderRadius: radius.control,
       flex: 1,
       justifyContent: 'center',
-      minHeight: 40
+      minHeight: 44,
+      paddingHorizontal: space.xs
     },
-    segmentActive: { backgroundColor: t.action.primary },
+    segmentActive: { backgroundColor: t.action.selected },
     segmentText: { color: t.text.secondary, fontSize: 13, fontWeight: '700' },
-    segmentTextActive: { color: t.text.onAccent },
+    segmentTextActive: { color: t.text.onSelected },
     flexCopy: { flex: 1 },
     eyebrow: { color: t.status.success, fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
     title: {

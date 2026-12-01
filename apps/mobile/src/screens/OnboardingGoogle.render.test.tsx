@@ -102,6 +102,7 @@ vi.mock('./AccountRecoveryScreen', () => ({ AccountRecoveryScreen: () => null })
 vi.mock('./OnboardingSocialStep', () => ({ OnboardingSocialStep: () => null }));
 
 const { Onboarding } = await import('./OnboardingScreen.js');
+const { TurfrMark } = await import('../components/TurfrMark.js');
 const { initialOnboardingState, onboardingReducer } = await import('../onboarding.js');
 
 /**
@@ -170,6 +171,19 @@ const pressGoogle = async (renderer: ReactTestRenderer) => {
 };
 
 describe('Continue with Google', () => {
+  it.each(['login', 'register'] as const)(
+    'shows the TURFR logo on the %s form',
+    async (accountMode) => {
+      const { renderer } = await render({}, google(false), {
+        ...initialOnboardingState,
+        step: 'account',
+        accountMode
+      });
+      expect(renderer.root.findAllByType(TurfrMark)).toHaveLength(1);
+      expect(texts(renderer)).toContain('TURFR');
+    }
+  );
+
   it('stays hidden where Google sign-in is not available', async () => {
     const { renderer } = await render({}, google(false));
     expect(texts(renderer)).not.toContain('Continue with Google');

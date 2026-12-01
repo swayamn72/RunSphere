@@ -241,8 +241,9 @@ export function FriendsScreen({
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {statusMessage}
       </Text>
-      <Text style={styles.eyebrow}>MUTUAL ONLY</Text>
-      <Text style={styles.homeTitle}>Friends</Text>
+      <Text accessibilityRole="header" style={styles.formHeading}>
+        Friends
+      </Text>
       <Text style={styles.lead}>
         A challenge and the friend board both need a friend on each side. Nobody sees your route,
         pace, or where you went — only the counted minutes you both agree to share.

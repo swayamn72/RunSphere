@@ -8,7 +8,7 @@ export const createAppStyles = (t: SemanticTokens) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: t.background.canvas },
     content: { padding: 18, paddingBottom: 118 },
-    onboardingContent: { padding: 18, paddingBottom: 44 },
+    onboardingContent: { padding: space.xl, paddingBottom: space.xxxl },
     // Fills the screen so the welcome actions can sit at the bottom.
     welcomeContent: { flexGrow: 1, paddingBottom: space.lg },
     flexCopy: { flex: 1 },
@@ -473,11 +473,10 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     fieldLabel: {
       color: t.text.secondary,
-      fontSize: 11,
-      fontWeight: '700',
-      letterSpacing: 1.1,
-      marginBottom: 7,
-      marginTop: 10
+      fontSize: 13,
+      fontWeight: '600',
+      marginBottom: space.xs,
+      marginTop: space.md
     },
     input: {
       backgroundColor: t.background.surface,
@@ -487,10 +486,54 @@ export const createAppStyles = (t: SemanticTokens) =>
       color: t.text.primary,
       fontSize: 15,
       minHeight: 52,
-      paddingHorizontal: 15
+      paddingHorizontal: space.lg
     },
     accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20 },
-    passwordRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
+    formPanel: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      padding: space.lg
+    },
+    formBrand: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.sm,
+      marginBottom: space.lg
+    },
+    formHeading: {
+      color: t.text.primary,
+      fontSize: 28,
+      fontWeight: '700',
+      letterSpacing: -0.6,
+      marginBottom: space.md
+    },
+    formDivider: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.md,
+      marginBottom: space.lg,
+      marginTop: space.sm
+    },
+    formDividerLine: { backgroundColor: t.border.subtle, flex: 1, height: 1 },
+    formFooter: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 48,
+      marginTop: space.sm
+    },
+    formLinkRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg },
+    formLink: { justifyContent: 'center', minHeight: 48 },
+    passwordRow: {
+      alignItems: 'center',
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      flexDirection: 'row'
+    },
+    passwordInput: { borderWidth: 0, flex: 1 },
     passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.sm },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
@@ -592,9 +635,9 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     wordmark: {
       color: t.text.primary,
-      fontSize: 40,
+      fontSize: 20,
       fontWeight: '700',
-      letterSpacing: -1.6
+      letterSpacing: 0.5
     },
 
     /* ---------------------------------------------------------------- *
@@ -932,11 +975,18 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     profileHeader: {
       alignItems: 'center',
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: 18
+      gap: space.md,
+      marginBottom: space.md,
+      padding: space.lg
     },
-    profileHead: { alignItems: 'center', marginBottom: 18 },
+    profileIdentityCopy: { flex: 1, minWidth: 0 },
+    profileIdentityName: { marginTop: 0 },
+    profileIdentityAvatar: { borderRadius: 32, height: 64, width: 64 },
     profileHandle: {
       color: t.text.secondary,
       fontSize: 14,
@@ -985,6 +1035,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderWidth: 1,
       flexDirection: 'row',
       gap: space.md,
+      marginTop: space.md,
       padding: space.md
     },
     profileStats: {
@@ -1101,28 +1152,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       letterSpacing: -0.8,
       marginBottom: 10,
       marginTop: 6
-    },
-    miniMap: {
-      alignItems: 'center',
-      backgroundColor: t.route.water,
-      borderRadius: radius.card,
-      height: 150,
-      justifyContent: 'center',
-      marginBottom: 18,
-      overflow: 'hidden'
-    },
-    mapRoute: { color: t.action.primary, fontSize: 112, transform: [{ rotate: '-20deg' }] },
-    mapShield: {
-      backgroundColor: t.action.primary,
-      borderRadius: 20,
-      color: t.action.primary,
-      fontSize: 17,
-      fontWeight: '700',
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      position: 'absolute',
-      right: 36,
-      top: 42
     },
     liveScreen: { flex: 1, marginHorizontal: -18, marginTop: -18, minHeight: 520 },
     /** The run's own title bar, floated over the map while the tab bar is hidden. */
