@@ -20,8 +20,8 @@ import {
   signUpPasswordHint
 } from '../onboarding';
 import { googleTokens } from '../google-sign-in';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import {
-  GOOGLE_BUTTON_LABEL,
   GOOGLE_DETAILS_LEAD,
   GOOGLE_DETAILS_TITLE,
   GOOGLE_TOKEN_EXPIRED,
@@ -375,18 +375,7 @@ export function Onboarding({
   );
   const googleSignInButton = google.available() ? (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: loading }}
-        disabled={loading}
-        onPress={() => void continueWithGoogle()}
-        style={({ pressed }) => [
-          styles.secondaryButton,
-          (pressed || loading) && styles.buttonPressed
-        ]}
-      >
-        <Text style={styles.secondaryText}>{GOOGLE_BUTTON_LABEL}</Text>
-      </Pressable>
+      <GoogleSignInButton disabled={loading} onPress={() => void continueWithGoogle()} />
       <Text style={styles.rowDetail}>
         {registering ? 'Or sign up with your email.' : 'Or use your email or username.'}
       </Text>
