@@ -15,9 +15,19 @@ import { getLocationPermissionState } from '../location-permission';
 import {
   accountFieldProblems,
   dateOfBirthFrom,
+  googleDetailsProblems,
   signInIdentifier,
   signUpPasswordHint
 } from '../onboarding';
+import { googleTokens } from '../google-sign-in';
+import {
+  GOOGLE_BUTTON_LABEL,
+  GOOGLE_DETAILS_LEAD,
+  GOOGLE_DETAILS_TITLE,
+  GOOGLE_TOKEN_EXPIRED,
+  googleTokenProblem,
+  type GoogleTokenSource
+} from '../google-sign-in-model';
 import { OnboardingSocialStep } from './OnboardingSocialStep';
 import { WelcomeScreen } from './WelcomeScreen';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
@@ -35,10 +45,13 @@ export function Onboarding({
   state,
   dispatch,
   api,
-  onAuthenticated
+  onAuthenticated,
+  google = googleTokens
 }: {
   state: typeof initialOnboardingState;
   api: MobileApiClient;
+  /** Where Google ID tokens come from; the native SDK unless a test says otherwise. */
+  google?: GoogleTokenSource;
   dispatch: React.Dispatch<Parameters<typeof onboardingReducer>[1]>;
   onAuthenticated: (session: Awaited<ReturnType<MobileApiClient['login']>>) => void;
 }) {
@@ -54,6 +67,12 @@ export function Onboarding({
   const [checkedFields, setCheckedFields] = useState<Partial<Record<AccountField, boolean>>>({});
   /** Forgot password replaces the sign-in form until it's done or backed out of. */
   const [recovering, setRecovering] = useState(false);
+  /**
+   * A Google sign-in that still needs sign-up details (ADR-0018): the server
+   * answered `needs-details`, and this token is sent again with them. Kept
+   * only in memory and only for this step.
+   */
+  const [googleToken, setGoogleToken] = useState<string>();
   const legal = legalLinks((page) => api.legalPageUrl(page));
 
   /**
@@ -69,7 +88,7 @@ export function Onboarding({
   };
   const [authNotice, setAuthNotice] = useState<string>();
   const registering = state.accountMode === 'register';
-  const problems = accountFieldProblems(state);
+  const problems = googleToken ? googleDetailsProblems(state) : accountFieldProblems(state);
   const firstProblem = Object.values(problems)[0];
   const checkField = (field: AccountField) =>
     setCheckedFields((previous) => ({ ...previous, [field]: true }));
@@ -78,6 +97,7 @@ export function Onboarding({
     dispatch({ type: 'updateAccount', ...update });
   };
   const openAccount = (mode: AccountMode) => {
+    setGoogleToken(undefined);
     setAuthError(undefined);
     setAuthNotice(undefined);
     setShowPassword(false);
@@ -150,6 +170,78 @@ export function Onboarding({
       setLoading(false);
     }
   };
+  const showAuthFailure = (error: unknown, fallback: string) => {
+    if (error instanceof AuthFailure) {
+      const field =
+        error.registrationIssue?.field ??
+        (error.kind === 'username-taken' ? ('username' as const) : undefined);
+      setAuthError({ message: error.message, ...(field ? { field } : {}), kind: error.kind });
+    } else {
+      setAuthError({ message: failureMessage(error, fallback) });
+    }
+  };
+  const finishGoogle = async (
+    session: Awaited<ReturnType<MobileApiClient['login']>>,
+    created: boolean
+  ) => {
+    setGoogleToken(undefined);
+    onAuthenticated(session);
+    if (created && state.name.trim())
+      await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+    dispatch({ type: 'googleSucceeded', created });
+  };
+  const continueWithGoogle = async () => {
+    if (loading) return;
+    setAuthError(undefined);
+    setAuthNotice(undefined);
+    setLoading(true);
+    try {
+      const outcome = await google.requestIdToken();
+      if (outcome.kind !== 'token') {
+        const problem = googleTokenProblem(outcome);
+        if (problem) setAuthError({ message: problem });
+        return;
+      }
+      const result = await api.googleSignIn({ idToken: outcome.idToken });
+      if (result.status === 'signed-in') {
+        await finishGoogle(result.session, result.created);
+        return;
+      }
+      // New to TURFR: ask for what Google doesn't give us, then send again.
+      setCheckedFields({});
+      if (!state.name.trim() && outcome.name)
+        dispatch({ type: 'updateAccount', name: outcome.name.slice(0, 40) });
+      setGoogleToken(outcome.idToken);
+    } catch (error) {
+      showAuthFailure(error, "Couldn't sign in with Google. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  const submitGoogleDetails = async () => {
+    if (!googleToken || submitDisabled) return;
+    setLoading(true);
+    setAuthError(undefined);
+    try {
+      const result = await api.googleSignIn({
+        idToken: googleToken,
+        dateOfBirth: dateOfBirthFrom(state)!,
+        username: normalizeUsername(state.username)
+      });
+      if (result.status === 'signed-in') await finishGoogle(result.session, result.created);
+      else setAuthError({ message: "Couldn't create your account. Try again." });
+    } catch (error) {
+      // Google's token lasts an hour. Past that, start over with a new one.
+      if (error instanceof AuthFailure && error.kind === 'invalid-credentials') {
+        setGoogleToken(undefined);
+        setAuthError({ message: GOOGLE_TOKEN_EXPIRED });
+      } else {
+        showAuthFailure(error, "Couldn't create your account. Try again.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
   const reconcileLocationPermission = useCallback(async () => {
     const permission = await Location.getForegroundPermissionsAsync();
     dispatch({ type: 'setLocation', status: getLocationPermissionState(permission) });
@@ -186,6 +278,121 @@ export function Onboarding({
     return () => subscription.remove();
   }, [reconcileLocationPermission, state.step]);
 
+  const newAccountFields = (
+    <>
+      <Text style={styles.fieldLabel}>DISPLAY NAME</Text>
+      <TextInput
+        accessibilityLabel="Display name"
+        autoCapitalize="words"
+        editable={!loading}
+        value={state.name}
+        onBlur={() => checkField('name')}
+        onChangeText={(name) => dispatch({ type: 'updateAccount', name })}
+        placeholder="What should we call you?"
+        placeholderTextColor={tokens.text.secondary}
+        style={styles.input}
+      />
+      {fieldMessage('name')}
+      <Text style={styles.fieldLabel}>USERNAME</Text>
+      <TextInput
+        accessibilityLabel="Username"
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!loading}
+        value={state.username}
+        onBlur={() => checkField('username')}
+        onChangeText={(username) => updateField('username', { username })}
+        placeholder="@username"
+        placeholderTextColor={tokens.text.secondary}
+        style={styles.input}
+      />
+      {fieldMessage('username', 'Use 3–20 letters, numbers or underscores. Start with a letter.')}
+      <Text style={styles.fieldLabel}>DATE OF BIRTH</Text>
+      <View style={styles.filterRow}>
+        <TextInput
+          accessibilityLabel="Day of birth"
+          keyboardType="number-pad"
+          maxLength={2}
+          editable={!loading}
+          value={state.birthDay}
+          onChangeText={(birthDay) => updateField('birthDate', { birthDay })}
+          placeholder="DD"
+          placeholderTextColor={tokens.text.secondary}
+          style={[styles.input, styles.flexCopy]}
+        />
+        <TextInput
+          accessibilityLabel="Month of birth"
+          keyboardType="number-pad"
+          maxLength={2}
+          editable={!loading}
+          value={state.birthMonth}
+          onChangeText={(birthMonth) => updateField('birthDate', { birthMonth })}
+          placeholder="MM"
+          placeholderTextColor={tokens.text.secondary}
+          style={[styles.input, styles.flexCopy]}
+        />
+        <TextInput
+          accessibilityLabel="Year of birth"
+          keyboardType="number-pad"
+          maxLength={4}
+          editable={!loading}
+          value={state.birthYear}
+          onBlur={() => checkField('birthDate')}
+          onChangeText={(birthYear) => updateField('birthDate', { birthYear })}
+          placeholder="YYYY"
+          placeholderTextColor={tokens.text.secondary}
+          style={[styles.input, styles.flexCopy]}
+        />
+      </View>
+      {fieldMessage('birthDate', "Only to check you're 18 or older. Never shown to anyone.")}
+    </>
+  );
+  const legalAgreement = (
+    <>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: state.acceptedLegal }}
+        accessibilityLabel={SIGN_UP_AGREEMENT}
+        disabled={loading}
+        onPress={() => dispatch({ type: 'setAcceptedLegal', value: !state.acceptedLegal })}
+        style={styles.checkRow}
+      >
+        <View style={[styles.checkbox, state.acceptedLegal && styles.checkboxChecked]}>
+          {state.acceptedLegal ? <Text style={styles.checkMark}>✓</Text> : null}
+        </View>
+        <Text style={styles.checkCopy}>{SIGN_UP_AGREEMENT}</Text>
+      </Pressable>
+      {legal.map((link) => (
+        <Pressable
+          key={link.page}
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL(link.url)}
+        >
+          <Text style={styles.textButton}>{link.label}</Text>
+        </Pressable>
+      ))}
+    </>
+  );
+  const googleSignInButton = google.available() ? (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: loading }}
+        disabled={loading}
+        onPress={() => void continueWithGoogle()}
+        style={({ pressed }) => [
+          styles.secondaryButton,
+          (pressed || loading) && styles.buttonPressed
+        ]}
+      >
+        <Text style={styles.secondaryText}>{GOOGLE_BUTTON_LABEL}</Text>
+      </Pressable>
+      <Text style={styles.rowDetail}>
+        {registering ? 'Or sign up with your email.' : 'Or use your email or username.'}
+      </Text>
+    </>
+  ) : null;
+
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style={statusBarStyleFor(colorScheme)} />
@@ -217,7 +424,39 @@ export function Onboarding({
               }}
             />
           )}
-          {state.step === 'account' && !recovering && (
+          {state.step === 'account' && !recovering && googleToken && (
+            <>
+              <StepHeader
+                step="STEP 1 OF 3"
+                onBack={() => {
+                  if (loading) return;
+                  setGoogleToken(undefined);
+                  setAuthError(undefined);
+                }}
+              />
+              <Text style={styles.wordmark}>TURFR</Text>
+              <Text style={styles.eyebrow}>MAKE IT YOURS</Text>
+              <Text style={styles.onboardingTitle}>{GOOGLE_DETAILS_TITLE}</Text>
+              <Text style={styles.lead}>{GOOGLE_DETAILS_LEAD}</Text>
+              {newAccountFields}
+              {legalAgreement}
+              {(firstProblem || authError) && (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={authError ? styles.errorText : styles.rowDetail}
+                >
+                  {authError?.message ?? firstProblem}
+                </Text>
+              )}
+              <PrimaryButton
+                label={loading ? 'Creating account…' : 'Create account'}
+                accessibilityLabel="Create account"
+                disabled={submitDisabled}
+                onPress={() => void submitGoogleDetails()}
+              />
+            </>
+          )}
+          {state.step === 'account' && !recovering && !googleToken && (
             <>
               <StepHeader
                 step={state.accountMode === 'login' ? 'SIGN IN' : 'STEP 1 OF 3'}
@@ -237,81 +476,8 @@ export function Onboarding({
                   ? 'Use your email or username with your password.'
                   : 'Set up your private TURFR account.'}
               </Text>
-              {state.accountMode === 'register' && (
-                <>
-                  <Text style={styles.fieldLabel}>DISPLAY NAME</Text>
-                  <TextInput
-                    accessibilityLabel="Display name"
-                    autoCapitalize="words"
-                    editable={!loading}
-                    value={state.name}
-                    onBlur={() => checkField('name')}
-                    onChangeText={(name) => dispatch({ type: 'updateAccount', name })}
-                    placeholder="What should we call you?"
-                    placeholderTextColor={tokens.text.secondary}
-                    style={styles.input}
-                  />
-                  {fieldMessage('name')}
-                  <Text style={styles.fieldLabel}>USERNAME</Text>
-                  <TextInput
-                    accessibilityLabel="Username"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!loading}
-                    value={state.username}
-                    onBlur={() => checkField('username')}
-                    onChangeText={(username) => updateField('username', { username })}
-                    placeholder="@username"
-                    placeholderTextColor={tokens.text.secondary}
-                    style={styles.input}
-                  />
-                  {fieldMessage(
-                    'username',
-                    'Use 3–20 letters, numbers or underscores. Start with a letter.'
-                  )}
-                  <Text style={styles.fieldLabel}>DATE OF BIRTH</Text>
-                  <View style={styles.filterRow}>
-                    <TextInput
-                      accessibilityLabel="Day of birth"
-                      keyboardType="number-pad"
-                      maxLength={2}
-                      editable={!loading}
-                      value={state.birthDay}
-                      onChangeText={(birthDay) => updateField('birthDate', { birthDay })}
-                      placeholder="DD"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={[styles.input, styles.flexCopy]}
-                    />
-                    <TextInput
-                      accessibilityLabel="Month of birth"
-                      keyboardType="number-pad"
-                      maxLength={2}
-                      editable={!loading}
-                      value={state.birthMonth}
-                      onChangeText={(birthMonth) => updateField('birthDate', { birthMonth })}
-                      placeholder="MM"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={[styles.input, styles.flexCopy]}
-                    />
-                    <TextInput
-                      accessibilityLabel="Year of birth"
-                      keyboardType="number-pad"
-                      maxLength={4}
-                      editable={!loading}
-                      value={state.birthYear}
-                      onBlur={() => checkField('birthDate')}
-                      onChangeText={(birthYear) => updateField('birthDate', { birthYear })}
-                      placeholder="YYYY"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={[styles.input, styles.flexCopy]}
-                    />
-                  </View>
-                  {fieldMessage(
-                    'birthDate',
-                    "Only to check you're 18 or older. Never shown to anyone."
-                  )}
-                </>
-              )}
+              {googleSignInButton}
+              {state.accountMode === 'register' && newAccountFields}
               <Text style={styles.fieldLabel}>{registering ? 'EMAIL' : 'EMAIL OR USERNAME'}</Text>
               <TextInput
                 accessibilityLabel={registering ? 'Email address' : 'Email or username'}
@@ -388,34 +554,7 @@ export function Onboarding({
                   </Pressable>
                 </>
               )}
-              {state.accountMode === 'register' && (
-                <>
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: state.acceptedLegal }}
-                    accessibilityLabel={SIGN_UP_AGREEMENT}
-                    disabled={loading}
-                    onPress={() =>
-                      dispatch({ type: 'setAcceptedLegal', value: !state.acceptedLegal })
-                    }
-                    style={styles.checkRow}
-                  >
-                    <View style={[styles.checkbox, state.acceptedLegal && styles.checkboxChecked]}>
-                      {state.acceptedLegal ? <Text style={styles.checkMark}>✓</Text> : null}
-                    </View>
-                    <Text style={styles.checkCopy}>{SIGN_UP_AGREEMENT}</Text>
-                  </Pressable>
-                  {legal.map((link) => (
-                    <Pressable
-                      key={link.page}
-                      accessibilityRole="link"
-                      onPress={() => void Linking.openURL(link.url)}
-                    >
-                      <Text style={styles.textButton}>{link.label}</Text>
-                    </Pressable>
-                  ))}
-                </>
-              )}
+              {state.accountMode === 'register' && legalAgreement}
               {(firstProblem || authError) && (
                 <Text
                   accessibilityLiveRegion="polite"

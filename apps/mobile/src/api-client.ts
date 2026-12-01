@@ -51,6 +51,7 @@ import type {
   InboxListResponse,
   InboxMarkReadRequest,
   LoginRequest,
+  GoogleSignInRequest,
   PasswordResetRequest,
   NotificationPreferences,
   NotificationPreferencesUpdateRequest,
@@ -131,6 +132,7 @@ import { canonicalJson, sha256 } from './activity-checksum';
 import { runStartFields, type RunStart } from './run-start';
 import {
   AuthFailure,
+  type AuthOperation,
   classifyAuthResponse,
   classifyTransportFailure,
   reportAuthFailure
@@ -139,6 +141,8 @@ import {
 export type { AuthSession } from './auth-storage-core';
 export type { SafetyContactResponse } from '@runsphere/contracts';
 export type ActivityMovement = 'run';
+export type GoogleSignInResult =
+  { status: 'signed-in'; session: AuthSession; created: boolean } | { status: 'needs-details' };
 
 /** Typed non-auth API failure for product state decisions without parsing error strings. */
 export class ApiFailure extends Error {
@@ -228,7 +232,9 @@ export class MobileApiClient {
   }
 
   async register(account: RegisterRequest): Promise<AuthSession> {
-    return this.saveSession(await this.authRequest('/v1/auth/register', account, 'register'));
+    return this.saveSession(
+      (await this.authRequest('/v1/auth/register', account, 'register')).session
+    );
   }
   /**
    * Password reset and email change (M3.5). The server answers a request the
@@ -256,7 +262,24 @@ export class MobileApiClient {
     );
   }
   async login(credentials: LoginRequest): Promise<AuthSession> {
-    return this.saveSession(await this.authRequest('/v1/auth/login', credentials, 'login'));
+    return this.saveSession(
+      (await this.authRequest('/v1/auth/login', credentials, 'login')).session
+    );
+  }
+  /**
+   * Sign in with Google (ADR-0018). The server answers 428 when the Google
+   * account is new to TURFR and the 18+ check still needs a date of birth;
+   * that comes back as `needs-details`, not a failure. `created` says whether
+   * this made a new account, which decides the onboarding steps that follow.
+   */
+  async googleSignIn(request: GoogleSignInRequest): Promise<GoogleSignInResult> {
+    const outcome = await this.authRequest('/v1/auth/google', request, 'google');
+    if (outcome === 'needs-details') return { status: 'needs-details' };
+    return {
+      status: 'signed-in',
+      session: await this.saveSession(outcome.session),
+      created: outcome.created
+    };
   }
   /**
    * The rotation currently in flight, shared by every caller.
@@ -280,7 +303,13 @@ export class MobileApiClient {
     const session = await this.auth?.read();
     if (!session) throw new Error('No signed-in session is available.');
     return this.saveSession(
-      await this.authRequest('/v1/auth/refresh', { refreshToken: session.refreshToken }, 'refresh')
+      (
+        await this.authRequest(
+          '/v1/auth/refresh',
+          { refreshToken: session.refreshToken },
+          'refresh'
+        )
+      ).session
     );
   }
   async logout(): Promise<void> {
@@ -442,6 +471,10 @@ export class MobileApiClient {
    */
   async requestAccountDeletion(password: string): Promise<AccountDeletionResponse> {
     return this.request('/v1/account', { method: 'DELETE', body: { password } });
+  }
+  /** Deletion for an account with no password: a fresh Google sign-in instead (ADR-0018). */
+  async requestAccountDeletionWithGoogle(googleIdToken: string): Promise<AccountDeletionResponse> {
+    return this.request('/v1/account', { method: 'DELETE', body: { googleIdToken } });
   }
 
   /**
@@ -1188,9 +1221,19 @@ export class MobileApiClient {
 
   private async authRequest(
     path: string,
+    body: RegisterRequest | LoginRequest | GoogleSignInRequest | { refreshToken: string },
+    operation: 'google'
+  ): Promise<{ session: AuthSession; created: boolean } | 'needs-details'>;
+  private async authRequest(
+    path: string,
     body: RegisterRequest | LoginRequest | { refreshToken: string },
     operation: 'register' | 'login' | 'refresh'
-  ): Promise<AuthSession> {
+  ): Promise<{ session: AuthSession; created: boolean }>;
+  private async authRequest(
+    path: string,
+    body: RegisterRequest | LoginRequest | GoogleSignInRequest | { refreshToken: string },
+    operation: AuthOperation
+  ): Promise<{ session: AuthSession; created: boolean } | 'needs-details'> {
     if (!this.baseUrl) throw new AuthFailure('configuration');
     let response: Response;
     try {
@@ -1204,9 +1247,11 @@ export class MobileApiClient {
       reportAuthFailure(operation, failure);
       throw failure;
     }
+    if (operation === 'google' && response.status === 428) return 'needs-details';
     if (!response.ok) {
       const detail =
-        operation === 'register' && [400, 409, 422].includes(response.status)
+        (operation === 'register' || operation === 'google') &&
+        [400, 409, 422].includes(response.status)
           ? await responseMessage(response, path)
           : undefined;
       const failure = classifyAuthResponse(response.status, operation, detail);
@@ -1214,7 +1259,10 @@ export class MobileApiClient {
       throw failure;
     }
     try {
-      return (await response.json()) as AuthSession;
+      return {
+        session: (await response.json()) as AuthSession,
+        created: response.status === 201
+      };
     } catch {
       // A 2xx whose body is not a session: something other than the API
       // answered. Reported as unknown rather than as bad credentials, which
