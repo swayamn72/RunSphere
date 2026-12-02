@@ -1,0 +1,198 @@
+{
+  "quests": [
+    {
+      "key": "demo-marine-drive",
+      "version": 1,
+      "title": "Queen’s Necklace Run",
+      "distanceMeters": 3200,
+      "estimatedActiveMinutes": 20,
+      "accessibility": "step-free",
+      "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+      "reviewedAt": "2026-12-02T00:00:00.000Z",
+      "provenance": {
+        "source": "demo-seed",
+        "note": "Sample quest for app testing. Unpublish: UPDATE quest_versions SET unpublished_at = now() WHERE quest_key LIKE 'demo-%'."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-marine-drive-nariman-point",
+          "title": "Nariman Point",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8236, 18.9258] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-marine-drive-midway",
+          "title": "Promenade midway",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8226, 18.9352] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-marine-drive-chowpatty",
+          "title": "Girgaum Chowpatty",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8158, 18.9532] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-shivaji-park",
+      "version": 1,
+      "title": "Shivaji Park Lap",
+      "distanceMeters": 1800,
+      "estimatedActiveMinutes": 11,
+      "accessibility": "step-free",
+      "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+      "reviewedAt": "2026-12-02T00:00:00.000Z",
+      "provenance": {
+        "source": "demo-seed",
+        "note": "Sample quest for app testing. Unpublish: UPDATE quest_versions SET unpublished_at = now() WHERE quest_key LIKE 'demo-%'."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-shivaji-park-north-gate",
+          "title": "North gate",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8366, 19.0291] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-shivaji-park-east-side",
+          "title": "East side",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8402, 19.0293] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-shivaji-park-south-corner",
+          "title": "South corner",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8405, 19.025] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-shivaji-park-west-side",
+          "title": "West side",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8363, 19.0247] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-bandra-seafront",
+      "version": 1,
+      "title": "Bandstand to Carter Road",
+      "distanceMeters": 2600,
+      "estimatedActiveMinutes": 16,
+      "accessibility": "mixed",
+      "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+      "reviewedAt": "2026-12-02T00:00:00.000Z",
+      "provenance": {
+        "source": "demo-seed",
+        "note": "Sample quest for app testing. Unpublish: UPDATE quest_versions SET unpublished_at = now() WHERE quest_key LIKE 'demo-%'."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-bandra-seafront-bandstand",
+          "title": "Bandstand",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8194, 19.0426] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "mixed",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-bandra-seafront-below-mount-mary",
+          "title": "Below Mount Mary",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8208, 19.0512] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "mixed",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-bandra-seafront-carter-road",
+          "title": "Carter Road",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8236, 19.0652] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "mixed",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-worli-sea-face",
+      "version": 1,
+      "title": "Worli Sea Face Sprint",
+      "distanceMeters": 1400,
+      "estimatedActiveMinutes": 8,
+      "accessibility": "step-free",
+      "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+      "reviewedAt": "2026-12-02T00:00:00.000Z",
+      "provenance": {
+        "source": "demo-seed",
+        "note": "Sample quest for app testing. Unpublish: UPDATE quest_versions SET unpublished_at = now() WHERE quest_key LIKE 'demo-%'."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-worli-sea-face-worli-dairy",
+          "title": "Worli Dairy",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8152, 19.0062] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-worli-sea-face-midway",
+          "title": "Sea face midway",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8151, 19.0104] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        },
+        {
+          "key": "demo-worli-sea-face-fort-road",
+          "title": "Fort road corner",
+          "kind": "area",
+          "geometry": { "type": "Point", "coordinates": [72.8163, 19.0188] },
+          "openHours": { "timezone": "Asia/Kolkata", "schedule": "Any time", "status": "open" },
+          "accessibility": "step-free",
+          "provenance": { "source": "demo-seed" },
+          "reviewedAt": "2026-12-02T00:00:00.000Z"
+        }
+      ]
+    }
+  ]
+}
