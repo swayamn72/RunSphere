@@ -86,6 +86,34 @@ describePostgis('refresh token reuse window (M1.2)', () => {
     expect(successor.statusCode).toBe(401);
   });
 
+  it('does not fork the session: the token a retry replaced ends it if it comes back', async () => {
+    const session = await register();
+    const first = await refresh(session.refreshToken);
+    const successor = (first.json() as { refreshToken: string }).refreshToken;
+
+    // A copy of the spent token is replayed inside the window...
+    const replay = await refresh(session.refreshToken);
+    expect(replay.statusCode).toBe(200);
+    const forked = (replay.json() as { refreshToken: string }).refreshToken;
+
+    // ...and the owner, who did receive the first answer, uses theirs. Two
+    // parties hold the session, so it ends for both.
+    expect((await refresh(successor)).statusCode).toBe(401);
+    expect((await refresh(forked)).statusCode).toBe(401);
+  });
+
+  it('treats a replay inside the window as theft once the chain has moved on', async () => {
+    const session = await register();
+    const first = await refresh(session.refreshToken);
+    const successor = (first.json() as { refreshToken: string }).refreshToken;
+    const second = await refresh(successor);
+    expect(second.statusCode).toBe(200);
+
+    expect((await refresh(session.refreshToken)).statusCode).toBe(401);
+    const latest = (second.json() as { refreshToken: string }).refreshToken;
+    expect((await refresh(latest)).statusCode).toBe(401);
+  });
+
   it('does not revive a revoked session inside the window', async () => {
     const session = await register();
     expect((await refresh(session.refreshToken)).statusCode).toBe(200);

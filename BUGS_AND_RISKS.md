@@ -429,6 +429,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   missing; it filters them in SQL. `GET /v1/activities/:id/sync` looked up missing chunks twice.
   A friend request's three writes are now one transaction.
 
+### B48 — A refresh token copied and replayed within 30 seconds forked the session (S2 security, fixed 2026-12-03)
+
+- The M1.2 retry window let a spent refresh token be used again for 30 seconds, and every use
+  minted a new live token. A copy replayed inside the window gave a second working session that
+  reuse detection never saw. A retry now replaces the successor it was owed (marked
+  `superseded_at`, migration 069), refuses if that successor was already used, and presenting a
+  superseded token ends the session. A genuine lost-response retry still works.
+- Storage: a run's chunks may hold 24 MiB in total (about twice what 60,000 points take). Past
+  that the upload settles the run as rejected (`too_long`) and drops its chunks at once, so the
+  app stops retrying on its next sync instead of re-sending a refused chunk.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

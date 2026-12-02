@@ -103,6 +103,13 @@ export const summarize = (points: TracePoint[], validation = validateTrace(point
  */
 export const MAX_RUN_POINTS = 60_000;
 
+/**
+ * The most one run's chunks may hold in total, as stored JSON. Sixty thousand
+ * points come to about 12 MiB, so a real run never comes near this; without it
+ * one run could store 10,000 chunks of 1 MiB until the 30-day purge.
+ */
+export const MAX_RUN_UPLOAD_BYTES = 24 * 1_048_576;
+
 export const countPoints = async (db: Queryable, activityId: string): Promise<number> => {
   const counted = await db.query<{ points: string }>(
     `SELECT coalesce(sum(jsonb_array_length(payload->'points')), 0)::text AS points

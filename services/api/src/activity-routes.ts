@@ -30,7 +30,7 @@ import {
 } from '@runsphere/domain';
 import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { requireAccount } from './auth-routes.js';
-import { chunkHash } from './activity.js';
+import { chunkHash, MAX_RUN_UPLOAD_BYTES } from './activity.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
 
 const rawTraceRetentionInterval = '30 days';
@@ -333,34 +333,60 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
       const checksum = chunkHash(request.body);
       if (request.headers['x-chunk-checksum'] !== checksum)
         return reply.code(400).send({ message: 'Chunk checksum does not match payload' });
-      const activity = await database.query<{ id: string }>(
-        'SELECT id FROM activity_submissions WHERE id = $1 AND account_id = $2 AND status = $3 AND deleted_at IS NULL',
-        [request.params.activityId, accountId, 'received']
-      );
-      if (!activity.rows[0]) return reply.code(404).send({ message: 'Activity not found' });
-      try {
-        await database.query(
+      const bytes = Buffer.byteLength(serialized);
+      // One transaction with the run locked, so the size check and the insert
+      // can't interleave with another chunk of the same run.
+      const outcome = await withTransaction(database, async (client) => {
+        const activity = await client.query<{ id: string }>(
+          `SELECT id FROM activity_submissions
+           WHERE id = $1 AND account_id = $2 AND status = 'received' AND deleted_at IS NULL
+           FOR UPDATE`,
+          [request.params.activityId, accountId]
+        );
+        if (!activity.rows[0]) return 'not_found' as const;
+        const prior = await client.query<{ payload_hash: string }>(
+          'SELECT payload_hash FROM activity_chunks WHERE activity_id = $1 AND sequence = $2',
+          [request.params.activityId, request.body.sequence]
+        );
+        if (prior.rows[0])
+          return prior.rows[0].payload_hash === checksum
+            ? ('stored' as const)
+            : ('conflict' as const);
+        const held = await client.query<{ bytes: string }>(
+          `SELECT coalesce(sum(uncompressed_bytes), 0)::text AS bytes
+           FROM activity_chunks WHERE activity_id = $1`,
+          [request.params.activityId]
+        );
+        if (Number(held.rows[0]?.bytes ?? 0) + bytes > MAX_RUN_UPLOAD_BYTES) {
+          // Settled as a rejected run rather than refused chunk by chunk: an
+          // app retries a refused chunk forever, but stops once its next sync
+          // reads the run as rejected. The points go now, not in 30 days.
+          await client.query(
+            `UPDATE activity_submissions SET status = 'rejected', processed_at = now(),
+               rejection_reason = 'too_long',
+               validation_errors = '["This run has more location points than one run can carry."]'::jsonb
+             WHERE id = $1`,
+            [request.params.activityId]
+          );
+          await client.query('DELETE FROM activity_chunks WHERE activity_id = $1', [
+            request.params.activityId
+          ]);
+          return 'too_long' as const;
+        }
+        await client.query(
           `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash, encoding, compressed_bytes, uncompressed_bytes)
            VALUES ($1, $2, $3, $4, 'identity', $5, $5)`,
-          [
-            activity.rows[0].id,
-            request.body.sequence,
-            serialized,
-            checksum,
-            Buffer.byteLength(serialized)
-          ]
+          [request.params.activityId, request.body.sequence, serialized, checksum, bytes]
         );
-      } catch (error) {
-        if ((error as { code?: string }).code === '23505') {
-          const prior = await database.query<{ payload_hash: string }>(
-            'SELECT payload_hash FROM activity_chunks WHERE activity_id = $1 AND sequence = $2',
-            [request.params.activityId, request.body.sequence]
-          );
-          if (prior.rows[0]?.payload_hash === checksum) return reply.code(204).send();
-          return reply.code(409).send({ message: 'Chunk sequence conflicts with prior payload' });
-        }
-        throw error;
-      }
+        return 'stored' as const;
+      });
+      if (outcome === 'not_found') return reply.code(404).send({ message: 'Activity not found' });
+      if (outcome === 'conflict')
+        return reply.code(409).send({ message: 'Chunk sequence conflicts with prior payload' });
+      if (outcome === 'too_long')
+        return reply
+          .code(409)
+          .send({ message: 'This run is longer than one run can be, so it was not saved.' });
       return reply.code(204).send();
     }
   );

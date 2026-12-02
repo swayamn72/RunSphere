@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import argon2 from 'argon2';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 
 const accessLifetimeSeconds = 15 * 60;
 const refreshLifetimeDays = 30;
@@ -23,6 +23,7 @@ interface RefreshTokenRecord {
   family_id: string;
   account_id: string;
   token_hash: string;
+  superseded: boolean;
 }
 
 const encode = (value: string) => Buffer.from(value).toString('base64url');
@@ -95,7 +96,7 @@ export const verifyAccessClaims = (
   }
 };
 
-const insertRefreshToken = async (db: Database, familyId: string) => {
+const insertRefreshToken = async (db: Pick<Database, 'query'>, familyId: string) => {
   const refresh = newRefreshToken();
   await db.query(
     'INSERT INTO refresh_tokens (family_id, selector_hash, token_hash, expires_at) VALUES ($1, $2, $3, now() + $4::interval)',
@@ -134,14 +135,20 @@ export const rotateSession = async (db: Database, refreshToken: string, secret: 
   const parsed = parseRefreshToken(refreshToken);
   if (!parsed) return undefined;
   const token = await db.query<RefreshTokenRecord>(
-    `SELECT token.id, token.family_id, family.account_id, token.token_hash
+    `SELECT token.id, token.family_id, family.account_id, token.token_hash,
+       token.superseded_at IS NOT NULL AS superseded
      FROM refresh_tokens token JOIN refresh_token_families family ON family.id = token.family_id
      WHERE token.selector_hash = $1 AND token.expires_at > now() AND family.expires_at > now() AND family.revoked_at IS NULL`,
     [selectorHash(parsed.selector)]
   );
   const current = token.rows[0];
   if (!current) return undefined;
-  if (current.id && !(await refreshTokenMatches(current.token_hash, refreshToken))) {
+  // A token replaced by a retry (below) coming back means two copies of the
+  // session are in use, which is what theft looks like: end it.
+  if (
+    (current.id && !(await refreshTokenMatches(current.token_hash, refreshToken))) ||
+    current.superseded
+  ) {
     await revokeFamily(db, current.family_id);
     return undefined;
   }
@@ -149,23 +156,54 @@ export const rotateSession = async (db: Database, refreshToken: string, secret: 
     'UPDATE refresh_tokens SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id',
     [current.id]
   );
+  let next: string | undefined;
   if (!used.rows[0]) {
     // Reuse of a spent refresh token normally means theft, so the whole family
     // is revoked. The exception (M1.2) is a repeat within a few seconds of the
     // first use: that is a client whose refresh response was lost on a flaky
     // connection retrying, and revoking would sign a runner out for having bad
     // signal. Outside the window the theft rule applies unchanged.
-    const retried = await db.query<{ id: string }>(
-      `SELECT id FROM refresh_tokens
-       WHERE id = $1 AND used_at > now() - $2::interval`,
-      [current.id, `${refreshReuseGraceSeconds} seconds`]
-    );
-    if (!retried.rows[0]) {
+    //
+    // A retry must not fork the session, though. It used to mint a second
+    // live token beside the one the first use issued, so a copied token
+    // replayed inside the window kept a working session alongside the owner's
+    // without ever tripping reuse detection. Now the retry replaces the
+    // successor it was owed: that successor is marked superseded and a new one
+    // issued, under the session's lock so two retries can't both mint one. If
+    // the successor was already used, the chain has moved on and this is no
+    // lost response; and if a superseded token is ever presented (above), two
+    // parties hold the session, so it ends.
+    next = await withTransaction(db, async (client) => {
+      await client.query('SELECT id FROM refresh_token_families WHERE id = $1 FOR UPDATE', [
+        current.family_id
+      ]);
+      const replay = await client.query<{ recent: boolean; moved_on: boolean }>(
+        `SELECT token.used_at > now() - $2::interval AS recent,
+           EXISTS (SELECT 1 FROM refresh_tokens successor
+             WHERE successor.family_id = token.family_id AND successor.id <> token.id
+               AND successor.created_at >= token.used_at AND successor.used_at IS NOT NULL)
+             AS moved_on
+         FROM refresh_tokens token WHERE token.id = $1`,
+        [current.id, `${refreshReuseGraceSeconds} seconds`]
+      );
+      const row = replay.rows[0];
+      if (!row?.recent || row.moved_on) return undefined;
+      await client.query(
+        `UPDATE refresh_tokens successor SET superseded_at = now()
+         FROM refresh_tokens token
+         WHERE token.id = $2 AND successor.family_id = $1 AND successor.id <> token.id
+           AND successor.created_at >= token.used_at AND successor.used_at IS NULL
+           AND successor.superseded_at IS NULL`,
+        [current.family_id, current.id]
+      );
+      return insertRefreshToken(client, current.family_id);
+    });
+    if (!next) {
       await revokeFamily(db, current.family_id);
       return undefined;
     }
   }
-  const next = await insertRefreshToken(db, current.family_id);
+  next ??= await insertRefreshToken(db, current.family_id);
   // The session lasts 30 days from its last use, not from sign-in: someone
   // who opens the app every day stays signed in, and only a session left
   // idle for 30 days ends. The family used to keep its first expiry, so every
