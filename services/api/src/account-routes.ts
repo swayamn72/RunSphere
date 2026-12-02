@@ -311,6 +311,9 @@ export const registerAccountLifecycleRoutes = ({
             [found.account_id, found.new_email]
           );
           await revokeAllSessions(client, found.account_id);
+          // Any other request still out there (two sent at once can both be
+          // pending) must not move the account again.
+          await cancelPendingEmailChanges(client, found.account_id);
           return found;
         });
       } catch (error) {

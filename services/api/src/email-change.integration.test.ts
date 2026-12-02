@@ -112,6 +112,22 @@ describePostgis('Email change is guarded like erasure', () => {
     expect((await complete(first.token)).statusCode).toBe(400);
   });
 
+  it('cancels every other pending move once one completes', async () => {
+    requirePostgisInCi();
+    const account = await register();
+    await requestChange(account.accessToken, { newEmail: address(), password: PASSWORD });
+    const first = await armLatest(account.id);
+    // Two requests in flight at once can both stay pending; stand one in directly.
+    const second = await db.query<{ id: string }>(
+      `INSERT INTO email_change_requests (account_id, old_email, new_email, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4, now() + interval '1 day') RETURNING id`,
+      [account.id, account.email, address(), sha(knownToken())]
+    );
+
+    expect((await complete(first.token)).statusCode).toBe(204);
+    expect(await statusOf(second.rows[0]!.id)).toBe('cancelled');
+  });
+
   it('cancels a pending move when the password is reset', async () => {
     requirePostgisInCi();
     const account = await register();
