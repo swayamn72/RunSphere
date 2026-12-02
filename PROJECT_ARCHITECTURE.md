@@ -69,9 +69,10 @@ depends on the API package at build time.
 - `POST /v1/auth/register|login` → argon2id password check → `issueSession`:
   - **Access token**: custom `base64url(JSON{sub,exp}).HMAC-SHA256` signed with `AUTH_TOKEN_SECRET`,
     15-minute lifetime, stateless (no revocation lookup).
-  - **Refresh token**: `selector.verifier`, 30 days, argon2-hashed in `refresh_tokens`, grouped in
-    `refresh_token_families`. Rotation on every refresh; **reuse of a used token revokes the whole
-    family**.
+  - **Refresh token**: `selector.verifier`, SHA-256-hashed in `refresh_tokens` (older rows are
+    argon2 and still verify), grouped in `refresh_token_families`. A session lasts 30 days from its
+    last refresh (B42). Rotation on every refresh; **reuse of a used token revokes the whole
+    family** outside a 30-second retry window.
 - Mobile stores tokens in SecureStore (`auth-storage-core.ts`). `MobileApiClient.request()` retries
   once on 401 by calling `refresh()`. There is no single-flight guard (see BUGS B1).
 - The local data partition key on the device is the `sub` claim decoded from the access token
