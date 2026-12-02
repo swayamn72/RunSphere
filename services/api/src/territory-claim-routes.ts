@@ -146,6 +146,48 @@ export const TERRITORY_CLAIM_MAP_NOTE =
 /** One page of the map. Beyond this the app is told to zoom in. */
 const MAP_LIMIT = 400;
 
+/**
+ * The widest viewport, in degrees either way, that the claim map answers.
+ * The app asks for individual claims only from city zoom in (zoom 11, about
+ * 0.6 degrees across on a phone) and for clusters further out, so a wider ask
+ * comes from something other than the app, and drawing 400 claims' polygons
+ * for it is work nobody will see.
+ */
+export const MAP_MAX_SPAN_DEGREES = 2;
+
+/**
+ * Held polygons are an H3 union over every cell a claim holds, computed on
+ * every viewport request: the most expensive part of panning the map. A claim's
+ * cells change only when it is carved, so the result is cached by claim and the
+ * exact cell set, and a carve misses the cache on its own.
+ */
+const HELD_POLYGON_CACHE_SIZE = 4_000;
+const heldPolygonCache = new Map<
+  string,
+  { cellsKey: string; polygons: ReturnType<typeof heldCellPolygons> }
+>();
+export const cachedHeldPolygons = (
+  claimId: string,
+  cells: readonly string[]
+): ReturnType<typeof heldCellPolygons> => {
+  const cellsKey = cells.join(',');
+  const hit = heldPolygonCache.get(claimId);
+  if (hit && hit.cellsKey === cellsKey) {
+    // Most recently used goes to the back, so eviction takes the stalest.
+    heldPolygonCache.delete(claimId);
+    heldPolygonCache.set(claimId, hit);
+    return hit.polygons;
+  }
+  const polygons = heldCellPolygons(cells);
+  heldPolygonCache.delete(claimId);
+  heldPolygonCache.set(claimId, { cellsKey, polygons });
+  if (heldPolygonCache.size > HELD_POLYGON_CACHE_SIZE) {
+    const stalest = heldPolygonCache.keys().next();
+    if (!stalest.done) heldPolygonCache.delete(stalest.value);
+  }
+  return polygons;
+};
+
 const TerritoryClaimParamsSchema = {
   type: 'object',
   required: ['claimId'],
@@ -664,6 +706,14 @@ export const registerTerritoryClaimRoutes = ({
       if (!accountId) return;
 
       const { west, south, east, north } = request.query;
+      if (east - west > MAP_MAX_SPAN_DEGREES || north - south > MAP_MAX_SPAN_DEGREES) {
+        const tooWide: TerritoryClaimMapResponse = {
+          claims: [],
+          truncated: true,
+          mapNote: TERRITORY_CLAIM_MAP_NOTE
+        };
+        return tooWide;
+      }
       // Scoped to the month: a claim from a finished season is history, and the
       // live map is this season's ground. The reset job archives them; this
       // filter means the month boundary is correct even before it has run.
@@ -687,6 +737,9 @@ export const registerTerritoryClaimRoutes = ({
            AND claim.season_month = $6
            AND account.deleted_at IS NULL
            AND ${notSharingSuspended('claim.account_id')}
+           -- ADR-0014 "draw my ground": off hides it from everyone but its
+           -- holder. In SQL, so hidden claims don't take the limit's places.
+           AND (claim.account_id = $7 OR ${settingFor('claim.account_id', 'draw_ground', true)})
            AND claim.boundary && ST_MakeEnvelope($1, $2, $3, $4, 4326)
          ORDER BY claim.area_sqm DESC
          LIMIT $5`,
@@ -703,7 +756,7 @@ export const registerTerritoryClaimRoutes = ({
           const view = claimView(row, accountId, relations);
           if (!view) return [];
           const cells = row.h3_cell_set ?? [];
-          const polygons = heldCellPolygons(cells);
+          const polygons = cachedHeldPolygons(row.id, cells);
           const includeCells = polygons.length > 0 && cells.length <= Math.min(256, gridBudget);
           if (includeCells) gridBudget -= cells.length;
           const revenge = row.revenge_available && !view.owner.isSelf;

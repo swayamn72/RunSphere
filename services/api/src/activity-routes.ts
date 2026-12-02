@@ -498,11 +498,12 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
       );
       const row = result.rows[0];
       if (!row) return reply.code(404).send({ message: 'Activity not found' });
-      const missing = await missingSequences(database, row.id, request.query.expectedChunkCount);
-      return {
-        ...(await statusResponse(database, row)),
-        ...(row.status === 'received' ? { missingSequences: missing } : {})
-      };
+      // Missing chunks are counted against the client's own count, which it
+      // knows before finalize stores one. `statusResponse` looks them up once.
+      return statusResponse(database, {
+        ...row,
+        expected_chunk_count: request.query.expectedChunkCount
+      });
     }
   );
 

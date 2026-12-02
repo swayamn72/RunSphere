@@ -391,13 +391,15 @@ export const registerSocialIdentityRoutes = ({
       const rows = await database.query<ProfileRow>(
         `${PROFILE_SELECT}
            AND target.id <> $1
+           AND COALESCE(settings.searchable, false)
            AND lower(target.username) LIKE $2 ESCAPE '\\'
          ORDER BY (lower(target.username) = $3) DESC, target.username
          LIMIT 60`,
         [accountId, `${escapeLike(query)}%`, query]
       );
-      // Searchable runners whose profile the reader may see. Filtered after
-      // the query so the visibility rule lives in one place (`canSeeProfile`).
+      // Searchable runners whose profile the reader may see. `searchable` is
+      // filtered in SQL so hidden runners don't use up the limit; who may see
+      // whom stays in one place (`canSeeProfile`).
       const data = rows.rows
         .filter((row) => row.searchable && canSeeProfile(row))
         .slice(0, 20)

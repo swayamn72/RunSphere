@@ -414,6 +414,21 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - The global board was rebuilt from scratch every 30 s; it now runs every five minutes
   (`everyMs` on a maintenance job).
 
+### B47 — Map, run log and search costs and gaps (S3, fixed 2026-12-03)
+
+- The claim map computed an H3 union for up to 400 claims on every pan, answered any viewport
+  size, and dropped hidden ("draw my ground" off) claims only after its limit. Polygons are now
+  cached by claim and cell set, viewports wider than 2 degrees get nothing (the app asks for
+  claims only from zoom 11, about 0.6 degrees), and hidden ground is filtered in SQL.
+- The cluster map had no spatial index on `centroid`; migration 068 adds it, plus indexes for the
+  session prune.
+- Run-log cursors were cut to milliseconds while `created_at` keeps microseconds, so a run in the
+  same millisecond as the end of a page was skipped. Cursors carry microseconds now, and route
+  thumbnails are simplified to about 2 m in SQL.
+- Profile search filtered unsearchable runners after `LIMIT 60`, so real matches could be
+  missing; it filters them in SQL. `GET /v1/activities/:id/sync` looked up missing chunks twice.
+  A friend request's three writes are now one transaction.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

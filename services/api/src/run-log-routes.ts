@@ -95,6 +95,7 @@ export const decodeCursor = (value: string): Cursor | undefined => {
 interface RunLogRow {
   id: string;
   created_at: Date;
+  cursor_at: string;
   started_at: Date;
   started_on: string;
   summary: { distanceMeters?: number; durationSeconds?: number } | null;
@@ -158,13 +159,22 @@ export const runLogPage = async (
 ): Promise<{ data: RunLogItem[]; nextCursor: string | null }> => {
   const rows = await database.query<RunLogRow>(
     `SELECT submission.id, submission.created_at,
+       -- The cursor carries the full microseconds. A JavaScript Date keeps only
+       -- milliseconds, and a cursor cut to them skipped any run created later
+       -- in the same millisecond as the last one on the page.
+       to_char(submission.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+         AS cursor_at,
        coalesce(submission.client_started_at, submission.created_at) AS started_at,
        to_char(coalesce(submission.client_started_at, submission.created_at)
          AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
        submission.summary, submission.run_mode,
        metrics.moving_seconds, metrics.elevation_gain_meters,
        (metrics.metrics->>'movingPaceSecondsPerKm')::double precision AS moving_pace,
-       ST_AsGeoJSON(derivation.shareable_route)::jsonb AS route,
+       -- A thumbnail needs the shape, not every GPS point: simplified to about
+       -- 2 m before it leaves the database. Trimming the ends afterwards
+       -- measures along the simplified line, which is never longer than the
+       -- real one, so the trim covers at least as much of the real route.
+       ST_AsGeoJSON(ST_Simplify(derivation.shareable_route, 0.00002, true))::jsonb AS route,
        (SELECT claim.area_sqm FROM territory_claims claim WHERE claim.activity_id = submission.id
          ORDER BY claim.claimed_at LIMIT 1) AS claimed_area_sqm,
        EXISTS (SELECT 1 FROM quest_completions completion
@@ -190,7 +200,7 @@ export const runLogPage = async (
     data: page.map((row) => itemFrom(row, view)),
     nextCursor:
       rows.rows.length > RUN_LOG_PAGE_SIZE && last
-        ? encodeCursor({ createdAt: new Date(last.created_at).toISOString(), id: last.id })
+        ? encodeCursor({ createdAt: last.cursor_at, id: last.id })
         : null
   };
 };

@@ -34,7 +34,7 @@ import {
   type PushDeviceRegisterRequest,
   type ProfileUpdateRequest
 } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 import {
   cappedWeeklyActiveMinutes,
   competitionRanking,
@@ -77,7 +77,7 @@ const requireAccount = (
 };
 
 const audit = (
-  database: Database,
+  database: Pick<Database, 'query'>,
   accountId: string,
   eventType: string,
   resourceType: string,
@@ -279,22 +279,27 @@ export const registerGamificationRoutes = ({
       if (!target.rows[0] || target.rows[0].skip)
         return reply.code(202).send({ status: 'recorded' });
 
-      const created = await database.query<{ id: string }>(
-        `INSERT INTO friend_requests (requester_account_id, addressee_account_id) VALUES ($1, $2) RETURNING id`,
-        [accountId, target.rows[0].id]
-      );
-      await database.query(
-        `INSERT INTO notification_inbox (account_id, kind, title, body)
-         VALUES ($1, 'friend_request', 'New friend request', 'Someone sent you a friend request.')`,
-        [target.rows[0].id]
-      );
-      await audit(
-        database,
-        accountId,
-        'friend_request.created',
-        'friend_request',
-        created.rows[0]!.id
-      );
+      const addresseeId = target.rows[0].id;
+      // One transaction: a request with no notice, or a notice for a request
+      // that failed, is what three separate writes could leave behind.
+      await withTransaction(database, async (client) => {
+        const created = await client.query<{ id: string }>(
+          `INSERT INTO friend_requests (requester_account_id, addressee_account_id) VALUES ($1, $2) RETURNING id`,
+          [accountId, addresseeId]
+        );
+        await client.query(
+          `INSERT INTO notification_inbox (account_id, kind, title, body)
+           VALUES ($1, 'friend_request', 'New friend request', 'Someone sent you a friend request.')`,
+          [addresseeId]
+        );
+        await audit(
+          client,
+          accountId,
+          'friend_request.created',
+          'friend_request',
+          created.rows[0]!.id
+        );
+      });
       return reply.code(202).send({ status: 'recorded' });
     }
   );
