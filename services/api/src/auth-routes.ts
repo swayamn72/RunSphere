@@ -77,7 +77,18 @@ const evictStaleEntries = () => {
   }
 };
 
-export const allowAuthAttempt = (key: string) => {
+/** Attempts per key per minute unless a route asks for another limit. */
+export const AUTH_ATTEMPTS_PER_MINUTE = 10;
+
+/**
+ * Sign-ups and Google sign-ins per address per minute. Higher than the
+ * default because many phones share one address here: mobile carriers put
+ * whole neighbourhoods behind carrier-grade NAT, and a run club signing up on
+ * one Wi-Fi at a launch event would otherwise be turned away.
+ */
+export const SIGN_UP_ATTEMPTS_PER_MINUTE = 30;
+
+export const allowAuthAttempt = (key: string, limit = AUTH_ATTEMPTS_PER_MINUTE) => {
   const now = Date.now();
   const current = authRateLimit.get(key);
   if (!current || current.resetAt <= now) {
@@ -85,7 +96,7 @@ export const allowAuthAttempt = (key: string) => {
     authRateLimit.set(key, { attempts: 1, resetAt: now + 60_000 });
     return true;
   }
-  if (current.attempts >= 10) return false;
+  if (current.attempts >= limit) return false;
   current.attempts += 1;
   return true;
 };
@@ -103,21 +114,40 @@ export const allowAuthAttempt = (key: string) => {
 export const ACCOUNT_LOGIN_FAILURE_LIMIT = 20;
 export const ACCOUNT_LOGIN_WINDOW_MS = 15 * 60_000;
 
-export const accountLoginLimited = (key: string, now = Date.now()): boolean => {
-  const current = authRateLimit.get(key);
+/**
+ * Failure counts for accounts that exist, kept apart from every other
+ * counter. In the shared map a flood of made-up identifiers (each one a new
+ * key) evicted the oldest entries, a real account's count among them, so the
+ * guesser this limit exists for could reset it at will. Only a real account
+ * gets a key here, so filling this map takes that many real accounts, and it
+ * drops only expired counts. Guesses at unknown identifiers are counted in
+ * the shared map, where losing one protects nobody.
+ */
+const accountFailures = new Map<string, { attempts: number; resetAt: number }>();
+const ACCOUNT_FAILURES_MAX_ENTRIES = 100_000;
+
+const failureCounts = (known: boolean) => (known ? accountFailures : authRateLimit);
+
+export const accountLoginLimited = (key: string, known: boolean, now = Date.now()): boolean => {
+  const current = failureCounts(known).get(key);
   return Boolean(
     current && current.resetAt > now && current.attempts >= ACCOUNT_LOGIN_FAILURE_LIMIT
   );
 };
 
-export const recordFailedLogin = (key: string, now = Date.now()): void => {
-  const current = authRateLimit.get(key);
-  if (!current || current.resetAt <= now) {
-    if (authRateLimit.size >= AUTH_RATE_LIMIT_MAX_ENTRIES) evictStaleEntries();
-    authRateLimit.set(key, { attempts: 1, resetAt: now + ACCOUNT_LOGIN_WINDOW_MS });
+export const recordFailedLogin = (key: string, known: boolean, now = Date.now()): void => {
+  const counts = failureCounts(known);
+  const current = counts.get(key);
+  if (current && current.resetAt > now) {
+    current.attempts += 1;
     return;
   }
-  current.attempts += 1;
+  if (known) {
+    if (accountFailures.size >= ACCOUNT_FAILURES_MAX_ENTRIES)
+      for (const [entry, value] of accountFailures)
+        if (value.resetAt <= now) accountFailures.delete(entry);
+  } else if (authRateLimit.size >= AUTH_RATE_LIMIT_MAX_ENTRIES) evictStaleEntries();
+  counts.set(key, { attempts: 1, resetAt: now + ACCOUNT_LOGIN_WINDOW_MS });
 };
 
 const audit = async (
@@ -265,7 +295,7 @@ export const registerAuthRoutes = ({
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      if (!allowAuthAttempt(`register:${request.ip}`))
+      if (!allowAuthAttempt(`register:${request.ip}`, SIGN_UP_ATTEMPTS_PER_MINUTE))
         return reply.code(429).send({ message: 'Too many attempts' });
       // ADR-0014: a date of birth is the 18+ check. It is checked here and
       // then dropped: only the fact that one was given is stored (migration
@@ -394,8 +424,9 @@ export const registerAuthRoutes = ({
       );
       // Unknown identifiers are limited by the identifier, so a 429 here says
       // nothing about whether an account exists.
+      const known = accounts.rows[0] !== undefined;
       const accountKey = `login-account:${accounts.rows[0]?.id ?? identifier}`;
-      if (accountLoginLimited(accountKey))
+      if (accountLoginLimited(accountKey, known))
         return reply.code(429).send({ message: 'Too many attempts' });
       // An unknown address still pays for one argon2 verification, so the
       // response time does not reveal which addresses have accounts (R6). So
@@ -406,7 +437,7 @@ export const registerAuthRoutes = ({
         ? await verifyPassword(storedHash, request.body.password)
         : (await verifyPassword(await dummyPasswordHash(), request.body.password), false);
       if (!accounts.rows[0] || !passwordMatches) {
-        recordFailedLogin(accountKey);
+        recordFailedLogin(accountKey, known);
         return reply.code(401).send(genericAuthError);
       }
       // A suspended account is told why, and only after its password checked
@@ -460,7 +491,7 @@ export const registerAuthRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       if (!googleIdTokens)
         return reply.code(503).send({ message: 'Google sign-in is not available' });
-      if (!allowAuthAttempt(`google:${request.ip}`))
+      if (!allowAuthAttempt(`google:${request.ip}`, SIGN_UP_ATTEMPTS_PER_MINUTE))
         return reply.code(429).send({ message: 'Too many attempts' });
       const google = await googleIdTokens(request.body.idToken);
       if (!google) return reply.code(401).send(genericAuthError);

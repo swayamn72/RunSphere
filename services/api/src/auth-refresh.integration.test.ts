@@ -8,6 +8,7 @@ import {
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
+import { hashPassword } from './auth.js';
 
 /**
  * M1.2 against real PostgreSQL. A refresh token replayed within a few seconds
@@ -95,6 +96,54 @@ describePostgis('refresh token reuse window (M1.2)', () => {
     });
 
     expect((await refresh(session.refreshToken)).statusCode).toBe(401);
+  });
+});
+
+const familyOf = (refreshToken: string) =>
+  db.query<{ family_id: string; token_hash: string; expires_at: Date }>(
+    `SELECT token.family_id, token.token_hash, family.expires_at
+     FROM refresh_tokens token JOIN refresh_token_families family ON family.id = token.family_id
+     WHERE token.selector_hash = encode(digest($1, 'sha256'), 'hex')`,
+    [refreshToken.split('.')[0]]
+  );
+
+describePostgis('refresh token storage and lifetime', () => {
+  it('stores a fast hash, never the token, and still accepts an argon2 one from before', async () => {
+    const session = await register();
+    const stored = (await familyOf(session.refreshToken)).rows[0]!;
+    expect(stored.token_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(stored.token_hash).not.toContain(session.refreshToken);
+
+    // A token issued before the change is stored as argon2 and must keep working.
+    await db.query(
+      `UPDATE refresh_tokens SET token_hash = $2
+       WHERE selector_hash = encode(digest($1, 'sha256'), 'hex')`,
+      [session.refreshToken.split('.')[0], await hashPassword(session.refreshToken)]
+    );
+    expect((await refresh(session.refreshToken)).statusCode).toBe(200);
+  });
+
+  it('revokes the session when the verifier half of a token is wrong', async () => {
+    const session = await register();
+    const [selector] = session.refreshToken.split('.');
+    expect((await refresh(`${selector}.not-the-real-verifier`)).statusCode).toBe(401);
+    expect((await refresh(session.refreshToken)).statusCode).toBe(401);
+  });
+
+  it('keeps a session in use alive past 30 days from sign-in', async () => {
+    const session = await register();
+    const { family_id: familyId } = (await familyOf(session.refreshToken)).rows[0]!;
+    // Signed in 25 days ago: five days left on the old fixed lifetime.
+    await db.query(
+      `UPDATE refresh_token_families SET expires_at = now() + interval '5 days' WHERE id = $1`,
+      [familyId]
+    );
+
+    const rotated = await refresh(session.refreshToken);
+    expect(rotated.statusCode).toBe(200);
+    const next = (rotated.json() as { refreshToken: string }).refreshToken;
+    const after = (await familyOf(next)).rows[0]!;
+    expect(after.expires_at.getTime()).toBeGreaterThan(Date.now() + 29 * 24 * 3600 * 1000);
   });
 });
 

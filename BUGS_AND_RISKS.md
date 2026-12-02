@@ -363,6 +363,25 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   password, which cancels the move. The strict schema answers 400 to app builds that send no
   proof, so ship the app with the API.
 
+### B42 — Every runner was signed out 30 days after signing in (S2, fixed 2026-12-03)
+
+- Rotating a refresh token set `rotated_at` but never moved the session's `expires_at`, and
+  `rotateSession` refuses an expired session, so daily users were signed out on day 30.
+- Fix: each rotation extends the session to 30 days from now (an idle limit, not a fixed one).
+  Refresh tokens are now stored as SHA-256 (they are 48 random bytes; argon2 cost a slow hash
+  and verify on every refresh), with argon2 rows still accepted until they rotate out.
+  Expired and revoked sessions are pruned by the worker (`session_prune`), not on every sign-in.
+
+### B43 — The sign-in limits could be reset or ran out on shared addresses (S3, fixed 2026-12-03)
+
+- The per-account failure counts (B31) shared a map that evicts its oldest entries when full,
+  so a flood of made-up usernames evicted a real account's count. Counts for real accounts now
+  live in their own map, which drops only expired entries.
+- `account-routes.ts` had its own unbounded limiter map; those routes now use the shared
+  bounded one.
+- Sign-up and Google sign-in allowed 10 a minute per address, which carrier-grade NAT and a
+  club signing up on one Wi-Fi would hit. They now allow 30.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

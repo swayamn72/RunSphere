@@ -207,3 +207,21 @@ describe('per-account sign-in limit (B31)', () => {
       ).toBe(200);
   });
 });
+
+describe('per-account limit survives a flood of made-up identifiers', () => {
+  it('keeps a real account locked while unknown names fill the shared map', async () => {
+    const { ACCOUNT_LOGIN_FAILURE_LIMIT, accountLoginLimited, recordFailedLogin } =
+      await import('./auth-routes.js');
+    const account = 'login-account:00000000-0000-4000-8000-00000000f100';
+    for (let failure = 0; failure < ACCOUNT_LOGIN_FAILURE_LIMIT; failure += 1)
+      recordFailedLogin(account, true);
+    expect(accountLoginLimited(account, true)).toBe(true);
+
+    // More unknown identifiers than the shared map holds: its oldest entries
+    // are evicted, and before the split the account's count went with them.
+    for (let guess = 0; guess < 10_050; guess += 1)
+      recordFailedLogin(`login-account:nobody-${guess}`, false);
+
+    expect(accountLoginLimited(account, true)).toBe(true);
+  });
+});

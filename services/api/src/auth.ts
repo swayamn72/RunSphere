@@ -26,6 +26,20 @@ interface RefreshTokenRecord {
 }
 
 const encode = (value: string) => Buffer.from(value).toString('base64url');
+/**
+ * Refresh tokens are 48 random bytes behind a selector, so a fast hash is as
+ * strong as a slow one: nobody can guess their way through 2^384. argon2 is
+ * for passwords people choose, and using it here cost a memory-hard hash and
+ * verify on every refresh. Tokens stored before this change are still argon2
+ * and are checked as such until they rotate out.
+ */
+const refreshTokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+const refreshTokenMatches = async (stored: string, token: string): Promise<boolean> => {
+  if (stored.startsWith('$argon2')) return argon2.verify(stored, token);
+  const expected = Buffer.from(refreshTokenHash(token));
+  const actual = Buffer.from(stored);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+};
 const selectorHash = (selector: string) => createHash('sha256').update(selector).digest('hex');
 const sign = (value: string, secret: string) =>
   createHmac('sha256', secret).update(value).digest('base64url');
@@ -88,18 +102,16 @@ const insertRefreshToken = async (db: Database, familyId: string) => {
     [
       familyId,
       selectorHash(refresh.selector),
-      await argon2.hash(refresh.token, { type: argon2.argon2id }),
+      refreshTokenHash(refresh.token),
       `${refreshLifetimeDays} days`
     ]
   );
   return refresh.token;
 };
 
-export const pruneExpiredSessions = (db: Database) =>
-  db.query("DELETE FROM refresh_token_families WHERE expires_at < now() - interval '7 days'");
-
 export const issueSession = async (db: Database, accountId: string, secret: string) => {
-  await pruneExpiredSessions(db);
+  // Expired sessions are pruned by the worker (`session_prune`), not here on
+  // every sign-in.
   const family = await db.query<{ id: string }>(
     'INSERT INTO refresh_token_families (account_id, token_hash, expires_at) VALUES ($1, $2, now() + $3::interval) RETURNING id',
     [accountId, `legacy-${randomBytes(24).toString('hex')}`, `${refreshLifetimeDays} days`]
@@ -129,7 +141,7 @@ export const rotateSession = async (db: Database, refreshToken: string, secret: 
   );
   const current = token.rows[0];
   if (!current) return undefined;
-  if (current.id && !(await argon2.verify(current.token_hash, refreshToken))) {
+  if (current.id && !(await refreshTokenMatches(current.token_hash, refreshToken))) {
     await revokeFamily(db, current.family_id);
     return undefined;
   }
@@ -154,9 +166,16 @@ export const rotateSession = async (db: Database, refreshToken: string, secret: 
     }
   }
   const next = await insertRefreshToken(db, current.family_id);
-  await db.query('UPDATE refresh_token_families SET rotated_at = now() WHERE id = $1', [
-    current.family_id
-  ]);
+  // The session lasts 30 days from its last use, not from sign-in: someone
+  // who opens the app every day stays signed in, and only a session left
+  // idle for 30 days ends. The family used to keep its first expiry, so every
+  // runner was signed out 30 days after signing in however much they ran.
+  await db.query(
+    `UPDATE refresh_token_families
+     SET rotated_at = now(), expires_at = greatest(expires_at, now() + $2::interval)
+     WHERE id = $1`,
+    [current.family_id, `${refreshLifetimeDays} days`]
+  );
   return {
     accessToken: createAccessToken(current.account_id, secret, current.family_id),
     refreshToken: next,

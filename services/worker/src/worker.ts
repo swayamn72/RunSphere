@@ -152,6 +152,25 @@ export const pruneProcessedOutbox = async (db: Database): Promise<number> => {
   return pruned.rows.length;
 };
 
+/**
+ * Delete sessions that ended more than a week ago, expired or revoked. The API
+ * used to do this on every sign-in, which put a table-wide delete on the path
+ * a runner is waiting on. Their refresh tokens go with them (cascade), and a
+ * session that is gone reads as signed out everywhere it is checked. Batched,
+ * like the outbox prune.
+ */
+export const pruneEndedSessions = async (db: Database): Promise<number> => {
+  const pruned = await db.query<{ id: string }>(
+    `DELETE FROM refresh_token_families WHERE id IN (
+       SELECT id FROM refresh_token_families
+       WHERE expires_at < now() - interval '7 days'
+          OR revoked_at < now() - interval '7 days'
+       LIMIT 5000)
+     RETURNING id`
+  );
+  return pruned.rows.length;
+};
+
 /** How long an upload may stay unfinished before its points are removed. */
 export const abandonedUploadRetention = '30 days';
 
@@ -378,6 +397,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   { name: 'global_boards', run: (db) => processGlobalBoards(db) },
   { name: 'competitions', run: (db) => processCompetitions(db) },
   { name: 'sanction_expiry', run: (db) => expireSanctions(db) },
+  { name: 'session_prune', run: (db) => pruneEndedSessions(db) },
   {
     // After account deletion, so an erased account is never granted XP (B2).
     name: 'progression_week_close',

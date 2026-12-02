@@ -228,6 +228,10 @@ describe('privacy maintenance', () => {
           calls.push('sanctions');
           return { rows: [] };
         }
+        if (sql.includes('DELETE FROM refresh_token_families')) {
+          calls.push('sessions');
+          return { rows: [] };
+        }
         if (sql.includes('FROM email_campaigns')) {
           calls.push('campaigns');
           return { rows: [] };
@@ -283,6 +287,8 @@ describe('privacy maintenance', () => {
       'global-board-rule',
       'competitions',
       'sanctions',
+      // Sessions that ended over a week ago, once nothing in this sweep signs anyone out.
+      'sessions',
       // Closed-week XP, after erasure so a deleted account is never granted.
       'progression-rule',
       'territory-geo',
