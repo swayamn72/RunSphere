@@ -349,6 +349,20 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - Fix: metrics measure on the validation sphere; `RUN_METRICS_VERSION` 2 has the worker's
   backfill recompute stored rows whose points are still kept. Credited totals are unchanged.
 
+### B41 — A stolen session could move the account to another inbox for good (S1 security, fixed 2026-12-03, needs an app build)
+
+- `POST /v1/account/email-change` asked for nothing but an access token. The thief confirmed
+  from their own inbox, which signed the owner out, then reset the password there.
+- The alert to the old address said "change your password", but a reset never cancelled the
+  pending move, so the owner's only remedy left the thief's link working for 24 hours.
+- The route had no per-account cap (any account could mail strangers), and a confirmation that
+  hit a taken address spent its link anyway.
+- Fix: the current password, or a fresh sign-in to the linked Google account, as for deletion
+  (`reauthentication.ts`); 5 requests a day; a new request, a password reset and the move itself
+  cancel other pending moves; confirmation is one transaction. The alert now says to reset the
+  password, which cancels the move. The strict schema answers 400 to app builds that send no
+  proof, so ship the app with the API.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

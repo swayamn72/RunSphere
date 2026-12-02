@@ -213,7 +213,9 @@ describe('what each message says', () => {
     // one points at an app they already have.
     expect(alert.text).not.toContain('http');
     expect(alert.text).toContain('new@example.test');
-    expect(alert.text).toContain('change your password');
+    // And the advice it gives is the one that cancels the move.
+    expect(alert.text).toContain('reset your TURFR password');
+    expect(alert.text).toContain('cancels the move');
   });
 
   it('never carries HTML or a remote image', () => {

@@ -227,7 +227,7 @@ export const buildApp = ({
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });
-    registerAccountLifecycleRoutes({ routes, database, authSecret });
+    registerAccountLifecycleRoutes({ routes, database, authSecret, googleIdTokens });
     registerProgressionRoutes({ routes, database, authSecret });
     registerAchievementRoutes({ routes, database, authSecret });
     registerChallengeRoutes({ routes, database, authSecret });

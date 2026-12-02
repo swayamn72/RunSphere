@@ -251,8 +251,19 @@ export class MobileApiClient {
       false
     );
   }
-  async requestEmailChange(newEmail: string): Promise<void> {
-    await this.request('/v1/account/email-change', { method: 'POST', body: { newEmail } });
+  /**
+   * Moving the account to a new address needs the same proof as deletion: the
+   * current password, or a fresh Google sign-in for an account without one.
+   * A wrong one comes back as `ApiFailure` with status 403.
+   */
+  async requestEmailChange(
+    newEmail: string,
+    proof: { password: string } | { googleIdToken: string }
+  ): Promise<void> {
+    await this.request('/v1/account/email-change', {
+      method: 'POST',
+      body: { newEmail, ...proof }
+    });
   }
   async completeEmailChange(token: string): Promise<void> {
     await this.request(

@@ -250,7 +250,7 @@ export const renderTransactional = (
         // message with a link in it is exactly what a phishing attempt looks
         // like. It points at an app they already have.
         subject: 'Your TURFR email is being changed',
-        text: `Somebody asked to move your TURFR account to ${context.newEmail ?? 'a new address'}.\n\nIf that was you, no action is needed — confirm it from the new address.\n\nIf it was not, open TURFR and change your password now. The move is not complete until the new address is confirmed.`
+        text: `Somebody asked to move your TURFR account to ${context.newEmail ?? 'a new address'}.\n\nIf that was you, no action is needed — confirm it from the new address.\n\nIf it was not, reset your TURFR password now: tap "Forgot password" on the TURFR sign-in screen. That cancels the move and signs you out on every device. The move is not complete until the new address is confirmed.`
       };
     case 'deletion_verify':
       return {

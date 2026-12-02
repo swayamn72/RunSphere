@@ -9,8 +9,8 @@ import {
   type AccountExportResponse
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
-import { verifyPassword } from './auth.js';
-import { isFreshGoogleSignIn, type GoogleIdTokenVerifier } from './google-id-token.js';
+import type { GoogleIdTokenVerifier } from './google-id-token.js';
+import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
 import { allowAuthAttempt, audit, requireAccount } from './auth-routes.js';
 import { settingsFrom, type SettingsRow } from './social-identity-routes.js';
 
@@ -328,40 +328,10 @@ export const registerAccountPrivacyRoutes = ({
       if (!accountId) return;
       if (!allowAuthAttempt(`account-deletion:${accountId}`))
         return reply.code(429).send({ message: 'Too many attempts' });
-      const account = await database.query<{
-        password_hash: string | null;
-        google_subject: string | null;
-      }>(
-        `SELECT account.password_hash, identity.provider_subject AS google_subject
-         FROM accounts account
-         LEFT JOIN account_identities identity
-           ON identity.account_id = account.id AND identity.provider = 'google'
-         WHERE account.id = $1 AND account.deleted_at IS NULL`,
-        [accountId]
-      );
-      const stored = account.rows[0];
-      if (!stored) return reply.code(401).send({ message: 'Unauthorized' });
-      if ('password' in request.body) {
-        // No password on file (a Google sign-up) can never match one.
-        if (
-          !stored.password_hash ||
-          !(await verifyPassword(stored.password_hash, request.body.password))
-        )
-          return reply.code(403).send({ message: 'Password is incorrect' });
-      } else {
-        // ADR-0018: a fresh sign-in to the linked Google account stands in for
-        // the password. It must be the same Google account, and recent, so an
-        // old token lifted from the phone is not enough.
-        const google = googleIdTokens
-          ? await googleIdTokens(request.body.googleIdToken)
-          : undefined;
-        if (
-          !google ||
-          !stored.google_subject ||
-          google.subject !== stored.google_subject ||
-          !isFreshGoogleSignIn(google)
-        )
-          return reply.code(403).send({ message: 'Google sign-in did not match this account' });
+      const checked = await reauthenticate(database, accountId, request.body, googleIdTokens);
+      if (checked !== 'ok') {
+        const refusal = reauthenticationRefusal(checked);
+        return reply.code(refusal.code).send({ message: refusal.message });
       }
       await withTransaction(database, async (client) => {
         await client.query(

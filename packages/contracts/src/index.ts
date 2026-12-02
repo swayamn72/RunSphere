@@ -1,7 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { ActivityMetricsSchema } from './run-metrics.js';
 import { PrivacySettingsSchema, UsernameSchema } from './social-identity.js';
-import { EmailSchema } from './common.js';
+import { EmailSchema, GoogleIdTokenSchema } from './common.js';
 
 const UuidSchema = Type.String({ format: 'uuid' });
 const Strict = { additionalProperties: false };
@@ -198,7 +198,6 @@ export const LoginRequestSchema = Type.Union(
  * 18+ check as `RegisterRequest`: without `dateOfBirth` the answer is 428
  * `GoogleSignInNeedsDetails`, and the app asks and sends it again.
  */
-const GoogleIdTokenSchema = Type.String({ minLength: 20, maxLength: 4096 });
 export const GoogleSignInRequestSchema = Type.Object(
   {
     idToken: GoogleIdTokenSchema,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import type { MobileApiClient } from '../api-client';
@@ -6,8 +6,12 @@ import { BackHeader, PrimaryButton } from '../components/primitives';
 import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
 import { signInIdentifier } from '../onboarding';
+import { googleTokens } from '../google-sign-in';
+import { googleTokenProblem, type GoogleTokenSource } from '../google-sign-in-model';
+import { deletionProofFor, type DeletionProof } from './account-deletion-model';
 import {
   BAD_LINK_NOTICE,
+  EMAIL_CHANGE_GOOGLE_NOTE,
   EMAIL_CHANGE_REQUESTED_NOTICE,
   RESET_REQUESTED_NOTICE,
   emailChangeFailureMessage,
@@ -19,7 +23,11 @@ import {
 
 type Api = Pick<
   MobileApiClient,
-  'requestPasswordReset' | 'completePasswordReset' | 'requestEmailChange' | 'completeEmailChange'
+  | 'requestPasswordReset'
+  | 'completePasswordReset'
+  | 'requestEmailChange'
+  | 'completeEmailChange'
+  | 'getIdentity'
 >;
 
 export type RecoveryKind = 'forgot-password' | 'change-email';
@@ -33,7 +41,8 @@ export function AccountRecoveryScreen({
   kind,
   initialEmail = '',
   onBack,
-  onDone
+  onDone,
+  google = googleTokens
 }: {
   api: Api;
   kind: RecoveryKind;
@@ -41,6 +50,7 @@ export function AccountRecoveryScreen({
   onBack: () => void;
   /** Called after the reset or change completes; the caller decides where next. */
   onDone: () => void;
+  google?: GoogleTokenSource;
 }) {
   const styles = useAppStyles();
   const forgot = kind === 'forgot-password';
@@ -51,18 +61,55 @@ export function AccountRecoveryScreen({
   const [confirm, setConfirm] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // Changing the address needs proof it is still the owner: the password, or
+  // Google for an account made with Google that has none.
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [proof, setProof] = useState<DeletionProof>('password');
   const identity = forgot ? signInIdentifier(email) : undefined;
+
+  useEffect(() => {
+    if (forgot) return;
+    let current = true;
+    void api
+      .getIdentity()
+      .then((account) => {
+        if (current) setProof(deletionProofFor(account));
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [api, forgot]);
+
+  const askForChange = async (newEmail: string) => {
+    if (proof === 'password') {
+      await api.requestEmailChange(newEmail, { password: currentPassword });
+      return true;
+    }
+    const outcome = await google.requestIdToken();
+    if (outcome.kind !== 'token') {
+      const problem = googleTokenProblem(outcome);
+      if (problem) setNotice(problem);
+      return false;
+    }
+    await api.requestEmailChange(newEmail, { googleIdToken: outcome.idToken });
+    return true;
+  };
 
   const ask = async () => {
     if (forgot && !identity) return;
     setBusy(true);
     try {
-      if (identity) await api.requestPasswordReset(identity);
-      else await api.requestEmailChange(email.trim());
-      setNotice(forgot ? RESET_REQUESTED_NOTICE : EMAIL_CHANGE_REQUESTED_NOTICE);
-      setStep('finish');
+      const sent = identity
+        ? (await api.requestPasswordReset(identity), true)
+        : await askForChange(email.trim());
+      if (sent) {
+        setCurrentPassword('');
+        setNotice(forgot ? RESET_REQUESTED_NOTICE : EMAIL_CHANGE_REQUESTED_NOTICE);
+        setStep('finish');
+      }
     } catch (error) {
-      setNotice(forgot ? resetFailureMessage(error) : emailChangeFailureMessage(error));
+      setNotice(forgot ? resetFailureMessage(error) : emailChangeFailureMessage(error, proof));
     }
     setBusy(false);
   };
@@ -130,9 +177,20 @@ export function AccountRecoveryScreen({
             {input(forgot ? 'Email or username' : 'New email', email, setEmail, {
               email: true
             })}
+            {!forgot &&
+              (proof === 'google' ? (
+                <Text style={styles.lead}>{EMAIL_CHANGE_GOOGLE_NOTE}</Text>
+              ) : (
+                input('Current password', currentPassword, setCurrentPassword, { secure: true })
+              ))}
             <PrimaryButton
               label={busy ? 'Sending…' : 'Send link'}
-              disabled={busy || (forgot ? !identity : !validEmail(email))}
+              disabled={
+                busy ||
+                (forgot
+                  ? !identity
+                  : !validEmail(email) || (proof === 'password' && currentPassword === ''))
+              }
               onPress={() => void ask()}
             />
           </>

@@ -52,8 +52,16 @@ const stubApi = () => ({
     async (_identity: { email: string } | { username: string }) => undefined
   ),
   completePasswordReset: vi.fn(async (_token: string, _password: string) => undefined),
-  requestEmailChange: vi.fn(async (_email: string) => undefined),
-  completeEmailChange: vi.fn(async (_token: string) => undefined)
+  requestEmailChange: vi.fn(
+    async (_email: string, _proof: { password: string } | { googleIdToken: string }) => undefined
+  ),
+  completeEmailChange: vi.fn(async (_token: string) => undefined),
+  getIdentity: vi.fn(async () => ({ hasPassword: true }) as never)
+});
+
+const fakeGoogle = (idToken = 'google-id-token-for-tests') => ({
+  available: () => true,
+  requestIdToken: vi.fn(async () => ({ kind: 'token' as const, idToken }))
 });
 
 const byLabel = (renderer: ReactTestRenderer, label: string) =>
@@ -74,12 +82,19 @@ const texts = (renderer: ReactTestRenderer) =>
 const render = async (
   api: ReturnType<typeof stubApi>,
   kind: 'forgot-password' | 'change-email',
-  onDone = vi.fn()
+  onDone = vi.fn(),
+  google = fakeGoogle()
 ) => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
-      <AccountRecoveryScreen api={api} kind={kind} onBack={() => undefined} onDone={onDone} />
+      <AccountRecoveryScreen
+        api={api}
+        kind={kind}
+        onBack={() => undefined}
+        onDone={onDone}
+        google={google}
+      />
     );
   });
   return { renderer, onDone };
@@ -146,8 +161,13 @@ describe('change email (M3.5)', () => {
     const api = stubApi();
     const { renderer, onDone } = await render(api, 'change-email');
     await typeInto(renderer, 'New email', 'new@example.com');
+    // The current password is needed before a link can be sent.
+    expect(byLabel(renderer, 'Send link').props.disabled).toBe(true);
+    await typeInto(renderer, 'Current password', 'my-current-password');
     await press(renderer, 'Send link');
-    expect(api.requestEmailChange).toHaveBeenCalledWith('new@example.com');
+    expect(api.requestEmailChange).toHaveBeenCalledWith('new@example.com', {
+      password: 'my-current-password'
+    });
 
     await typeInto(renderer, 'Link or code from the email', TOKEN);
     await press(renderer, 'Confirm new email');
@@ -160,7 +180,33 @@ describe('change email (M3.5)', () => {
     api.requestEmailChange.mockRejectedValueOnce(new ApiFailure(409, 'taken'));
     const { renderer } = await render(api, 'change-email');
     await typeInto(renderer, 'New email', 'taken@example.com');
+    await typeInto(renderer, 'Current password', 'my-current-password');
     await press(renderer, 'Send link');
     expect(texts(renderer).join(' ')).toMatch(/can't be used/);
+  });
+
+  it('says when the password is wrong, and stays on the form', async () => {
+    const api = stubApi();
+    api.requestEmailChange.mockRejectedValueOnce(new ApiFailure(403, 'wrong'));
+    const { renderer } = await render(api, 'change-email');
+    await typeInto(renderer, 'New email', 'new@example.com');
+    await typeInto(renderer, 'Current password', 'not-my-password');
+    await press(renderer, 'Send link');
+    expect(texts(renderer)).toContain("That password isn't right. Try again.");
+    expect(byLabel(renderer, 'Current password')).toBeTruthy();
+  });
+
+  it('confirms with Google for an account made with Google', async () => {
+    const api = stubApi();
+    api.getIdentity.mockResolvedValue({ hasPassword: false } as never);
+    const google = fakeGoogle('fresh-google-token');
+    const { renderer } = await render(api, 'change-email', vi.fn(), google);
+    expect(texts(renderer).join(' ')).toMatch(/confirm with your Google account/);
+    await typeInto(renderer, 'New email', 'new@example.com');
+    await press(renderer, 'Send link');
+    expect(google.requestIdToken).toHaveBeenCalled();
+    expect(api.requestEmailChange).toHaveBeenCalledWith('new@example.com', {
+      googleIdToken: 'fresh-google-token'
+    });
   });
 });

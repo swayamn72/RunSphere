@@ -136,7 +136,7 @@ describe('login timing (R6)', () => {
     ]);
   });
 
-  it('consumes the reset token and revokes the old sessions in one transaction', async () => {
+  it('consumes the reset token, revokes the old sessions and cancels a pending email move, in one transaction', async () => {
     const accountId = '00000000-0000-4000-8000-000000000001';
     const token = 'test-code'.repeat(5);
     const inspect = vi.fn();
@@ -156,6 +156,7 @@ describe('login timing (R6)', () => {
       'UPDATE password_reset_tokens',
       'UPDATE accounts',
       'UPDATE refresh_token_families',
+      'UPDATE email_change_requests',
       'INSERT INTO',
       'COMMIT'
     ]);
