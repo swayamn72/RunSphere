@@ -1192,7 +1192,9 @@ export class MobileApiClient {
         method: request.method,
         headers: {
           ...(session ? { authorization: `Bearer ${session.accessToken}` } : {}),
-          'content-type': 'application/json',
+          // Only with a body: Fastify answers 400 FST_ERR_CTP_EMPTY_JSON_BODY to
+          // an empty body labelled JSON, which broke every body-less DELETE.
+          ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
           ...request.headers
         },
         ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) })
