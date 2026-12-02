@@ -382,6 +382,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - Sign-up and Google sign-in allowed 10 a minute per address, which carrier-grade NAT and a
   club signing up on one Wi-Fi would hit. They now allow 30.
 
+### B44 — A safety share followed an email address, not the person who accepted it (S2 privacy, fixed 2026-12-03)
+
+- Every share read matched `safety_contacts.email` to `accounts.email` at read time. A contact
+  who changed their address lost the share without notice, and whoever verified that address
+  next on another account could read the sharer's live location.
+- Fix: migration 067 records `contact_account_id` at acceptance (existing accepted contacts are
+  bound to the account holding the address now), and every share read joins on it. Erasure also
+  removes contacts bound to the erased account.
+- An expired share's updates were readable until the worker's next sweep marked it; the read
+  now treats an expired share as expired at once.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

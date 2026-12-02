@@ -288,7 +288,8 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
     await client.query('DELETE FROM safety_share_sessions WHERE account_id = $1', [account.id]);
     await client.query(
       `DELETE FROM safety_contacts
-         WHERE account_id = $1 OR lower(email) = (SELECT lower(email) FROM accounts WHERE id = $1)`,
+         WHERE account_id = $1 OR contact_account_id = $1
+           OR lower(email) = (SELECT lower(email) FROM accounts WHERE id = $1)`,
       [account.id]
     );
     // Keyed by address rather than account, so nothing cascades to it. The

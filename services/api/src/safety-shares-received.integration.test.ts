@@ -150,5 +150,56 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       [shareId]
     );
     expect((await received(contact)).map((candidate) => candidate.id)).not.toContain(shareId);
+    // Reading its updates is refused too, before the worker marks it expired.
+    const updates = await app.inject({
+      method: 'GET',
+      url: `/v1/safety-shares/${shareId}/updates`,
+      headers: as(contact)
+    });
+    expect(updates.statusCode).toBe(403);
+  });
+
+  it('follows the contact who accepted, not whoever holds their old address', async () => {
+    const sharer = await member('movesharer');
+    const contact = await member('movecontact');
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(sharer),
+      payload: { email: contact.email }
+    });
+    const contactId = (invited.json() as { id: string }).id;
+    await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(contact)
+    });
+
+    // The contact moves to a new address, and someone else verifies the old one.
+    const oldEmail = contact.email;
+    await db.query(`UPDATE accounts SET email = $2 WHERE id = $1`, [
+      contact.id,
+      `moved-${randomUUID()}@example.test`
+    ]);
+    const newcomer = await member('newcomer');
+    await db.query(`UPDATE accounts SET email = $2 WHERE id = $1`, [newcomer.id, oldEmail]);
+
+    const share = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-shares',
+      headers: as(sharer),
+      payload: { safetyContactId: contactId, durationMinutes: 60 }
+    });
+    expect(share.statusCode).toBe(201);
+    const shareId = (share.json() as { id: string }).id;
+
+    expect((await received(contact)).map((entry) => entry.id)).toContain(shareId);
+    expect(await received(newcomer)).toEqual([]);
+    const stolen = await app.inject({
+      method: 'GET',
+      url: `/v1/safety-shares/${shareId}/updates`,
+      headers: as(newcomer)
+    });
+    expect(stolen.statusCode).toBe(404);
   });
 });
