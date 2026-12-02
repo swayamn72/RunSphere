@@ -393,6 +393,27 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - An expired share's updates were readable until the worker's next sweep marked it; the read
   now treats an expired share as expired at once.
 
+### B45 — One oversized upload could stall or crash the worker (S2, fixed 2026-12-03)
+
+- Uploads allow 10,000 chunks of 500 points (5 million points), and validation loads every
+  point into memory in one transaction, as do the claim route and the backfills after it.
+- Fix: a run over `MAX_RUN_POINTS` (60,000, about 16 hours at one a second) is rejected as
+  `too_long` before its points are loaded, with its own line in the app.
+- Privacy trimming numbered points with `row_number() OVER ()` over `ST_DumpPoints`, an order
+  SQL doesn't promise; a shifted index would keep a point near a home zone. It now uses the
+  point's own position (`(dumped.path)[1]`).
+
+### B46 — A slow push or email provider held every run at "checking" (S2, fixed 2026-12-03)
+
+- The FCM and email calls had no time limit (fetch's default is about five minutes), and the
+  worker drains its queues one job at a time. Every call now gives up after 10 s and is retried
+  like any failed try.
+- Any FCM 400 mentioning `INVALID_ARGUMENT` revoked the device, but that is also FCM's answer to
+  a malformed message: a bug of ours would have unregistered every phone it touched. Only a bad
+  or unregistered token now counts as a dead device.
+- The global board was rebuilt from scratch every 30 s; it now runs every five minutes
+  (`everyMs` on a maintenance job).
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

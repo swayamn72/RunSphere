@@ -151,13 +151,14 @@ const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count tow
 
 /**
  * Words for a rejected run. The API sends a reason code (`no_points`,
- * `upload_incomplete`, `processing_failed`), which used to be printed as is, so a runner read
+ * `upload_incomplete`, `processing_failed`, `too_long`), which used to be printed as is, so a runner read
  * "no_points". Known codes get a sentence; an unknown code, or anything that
  * looks like one, gets the general line rather than a raw identifier.
  */
 const REJECTION_COPY: Readonly<Record<string, string>> = {
   no_points: 'This run had no location points to count, so it isn’t in your totals.',
   processing_failed: 'We couldn’t check this run after several tries, so it isn’t in your totals.',
+  too_long: 'This run is longer than one run can be, so it isn’t in your totals.',
   upload_incomplete:
     'This run didn’t finish sending within 30 days, so its route was removed. It isn’t in your totals.'
 };

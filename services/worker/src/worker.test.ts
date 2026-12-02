@@ -4,6 +4,8 @@ import type { Logger } from '@runsphere/observability';
 import {
   convergeAccountDeletion,
   expireSanctions,
+  globalBoardIntervalMs,
+  maintenanceJobs,
   processMaintenance,
   processNextChallengeFinish,
   processNextDelivery,
@@ -545,6 +547,38 @@ describe('worker loop isolation (B3)', () => {
       job: 'broken',
       error: 'geocoder password=[REDACTED] unavailable'
     });
+  });
+
+  it('runs a job with its own interval only once that interval has passed', async () => {
+    const ran: string[] = [];
+    const jobs: MaintenanceJob[] = [
+      { name: 'every-sweep', run: async () => (ran.push('every-sweep'), 0) },
+      { name: 'costly', run: async () => (ran.push('costly'), 0), everyMs: 300_000 }
+    ];
+    const lastRunAt = new Map<string, number>();
+    const at = (ms: number) => new Date(Date.UTC(2026, 11, 3) + ms);
+    const sweep = (ms: number) =>
+      processMaintenance({} as Database, at(ms), quietLogger(), jobs, lastRunAt);
+
+    await sweep(0);
+    await sweep(30_000);
+    await sweep(299_999);
+    await sweep(300_000);
+
+    expect(ran).toEqual([
+      'every-sweep',
+      'costly',
+      'every-sweep',
+      'every-sweep',
+      'every-sweep',
+      'costly'
+    ]);
+  });
+
+  it('rebuilds the global board every five minutes, not every sweep', () => {
+    const job = maintenanceJobs.find((candidate) => candidate.name === 'global_boards');
+    expect(job?.everyMs).toBe(globalBoardIntervalMs);
+    expect(globalBoardIntervalMs).toBe(5 * 60_000);
   });
 
   it('drains a backlog of activities with a single maintenance sweep', async () => {

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
+import { PROVIDER_TIMEOUT_MS } from './push-delivery.js';
 
 /**
  * Email delivery, transactional and campaign (`gameplay.md`, ADR-0010).
@@ -62,7 +63,7 @@ export type EmailSender = (message: EmailMessage) => Promise<EmailSendResult>;
 
 export type FetchLike = (
   input: string,
-  init: { method: string; headers: Record<string, string>; body: string }
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 export interface EmailCredentials {
@@ -115,6 +116,9 @@ export const createHttpEmailSender = (
         authorization: `Bearer ${credentials.apiKey}`,
         'content-type': 'application/json'
       },
+      // The same limit as push (`PROVIDER_TIMEOUT_MS`): a hung provider must
+      // not hold the worker's queues.
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
       body: JSON.stringify({
         from: credentials.from,
         to: message.to,

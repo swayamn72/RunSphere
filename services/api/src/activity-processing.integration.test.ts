@@ -12,7 +12,7 @@ import {
 import type { RunMetrics } from '@runsphere/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
-import { chunkHash, processActivity } from './activity.js';
+import { chunkHash, MAX_RUN_POINTS, processActivity } from './activity.js';
 import { weeklyGoalResponse } from './quest-routes.js';
 
 /**
@@ -187,6 +187,22 @@ describePostgis('activity processing (B8, B9)', () => {
 
     expect(await statusOf(id)).toEqual({ status: 'rejected', rejection_reason: 'no_points' });
     expect(await countRows('activity_metrics', id)).toBe(0);
+  });
+
+  it('rejects a run with more points than one run can carry, without loading them', async () => {
+    const id = await finalizedActivity(await register());
+    // Uploads allow 10,000 chunks of 500 points; inflate this one past the cap.
+    await db.query(
+      `UPDATE activity_chunks SET payload = jsonb_set(payload, '{points}',
+         (SELECT jsonb_agg('{}'::jsonb) FROM generate_series(1, $2::int)))
+       WHERE activity_id = $1`,
+      [id, MAX_RUN_POINTS + 1]
+    );
+
+    await processActivity(db, id);
+
+    expect(await statusOf(id)).toEqual({ status: 'rejected', rejection_reason: 'too_long' });
+    expect(await countRows('activity_derivations', id)).toBe(0);
   });
 
   it('stores the metrics of a derived run once, with elevation when points carry altitude (9.9)', async () => {

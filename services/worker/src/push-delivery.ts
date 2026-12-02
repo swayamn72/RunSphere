@@ -53,9 +53,17 @@ export interface PushMessage {
 export type PushSendResult = 'sent' | 'unregistered' | 'failed';
 export type PushSender = (message: PushMessage) => Promise<PushSendResult>;
 
+/**
+ * How long one call to Google may take. The worker drains its queues one job
+ * at a time, so a provider that accepts a connection and never answers would
+ * otherwise hold every run behind it at "checking" for fetch's default of
+ * about five minutes. A timeout is an ordinary failed try and is retried.
+ */
+export const PROVIDER_TIMEOUT_MS = 10_000;
+
 export type FetchLike = (
   input: string,
-  init: { method: string; headers: Record<string, string>; body: string }
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 /**
@@ -102,6 +110,10 @@ export interface FcmSenderOptions {
   now?: () => Date;
 }
 
+/** Whether an FCM 400 body is about the registration token rather than the message. */
+export const isDeadTokenError = (body: string): boolean =>
+  /UNREGISTERED/.test(body) || /registration token is not a valid/i.test(body);
+
 /**
  * FCM HTTP v1 sender. Messages are data-only: a `notification` payload would
  * ask the provider to render a title and body, which is exactly the content
@@ -126,7 +138,8 @@ export const createFcmSender = (
       body: new URLSearchParams({
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         assertion
-      }).toString()
+      }).toString(),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS)
     });
     if (!response.ok) throw new Error(`push token exchange failed with status ${response.status}`);
     const body = JSON.parse(await response.text()) as {
@@ -162,16 +175,19 @@ export const createFcmSender = (
             },
             android: { priority: 'NORMAL' }
           }
-        })
+        }),
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS)
       }
     );
     if (response.ok) return 'sent';
-    // 404 UNREGISTERED, and a 400 naming the token, both mean the address is
-    // gone for good; anything else may succeed on a later attempt.
+    // 404 UNREGISTERED, and a 400 that says the token itself is bad, both mean
+    // the device is gone for good. Any other 400 is INVALID_ARGUMENT about the
+    // message, which is our bug, not the device's: treating that as
+    // "unregistered" would revoke every device we tried while the bug lasted.
     if (response.status === 404) return 'unregistered';
     if (response.status === 400) {
       const body = await response.text();
-      return /UNREGISTERED|INVALID_ARGUMENT/i.test(body) ? 'unregistered' : 'failed';
+      return isDeadTokenError(body) ? 'unregistered' : 'failed';
     }
     return 'failed';
   };

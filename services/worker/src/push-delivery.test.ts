@@ -158,7 +158,27 @@ describe('FCM sender', () => {
     const results: PushSendResult[] = [];
     for (const [status, body] of [
       [404, '{}'],
-      [400, JSON.stringify({ error: { status: 'INVALID_ARGUMENT' } })],
+      // FCM's answer for a token that was never valid or has been mangled.
+      [
+        400,
+        JSON.stringify({
+          error: {
+            status: 'INVALID_ARGUMENT',
+            message: 'The registration token is not a valid FCM registration token'
+          }
+        })
+      ],
+      [400, JSON.stringify({ error: { details: [{ errorCode: 'UNREGISTERED' }] } })],
+      // INVALID_ARGUMENT about the message is our bug, not a dead device.
+      [
+        400,
+        JSON.stringify({
+          error: {
+            status: 'INVALID_ARGUMENT',
+            message: 'Invalid value at message.data[0].value'
+          }
+        })
+      ],
       [400, JSON.stringify({ error: { status: 'QUOTA_EXCEEDED' } })],
       [503, '{}']
     ] as [number, string][]) {
@@ -169,7 +189,27 @@ describe('FCM sender', () => {
       );
       results.push(await send({ token: 'a', notificationId: 'n-1' }));
     }
-    expect(results).toEqual(['unregistered', 'unregistered', 'failed', 'failed']);
+    expect(results).toEqual([
+      'unregistered',
+      'unregistered',
+      'unregistered',
+      'failed',
+      'failed',
+      'failed'
+    ]);
+  });
+
+  it('gives every call to Google a time limit', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const send = senderWith(async (url, init) => {
+      signals.push(init.signal);
+      return url.includes('oauth2')
+        ? response(200, JSON.stringify({ access_token: 'access-1', expires_in: 3600 }))
+        : response(200, '{}');
+    });
+    await send({ token: 'a', notificationId: 'n-1' });
+    expect(signals).toHaveLength(2);
+    for (const signal of signals) expect(signal).toBeInstanceOf(AbortSignal);
   });
 
   it('surfaces a token exchange failure rather than reporting a send', async () => {
