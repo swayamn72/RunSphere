@@ -11,7 +11,7 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, Linking, Pressable, Share, Switch, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, Share, Switch, View } from 'react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -153,8 +153,15 @@ function useProfileResource<T>(
       if (active) setSettled({ resource });
     };
     void resource.load().then(finish, finish);
+    // Back from another app: reload through the resource's own freshness
+    // window, so a quick switch costs nothing and a long absence refreshes
+    // what is on screen, as Home and the XP badge already do.
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void resource.load().then(finish, finish);
+    });
     return () => {
       active = false;
+      subscription.remove();
     };
   }, [enabled, resource]);
   const value = resource.peek();
