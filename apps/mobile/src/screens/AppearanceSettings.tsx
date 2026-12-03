@@ -1,10 +1,9 @@
 import { Pressable, View } from 'react-native';
-import { space } from '@runsphere/ui';
 import { Text } from '../components/Text';
 import { useAppStyles } from '../components/styles';
 import { SettingsGroup } from '../components/primitives';
 import { useAppTheme } from '../theme/theme';
-import { APPEARANCE_OPTIONS, appearanceHint } from './appearance-model';
+import { APPEARANCE_OPTIONS } from './appearance-model';
 
 /** Light, Dark or Match phone. Applies at once and is remembered on this device. */
 export function AppearanceSettings() {
@@ -12,11 +11,11 @@ export function AppearanceSettings() {
   const { preference, setPreference } = useAppTheme();
   return (
     <SettingsGroup title="Appearance">
-      <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
+      <View style={styles.appearanceBody}>
         <View
           accessibilityRole="radiogroup"
           accessibilityLabel="Appearance"
-          style={styles.segmented}
+          style={[styles.segmented, styles.appearanceTrack]}
         >
           {APPEARANCE_OPTIONS.map((option) => {
             const checked = option.value === preference;
@@ -27,16 +26,25 @@ export function AppearanceSettings() {
                 accessibilityLabel={option.label}
                 accessibilityState={{ checked }}
                 onPress={() => setPreference(option.value)}
-                style={[styles.segment, checked && styles.segmentActive]}
+                style={[
+                  styles.segment,
+                  styles.appearanceOption,
+                  checked && styles.appearanceSelected
+                ]}
               >
-                <Text style={[styles.segmentText, checked && styles.segmentTextActive]}>
+                <Text
+                  style={[
+                    styles.segmentText,
+                    styles.appearanceLabel,
+                    checked && styles.appearanceSelectedLabel
+                  ]}
+                >
                   {option.label}
                 </Text>
               </Pressable>
             );
           })}
         </View>
-        <Text style={styles.rowDetail}>{appearanceHint(preference)}</Text>
       </View>
     </SettingsGroup>
   );

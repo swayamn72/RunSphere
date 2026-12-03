@@ -445,6 +445,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       justifyContent: 'space-between',
       marginBottom: space.lg
     },
+    prominentBackHeader: { gap: space.md, justifyContent: 'flex-start', marginBottom: space.md },
     backButton: {
       alignItems: 'center',
       backgroundColor: t.background.surface,
@@ -710,6 +711,27 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 58,
       paddingHorizontal: 15
     },
+    friendSearch: { gap: space.md, padding: space.lg, paddingTop: space.md },
+    friendSearchField: { backgroundColor: t.background.surfaceInset, borderRadius: radius.control },
+    friendInviteButton: { borderRadius: radius.control, minHeight: 44 },
+    friendRequestActions: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: space.sm,
+      marginTop: space.sm
+    },
+    friendRequestAccept: { borderRadius: radius.control, marginTop: 0, minHeight: 44 },
+    friendRowAction: { justifyContent: 'center', minHeight: 44, paddingHorizontal: space.xs },
+    friendEmpty: { color: t.text.secondary, fontSize: 14, padding: space.lg, paddingTop: space.sm },
+    reportReason: {
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm
+    },
+    reportCancel: { padding: space.lg, paddingTop: space.md },
 
     /* ---------------------------------------------------------------- *
      * Leaderboards
@@ -863,8 +885,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       backgroundColor: t.background.canvas,
       borderBottomColor: t.border.subtle,
       borderBottomWidth: 1,
-      paddingBottom: 10,
-      paddingHorizontal: 18,
+      paddingBottom: space.sm,
+      paddingHorizontal: space.lg,
       paddingTop: space.sm
     },
     runDetailGrabber: {
@@ -875,13 +897,23 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: space.sm,
       width: 40
     },
-    runDetailBody: { padding: 18, paddingBottom: 48 },
+    runDetailHeading: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+    runDetailClose: {
+      alignItems: 'center',
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+      paddingHorizontal: space.md
+    },
+    runDetailBody: { gap: space.md, padding: space.lg, paddingBottom: space.xxxl },
     runDetailRouteArea: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.control,
+      borderRadius: radius.card,
       justifyContent: 'center',
-      marginBottom: 14,
       overflow: 'hidden'
     },
     runDetailThumbnail: {
@@ -899,7 +931,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderColor: t.border.subtle,
       borderRadius: radius.control,
       borderWidth: 1,
-      marginBottom: space.md,
       padding: 14
     },
     runStatGrid: {
@@ -909,7 +940,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderWidth: 1,
       flexDirection: 'row',
       flexWrap: 'wrap',
-      marginBottom: space.md,
       paddingVertical: space.sm
     },
     runStatCell: { alignItems: 'center', paddingVertical: space.sm, width: '33.33%' },
@@ -922,13 +952,30 @@ export const createAppStyles = (t: SemanticTokens) =>
       overflow: 'hidden'
     },
     splitBar: { backgroundColor: t.action.primary, borderRadius: 3, height: 6 },
-    runDeleteArea: { marginTop: 24 },
+    runAnalysisCard: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      padding: space.md
+    },
+    runSectionTitle: { color: t.text.primary, fontSize: 17, fontWeight: '700' },
+    runAnalysisRow: { borderBottomWidth: 0 },
+    runAnalysisDivider: { borderTopColor: t.border.subtle, borderTopWidth: 1 },
+    runDetailActions: { gap: space.sm },
+    runDetailShare: { borderRadius: radius.control, marginTop: 0 },
+    runDetailReplay: { borderRadius: radius.control },
+    runDeleteArea: { borderTopColor: t.border.subtle, borderTopWidth: 1, paddingTop: space.sm },
+    runDeleteAction: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    runDeleteText: { color: t.text.danger, fontSize: 14, fontWeight: '600' },
     chartHeader: {
       alignItems: 'baseline',
       flexDirection: 'row',
-      gap: space.md,
+      flexWrap: 'wrap',
+      columnGap: space.md,
+      rowGap: space.xs,
       justifyContent: 'space-between',
-      marginTop: space.sm
+      marginBottom: space.md
     },
     /** A run in the profile run log (M9 9.15): route line left, numbers right. */
     runCard: {
@@ -1124,6 +1171,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingTop: space.lg
     },
+    appearanceBody: { padding: space.lg, paddingTop: space.md },
+    appearanceTrack: { borderRadius: radius.control, marginBottom: 0 },
+    appearanceOption: { borderRadius: radius.chip, minHeight: 44, paddingHorizontal: space.xs },
+    appearanceLabel: { textAlign: 'center' },
+    appearanceSelected: { backgroundColor: t.action.selected },
+    appearanceSelectedLabel: { color: t.text.onSelected },
     setting: {
       alignItems: 'center',
       borderBottomColor: t.border.subtle,
@@ -1198,7 +1251,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       gap: space.sm,
-      marginTop: -28,
       padding: 18,
       paddingBottom: 26
     },

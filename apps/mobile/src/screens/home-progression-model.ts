@@ -189,4 +189,7 @@ export const seasonDaysLeft = (now: Date): number => {
   return Math.ceil((nextMonth - local.getTime()) / DAY_MS);
 };
 
-export const seasonCountdown = (now: Date): string => `SEASON 1  RESETS IN ${seasonDaysLeft(now)}D`;
+export const seasonCountdown = (now: Date): string => {
+  const days = seasonDaysLeft(now);
+  return `Season resets in ${days} ${days === 1 ? 'day' : 'days'}`;
+};

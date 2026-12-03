@@ -12,6 +12,7 @@ import Animated, {
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ActivityMetrics } from '@runsphere/contracts';
+import { space } from '@runsphere/ui';
 import type { MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
@@ -55,9 +56,8 @@ export function RunDetailScreen({
   dragHandlers,
   progress,
   reduceMotion,
-  api,
-  status
-}: RunDetailSlotProps & { api: RunDetailApi; status?: ReactNode }) {
+  api
+}: RunDetailSlotProps & { api: RunDetailApi }) {
   const styles = useAppStyles();
   const { tokens, colorScheme } = useAppTheme();
   const { width, height } = useWindowDimensions();
@@ -66,7 +66,8 @@ export function RunDetailScreen({
   const insets = useSafeAreaInsets();
   const card = runCard(run.item);
   const areaHeight = Math.round(height * ROUTE_AREA_SHARE);
-  const contentWidth = width - 36;
+  const contentWidth = Math.max(1, width - 2 * space.lg);
+  const chartWidth = Math.max(1, contentWidth - 2 * (space.md + 1));
   const [metrics, setMetrics] = useState<ActivityMetrics>();
   const [fullLines, setFullLines] = useState<[number, number][][]>();
   const [loading, setLoading] = useState(run.owner);
@@ -175,16 +176,20 @@ export function RunDetailScreen({
     <View style={styles.flexCopy}>
       <View {...dragHandlers} style={[styles.runDetailHeader, { paddingTop: insets.top + 8 }]}>
         <View style={styles.runDetailGrabber} />
-        {status}
-        <View style={styles.contactRow}>
+        <View style={styles.runDetailHeading}>
           <View style={styles.flexCopy}>
             <Text style={styles.eyebrow}>{card.badge ?? 'RUN'}</Text>
             <Text accessibilityRole="header" style={styles.recordTitle}>
               {card.when}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close run" onPress={close}>
-            <Text style={styles.textButton}>Close</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close run"
+            onPress={close}
+            style={({ pressed }) => [styles.runDetailClose, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.secondaryText}>Close</Text>
           </Pressable>
         </View>
       </View>
@@ -268,12 +273,18 @@ export function RunDetailScreen({
 
         {splits.length
           ? section(
-              <View>
-                <Text style={styles.runWeekTitle}>SPLITS</Text>
-                {splits.map((split) => (
+              <View style={styles.runAnalysisCard}>
+                <Text accessibilityRole="header" style={styles.runSectionTitle}>
+                  Splits
+                </Text>
+                {splits.map((split, index) => (
                   <View
                     key={split.label}
-                    style={styles.splitRow}
+                    style={[
+                      styles.splitRow,
+                      styles.runAnalysisRow,
+                      index > 0 && styles.runAnalysisDivider
+                    ]}
                     accessible
                     accessibilityLabel={[
                       split.label,
@@ -310,7 +321,7 @@ export function RunDetailScreen({
                 kind="pace"
                 metrics={metrics}
                 lines={lines}
-                width={contentWidth}
+                width={chartWidth}
                 onScrub={setScrub}
               />
             )
@@ -321,7 +332,7 @@ export function RunDetailScreen({
                 kind="elevation"
                 metrics={metrics}
                 lines={lines}
-                width={contentWidth}
+                width={chartWidth}
                 onScrub={setScrub}
               />
             )
@@ -329,10 +340,19 @@ export function RunDetailScreen({
 
         {efforts.length
           ? section(
-              <View>
-                <Text style={styles.runWeekTitle}>BEST EFFORTS</Text>
-                {efforts.map((effort) => (
-                  <View key={effort.label} style={styles.splitRow}>
+              <View style={styles.runAnalysisCard}>
+                <Text accessibilityRole="header" style={styles.runSectionTitle}>
+                  Best efforts
+                </Text>
+                {efforts.map((effort, index) => (
+                  <View
+                    key={effort.label}
+                    style={[
+                      styles.splitRow,
+                      styles.runAnalysisRow,
+                      index > 0 && styles.runAnalysisDivider
+                    ]}
+                  >
                     <Text style={styles.splitLabel}>{effort.label}</Text>
                     <Text style={styles.splitValue}>{effort.value}</Text>
                   </View>
@@ -343,13 +363,17 @@ export function RunDetailScreen({
 
         {shareCard
           ? section(
-              <View>
+              <View style={styles.runDetailActions}>
                 {lines.some((part) => part.length > 1) ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Replay your run on the map"
                     onPress={() => setReplayOpen(true)}
-                    style={styles.secondaryButton}
+                    style={({ pressed }) => [
+                      styles.secondaryButton,
+                      styles.runDetailReplay,
+                      pressed && styles.buttonPressed
+                    ]}
                   >
                     <Text style={styles.secondaryText}>Replay your run</Text>
                   </Pressable>
@@ -358,9 +382,13 @@ export function RunDetailScreen({
                   accessibilityRole="button"
                   accessibilityLabel="Share your run as an image"
                   onPress={() => setShareOpen(true)}
-                  style={styles.secondaryButton}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    styles.runDetailShare,
+                    pressed && styles.buttonPressed
+                  ]}
                 >
-                  <Text style={styles.secondaryText}>Share your run</Text>
+                  <Text style={styles.primaryText}>Share your run</Text>
                 </Pressable>
                 {shareOpen ? (
                   <RunShareSheet card={shareCard} visible onClose={() => setShareOpen(false)} />
@@ -378,23 +406,29 @@ export function RunDetailScreen({
                     <Pressable
                       accessibilityRole="button"
                       disabled={deleting}
+                      style={styles.runDeleteAction}
                       onPress={() => void remove()}
                     >
-                      <Text style={[styles.textButton, styles.destructive]}>
+                      <Text style={styles.runDeleteText}>
                         {deleting ? 'Deleting…' : 'Yes, delete it'}
                       </Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
                       disabled={deleting}
+                      style={styles.runDeleteAction}
                       onPress={() => setConfirming(false)}
                     >
-                      <Text style={styles.textButton}>Keep it</Text>
+                      <Text style={styles.secondaryText}>Keep it</Text>
                     </Pressable>
                   </>
                 ) : (
-                  <Pressable accessibilityRole="button" onPress={() => setConfirming(true)}>
-                    <Text style={[styles.textButton, styles.destructive]}>Delete run</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.runDeleteAction}
+                    onPress={() => setConfirming(true)}
+                  >
+                    <Text style={styles.runDeleteText}>Delete run</Text>
                   </Pressable>
                 )}
                 {notice !== '' ? (

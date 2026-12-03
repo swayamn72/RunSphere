@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { space } from '@runsphere/ui';
+import { radius, space } from '@runsphere/ui';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Text';
 import type {
@@ -392,16 +392,24 @@ export function HomeScreen({
       </TutorialTarget>
 
       <HomeTurfCard points={turf && formatTurfPoints(turf.totalAreaSqm)} onPress={onOpenMap} />
+      {readyClaim && onOpenClaim ? (
+        <HomeLinkRow
+          icon="map"
+          title="Claim your loop"
+          detail="Your run is ready to review on the map."
+          accessibilityLabel="Claim your loop"
+          onPress={() => onOpenClaim(readyClaim)}
+        />
+      ) : null}
 
       <View style={local.panel}>
-        <HomeSectionTitle onPaper>This week</HomeSectionTitle>
+        <HomeSectionTitle>This week</HomeSectionTitle>
         <DashboardGrid tiles={dashboardTiles(goal)} />
         {activeDays && <ActiveDaysCard card={activeDays} />}
 
         {featured && <WeeklyGoalCard metric={featured} onPress={onOpenChallenges} />}
         {goalState === 'offline' && (
           <Guide
-            onPaper
             local={local}
             styles={styles}
             variant="offline"
@@ -412,7 +420,6 @@ export function HomeScreen({
         )}
         {goalState === 'configuration' && (
           <Unavailable
-            onPaper
             local={local}
             styles={styles}
             label="Weekly progress isn't available right now. Try again later."
@@ -420,7 +427,6 @@ export function HomeScreen({
         )}
         {goalState === 'error' && (
           <Unavailable
-            onPaper
             local={local}
             styles={styles}
             label="Weekly progress is unavailable."
@@ -445,27 +451,12 @@ export function HomeScreen({
       )}
 
       {privacyUnreviewed && onOpenPrivacy ? (
-        <Pressable
-          accessibilityRole="button"
+        <HomeLinkRow
+          icon="profile"
+          title="Review who can see you"
+          detail="Choose what to share on your profile."
           accessibilityLabel="Review who can see you"
           onPress={onOpenPrivacy}
-          style={[styles.recordCard, local.coachCard]}
-        >
-          <Text style={styles.eyebrow}>NEW: USERNAMES AND PROFILES</Text>
-          <Text style={styles.rowTitle}>Review who can see you</Text>
-          <Text style={styles.rowDetail}>
-            Friends can now find you by username. Your account starts private; choose what to share.
-          </Text>
-        </Pressable>
-      ) : null}
-
-      {readyClaim && onOpenClaim ? (
-        <HomeLinkRow
-          icon="map"
-          title="Claim your loop"
-          detail="Your run is ready to review on the map."
-          accessibilityLabel="Claim your loop"
-          onPress={() => onOpenClaim(readyClaim)}
         />
       ) : null}
 
@@ -543,7 +534,6 @@ export function HomeScreen({
 function Guide({
   local,
   styles,
-  onPaper = false,
   variant,
   label,
   actionLabel,
@@ -551,7 +541,6 @@ function Guide({
 }: {
   local: ReturnType<typeof createStyles>;
   styles: ReturnType<typeof useAppStyles>;
-  onPaper?: boolean;
   variant: 'empty' | 'offline';
   label: string;
   actionLabel: string;
@@ -561,14 +550,14 @@ function Guide({
     <View style={local.guide}>
       <LoopMascot variant={variant} accessibility={{ mode: 'decorative' }} size={48} />
       <View style={styles.flexCopy}>
-        <Text style={[styles.muted, onPaper && local.paperCopy]}>{label}</Text>
+        <Text style={styles.muted}>{label}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
           onPress={onAction}
           style={local.guideAction}
         >
-          <Text style={[local.guideActionText, onPaper && local.paperAction]}>{actionLabel}</Text>
+          <Text style={local.guideActionText}>{actionLabel}</Text>
         </Pressable>
       </View>
     </View>
@@ -578,21 +567,19 @@ function Guide({
 function Unavailable({
   local,
   styles,
-  onPaper = false,
   label,
   actionLabel,
   onAction
 }: {
   local: ReturnType<typeof createStyles>;
   styles: ReturnType<typeof useAppStyles>;
-  onPaper?: boolean;
   label: string;
   actionLabel?: string;
   onAction?: () => void;
 }) {
   return (
     <View style={local.unavailable}>
-      <Text style={[styles.muted, onPaper && local.paperCopy]}>{label}</Text>
+      <Text style={styles.muted}>{label}</Text>
       {actionLabel && onAction && (
         <Pressable
           accessibilityRole="button"
@@ -600,7 +587,7 @@ function Unavailable({
           onPress={onAction}
           style={local.guideAction}
         >
-          <Text style={[local.guideActionText, onPaper && local.paperAction]}>{actionLabel}</Text>
+          <Text style={local.guideActionText}>{actionLabel}</Text>
         </Pressable>
       )}
     </View>
@@ -609,19 +596,16 @@ function Unavailable({
 
 const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
-    coachCard: { borderLeftColor: t.zone.owned, borderLeftWidth: 3, gap: space.md },
     startSlot: { marginBottom: space.md },
     panel: {
-      backgroundColor: t.background.paper,
-      borderColor: t.border.paper,
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
       borderWidth: 1,
-      borderRadius: 18,
-      marginTop: 14,
+      borderRadius: radius.card,
+      marginBottom: space.md,
       padding: space.md
     },
-    paperCopy: { color: t.text.onPaperMuted },
-    paperAction: { color: t.text.onPaper, textDecorationLine: 'underline' },
-    quests: { marginTop: space.lg },
+    quests: { marginTop: space.xs },
     questHeader: {
       alignItems: 'center',
       flexDirection: 'row',
@@ -629,8 +613,8 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       marginBottom: space.sm
     },
     viewAll: {
-      borderColor: t.text.secondary,
-      borderRadius: 10,
+      borderColor: t.border.subtle,
+      borderRadius: radius.control,
       borderWidth: 1,
       justifyContent: 'center',
       minHeight: 44,

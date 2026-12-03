@@ -1,29 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Text, TextInput } from '../components/Text';
+import { Text } from '../components/Text';
 import { RunnerSearch } from './RunnerSearch';
 import { RunnerProfileSheet } from './RunnerProfileSheet';
 import type { BlockedAccount, FriendRequest, Profile, ReportReason } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
-import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
+import { BackHeader, SettingsGroup } from '../components/primitives';
 import { LoopCallout } from '../components/LoopCallout';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
 import { useAppStyles } from '../components/styles';
-import { useAppTheme } from '../theme/theme';
 import {
   BLOCK_CONSEQUENCE_HINT,
-  INVITE_RECORDED_NOTICE,
   blockFailureNotice,
   blockRows,
   friendListState,
   friendRows,
   friendsErrorState,
   friendsStatusMessage,
-  inviteFailureNotice,
   requestRows,
   respondFailureNotice,
-  validateInviteEmail,
   type FriendsRemoteState
 } from './friends-model';
 import {
@@ -41,9 +37,6 @@ import {
  *
  * Three properties this screen exists to preserve:
  *
- * - **A friend request is never reported as delivered.** The route answers the
- *   same `202` for a missing account, an existing friend, a pending request,
- *   and a block, so the address cannot be probed (ADR-0007).
  * - **Only the addressee answers.** The list is incoming pending requests; the
  *   API has no outgoing list, and this screen does not invent one.
  * - **A block stays reversible.** Blocking removes the friendship and hides
@@ -56,7 +49,6 @@ interface FriendsData {
   readonly blocks: readonly BlockedAccount[];
   readonly state: FriendsRemoteState;
   readonly reload: () => void;
-  readonly invite: (email: string) => Promise<string>;
   readonly answer: (requestId: string, accept: boolean) => Promise<string | undefined>;
   readonly block: (accountId: string) => Promise<string | undefined>;
   readonly unblock: (accountId: string) => Promise<string | undefined>;
@@ -108,19 +100,6 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
     };
   }, [load]);
 
-  /** Always resolves: the confirmation is identical whatever the server found. */
-  const invite = useCallback(
-    async (email: string) => {
-      try {
-        await api.sendFriendRequest({ email });
-        return INVITE_RECORDED_NOTICE;
-      } catch (error) {
-        return inviteFailureNotice(error);
-      }
-    },
-    [api]
-  );
-
   const answer = useCallback(
     async (requestId: string, accept: boolean) => {
       try {
@@ -160,7 +139,7 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
     [api, load]
   );
 
-  return { friends, requests, blocks, state, reload: load, invite, answer, block, unblock };
+  return { friends, requests, blocks, state, reload: load, answer, block, unblock };
 };
 
 export function FriendsScreen({
@@ -173,12 +152,10 @@ export function FriendsScreen({
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
-  const { tokens } = useAppTheme();
-  const { friends, requests, blocks, state, reload, invite, answer, block, unblock } =
-    useFriendsData(api, onSessionExpired);
-  const [email, setEmail] = useState('');
-  /** Email is the fallback now (ADR-0014); username search comes first. */
-  const [byEmail, setByEmail] = useState(false);
+  const { friends, requests, blocks, state, reload, answer, block, unblock } = useFriendsData(
+    api,
+    onSessionExpired
+  );
   /** The runner whose profile is open, from search (SI.6). */
   const [openProfile, setOpenProfile] = useState<string>();
   const [notice, setNotice] = useState('');
@@ -214,21 +191,6 @@ export function FriendsScreen({
   const guidance = useLoopGuidance(guidanceCandidates);
   const statusMessage = friendsStatusMessage(state, notice, requestList.length);
 
-  const submitInvite = async () => {
-    const validation = validateInviteEmail(email);
-    if (!validation.ok) {
-      setNotice(validation.message);
-      return;
-    }
-    setBusy(true);
-    const result = await invite(validation.email);
-    setNotice(result);
-    // Clearing only on a recorded request keeps a rate-limited attempt
-    // retryable without retyping the address.
-    if (result === INVITE_RECORDED_NOTICE) setEmail('');
-    setBusy(false);
-  };
-
   const act = async (action: Promise<string | undefined>) => {
     setBusy(true);
     setNotice((await action) ?? '');
@@ -237,16 +199,9 @@ export function FriendsScreen({
 
   return (
     <>
-      <BackHeader label="FRIENDS" onBack={onBack} />
+      <BackHeader label="Friends" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {statusMessage}
-      </Text>
-      <Text accessibilityRole="header" style={styles.formHeading}>
-        Friends
-      </Text>
-      <Text style={styles.lead}>
-        A challenge and the friend board both need a friend on each side. Nobody sees your route,
-        pace, or where you went — only the counted minutes you both agree to share.
       </Text>
 
       {notice !== '' && (
@@ -267,34 +222,43 @@ export function FriendsScreen({
               <Text accessibilityLabel={row.accessibilityLabel} style={styles.rowTitle}>
                 {row.nameLabel}
               </Text>
-              <Text style={styles.rowDetail}>
-                Accepting makes you mutual friends. Declining closes this request only.
-              </Text>
-              <View style={styles.filterRow}>
+              <View style={styles.friendRequestActions}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Accept the friend request from ${row.nameLabel}`}
                   disabled={busy}
                   onPress={() => void act(answer(row.id, true))}
-                  style={styles.primaryButton}
+                  style={[styles.primaryButton, styles.friendRequestAccept]}
                 >
                   <Text style={styles.primaryText}>Accept</Text>
                 </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Decline the friend request from ${row.nameLabel}`}
+                  disabled={busy}
+                  style={styles.friendRowAction}
+                  onPress={() => void act(answer(row.id, false))}
+                >
+                  <Text style={styles.secondaryText}>Not now</Text>
+                </Pressable>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Decline the friend request from ${row.nameLabel}`}
-                disabled={busy}
-                onPress={() => void act(answer(row.id, false))}
-              >
-                <Text style={styles.textButton}>Not now</Text>
-              </Pressable>
             </View>
           ))}
         </SettingsGroup>
       )}
 
-      <SettingsGroup title="Your friends">
+      <SettingsGroup title="Add a friend">
+        {openProfile ? (
+          <RunnerProfileSheet
+            api={api}
+            username={openProfile}
+            onClose={() => setOpenProfile(undefined)}
+          />
+        ) : null}
+        <RunnerSearch api={api} onOpenProfile={setOpenProfile} />
+      </SettingsGroup>
+
+      <SettingsGroup title="Connections">
         {friendList.map((row) => (
           <View key={row.accountId} style={styles.contactRow}>
             <View style={styles.flexCopy}>
@@ -307,6 +271,7 @@ export function FriendsScreen({
               accessibilityLabel={`Report ${row.nameLabel}`}
               accessibilityHint={REPORT_CONSEQUENCE_HINT}
               disabled={busy}
+              style={styles.friendRowAction}
               onPress={() => setReporting({ accountId: row.accountId, nameLabel: row.nameLabel })}
             >
               <Text style={styles.settingValue}>Report</Text>
@@ -316,6 +281,7 @@ export function FriendsScreen({
               accessibilityLabel={`Block ${row.nameLabel}`}
               accessibilityHint={BLOCK_CONSEQUENCE_HINT}
               disabled={busy}
+              style={styles.friendRowAction}
               onPress={() => void act(block(row.accountId))}
             >
               <Text style={[styles.settingValue, styles.destructive]}>Block</Text>
@@ -323,63 +289,11 @@ export function FriendsScreen({
           </View>
         ))}
         {!friendList.length && state !== 'loading' && (
-          <Text style={styles.settingsHint}>
-            No friends yet. Find a runner by username below, or share an invite link.
-          </Text>
+          <Text style={styles.friendEmpty}>No friends yet.</Text>
         )}
       </SettingsGroup>
 
       {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
-
-      <SettingsGroup title="Add a friend">
-        {openProfile ? (
-          <RunnerProfileSheet
-            api={api}
-            username={openProfile}
-            onClose={() => setOpenProfile(undefined)}
-          />
-        ) : null}
-        <RunnerSearch api={api} onOpenProfile={setOpenProfile} />
-        <View style={styles.settingStack}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={byEmail ? 'Hide adding by email' : 'Add by email instead'}
-            onPress={() => setByEmail((open) => !open)}
-          >
-            <Text style={styles.textButton}>{byEmail ? 'Hide email' : 'Add by email instead'}</Text>
-          </Pressable>
-        </View>
-      </SettingsGroup>
-
-      {byEmail && (
-        <SettingsGroup title="Add by email">
-          <View style={styles.settingStack}>
-            <Text style={styles.fieldLabel}>THEIR EMAIL ADDRESS</Text>
-            <TextInput
-              accessibilityLabel="Friend email address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="name@example.com"
-              placeholderTextColor={tokens.text.secondary}
-              style={styles.input}
-              value={email}
-            />
-            <PrimaryButton
-              accessibilityLabel="Send friend request"
-              label={busy ? 'Working…' : 'Send friend request'}
-              disabled={busy}
-              onPress={() => void submitInvite()}
-            />
-            <Text style={styles.rowDetail}>
-              TURFR answers the same way whether or not that address has an account, so nobody can
-              use this to find out who is registered. You will see them in your friends list only if
-              they accept.
-            </Text>
-          </View>
-        </SettingsGroup>
-      )}
 
       {reporting && (
         <SettingsGroup title={`Report ${reporting.nameLabel}`}>
@@ -391,17 +305,21 @@ export function FriendsScreen({
               accessibilityLabel={`Report for ${REPORT_REASON_LABEL[reason]}`}
               disabled={busy}
               onPress={() => void sendReport(reason)}
+              style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
             >
               <Text style={styles.rowTitle}>{REPORT_REASON_LABEL[reason]}</Text>
             </Pressable>
           ))}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Cancel the report"
-            onPress={() => setReporting(undefined)}
-          >
-            <Text style={styles.textButton}>Cancel</Text>
-          </Pressable>
+          <View style={styles.reportCancel}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel the report"
+              onPress={() => setReporting(undefined)}
+              style={[styles.secondaryButton, styles.friendInviteButton]}
+            >
+              <Text style={styles.secondaryText}>Cancel</Text>
+            </Pressable>
+          </View>
         </SettingsGroup>
       )}
 

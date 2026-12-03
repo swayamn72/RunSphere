@@ -37,8 +37,8 @@ const profile: Profile = {
 
 describe('Home progression model', () => {
   it('rolls the countdown into the new month at midnight in Kolkata', () => {
-    expect(seasonCountdown(new Date('2026-11-30T18:29:59Z'))).toBe('SEASON 1  RESETS IN 1D');
-    expect(seasonCountdown(new Date('2026-11-30T18:30:00Z'))).toBe('SEASON 1  RESETS IN 31D');
+    expect(seasonCountdown(new Date('2026-11-30T18:29:59Z'))).toBe('Season resets in 1 day');
+    expect(seasonCountdown(new Date('2026-11-30T18:30:00Z'))).toBe('Season resets in 31 days');
   });
 
   it('formats server-reported area and distinguishes unavailable from zero', () => {

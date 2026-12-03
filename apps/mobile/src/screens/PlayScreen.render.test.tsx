@@ -446,10 +446,8 @@ describe('challenge list render', () => {
     const renderer = await renderFriendBoard(stubApi({}));
 
     const text = renderedText(renderer);
-    expect(text).toContain('Add a friend and you will both appear here');
-    // Still says what a board row is, since that is the part worth knowing
-    // before somebody adds anybody.
-    expect(text).toContain('never a route');
+    expect(text).toContain('Add a friend to see your weekly standings.');
+    expect(text).toContain('Active minutes');
   });
 
   it('renders served standings rows with one score each and a self marker', async () => {
@@ -519,9 +517,9 @@ describe('the global board', () => {
     const renderer = await renderGlobalBoard(stubApi({}));
     const rendered = renderedText(renderer);
 
-    expect(rendered).toContain('You are not on the global board');
-    expect(rendered).toContain('Never your route, pace, distance, or where you went');
-    expect(rendered).toContain('similar length of time on TURFR');
+    expect(rendered).not.toContain('You are not on the global board');
+    expect(rendered).toContain('Members see your display name, weekly active minutes, and rank.');
+    expect(rendered).toContain('Join the global board');
   });
 
   it('renders the served page with the division it was ranked in', async () => {

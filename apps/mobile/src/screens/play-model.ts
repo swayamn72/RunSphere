@@ -273,12 +273,9 @@ export const globalBoardEmptyMessage = (board: GlobalBoardResponse): string =>
     ? 'Nobody else in your division has counted minutes this week yet.'
     : 'You are on the board. Your first counted minutes this week put you on it.';
 
-/**
- * Said before joining. The global board is the widest audience in the product,
- * so what it publishes — and what it never does — is stated in full.
- */
+/** The information other board members see after you opt in. */
 export const GLOBAL_BOARD_JOIN_CONSEQUENCE =
-  'Joining shows your display name, one weekly number, and a rank to other people who have joined. Never your route, pace, distance, or where you went. You are ranked only against people with a similar length of time on TURFR, and you can leave at any time.';
+  'Members see your display name, weekly active minutes, and rank.';
 
 /**
  * Scheduled competitions (milestone 3.6). Everything a participant needs to

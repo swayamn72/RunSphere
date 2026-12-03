@@ -752,9 +752,27 @@ export function ActivityRecording({
       ...liveRoute,
       ...(loop
         ? [{ ...loop.layer, opacity: !reduceMotion && loop.ready && !loopBright ? 0.5 : 1 }]
+        : []),
+      ...(center
+        ? [
+            {
+              id: 'private-runner-location',
+              kind: 'runner-location' as const,
+              data: {
+                type: 'FeatureCollection' as const,
+                features: [
+                  {
+                    type: 'Feature' as const,
+                    properties: {},
+                    geometry: { type: 'Point' as const, coordinates: center }
+                  }
+                ]
+              }
+            }
+          ]
         : [])
     ];
-  }, [ghost, ghostSeconds, guide, loop, loopBright, questLayers, reduceMotion, samples]);
+  }, [center, ghost, ghostSeconds, guide, loop, loopBright, questLayers, reduceMotion, samples]);
   const ghostStatus = useMemo(
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]
@@ -800,6 +818,7 @@ export function ActivityRecording({
       <MapSurface
         localLayers={layers}
         accessibilityLabel="Map of your run"
+        tilt
         {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
         recenterEnabled={Boolean(center)}
         onEnterFreePan={() => setCameraMode('free-pan')}

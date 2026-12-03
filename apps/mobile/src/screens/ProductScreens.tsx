@@ -241,7 +241,6 @@ export function ProfileScreen({
   const [appealNotice, setAppealNotice] = useState('');
   const [appealBusy, setAppealBusy] = useState(false);
   const [fairPlayOpen, setFairPlayOpen] = useState(false);
-  const [verificationStatus, setVerificationStatus] = useState('Not verified');
   const sendAppeal = async (sanctionId: string) => {
     const validation = validateAppeal(appealDrafts[sanctionId] ?? '');
     if (!validation.ok) {
@@ -260,16 +259,6 @@ export function ProfileScreen({
     setAppealBusy(false);
   };
 
-  const requestVerification = async () => {
-    try {
-      await api.requestEmailVerification();
-      setVerificationStatus(
-        'Email sent — verify it, then return to enable followers and safety contacts'
-      );
-    } catch (error) {
-      Alert.alert('Verification unavailable', failureMessage(error, 'Try again when connected.'));
-    }
-  };
   const confirmLogout = () =>
     Alert.alert(
       'Log out',
@@ -332,10 +321,7 @@ export function ProfileScreen({
         api={api}
         kind="change-email"
         onBack={() => setScreen('settings')}
-        onDone={() => {
-          setVerificationStatus('Email changed');
-          setScreen('settings');
-        }}
+        onDone={() => setScreen('settings')}
       />
     );
   if (screen === 'privacy')
@@ -394,37 +380,13 @@ export function ProfileScreen({
           value={profile?.displayName ?? 'Not set'}
           onPress={() => setScreen('identity')}
         />
-        <Setting
-          label="Change email"
-          value="Confirm with a link"
-          onPress={() => setScreen('change-email')}
-        />
-        <Setting
-          label="Email verification"
-          value={verificationStatus}
-          onPress={() => void requestVerification()}
-        />
-        <Text style={styles.settingsHint}>
-          Who can see you and your runs is set under Privacy & safety. Exact routes still stay
-          private.
-        </Text>
+        <Setting label="Change email" onPress={() => setScreen('change-email')} />
+        <Setting label="Notifications" onPress={() => setScreen('notifications')} />
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
-        <Setting
-          label="Privacy & visibility"
-          value="Who sees you"
-          onPress={() => setScreen('privacy')}
-        />
-        <Setting
-          label="Safety & privacy"
-          value="Private by default"
-          onPress={() => setScreen('safety')}
-        />
-        <Setting
-          label="Fair Play & Privacy"
-          value="GPS checks and what you share"
-          onPress={() => setFairPlayOpen(true)}
-        />
+        <Setting label="Privacy & visibility" onPress={() => setScreen('privacy')} />
+        <Setting label="Safety & privacy" onPress={() => setScreen('safety')} />
+        <Setting label="Fair Play & Privacy" onPress={() => setFairPlayOpen(true)} />
       </SettingsGroup>
       <BottomSheet
         visible={fairPlayOpen}
@@ -438,31 +400,14 @@ export function ProfileScreen({
           </Text>
         ))}
       </BottomSheet>
-      <SettingsGroup title={CLUBS_ENABLED ? 'Friends and clubs' : 'Friends'}>
-        <Setting
-          label="Notifications"
-          value="Inbox and delivery"
-          onPress={() => setScreen('notifications')}
-        />
-        {CLUBS_ENABLED ? (
-          <Setting label="Clubs" value="Create or join one" onPress={() => setScreen('clubs')} />
-        ) : null}
-        <Text style={styles.settingsHint}>
-          Friends see your display name, and your runs as you choose in Privacy & visibility. Manage
-          friends and requests from the Social tab.
-        </Text>
-      </SettingsGroup>
+      {CLUBS_ENABLED && (
+        <SettingsGroup title="Community">
+          <Setting label="Clubs" onPress={() => setScreen('clubs')} />
+        </SettingsGroup>
+      )}
       <SettingsGroup title="Goals & runs">
-        <Setting
-          label="Weekly progress"
-          value="Set your own pace"
-          onPress={() => setScreen('goals')}
-        />
-        <Setting
-          label="Achievements"
-          value="Cosmetic only"
-          onPress={() => setScreen('achievements')}
-        />
+        <Setting label="Weekly progress" onPress={() => setScreen('goals')} />
+        <Setting label="Achievements" onPress={() => setScreen('achievements')} />
       </SettingsGroup>
       <SettingsGroup title="Your standing">
         {sanctionsLoaded && sanctions.length === 0 && (
@@ -508,39 +453,26 @@ export function ProfileScreen({
           </View>
         ))}
       </SettingsGroup>
-      <SettingsGroup title="Help">
-        {onReplayTour ? (
-          <Setting
-            label="Replay the tour"
-            value="Rho shows you around again"
-            onPress={() => {
-              setScreen('profile');
-              onReplayTour();
-            }}
-          />
-        ) : null}
-      </SettingsGroup>
       <SettingsGroup title="Data and account">
-        <Setting
-          label="Export your data"
-          value="Save or send yourself a copy"
-          onPress={() => void requestExport()}
-        />
-        <Setting label="Log out" value="Clear this phone" onPress={confirmLogout} />
-        <Setting
-          label="Delete account"
-          value="Permanent"
-          destructive
-          onPress={() => setScreen('delete-account')}
-        />
+        <Setting label="Export your data" onPress={() => void requestExport()} />
+        <Setting label="Log out" onPress={confirmLogout} />
+        <Setting label="Delete account" destructive onPress={() => setScreen('delete-account')} />
       </SettingsGroup>
-      {legal.length > 0 && (
-        <SettingsGroup title="Legal">
+      {(onReplayTour || legal.length > 0) && (
+        <SettingsGroup title="Help & legal">
+          {onReplayTour && (
+            <Setting
+              label="Replay the tour"
+              onPress={() => {
+                setScreen('profile');
+                onReplayTour();
+              }}
+            />
+          )}
           {legal.map((link) => (
             <Setting
               key={link.page}
               label={link.label}
-              value={link.value}
               onPress={() => void Linking.openURL(link.url)}
             />
           ))}
@@ -555,7 +487,7 @@ export function ProfileScreen({
   if (screen === 'settings')
     return (
       <>
-        <BackHeader label="SETTINGS" onBack={() => setScreen('profile')} />
+        <BackHeader label="Settings" onBack={() => setScreen('profile')} prominent />
         {settingsView}
       </>
     );

@@ -349,10 +349,10 @@ describe('global board rows', () => {
     expect(globalBoardState(board())).toBe('ready');
   });
 
-  it('says what joining publishes and what it never does', () => {
-    expect(GLOBAL_BOARD_JOIN_CONSEQUENCE).toContain('display name');
-    expect(GLOBAL_BOARD_JOIN_CONSEQUENCE).toContain('Never your route, pace, distance');
-    expect(GLOBAL_BOARD_JOIN_CONSEQUENCE).toContain('leave at any time');
+  it('lists the three fields other members see before an explicit join', () => {
+    expect(GLOBAL_BOARD_JOIN_CONSEQUENCE).toBe(
+      'Members see your display name, weekly active minutes, and rank.'
+    );
   });
 });
 

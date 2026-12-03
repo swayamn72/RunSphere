@@ -23,7 +23,9 @@ vi.mock('react-native', async () => {
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
-    Camera: React.forwardRef(() => null),
+    Camera: React.forwardRef((props: Record<string, unknown>) =>
+      React.createElement('Camera' as React.ElementType, props)
+    ),
     Map: ({ children, ...props }: Record<string, unknown>) =>
       React.createElement('Map' as React.ElementType, props, children as React.ReactNode)
   };
@@ -72,7 +74,8 @@ describe('map render interaction', () => {
       );
     });
     const controls = renderer.root.findAllByType('Pressable' as React.ElementType);
-    expect(controls).toHaveLength(4);
+    // North, 3D, zoom in, zoom out, recenter: a map that follows you offers 3D.
+    expect(controls).toHaveLength(5);
     for (const control of controls) {
       const style = control.props.style as Array<Record<string, unknown>>;
       const dimensions = style.find((value) => value.height === 48 && value.width === 48);
@@ -92,6 +95,44 @@ describe('map render interaction', () => {
       recenter!.props.onPress();
     });
     expect(onRequestRecenter).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a following map tilted in 3D and lets the runner flatten it', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <MapSurface
+          accessibilityLabel="Run map"
+          world={false}
+          initialFollow
+          liveCenter={[72.877, 19.076]}
+        />
+      );
+    });
+    const button = (label: string) =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props.accessibilityLabel === label);
+    expect(button('Show the map flat')).toBeDefined();
+    await act(async () => {
+      button('Show the map flat')!.props.onPress();
+    });
+    expect(button('Show the map in 3D')).toBeDefined();
+    // A remount (the map comes back from the lock screen) opens flat, as chosen.
+    expect(
+      renderer.root.findByType('Camera' as React.ElementType).props.initialViewState.pitch
+    ).toBe(0);
+  });
+
+  it('keeps a map that only shows a route flat, with no 3D button', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<MapSurface accessibilityLabel="Route map" world={false} />);
+    });
+    const labels = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .map((node) => node.props.accessibilityLabel as string);
+    expect(labels.some((label) => label.includes('3D') || label.includes('flat'))).toBe(false);
   });
 
   it('draws the dark game-world style by default, and the provider style if it cannot load', async () => {

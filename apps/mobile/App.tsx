@@ -40,7 +40,6 @@ const loadBackgroundModules = (): {
 const { BackgroundFetch, TaskManager } = loadBackgroundModules();
 
 import { FocusedFlexShell, FocusedScrollShell, TabScrollShell } from './src/components/ScreenShell';
-import { ScreenProgression } from './src/components/ProgressionBadge';
 import type { LocationObject } from 'expo-location';
 import {
   RUN_LOCATION_TASK,
@@ -790,22 +789,7 @@ function RunSphereApp() {
     <ForceTheme>
       <SafeAreaView edges={['top']} style={styles.screen}>
         <RunDetailProvider
-          renderDetail={(props) => (
-            <RunDetailScreen
-              {...props}
-              api={apiClient}
-              status={
-                accountId && (
-                  <ScreenProgression
-                    key={accountId}
-                    api={apiClient}
-                    refreshKey="run-detail"
-                    inHeader
-                  />
-                )
-              }
-            />
-          )}
+          renderDetail={(props) => <RunDetailScreen {...props} api={apiClient} />}
           onOpenChange={setRunOpen}
         >
           {/* What the tour's panels blur on Android (M9 9.23). */}

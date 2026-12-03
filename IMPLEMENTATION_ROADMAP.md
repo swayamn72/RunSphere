@@ -216,6 +216,14 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
 
 - 🟡 Maps follow the app theme (ADR-0017): day palette, claim casing, contrast tests. Phone check left (sunlight).
 - 🟡 3D buildings from zoom 15 with a per-device switch in the Turf layers sheet. Phone check left (frame rate).
+- 🟡 Tilted 3D camera on the Map tab and the live run, with a 2D/3D button, a compass that turns
+  with the map, and greener parks, woods and grounds in both themes. The Map's "explored" fog is
+  gone. Checked on the emulator; phone check left (frame rate).
+
+Planned (2026-12-04, not started): tap-to-plan routes
+([`docs/plans/route-builder.md`](docs/plans/route-builder.md)) and wearables
+([`docs/plans/wearables.md`](docs/plans/wearables.md)).
+
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.
 

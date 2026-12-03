@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Camera,
   GeoJSONSource,
@@ -77,6 +78,7 @@ export function TurfStoryScreen({
   onStartRun?: () => void;
 }) {
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const world = useGameWorld();
   const buildings = useMapBuildings();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -302,15 +304,26 @@ export function TurfStoryScreen({
         )}
       </View>
 
-      <View style={styles.topBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={index === 0 ? 'Close' : 'Back'}
-          onPress={back}
-          style={styles.roundButton}
-        >
-          <Text style={styles.roundButtonText}>‹</Text>
-        </Pressable>
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + space.md,
+            paddingLeft: insets.left + space.lg,
+            paddingRight: insets.right + space.lg
+          }
+        ]}
+      >
+        {index > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={back}
+            style={styles.roundButton}
+          >
+            <Text style={styles.roundButtonText}>‹</Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Skip"
@@ -321,7 +334,13 @@ export function TurfStoryScreen({
         </Pressable>
       </View>
 
-      <View style={styles.card} accessibilityLiveRegion="polite">
+      <View
+        style={[
+          styles.card,
+          { marginLeft: insets.left + space.lg, marginRight: insets.right + space.lg }
+        ]}
+        accessibilityLiveRegion="polite"
+      >
         <View
           style={styles.progress}
           accessible
@@ -341,7 +360,16 @@ export function TurfStoryScreen({
         <Text style={styles.body}>{scene.body}</Text>
       </View>
 
-      <View style={styles.bottom}>
+      <View
+        style={[
+          styles.bottom,
+          {
+            paddingBottom: insets.bottom + space.lg,
+            paddingLeft: insets.left + space.lg,
+            paddingRight: insets.right + space.lg
+          }
+        ]}
+      >
         {frame.counter ? (
           <View
             style={styles.counter}
@@ -366,9 +394,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     root: { backgroundColor: tokens.background.canvas, flex: 1 },
     topBar: {
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      paddingHorizontal: space.lg,
-      paddingTop: space.md
+      justifyContent: 'space-between'
     },
     roundButton: {
       alignItems: 'center',
@@ -384,6 +410,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       backgroundColor: tokens.background.paper,
       borderRadius: radius.pill,
       justifyContent: 'center',
+      marginLeft: 'auto',
       minHeight: 48,
       paddingHorizontal: space.lg
     },
@@ -393,7 +420,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       borderColor: tokens.border.paper,
       borderRadius: radius.card,
       borderWidth: 1,
-      marginHorizontal: space.lg,
       marginTop: space.md,
       padding: space.xl
     },
@@ -418,8 +444,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       bottom: 0,
       gap: space.md,
       left: 0,
-      padding: space.lg,
-      paddingBottom: space.xxl,
+      paddingTop: space.lg,
       position: 'absolute',
       right: 0
     },

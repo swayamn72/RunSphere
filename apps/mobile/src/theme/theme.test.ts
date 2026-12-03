@@ -162,6 +162,25 @@ describe('light-default theme (ADR-0016)', () => {
       expect(contrast(colour, gameWorldDay.map.night), name).toBeGreaterThanOrEqual(3);
   });
 
+  it('keeps map greens well clear of the lime accent, so a park never reads as your turf', () => {
+    const hue = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [
+        number,
+        number,
+        number
+      ];
+      const max = Math.max(r, g, b);
+      const delta = max - Math.min(r, g, b);
+      if (delta === 0) return 0;
+      const h =
+        max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+      return (h * 60 + 360) % 360;
+    };
+    for (const world of [gameWorld, gameWorldDay])
+      for (const green of [world.map.park, world.map.grass, world.map.wood, world.map.pitch])
+        expect(hue(green) - hue(appPalette.accent), green).toBeGreaterThanOrEqual(45);
+  });
+
   it('keeps the brand rose for zones and a lighter rose only for text', () => {
     expect(darkTokens.zone.rival).toBe('#F43F5E');
     expect(darkTokens.text.danger).toBe('#FA6078');

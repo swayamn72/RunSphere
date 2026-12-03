@@ -188,16 +188,9 @@ export function NotificationsScreen({
 
   return (
     <>
-      <BackHeader label="NOTIFICATIONS" onBack={onBack} />
+      <BackHeader label="Notifications" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {statusMessage}
-      </Text>
-      <Text accessibilityRole="header" style={styles.formHeading}>
-        Notifications
-      </Text>
-      <Text style={styles.lead}>
-        Everything TURFR sends you arrives here, whether or not a push reaches your phone. A
-        notification never carries your route, pace, or location.
       </Text>
 
       {notice !== '' && (

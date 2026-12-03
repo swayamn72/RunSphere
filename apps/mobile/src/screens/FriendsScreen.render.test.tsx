@@ -56,7 +56,6 @@ vi.mock('../theme/theme', () => ({
 
 const { FriendsScreen } = await import('./FriendsScreen.js');
 const { createMemoryGuidanceStore, setGuidanceStore } = await import('../loop-guidance.js');
-const { INVITE_RECORDED_NOTICE } = await import('./friends-model.js');
 
 const profile = (id: string, displayName: string): Profile => ({
   id,
@@ -83,7 +82,6 @@ const stubApi = (
     friends?: Profile[];
     requests?: FriendRequest[];
     blocks?: BlockedAccount[];
-    send?: () => Promise<{ status: 'recorded' }>;
     respond?: () => Promise<void>;
     report?: () => Promise<{ received: boolean; message: string }>;
   } = {}
@@ -92,7 +90,6 @@ const stubApi = (
     listFriends: vi.fn(async () => overrides.friends ?? []),
     listFriendRequests: vi.fn(async () => overrides.requests ?? []),
     listBlocks: vi.fn(async () => overrides.blocks ?? []),
-    sendFriendRequest: vi.fn(overrides.send ?? (async () => ({ status: 'recorded' as const }))),
     respondFriendRequest: vi.fn(overrides.respond ?? (async () => undefined)),
     blockAccount: vi.fn(async () => ({ accountId: RAVI, status: 'blocked' as const })),
     unblockAccount: vi.fn(async () => ({ accountId: RAVI, status: 'unblocked' as const })),
@@ -118,19 +115,6 @@ const text = (renderer: ReactTestRenderer): string =>
     .findAllByType('Text' as React.ElementType)
     .flatMap((node) => node.children.filter((child): child is string => typeof child === 'string'))
     .join(' | ');
-
-/** Email is the fallback behind a button now; open it and return its field. */
-const emailField = async (renderer: ReactTestRenderer) => {
-  const open = renderer.root.find(
-    (node) =>
-      (node.props as { accessibilityLabel?: string }).accessibilityLabel === 'Add by email instead'
-  );
-  await act(async () => (open.props as { onPress: () => void }).onPress());
-  return renderer.root.find(
-    (node) =>
-      (node.props as { accessibilityLabel?: string }).accessibilityLabel === 'Friend email address'
-  );
-};
 
 const byLabel = (renderer: ReactTestRenderer, predicate: (label: string) => boolean) =>
   renderer.root.findAll(
@@ -167,53 +151,19 @@ describe('Friends screen', () => {
     expect(api.listFriends).toHaveBeenCalledTimes(2);
   });
 
-  it('confirms an invite without claiming it reached anyone', async () => {
-    const api = stubApi();
-    const renderer = await render(api);
-    const field = await emailField(renderer);
-
-    await act(async () =>
-      (field.props as { onChangeText: (v: string) => void }).onChangeText('  Ravi@Example.com ')
-    );
-    const send = byLabel(renderer, (label) => label === 'Send friend request')[0]!;
-    await act(async () => (send.props as { onPress: () => void }).onPress());
-
-    expect(api.sendFriendRequest).toHaveBeenCalledWith({ email: 'ravi@example.com' });
-    expect(text(renderer)).toContain(INVITE_RECORDED_NOTICE);
-  });
-
-  it('rejects an unusable address without spending a request', async () => {
-    const api = stubApi();
-    const renderer = await render(api);
-    const field = await emailField(renderer);
-
-    await act(async () =>
-      (field.props as { onChangeText: (v: string) => void }).onChangeText('ravi')
-    );
-    const send = byLabel(renderer, (label) => label === 'Send friend request')[0]!;
-    await act(async () => (send.props as { onPress: () => void }).onPress());
-
-    expect(api.sendFriendRequest).not.toHaveBeenCalled();
-    expect(text(renderer)).toContain('does not look like an email address');
-  });
-
-  it('reports a rate limit as retryable and keeps the typed address', async () => {
-    const api = stubApi({
-      send: async () => {
-        throw new ApiFailure(429, 'Too many requests');
-      }
-    });
-    const renderer = await render(api);
-    const field = await emailField(renderer);
-
-    await act(async () =>
-      (field.props as { onChangeText: (v: string) => void }).onChangeText('ravi@example.com')
-    );
-    const send = byLabel(renderer, (label) => label === 'Send friend request')[0]!;
-    await act(async () => (send.props as { onPress: () => void }).onPress());
-
-    expect(text(renderer)).toContain('Try again in a minute');
-    expect((field.props as { value: string }).value).toBe('ravi@example.com');
+  it('shows one Friends heading and offers adding runners by username or invite link', async () => {
+    const renderer = await render(stubApi());
+    expect(
+      text(renderer)
+        .split(' | ')
+        .filter((line) => /^friends$/i.test(line))
+    ).toHaveLength(1);
+    expect(text(renderer)).not.toContain('A challenge and the friend board');
+    expect(
+      byLabel(renderer, (label) => /add by email|friend email address/i.test(label))
+    ).toHaveLength(0);
+    expect(byLabel(renderer, (label) => label === 'Search runners by username')).toHaveLength(1);
+    expect(byLabel(renderer, (label) => label === 'Share an invite link')).toHaveLength(1);
   });
 
   it('warns what a block does before it is pressed', async () => {

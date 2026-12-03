@@ -5,6 +5,11 @@ import React from 'react';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { space } from '@runsphere/ui';
+
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 42, bottom: 24, left: 8, right: 12 })
+}));
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -81,18 +86,33 @@ const render = async (props: { onStartRun?: () => void } = {}) => {
 };
 
 describe('How Turf works story', () => {
+  it('keeps the walkthrough controls inside the device safe area', async () => {
+    const { renderer } = await render();
+    const viewStyles = renderer.root
+      .findAllByType('View' as unknown as React.ElementType)
+      .flatMap((node) => node.props.style ?? []);
+    const sides = { paddingLeft: 8 + space.lg, paddingRight: 12 + space.lg };
+
+    expect(viewStyles).toContainEqual({ ...sides, paddingTop: 42 + space.md });
+    expect(viewStyles).toContainEqual({ ...sides, paddingBottom: 24 + space.lg });
+  });
+
   it('opens on the first scene and walks forward and back', async () => {
     const { renderer } = await render();
+    const backButtons = () =>
+      renderer.root.findAll((node) => ['Back', 'Close'].includes(node.props.accessibilityLabel));
     expect(textOf(renderer)).toContain(STORY_SCENES[0]!.title);
+    expect(backButtons()).toHaveLength(0);
     await press(renderer, 'Next');
     expect(textOf(renderer)).toContain(STORY_SCENES[1]!.title);
     await press(renderer, 'Back');
     expect(textOf(renderer)).toContain(STORY_SCENES[0]!.title);
+    expect(backButtons()).toHaveLength(0);
   });
 
-  it('closes from the first scene and on Skip', async () => {
+  it('closes on Skip from the first scene and later scenes', async () => {
     const first = await render();
-    await press(first.renderer, 'Close');
+    await press(first.renderer, 'Skip');
     expect(first.onDone).toHaveBeenCalledTimes(1);
     const second = await render();
     await press(second.renderer, 'Next');

@@ -48,8 +48,6 @@ import {
   loadTurfWorldStyle
 } from '../maps/turf-world-style-cache';
 import { useTurfPosition } from '../maps/use-turf-position';
-import { useTurfExploration } from '../maps/use-turf-exploration';
-import { fogFeatures } from '../maps/turf-exploration';
 import { CrewMascot } from '../components/CrewMascot';
 import { TerritoryDetailScreen } from './TerritoryDetailScreen';
 import { GhostRaceSheet } from './GhostRaceSheet';
@@ -80,6 +78,7 @@ import {
   TURF_LEGEND,
   captureCelebration,
   claimableRunId as pickClaimableRun,
+  rememberSettledClaim,
   claimFeatures,
   claimGridFeatures,
   CONTESTED_COLOUR,
@@ -106,6 +105,7 @@ import {
 } from './territory-claim-model';
 import type { GameWorldPalette } from '../theme/game-world';
 import { useGameWorld } from '../theme/use-game-world';
+import { MapLoadingCover, useMapLoadingCover } from '../maps/MapLoadingCover';
 import { shouldShowTurfStory } from './turf-story-model';
 import { setMapBuildings, useMapBuildings } from '../maps/map-preferences';
 
@@ -186,6 +186,8 @@ interface TurfCamera {
   center: [number, number];
   zoom: number;
   bearing: number;
+  /** The tilt the runner left it at: 0 when they switched to 2D. */
+  pitch?: number;
 }
 let lastCamera: (TurfCamera & { accountId: string }) | undefined;
 
@@ -196,6 +198,8 @@ let lastCamera: (TurfCamera & { accountId: string }) | undefined;
  */
 const PITCH_NORTH_REACH = 1.8;
 const INITIAL_PITCH = 52;
+/** How long the switch between 2D and 3D takes: long enough to see the street rise. */
+const TILT_MS = 650;
 /** The ring around a cluster that contains any of the reader's own ground. */
 const SELF_RING = SELF_COLOUR;
 
@@ -231,6 +235,7 @@ export function TurfScreen({
   const [styleLoads, setStyleLoads] = useState(0);
   /** The restyled map failed to load once; draw the provider's own style instead. */
   const [styleFailed, setStyleFailed] = useState(false);
+  const [providerMapFailed, setProviderMapFailed] = useState(false);
   const worldStyle = useMemo<StyleSpecification | undefined>(
     () =>
       providerUrl && !styleFailed
@@ -240,6 +245,10 @@ export function TurfScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [buildings, colorScheme, providerUrl, styleFailed, styleLoads]
   );
+  const turfMapKey = worldStyle
+    ? `turf-world-${colorScheme}-${buildings ? '3d' : 'flat'}`
+    : 'provider';
+  const turfCover = useMapLoadingCover(turfMapKey);
   const [following, setFollowing] = useState(false);
   const initialLocationHandled = useRef(false);
   const [bearing, setBearing] = useState(0);
@@ -247,7 +256,6 @@ export function TurfScreen({
   const [mapInfoOpen, setMapInfoOpen] = useState(false);
   const [intelRevision, setIntelRevision] = useState(0);
   const [viewport, setViewport] = useState<TerritoryClaimBounds>();
-  const visited = useTurfExploration(accountId, dashboardPreviewEnabled);
   const [profile, setProfile] = useState<Profile>();
   const [progression, setProgression] = useState<ProgressionSummary>();
   const [pulseBright, setPulseBright] = useState(true);
@@ -263,6 +271,14 @@ export function TurfScreen({
       ? lastCamera
       : { center: INITIAL_CENTRE, zoom: INITIAL_ZOOM, bearing: 0 }
   );
+  const [pitch, setPitch] = useState(startCamera.pitch ?? INITIAL_PITCH);
+  const tilted = pitch > 0;
+  // 2D lays the map flat; 3D tilts it back up to where the Turf map opens.
+  const toggleTilt = () => {
+    const next = tilted ? 0 : INITIAL_PITCH;
+    setPitch(next);
+    cameraRef.current?.setStop({ pitch: next, duration: reduceMotion ? 0 : TILT_MS });
+  };
   const [claims, setClaims] = useState<readonly TerritoryClaim[]>(
     dashboardPreviewEnabled ? previewClaims : (restored?.claims ?? [])
   );
@@ -525,13 +541,17 @@ export function TurfScreen({
     const { bounds, center, zoom: nextZoom } = event.nativeEvent;
     setZoom(nextZoom);
     setBearing(event.nativeEvent.bearing ?? 0);
+    // A two-finger tilt counts too, so the button always offers the other view.
+    const nextPitch = event.nativeEvent.pitch ?? pitch;
+    setPitch(nextPitch);
     if (dashboardPreviewEnabled) return;
     if (accountId)
       lastCamera = {
         accountId,
         center: [center[0], center[1]],
         zoom: nextZoom,
-        bearing: event.nativeEvent.bearing ?? 0
+        bearing: event.nativeEvent.bearing ?? 0,
+        pitch: nextPitch
       };
     const next = boundsFrom(bounds);
     const clusterTier = showsClusters(detailTierFor(nextZoom));
@@ -641,10 +661,6 @@ export function TurfScreen({
   const features = useMemo(
     () => claimFeatures(clustered ? [] : visibleClaims),
     [visibleClaims, clustered]
-  );
-  const fog = useMemo(
-    () => fogFeatures(clustered ? undefined : viewport, visited),
-    [clustered, viewport, visited]
   );
   const showGrid = zoom >= 15.5;
   const gridFeatures = useMemo(
@@ -803,235 +819,235 @@ export function TurfScreen({
             accessibilityLabel="Loading the map"
             style={[StyleSheet.absoluteFill, styles.mapPending]}
           />
-        ) : renderPlan.kind === 'provider' ? (
-          <Map
-            // Remount when the style changes (day/night, 3D on/off, or the
-            // provider fallback). Swapping the style on a live map reloads it
-            // and drops the GeoJSON layers already added, so held ground, fog
-            // and event areas vanished while the marker views stayed.
-            key={worldStyle ? `turf-world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}
-            ref={mapRef}
-            accessibilityLabel="Territory map. Areas people hold, with their names."
-            style={StyleSheet.absoluteFill}
-            mapStyle={worldStyle ?? renderPlan.provider.styleUrl}
-            attribution={false}
-            logo={false}
-            compass={false}
-            scaleBar={false}
-            onPress={({ nativeEvent }) => {
-              void mapRef.current
-                ?.queryRenderedFeatures(nativeEvent.point, { layers: ['turf-claims-fill'] })
-                .then((hits) => {
-                  const id = hits[0]?.properties?.claimId;
-                  if (mounted.current && typeof id === 'string') selectClaim(id);
-                })
-                .catch(() => undefined);
-            }}
-            onDidFailLoadingMap={() => {
-              if (worldStyle) setStyleFailed(true);
-            }}
-            onRegionWillChange={(event) => {
-              if (event.nativeEvent.userInteraction) {
-                initialLocationHandled.current = true;
-                setFollowing(false);
-              }
-            }}
-            onRegionIsChanging={({ nativeEvent }) => {
-              if (visible) setZoom(Math.floor(nativeEvent.zoom * 2) / 2);
-            }}
-            onRegionDidChange={onRegionChanged}
-          >
-            <Camera
-              ref={cameraRef}
-              initialViewState={{
-                center: startCamera.center,
-                zoom: startCamera.zoom,
-                bearing: startCamera.bearing,
-                pitch: INITIAL_PITCH
+        ) : renderPlan.kind === 'provider' && !providerMapFailed ? (
+          <>
+            <Map
+              // Remount when the style changes (day/night, 3D on/off, or the
+              // provider fallback). Swapping the style on a live map reloads it
+              // and drops the GeoJSON layers already added, so held ground
+              // and event areas vanished while the marker views stayed.
+              key={turfMapKey}
+              // Keep the native view under the loading cover until it paints the map.
+              androidView="texture"
+              onDidFinishRenderingMap={turfCover.markDrawn}
+              onDidFinishRenderingMapFully={turfCover.markDrawn}
+              ref={mapRef}
+              accessibilityLabel="Territory map. Areas people hold, with their names."
+              style={StyleSheet.absoluteFill}
+              mapStyle={worldStyle ?? renderPlan.provider.styleUrl}
+              attribution={false}
+              logo={false}
+              compass={false}
+              scaleBar={false}
+              onPress={({ nativeEvent }) => {
+                void mapRef.current
+                  ?.queryRenderedFeatures(nativeEvent.point, { layers: ['turf-claims-fill'] })
+                  .then((hits) => {
+                    const id = hits[0]?.properties?.claimId;
+                    if (mounted.current && typeof id === 'string') selectClaim(id);
+                  })
+                  .catch(() => undefined);
               }}
-            />
-            {fog.features.length > 0 && (
-              <GeoJSONSource id="turf-private-fog" data={fog}>
-                <Layer
-                  id="turf-private-fog-fill"
-                  type="fill"
-                  paint={{
-                    'fill-color': world.map.fog,
-                    'fill-opacity': 0.32,
-                    'fill-antialias': false
-                  }}
-                />
-              </GeoJSONSource>
-            )}
-            {/*
+              onDidFailLoadingMap={() => {
+                if (worldStyle) setStyleFailed(true);
+                else setProviderMapFailed(true);
+              }}
+              onRegionWillChange={(event) => {
+                if (event.nativeEvent.userInteraction) {
+                  initialLocationHandled.current = true;
+                  setFollowing(false);
+                }
+              }}
+              onRegionIsChanging={({ nativeEvent }) => {
+                if (visible) setZoom(Math.floor(nativeEvent.zoom * 2) / 2);
+              }}
+              onRegionDidChange={onRegionChanged}
+            >
+              <Camera
+                ref={cameraRef}
+                initialViewState={{
+                  center: startCamera.center,
+                  zoom: startCamera.zoom,
+                  bearing: startCamera.bearing,
+                  // The current tilt, so a remount keeps the runner's 2D or 3D.
+                  pitch
+                }}
+              />
+              {/*
               Event areas are drawn first, so an event frames the ground rather
               than covering up who holds it.
             */}
-            <GeoJSONSource id="turf-events" data={liveEventFeatures}>
-              <Layer
-                id="turf-events-fill"
-                type="fill"
-                paint={{ 'fill-color': SELF_RING, 'fill-opacity': 0.08 }}
-              />
-              <Layer
-                id="turf-events-outline"
-                type="line"
-                paint={{ 'line-color': SELF_RING, 'line-width': 2, 'line-dasharray': [2, 2] }}
-              />
-            </GeoJSONSource>
+              <GeoJSONSource id="turf-events" data={liveEventFeatures}>
+                <Layer
+                  id="turf-events-fill"
+                  type="fill"
+                  paint={{ 'fill-color': SELF_RING, 'fill-opacity': 0.08 }}
+                />
+                <Layer
+                  id="turf-events-outline"
+                  type="line"
+                  paint={{ 'line-color': SELF_RING, 'line-width': 2, 'line-dasharray': [2, 2] }}
+                />
+              </GeoJSONSource>
 
-            <GeoJSONSource
-              id="turf-claims"
-              data={features}
-              onPress={(event) => {
-                const id = event.nativeEvent.features[0]?.properties?.claimId;
-                if (typeof id !== 'string') return;
-                event.stopPropagation();
-                selectClaim(id);
-              }}
-            >
-              {/*
+              <GeoJSONSource
+                id="turf-claims"
+                data={features}
+                onPress={(event) => {
+                  const id = event.nativeEvent.features[0]?.properties?.claimId;
+                  if (typeof id !== 'string') return;
+                  event.stopPropagation();
+                  selectClaim(id);
+                }}
+              >
+                {/*
                 Held ground is translucent so the streets underneath stay
                 readable — the point is knowing *where* the ground is, and a
                 solid block hides the roads somebody has to run.
               */}
-              <Layer
-                id="turf-claims-fill"
-                type="fill"
-                paint={{
-                  'fill-color': ['get', 'colour'],
-                  'fill-opacity': ['case', ['get', 'isSelf'], 0.23, 0.17]
-                }}
-              />
-              {day && (
-                // Lime is 1.14:1 on paper: the casing is what draws the edge.
                 <Layer
-                  id="turf-claims-casing"
-                  type="line"
+                  id="turf-claims-fill"
+                  type="fill"
                   paint={{
-                    'line-color': world.map.casing,
-                    'line-width': 4.5,
-                    'line-opacity': 0.55
+                    'fill-color': ['get', 'colour'],
+                    'fill-opacity': ['case', ['get', 'isSelf'], 0.23, 0.17]
                   }}
                 />
-              )}
-              <Layer
-                id="turf-claims-outline"
-                type="line"
-                paint={{
-                  'line-color': ['get', 'colour'],
-                  'line-width': 2.5,
-                  'line-opacity': 0.9
-                }}
-              />
-              <Layer
-                id="turf-contested-pulse"
-                type="line"
-                filter={['==', ['get', 'colour'], CONTESTED_COLOUR]}
-                paint={{
-                  'line-color': CONTESTED_COLOUR,
-                  'line-width': 5,
-                  'line-blur': 2,
-                  'line-opacity': reduceMotion || pulseBright ? 0.95 : 0.25,
-                  'line-opacity-transition': { duration: 900, delay: 0 }
-                }}
-              />
-            </GeoJSONSource>
-            {showGrid && (
-              <GeoJSONSource id="turf-held-grid" data={gridFeatures}>
+                {day && (
+                  // Lime is 1.14:1 on paper: the casing is what draws the edge.
+                  <Layer
+                    id="turf-claims-casing"
+                    type="line"
+                    paint={{
+                      'line-color': world.map.casing,
+                      'line-width': 4.5,
+                      'line-opacity': 0.55
+                    }}
+                  />
+                )}
                 <Layer
-                  id="turf-held-grid-lines"
+                  id="turf-claims-outline"
                   type="line"
                   paint={{
                     'line-color': ['get', 'colour'],
-                    'line-opacity': 0.26,
-                    'line-width': 0.75
+                    'line-width': 2.5,
+                    'line-opacity': 0.9
+                  }}
+                />
+                <Layer
+                  id="turf-contested-pulse"
+                  type="line"
+                  filter={['==', ['get', 'colour'], CONTESTED_COLOUR]}
+                  paint={{
+                    'line-color': CONTESTED_COLOUR,
+                    'line-width': 5,
+                    'line-blur': 2,
+                    'line-opacity': reduceMotion || pulseBright ? 0.95 : 0.25,
+                    'line-opacity-transition': { duration: 900, delay: 0 }
                   }}
                 />
               </GeoJSONSource>
-            )}
+              {showGrid && (
+                <GeoJSONSource id="turf-held-grid" data={gridFeatures}>
+                  <Layer
+                    id="turf-held-grid-lines"
+                    type="line"
+                    paint={{
+                      'line-color': ['get', 'colour'],
+                      'line-opacity': 0.26,
+                      'line-width': 0.75
+                    }}
+                  />
+                </GeoJSONSource>
+              )}
 
-            {bubbles.map((bubble) => (
-              <Marker
-                key={bubble.key}
-                id={bubble.key}
-                lngLat={bubble.lngLat}
-                onPress={() => zoomIntoCluster(bubble.lngLat)}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={bubble.accessibilityLabel}
-                  accessibilityHint="Zooms into this area"
+              {bubbles.map((bubble) => (
+                <Marker
+                  key={bubble.key}
+                  id={bubble.key}
+                  lngLat={bubble.lngLat}
                   onPress={() => zoomIntoCluster(bubble.lngLat)}
-                  style={[
-                    styles.bubble,
-                    {
-                      width: bubble.size,
-                      height: bubble.size,
-                      borderRadius: bubble.size / 2,
-                      borderColor: bubble.includesSelf ? SELF_RING : tokens.border.strong
-                    }
-                  ]}
                 >
-                  <Text style={styles.bubbleText}>{bubble.label}</Text>
-                </Pressable>
-              </Marker>
-            ))}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={bubble.accessibilityLabel}
+                    accessibilityHint="Zooms into this area"
+                    onPress={() => zoomIntoCluster(bubble.lngLat)}
+                    style={[
+                      styles.bubble,
+                      {
+                        width: bubble.size,
+                        height: bubble.size,
+                        borderRadius: bubble.size / 2,
+                        borderColor: bubble.includesSelf ? SELF_RING : tokens.border.strong
+                      }
+                    ]}
+                  >
+                    <Text style={styles.bubbleText}>{bubble.label}</Text>
+                  </Pressable>
+                </Marker>
+              ))}
 
-            {markers.map((marker) => (
-              <Marker
-                key={marker.claimId}
-                id={marker.claimId}
-                lngLat={[...marker.lngLat]}
-                onPress={() => selectClaim(marker.claimId)}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={[
-                    marker.accessibilityLabel,
-                    marker.crowned && 'Held for at least seven days.',
-                    marker.defendedCount > 0 && `${marker.defendedCount} successful defenses.`,
-                    marker.revenge && 'Revenge available. This rival took your turf.'
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
+              {markers.map((marker) => (
+                <Marker
+                  key={marker.claimId}
+                  id={marker.claimId}
+                  lngLat={[...marker.lngLat]}
                   onPress={() => selectClaim(marker.claimId)}
-                  style={styles.pinAnchor}
                 >
-                  {/*
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={[
+                      marker.accessibilityLabel,
+                      marker.crowned && 'Held for at least seven days.',
+                      marker.defendedCount > 0 && `${marker.defendedCount} successful defenses.`,
+                      marker.revenge && 'Revenge available. This rival took your turf.'
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onPress={() => selectClaim(marker.claimId)}
+                    style={styles.pinAnchor}
+                  >
+                    {/*
                     TURFR has no uploaded profile photos — identity is a
                     cosmetic key — so a pin shows the crew mascot that key maps
                     to. Drawn locally, so no image host ever learns who is on
                     this map and the map issues no request of its own.
                   */}
-                  {avatarIds?.has(marker.claimId) ? (
-                    <View style={[styles.pin, { borderColor: marker.colour }]}>
-                      <CrewMascot
-                        character={crewForAvatar(marker.avatarKey)}
-                        size={28}
-                        accessibility={{ mode: 'decorative' }}
-                      />
-                    </View>
+                    {avatarIds?.has(marker.claimId) ? (
+                      <View style={[styles.pin, { borderColor: marker.colour }]}>
+                        <CrewMascot
+                          character={crewForAvatar(marker.avatarKey)}
+                          size={28}
+                          accessibility={{ mode: 'decorative' }}
+                        />
+                      </View>
+                    ) : (
+                      <View style={[styles.ownerDot, { backgroundColor: marker.colour }]} />
+                    )}
+                  </Pressable>
+                </Marker>
+              ))}
+              {position && showPosition && (
+                <Marker id="turf-player" lngLat={position.center}>
+                  {clustered ? (
+                    <View
+                      accessible
+                      accessibilityLabel="Your position"
+                      style={styles.positionDot}
+                    />
                   ) : (
-                    <View style={[styles.ownerDot, { backgroundColor: marker.colour }]} />
+                    <PlayerBeacon
+                      bearing={position.bearing - bearing}
+                      reduceMotion={reduceMotion}
+                      styles={styles}
+                    />
                   )}
-                </Pressable>
-              </Marker>
-            ))}
-            {position && showPosition && (
-              <Marker id="turf-player" lngLat={position.center}>
-                {clustered ? (
-                  <View accessible accessibilityLabel="Your position" style={styles.positionDot} />
-                ) : (
-                  <PlayerBeacon
-                    bearing={position.bearing - bearing}
-                    reduceMotion={reduceMotion}
-                    styles={styles}
-                  />
-                )}
-              </Marker>
-            )}
-          </Map>
+                </Marker>
+              )}
+            </Map>
+            {turfCover.covered && <MapLoadingCover colour={world.map.night} />}
+          </>
         ) : (
           <View style={styles.fallback}>
             <Text style={styles.fallbackTitle}>The map isn't available</Text>
@@ -1104,6 +1120,18 @@ export function TurfScreen({
               >
                 <NavigationIcon name="info" color={world.hud.tool} />
               </Pressable>
+              {providerUrl && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tilted ? 'Show the map flat' : 'Show the map in 3D'}
+                  onPress={toggleTilt}
+                  style={[styles.control, styles.controlDivider]}
+                >
+                  <Text allowFontScaling={false} style={styles.tiltLabel}>
+                    {tilted ? '2D' : '3D'}
+                  </Text>
+                </Pressable>
+              )}
             </View>
             <View
               style={styles.seasonPill}
@@ -1514,8 +1542,13 @@ export function TurfScreen({
                         result.claimed ||
                         result.refusal === 'already_claimed' ||
                         result.refusal === 'season_ended'
-                      )
+                      ) {
+                        rememberSettledClaim(
+                          claimableRunId,
+                          result.refusal === 'season_ended' ? 'season_ended' : 'already_claimed'
+                        );
                         setClaimableRunId(undefined);
+                      }
                       if (result.claimed) {
                         onClaimed?.();
                         setIntelRevision((revision) => revision + 1);
@@ -1739,6 +1772,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     },
     controlActive: { backgroundColor: tokens.background.surfaceRaised },
     controlDivider: { borderLeftColor: world.hud.edgeSoft, borderLeftWidth: 1 },
+    tiltLabel: { color: world.hud.tool, fontSize: 15, fontWeight: '700' },
     playerBeacon: { alignItems: 'center', height: 72, justifyContent: 'center', width: 72 },
     radar: {
       ...StyleSheet.absoluteFill,

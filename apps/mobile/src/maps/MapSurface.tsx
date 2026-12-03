@@ -25,12 +25,14 @@ import {
   adjustMapZoom,
   applyNativeCameraState,
   assertAttributionFontSize,
+  cameraView,
   attributionFontSize,
   initialMapCameraState,
   recenterMap,
   resetCompass,
   startingView,
   startFollowing,
+  toggleTilt,
   FOLLOW_ZOOM,
   transitionMapLifecycle,
   type MapCameraState,
@@ -79,6 +81,12 @@ export interface MapSurfaceProps {
    * a different app from the Turf map it sits beside.
    */
   readonly world?: boolean;
+  /**
+   * Offer the tilted 3D street view with a 3D/2D button, starting tilted once
+   * the map follows you. On for the live run map; maps that frame a finished
+   * route stay flat, where a tilt would crop it.
+   */
+  readonly tilt?: boolean;
 }
 
 /**
@@ -101,7 +109,8 @@ export function MapSurface({
   onStyleReady,
   showControls = true,
   children,
-  world = true
+  world = true,
+  tilt = initialFollow
 }: MapSurfaceProps) {
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
   const buildings = useMapBuildings();
@@ -173,28 +182,27 @@ export function MapSurface({
     setCamera((current) => {
       const next = update(current);
       if (center) {
-        if (reduceMotion)
-          cameraRef.current?.jumpTo({ center, zoom: next.zoom, bearing: next.bearing });
-        else
-          cameraRef.current?.easeTo({
-            center,
-            zoom: next.zoom,
-            bearing: next.bearing,
-            duration: 250
-          });
-      } else cameraRef.current?.setStop({ zoom: next.zoom, bearing: next.bearing, duration: 0 });
+        if (reduceMotion) cameraRef.current?.jumpTo({ center, ...cameraView(next) });
+        else cameraRef.current?.easeTo({ center, ...cameraView(next), duration: 250 });
+      } else if (reduceMotion) cameraRef.current?.setStop({ ...cameraView(next), duration: 0 });
+      // Tilting is the one move worth seeing: the street rises out of the map.
+      else
+        cameraRef.current?.setStop({
+          ...cameraView(next),
+          duration: next.pitch !== current.pitch ? 650 : 0
+        });
       return next;
     });
   };
 
   const onRegionChanged = (event: { nativeEvent: ViewStateChangeEvent }) => {
-    const { zoom, bearing, userInteraction } = event.nativeEvent;
+    const { zoom, bearing, pitch, userInteraction } = event.nativeEvent;
     if (userInteraction && cameraMode.current !== 'free-pan') {
       cameraMode.current = 'free-pan';
       onEnterFreePan?.();
     }
     setCamera((current) => {
-      const next = applyNativeCameraState(current, { zoom, bearing }, userInteraction);
+      const next = applyNativeCameraState(current, { zoom, bearing, pitch }, userInteraction);
       cameraMode.current = next.mode;
       return next;
     });
@@ -206,6 +214,7 @@ export function MapSurface({
     setMapInstance((current) => current + 1);
   };
   const resetNorth = () => moveCamera(resetCompass);
+  const flipTilt = () => moveCamera(toggleTilt);
   const zoom = (amount: number) => moveCamera((current) => adjustMapZoom(current, amount));
   const recenter = () => onRequestRecenter?.();
 
@@ -218,16 +227,11 @@ export function MapSurface({
     setCamera((current) => {
       const next = recenterMap(current);
       if (reduceMotion)
-        cameraRef.current?.jumpTo({
-          center: recenterRequest.coordinate,
-          zoom: next.zoom,
-          bearing: next.bearing
-        });
+        cameraRef.current?.jumpTo({ center: recenterRequest.coordinate, ...cameraView(next) });
       else
         cameraRef.current?.easeTo({
           center: recenterRequest.coordinate,
-          zoom: next.zoom,
-          bearing: next.bearing,
+          ...cameraView(next),
           duration: 250
         });
       return next;
@@ -240,8 +244,10 @@ export function MapSurface({
     if (!liveCenter || !initialFollow || hasStartedFollowing.current) return;
     hasStartedFollowing.current = true;
     cameraMode.current = 'follow';
-    setCamera((current) => startFollowing(current));
-  }, [initialFollow, liveCenter]);
+    // Tilted only with 3D buildings on: a tilted flat map loads more tiles
+    // towards the horizon and shows nothing standing up.
+    setCamera((current) => startFollowing(current, tilt && buildings));
+  }, [buildings, initialFollow, liveCenter, tilt]);
 
   // Local live centers never enter provider configuration. They only update the native
   // camera while this renderer is already in follow mode.
@@ -249,15 +255,8 @@ export function MapSurface({
   // style is still loading has no camera to move yet.
   useEffect(() => {
     if (!liveCenter || camera.mode !== 'follow' || !isProviderMap) return;
-    if (reduceMotion)
-      cameraRef.current?.jumpTo({ center: liveCenter, zoom: camera.zoom, bearing: camera.bearing });
-    else
-      cameraRef.current?.easeTo({
-        center: liveCenter,
-        zoom: camera.zoom,
-        bearing: camera.bearing,
-        duration: 250
-      });
+    if (reduceMotion) cameraRef.current?.jumpTo({ center: liveCenter, ...cameraView(camera) });
+    else cameraRef.current?.easeTo({ center: liveCenter, ...cameraView(camera), duration: 250 });
   }, [camera, liveCenter, reduceMotion, isProviderMap, mapInstance]);
 
   const fallbackMessage =
@@ -268,7 +267,10 @@ export function MapSurface({
   // A map that follows you opens at street level wherever it starts.
   const initialViewState =
     initialFollow && (initialCenter ?? liveCenter)
-      ? { ...startView, zoom: FOLLOW_ZOOM }
+      ? // The camera's own tilt, so a remount (back from the lock screen, a
+        // theme change) keeps the 2D or 3D the runner chose. Following then
+        // eases the street up into 3D once it starts.
+        { ...startView, zoom: FOLLOW_ZOOM, pitch: camera.pitch }
       : startView;
   const mapKey = `${mapInstance}-${worldStyle ? `world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}`;
   const cover = useMapLoadingCover(mapKey);
@@ -333,6 +335,7 @@ export function MapSurface({
           onZoomIn={() => zoom(1)}
           onZoomOut={() => zoom(-1)}
           onResetNorth={resetNorth}
+          {...(tilt ? { onToggleTilt: flipTilt } : {})}
           onRecenter={recenter}
           recenterDisabled={!(recenterEnabled ?? Boolean(onRequestRecenter))}
         />
@@ -396,6 +399,7 @@ function MapControls({
   onZoomIn,
   onZoomOut,
   onResetNorth,
+  onToggleTilt,
   onRecenter,
   recenterDisabled
 }: {
@@ -404,6 +408,8 @@ function MapControls({
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetNorth: () => void;
+  /** Present only on maps that offer the tilted 3D view. */
+  onToggleTilt?: () => void;
   onRecenter: () => void;
   recenterDisabled: boolean;
 }) {
@@ -421,10 +427,31 @@ function MapControls({
           onPress={onResetNorth}
           style={control}
         >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
+          {/* A compass: the N turns with the map so it always points north. */}
+          <Text
+            allowFontScaling={false}
+            style={[
+              styles.controlText,
+              controlText,
+              { transform: [{ rotate: `${-camera.bearing}deg` }] }
+            ]}
+          >
             N
           </Text>
         </Pressable>
+        {onToggleTilt && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
+            accessibilityState={{ selected: camera.pitch > 0 }}
+            onPress={onToggleTilt}
+            style={control}
+          >
+            <Text allowFontScaling={false} style={[styles.tiltText, controlText]}>
+              {camera.pitch > 0 ? '2D' : '3D'}
+            </Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Zoom in"
@@ -504,6 +531,7 @@ const styles = StyleSheet.create({
   },
   controlDisabled: { opacity: 0.5 },
   controlText: { fontSize: 20, fontWeight: '700' },
+  tiltText: { fontSize: 15, fontWeight: '700' },
   attribution: {
     bottom: 8,
     fontSize: assertAttributionFontSize(attributionFontSize),

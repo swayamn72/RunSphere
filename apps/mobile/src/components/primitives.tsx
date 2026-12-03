@@ -128,11 +128,19 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
  * Header for a focused sub-screen reached from a tab. Shared so every
  * sub-screen has the same back affordance and the same 40dp target.
  */
-export function BackHeader({ label, onBack }: { label: string; onBack: () => void }) {
+export function BackHeader({
+  label,
+  onBack,
+  prominent = false
+}: {
+  label: string;
+  onBack: () => void;
+  prominent?: boolean;
+}) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
   return (
-    <View style={styles.stepHeader}>
+    <View style={[styles.stepHeader, prominent && styles.prominentBackHeader]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Go back"
@@ -141,10 +149,10 @@ export function BackHeader({ label, onBack }: { label: string; onBack: () => voi
       >
         <Chevron direction="back" color={tokens.text.primary} />
       </Pressable>
-      <Text accessibilityRole="header" style={styles.stepText}>
+      <Text accessibilityRole="header" style={prominent ? styles.screenTitle : styles.stepText}>
         {label}
       </Text>
-      <View style={styles.backSpacer} />
+      {!prominent && <View style={styles.backSpacer} />}
     </View>
   );
 }
@@ -157,7 +165,7 @@ export function Setting({
   disabled = false
 }: {
   label: string;
-  value: string;
+  value?: string;
   onPress?: () => void;
   destructive?: boolean;
   disabled?: boolean;
@@ -169,13 +177,15 @@ export function Setting({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      accessibilityLabel={`${label}, ${value}`}
+      accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
       style={[styles.setting, disabled && styles.settingDisabled]}
     >
       <Text style={[styles.rowTitle, destructive && styles.destructive]}>{label}</Text>
       <View style={styles.settingTrail}>
-        <Text style={[styles.settingValue, destructive && styles.destructive]}>{value}</Text>
+        {value && (
+          <Text style={[styles.settingValue, destructive && styles.destructive]}>{value}</Text>
+        )}
         {onPress ? (
           <Chevron
             direction="forward"

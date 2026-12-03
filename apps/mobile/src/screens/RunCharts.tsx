@@ -57,11 +57,13 @@ export function RunChart({
   if (!geometry) return null;
   const title = kind === 'pace' ? 'Pace' : 'Elevation';
   return (
-    <View>
+    <View style={styles.runAnalysisCard}>
       <View style={styles.chartHeader}>
-        <Text style={styles.runWeekTitle}>{title.toUpperCase()}</Text>
+        <Text accessibilityRole="header" style={styles.runSectionTitle}>
+          {title}
+        </Text>
         <Text style={styles.runCardMeta} accessibilityLiveRegion="polite">
-          {cursor?.scrub.label ?? 'Drag across to see any point'}
+          {cursor?.scrub.label ?? 'Drag to explore'}
         </Text>
       </View>
       <View
@@ -71,6 +73,17 @@ export function RunChart({
         accessibilityHint="Drag across to read the value at each point of your run."
       >
         <Svg width={width} height={CHART_HEIGHT}>
+          {[0.25, 0.5, 0.75].map((fraction) => (
+            <Line
+              key={fraction}
+              x1={0}
+              x2={width}
+              y1={CHART_HEIGHT * fraction}
+              y2={CHART_HEIGHT * fraction}
+              stroke={tokens.border.subtle}
+              strokeWidth={1}
+            />
+          ))}
           <Path
             d={geometry.path}
             // Accent as a line colour: olive on light, lime on dark. Lime is faint on a light card.
