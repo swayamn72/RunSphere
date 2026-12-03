@@ -20,3 +20,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0016: One design system, light by default](0016-design-system-light-default.md) — **amends the TURFR handoff** (light default; lime and Inter kept)
 - [ADR-0017: Maps follow the app theme](0017-maps-follow-app-theme.md) — **amends ADR-0016** (day map in the light theme; 3D buildings)
 - [ADR-0018: Sign in with Google](0018-google-sign-in.md) — **amends ADR-0012** (a fresh Google sign-in can stand in for the password when deleting)
+- [ADR-0020: Runs and heart rate from wearables and files](0020-wearable-and-imported-runs.md) — **lifts the wearables deferral in `docs/gameplay.md`**; keeps ADR-0005 (heart rate never scores)

@@ -1,9 +1,9 @@
 # Wearables: runs and heart rate from watches, bands and straps
 
-Status: proposed (2026-12-04). Nothing here is built yet. `docs/gameplay.md`
-lists wearables as deferred until separate privacy, cost and platform decisions
-are made; this plan is those decisions plus the build. It needs **ADR-0020
-(wearable and imported runs)** before work starts.
+Status: approved (2026-12-04) as
+[ADR-0020](../adr/0020-wearable-and-imported-runs.md), which holds the rules;
+this plan holds the build. Work happens on `feat/wearables` behind
+`WEARABLES_ENABLED` until the whole feature is done. Step 1 (the ADR) is done.
 
 Provider details below (API access, terms, approval steps) are from memory and
 change often. Check each one against the provider's current developer terms
