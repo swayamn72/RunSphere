@@ -604,6 +604,36 @@ describePostgis('territory claims on real PostGIS', () => {
       expect(row?.territoryClaimed).toBe(true);
     });
 
+    it('tells the app which runs started in a season that has ended (B32)', async () => {
+      const current = await runWithLoop(account, 300, 700, 41);
+      const lastSeason = await runWithLoop(account, 300, 700, 42);
+      // Move the second run's points back 40 days: still uploaded today, as a
+      // run recorded offline last month and synced this one would be.
+      const chunk = await db.query<{ payload: { points: { recordedAt: string }[] } }>(
+        'SELECT payload FROM activity_chunks WHERE activity_id = $1',
+        [lastSeason]
+      );
+      const shifted = chunk.rows[0]!.payload.points.map((point) => ({
+        ...point,
+        recordedAt: new Date(Date.parse(point.recordedAt) - 40 * 86_400_000).toISOString()
+      }));
+      await db.query('UPDATE activity_chunks SET payload = $2::jsonb WHERE activity_id = $1', [
+        lastSeason,
+        JSON.stringify({ points: shifted })
+      ]);
+
+      const list = await app.inject({
+        method: 'GET',
+        url: '/v1/activities',
+        headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
+      });
+      const rows = (list.json() as { data: { id: string; claimSeasonEnded?: boolean }[] }).data;
+      expect(rows.find((entry) => entry.id === current)?.claimSeasonEnded).toBe(false);
+      expect(rows.find((entry) => entry.id === lastSeason)?.claimSeasonEnded).toBe(true);
+      // And the claim agrees with the list.
+      expect((await claim(account, lastSeason)).json()).toMatchObject({ refusal: 'season_ended' });
+    });
+
     it('hands the ground to a faster rival and records both times', async () => {
       const mine = await runWithLoop(account, 400, 1200, 2);
       const first = (await claim(account, mine)).json();

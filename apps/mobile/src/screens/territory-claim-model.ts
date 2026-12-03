@@ -1,4 +1,8 @@
-import { turfPointsLabel, formatTurfPoints as domainTurfPoints } from '@runsphere/domain';
+import {
+  seasonMonthFor,
+  turfPointsLabel,
+  formatTurfPoints as domainTurfPoints
+} from '@runsphere/domain';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
   TerritoryClaim,
@@ -563,10 +567,46 @@ export const zoneFilterSummary = (
 };
 
 /**
+ * What the server has said about claims in this app session. The runs list
+ * doesn't say when a run started, only when it was uploaded, so a run that
+ * started last season and was uploaded this one looked claimable. Without
+ * remembering the answer, the button came back on every visit.
+ */
+const alreadyClaimed = new Set<string>();
+const seasonEnded = new Set<string>();
+export const rememberSettledClaim = (
+  runId: string,
+  refusal: 'already_claimed' | 'season_ended'
+): void => {
+  (refusal === 'season_ended' ? seasonEnded : alreadyClaimed).add(runId);
+};
+/** Tests only: a fresh session. */
+export const forgetSettledClaims = (): void => {
+  alreadyClaimed.clear();
+  seasonEnded.clear();
+};
+
+/**
+ * Whether a run was uploaded in an earlier season than now. A run starts
+ * before it is uploaded, so its own season (B32, the month it started, Asia/
+ * Kolkata) is that one or earlier: either way it has ended and the server
+ * refuses the claim.
+ */
+const fromEndedSeason = (createdAt: string | undefined, now: Date): boolean => {
+  if (!createdAt) return false;
+  const uploaded = new Date(createdAt);
+  return !Number.isNaN(uploaded.getTime()) && seasonMonthFor(uploaded) < seasonMonthFor(now);
+};
+
+/**
  * The run the Claim button should offer: the most recent derived run that has
- * not already claimed. A run claims at most once (B4); offering a claimed run
- * again only ever produced a refusal, and before migration 048 it produced a
- * duplicate claim.
+ * not already claimed and whose season is still on. A run claims at most once
+ * (B4); offering a claimed run again only ever produced a refusal, and before
+ * migration 048 it produced a duplicate claim. A run from last month's season
+ * was offered too, and the server could only say no (B32).
+ *
+ * The list is newest first, so once a run's season has ended every run after
+ * it has too: tapping Claim used to peel off one old run at a time.
  */
 export const claimableRunId = (
   runs: ReadonlyArray<{
@@ -574,18 +614,33 @@ export const claimableRunId = (
     readonly status: string;
     readonly territoryClaimed?: boolean;
     readonly runMode?: 'free' | 'turf' | 'quest' | 'ghost';
+    readonly createdAt?: string;
+    /** The server's word on it (B32); the upload date is only a fallback. */
+    readonly claimSeasonEnded?: boolean;
   }>,
-  requestedRunId?: string
-): string | undefined =>
-  runs.find(
-    (run) =>
+  requestedRunId?: string,
+  now: Date = new Date()
+): string | undefined => {
+  for (const run of runs) {
+    if (
+      run.claimSeasonEnded === true ||
+      seasonEnded.has(run.id) ||
+      fromEndedSeason(run.createdAt, now)
+    )
+      return undefined;
+    if (
       (requestedRunId === undefined || run.id === requestedRunId) &&
       run.status === 'derived' &&
       run.territoryClaimed !== true &&
+      !alreadyClaimed.has(run.id) &&
       // M9 9.4: the server refuses claims from Free and Quest runs.
       run.runMode !== 'free' &&
       run.runMode !== 'quest'
-  )?.id;
+    )
+      return run.id;
+  }
+  return undefined;
+};
 
 /**
  * What the map's colours mean (UX.11), built from the same tokens the map

@@ -25,6 +25,7 @@ import {
 } from '@runsphere/contracts';
 import {
   assessRunVerification,
+  claimSeasonFor,
   type RunVerification,
   type RunVerificationMethod
 } from '@runsphere/domain';
@@ -63,6 +64,30 @@ export const activityVerificationColumns =
 export const activityModeColumns = 'run_mode, quest_version_id, ghost_claim_id';
 
 const projectedColumns = `${activityVerificationColumns}, ${activityModeColumns}`;
+
+/**
+ * Whether a run's season has ended, so the claim route would refuse it (B32).
+ * The same rule and the same start time as the claim: the first recorded
+ * point, then the client's start, then the upload, for a run whose points have
+ * been purged. The app used to offer these runs and could only show a refusal.
+ */
+export const claimSeasonEndedFor = (
+  row: {
+    first_point_at?: string | null;
+    client_started_at?: Date | string | null;
+    created_at?: Date | string | null;
+  },
+  now: Date
+): boolean => {
+  const valid = (value: Date | string | null | undefined) => {
+    if (!value) return undefined;
+    const at = new Date(value);
+    return Number.isNaN(at.getTime()) ? undefined : at;
+  };
+  const started =
+    valid(row.first_point_at) ?? valid(row.client_started_at) ?? valid(row.created_at);
+  return 'refusal' in claimSeasonFor(started, now);
+};
 
 /** What a client is told about its own run's mode. Absent for pre-mode runs. */
 export const modeResponse = (row: ActivityRow) => ({
@@ -549,19 +574,32 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const activities = await database.query<ActivityRow & { territory_claimed: boolean }>(
+      const activities = await database.query<
+        ActivityRow & { territory_claimed: boolean; first_point_at: string | null }
+      >(
         `SELECT id, status, summary, rejection_reason, validation_errors, expected_chunk_count, movement_type, created_at,
            ${projectedColumns},
            EXISTS (SELECT 1 FROM territory_claims claim WHERE claim.activity_id = activity_submissions.id)
-             AS territory_claimed
+             AS territory_claimed,
+           -- The claim's own start time (B32): its first recorded point. Read only
+           -- for derived runs uploaded in the last 40 days; anything older began
+           -- in a season that has ended whatever its points say.
+           CASE WHEN status = 'derived' AND created_at > now() - interval '40 days' THEN (
+             SELECT chunk.payload -> 'points' -> 0 ->> 'recordedAt'
+             FROM activity_chunks chunk
+             WHERE chunk.activity_id = activity_submissions.id
+             ORDER BY chunk.sequence LIMIT 1
+           ) END AS first_point_at
          FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100`,
         [accountId]
       );
+      const now = new Date();
       return {
         data: await Promise.all(
           activities.rows.map(async (row) => ({
             ...(await statusResponse(database, row)),
-            territoryClaimed: row.territory_claimed
+            territoryClaimed: row.territory_claimed,
+            claimSeasonEnded: claimSeasonEndedFor(row, now)
           }))
         )
       };

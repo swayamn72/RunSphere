@@ -771,6 +771,11 @@ export const ActivityStatusResponseSchema = Type.Object(
     missingSequences: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 10000 })),
     /** Whether this run has already made its one territory claim (B4). Set on list reads. */
     territoryClaimed: Type.Optional(Type.Boolean()),
+    /**
+     * Whether the season this run started in has ended, so it can no longer
+     * claim (B32). Set on list reads, from the same start time the claim uses.
+     */
+    claimSeasonEnded: Type.Optional(Type.Boolean()),
     /** The run's mode (M9); absent for runs recorded before modes existed. */
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),

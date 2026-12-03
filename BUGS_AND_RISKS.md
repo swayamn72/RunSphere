@@ -440,6 +440,15 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   that the upload settles the run as rejected (`too_long`) and drops its chunks at once, so the
   app stops retrying on its next sync instead of re-sending a refused chunk.
 
+### B49 — Map kept offering to claim a run from last season (S3, fixed 2026-12-04, needs an app build)
+
+- "Claim ground from your last run" showed for a run started in November and opened in
+  December. Tapping it was refused as `season_ended` (B32), and after leaving the Map and coming
+  back the button returned, as did the Home "Claim your loop" card.
+- Fix: the runs list now carries `claimSeasonEnded`, worked out like the claim itself (the run's
+  first point, `claimSeasonFor`). The app offers no run whose season has ended, nor any older
+  one, and remembers a refusal for the app session. Older APIs fall back to the upload time.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
