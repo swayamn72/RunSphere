@@ -1,0 +1,276 @@
+# Wearables: runs and heart rate from watches, bands and straps
+
+Status: proposed (2026-12-04). Nothing here is built yet. `docs/gameplay.md`
+lists wearables as deferred until separate privacy, cost and platform decisions
+are made; this plan is those decisions plus the build. It needs **ADR-0020
+(wearable and imported runs)** before work starts.
+
+Provider details below (API access, terms, approval steps) are from memory and
+change often. Check each one against the provider's current developer terms
+before committing to it.
+
+## The devices, sorted by how a run reaches us
+
+Wearables differ less by brand than by **where the run is recorded** and **how
+it gets out**. That sorts them into five kinds, and each kind gets one
+integration path.
+
+| Kind                                                | Examples                                                                                        | Has its own GPS?                       | How the run gets to us                                                                       | Path                                                                                |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| A. GPS sports watch with a cloud API                | Garmin, Coros, Polar, Suunto, Wahoo                                                             | Yes                                    | The brand's cloud pushes a finished activity (usually a FIT file) to our server              | **Provider cloud API**                                                              |
+| B. Smartwatch syncing into the phone's health store | Galaxy Watch (Samsung Health), Pixel Watch and Fitbit, Wear OS watches, some Amazfit and Huawei | Most do                                | The brand's phone app writes the workout, with route, into Health Connect, where we read it  | **Health Connect** (Android), HealthKit later for iOS                               |
+| C. Budget band or watch                             | Noise, boAt, Fire-Boltt, Mi Band and many others common in India                                | Usually not (some use the phone's GPS) | Their own app only, sometimes Health Connect with steps and heart rate but no route          | **Health Connect for heart rate**; the run itself is recorded by TURFR on the phone |
+| D. Bluetooth heart-rate strap or armband            | Polar H10, Garmin HRM, Wahoo TICKR, Coospo                                                      | No                                     | Live, over standard Bluetooth Heart Rate (service `0x180D`) while TURFR records on the phone | **Live BLE heart rate**                                                             |
+| E. Anything else                                    | Older watches, other apps, a file from a friend's watch                                         | Varies                                 | The runner exports a GPX, TCX or FIT file                                                    | **File import** (fallback)                                                          |
+
+**Strava as an aggregator: not for v1.** Its late-2024 API terms say a user's
+Strava data may only be shown to that user. Turf is shown to everyone, so a
+claim made from Strava data would break that. Verify the current terms; if they
+still say this, Strava runs could at most count toward your own private stats.
+
+**Watch apps of our own (Wear OS, watchOS): later.** Recording on the wrist
+with a TURFR watch app is the best experience and the most work (4 to 8 weeks
+per platform, plus a second app to maintain). Paths A to E cover most runners
+first.
+
+## Rules every source follows
+
+These come from ADRs and CLAUDE.md and don't change for wearables.
+
+1. **One pipeline.** An imported run becomes an ordinary
+   `activity_submissions` row with chunks. The same worker validates it,
+   trims it for privacy (ADR-0002), works out distance and derives it. No
+   second scoring path.
+2. **The server decides.** Distance, XP, claims and awards come from the
+   server's processing of the trace, never from numbers the device reports.
+   Garmin's distance is shown for reference at most.
+3. **Heart rate never counts.** Under ADR-0005, heart rate, calories and
+   training load never raise a score, XP or a claim. They are for the runner's
+   own charts.
+4. **Running only.** Keep only running sessions: Health Connect `RUNNING`
+   and `RUNNING_TREADMILL`, FIT `sport = running`, GPX/TCX tagged as a run or
+   untagged. Treadmill runs have no route, so they can't claim and count only
+   toward time-based XP (decide in the ADR).
+5. **Seasons by start time.** Seasons are judged by when the run started
+   (B32), from the source's own start time. A run synced late from last month
+   can't claim, as the runs list now shows.
+6. **No coordinates or health values in logs.** Extend `pinoRedactionPaths` to
+   the new payloads. Never log webhook bodies, tokens or files.
+
+## Trust: what an imported run can do
+
+An imported run has no start-of-run verification and is easier to fake than a
+phone recording (a GPX file is plain text). So each run gets a trust level from
+its source, stored with the run and checked by the server:
+
+| Source                                     | Counts for stats and history | XP              | Claims ground and Ghost Race                                       | Quests |
+| ------------------------------------------ | ---------------------------- | --------------- | ------------------------------------------------------------------ | ------ |
+| Phone recording (today)                    | Yes                          | Yes             | Yes                                                                | Yes    |
+| Phone recording with BLE heart rate (D)    | Yes                          | Yes             | Yes                                                                | Yes    |
+| Provider cloud (A), signed webhook, recent | Yes                          | Yes             | **Yes**, if synced within 72 h of the run                          | Yes    |
+| Health Connect workout with route (B)      | Yes                          | Yes             | **Yes**, if synced within 72 h; `run-integrity` checks still apply | Yes    |
+| File import (E)                            | Yes                          | Time-based only | **No**                                                             | No     |
+
+`run-integrity.ts` stays the only place that can refuse a claim. Imported
+traces also feed it signals: point spacing, accuracy fields, impossible
+speeds, and a trace that copies another account's run.
+
+**Duplicates.** Many runners will record on both the phone and the watch, or
+sync one watch run through two paths (Garmin to Health Connect _and_ Garmin
+direct).
+
+- For the same account, runs whose times overlap by more than 50% are one run.
+- Keep the better-quality copy: the one with more points and better accuracy.
+  The runner can swap it on the run's page.
+- A run claims at most once, as now (B4). If a duplicate's other copy already
+  claimed, the duplicate can't claim.
+- `(source, source_activity_id)` is unique, so a repeated webhook or re-sync
+  changes nothing.
+
+## Data model
+
+Migration `070_activity_sources.sql`, or the next free number:
+
+- `wearable_connections`:
+  - account id, provider (`garmin`, `polar`, `coros`, `suunto`,
+    `health_connect`)
+  - provider user id
+  - tokens, encrypted with AES-GCM under a key from the environment (never
+    plain text, never logged)
+  - scopes, connected/revoked times, last sync, last error
+  - `ON DELETE CASCADE` from the account (ADR-0012)
+- `activity_submissions` gets four new columns:
+  - `source`: `phone` (default), `health_connect`, `garmin`, …, `file`
+  - `source_activity_id`
+  - `source_device`: a model name such as "Forerunner 265", shown to the runner
+  - `trust_level`
+- Optional `heartRateBpm` on chunk points. Heart rate is health data, so it
+  follows the raw-trace retention rule and goes in the account export and
+  deletion. No new table is needed.
+- A worker job type `wearable_import` in `outbox_events` (idempotent, dedupe
+  key `provider:activityId`).
+
+Contracts in `@runsphere/contracts`: connection list and connect/disconnect,
+file upload, run source in `ActivityStatusResponse`/`ActivityDetailResponse`,
+and heart rate in metrics.
+
+## Phases
+
+### Phase 0: decisions and compliance (about 1 week, partly waiting on others)
+
+- **ADR-0020:** the trust table, duplicates, the heart-rate rules, and which
+  providers to support.
+- **Privacy policy and consent:** heart rate and workout data are health data.
+  India's DPDP Act needs clear consent for each purpose, and deletion. Add an
+  explicit "Connect" consent screen per source, and a disconnect that deletes
+  stored tokens. Decide whether disconnecting also deletes imported runs, and
+  ask the runner.
+- **Google Play:** Health Connect permissions need a health-apps declaration
+  form and a privacy policy that covers them. Approval can take weeks, so start
+  it early.
+- **Provider applications:** Garmin's Connect Developer Program needs an
+  approved business application. Coros and Suunto are partner programs; Polar
+  AccessLink is open. Apply for all of them in week 1; their lead time sets
+  the schedule.
+- **Cost forecast:** update `docs/cost-model.md` (ADR-0010). Expect it to stay
+  in the green band; see the overhead section below.
+
+### Phase 1: import foundation and file import (about 1.5 weeks)
+
+Build the shared pipeline once, using the simplest source.
+
+- **Server parsers in `packages/domain`** (pure and unit-tested): GPX, TCX
+  and FIT turn into points with `recordedAt`, accuracy where present,
+  altitude, heart rate and pause markers. FIT timer stop/start becomes
+  `afterPause`. Use a maintained FIT parser and pin it.
+- **Endpoint:** `POST /v1/activities/import`, multipart, a 10 MB cap and a
+  rate limit. It parses, checks for running only, creates the submission with
+  `source = file`, `trust_level = file`, then lets the normal worker process
+  it. Raw files are never kept.
+- **Duplicate detection** in the worker, and a "Kept your watch's copy"
+  notice.
+- **App:**
+  - An "Import a run" entry in the run log, using the document picker. Check
+    whether that needs a native build.
+  - A source badge on run cards and the run page.
+  - "This run can't claim ground because it was imported from a file."
+- **Tests:**
+  - Fixture files from Garmin, Coros, Polar, Apple and Strava exports, with
+    coordinates moved away from real homes per CLAUDE.md.
+  - Cases: pauses, a run across midnight and across a month end, and a
+    treadmill file.
+
+### Phase 2: Health Connect on Android (about 2 weeks, plus Play review)
+
+This covers kinds B and C: the most devices for one integration.
+
+- **Native module:** `react-native-health-connect`, or an Expo module wrapping
+  it. This needs a new app build. `apps/mobile/android` is hand-edited, so
+  add the manifest entries (permissions, the permission-rationale activity)
+  by hand and don't run prebuild (see `DEVELOPMENT.md`).
+- **Permissions requested:**
+  - Exercise sessions, exercise routes (Android asks for a route per session
+    or all at once), heart rate, and optionally steps.
+  - Background reads need `READ_HEALTH_DATA_IN_BACKGROUND` on newer Android,
+    so ask only when the runner turns on auto-sync.
+- **Sync:**
+  - When the app opens, and in the background if allowed, read running
+    sessions since the last sync.
+  - For each new one, read its route and heart rate, then upload it through
+    the normal chunked, checksummed path with `source = health_connect`.
+- **Pairing with TURFR's own recording:** if the runner recorded on the phone
+  too, the duplicate rule keeps one. For kind C (band with no GPS), attach the
+  band's heart rate to the phone-recorded run by matching times, instead of
+  creating a second run.
+- **App:** a Settings → "Watches and devices" screen.
+  - Each source shows connected/not, last synced, "Sync now" and
+    "Disconnect".
+  - The copy follows `docs/voice.md`: "Runs from your watch show up here after
+    it syncs."
+
+### Phase 3: Garmin cloud (about 1.5 weeks after approval)
+
+Garmin is the most common GPS watch among serious runners.
+
+- **OAuth connect** through the system browser (`expo-auth-session`), with the
+  callback on the API. Store the tokens encrypted.
+- **Webhooks:**
+  - Garmin's activity push or ping hits `POST /v1/webhooks/garmin`.
+  - Check the signature or token, answer 200 fast, and queue a
+    `wearable_import` job in `outbox_events`.
+  - The worker fetches the FIT file, parses it (phase 1), and creates the
+    submission with `source = garmin`.
+- **Disconnects:** handle deregistration and user-permission-change webhooks;
+  mark the connection revoked.
+- **Backfill:** offer "Bring in your last 30 days" once at connect. Those runs
+  are history only: older than 72 h means no claims.
+
+### Phase 4: more providers (3 to 5 days each)
+
+Build a `WearableProvider` adapter interface in the API, with `connect`,
+`handleWebhook`, `fetchActivity` and `revoke`, and add Polar AccessLink, Coros,
+Suunto and Wahoo behind it. Each one is a new adapter, fixtures and a row on
+the devices screen. Order them by what closed-test runners actually wear: ask
+them before building.
+
+### Phase 5: live Bluetooth heart rate (about 1 week)
+
+For kind D, and for watches that broadcast heart rate over Bluetooth.
+
+- **Native module:** `react-native-ble-plx`, which needs a new build and the
+  Bluetooth permissions (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`).
+- **Pair** from the pre-run screen with "Add heart rate strap". It remembers
+  the device and reconnects at the next run.
+- **During the run:** read the standard Heart Rate Measurement characteristic
+  and save `heartRateBpm` on recorded points. If the strap drops out, the run
+  carries on without it and says so once.
+- **Show** heart rate in the live HUD only if the runner wants it. Show zones
+  on the run page, as information only (ADR-0005).
+
+### Phase 6, later: TURFR on the wrist
+
+A Wear OS app first (Android-first product), then watchOS with an iOS release.
+The watch records GPS and heart rate, shows distance, pace and loop status,
+and hands the run to the phone app over the Data Layer, which uploads it as
+`source = phone` with full trust. Plan this separately when phases 1 to 3 show
+how many runners use watches.
+
+## Overhead
+
+| Area            | Cost                                                                                                                                                                                                                                                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money           | Small. Garmin, Polar, Coros and Suunto developer APIs are free to approved partners (check). Imported runs cost the same as phone runs to store and process; heart rate at one sample a second adds about 3,600 small numbers an hour. Webhooks and the import worker fit in the existing API and worker. Likely no change to the cost band. |
+| App builds      | Health Connect, Bluetooth and possibly the file picker are native, so each needs a new APK/AAB, not a JS-only update. Manifest edits go in by hand because `android/` is hand-edited.                                                                                                                                                        |
+| Store and legal | Play's health-apps declaration, privacy policy updates, DPDP consent and deletion, and a provider agreement per brand. Some have branding rules, such as showing "Garmin" correctly and attribution on imported runs.                                                                                                                        |
+| Security        | Encrypted OAuth tokens and key handling, signed webhooks, upload limits, and parsers fed untrusted files (fuzz them with bad fixtures).                                                                                                                                                                                                      |
+| Ops and support | Webhook failures, expired tokens, providers changing their APIs, "my watch run didn't show up" questions. Add a sync-status line per source and an alert on import job failures. Expect this ongoing maintenance to cost more than the build.                                                                                                |
+| Anti-cheat      | Imports widen the ways to fake a run. Hence the trust table: file imports never claim, and only recent signed or platform-synced runs can. Watch claim refusals by source after launch.                                                                                                                                                      |
+| Battery         | Health Connect sync is light. A Bluetooth strap during a run costs a little, but much less than GPS.                                                                                                                                                                                                                                         |
+
+## Effort
+
+| Phase                                | Time                                                 |
+| ------------------------------------ | ---------------------------------------------------- |
+| 0. Decisions, ADR and compliance     | about 1 week (reviews take longer in the background) |
+| 1. Import foundation and file import | about 1.5 weeks                                      |
+| 2. Health Connect                    | about 2 weeks, plus Play review                      |
+| 3. Garmin                            | about 1.5 weeks, once approved                       |
+| 4. Each further provider             | 3 to 5 days                                          |
+| 5. Bluetooth heart rate              | about 1 week                                         |
+| 6. Watch apps                        | 4 to 8 weeks per platform, later                     |
+
+**Phases 0 to 3 take about 6 to 7 weeks for one developer.** That covers GPS
+watches through Garmin, most smartwatches and bands through Health Connect,
+and everything else through file import.
+
+## Recommended order
+
+1. **Phase 1, file import.** It builds the whole pipeline, duplicate handling
+   and trust levels, with no outside approvals.
+2. **Phase 2, Health Connect.** It reaches the most devices in India for one
+   integration.
+3. **Phase 3, Garmin.** Apply in week 1 so approval is ready by then.
+4. **Phase 5, Bluetooth heart rate,** if runners ask for heart rate on phone
+   runs.
+5. **Phase 4 providers,** in the order the closed-test group needs them.
+6. **Phase 6, watch apps,** when usage justifies them.

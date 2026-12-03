@@ -32,3 +32,6 @@ scratch/
 # Playwright output
 apps/admin/test-results/
 apps/admin/playwright-report/
+
+# Demo-runner passwords written by services/api/scripts/seed-demo.ts. Never commit.
+services/api/scripts/.seed-demo-*.json
