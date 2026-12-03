@@ -6,6 +6,35 @@ this plan holds the build. Work happens on `feat/wearables` behind
 `WEARABLES_ENABLED` until the whole feature is done. Step 1 (the ADR) and step 2
 (the import pipeline, server side) are done; step 3 is the app side of file import.
 
+## Pick up here (handoff, 2026-12-04)
+
+- **Branch:** `feat/wearables`, from `main` at `e24f2d7`. Bring `main` into it every week or
+  two. Don't merge to `main` until the whole feature is done (owner's call).
+- **How the owner works:** propose one step at a time (what it changes, what the owner must do,
+  size), wait for a green flag, then build, test, commit in small pieces and push the branch.
+- **Done:** step 1 (ADR-0020) and step 2 (server side of file import). See the Phase 1 note below
+  for what differs from the outline.
+- **Next, step 3 (already proposed, owner said "tomorrow"):** the app side of file import.
+  1. "Add a run from a file" in the run log, behind `WEARABLES_ENABLED`: pick a file with
+     `expo-document-picker` (native: needs a dependency and a new dev build), send its bytes to
+     `POST /v1/activities/import` as `application/octet-stream` (add a method to
+     `apps/mobile/src/api-client.ts`), then show the run as checking. Refusals come back as 422
+     with words for the runner; show them with `failureMessage`.
+  2. A source badge on run cards and the run page (`source`, `sourceDevice` in run reads).
+  3. Don't offer to claim a file run: `claimableRunId` in
+     `apps/mobile/src/screens/territory-claim-model.ts` should skip `source === 'file'`. A
+     duplicate comes back rejected with `rejectionReason: 'duplicate'`.
+  4. Model and render tests; copy checked against `docs/voice.md`.
+- **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
+  build only, and ask before starting the emulator.
+- **Owner's own to-dos, not blocking step 3:** tester poll (which watches they wear), Garmin
+  Connect Developer Program application (draft answers were given in chat; the privacy policy
+  still shows a draft banner and says nothing about watch data), Polar AccessLink registration
+  (secrets go in `.env`, never in chat).
+- **Tests:** `services/api/src/run-import/*.test.ts` (readers, unit), and
+  `run-import.integration.test.ts` (PostGIS, in the root `test:integration` script), against
+  `runsphere_test` on port 15435.
+
 Provider details below (API access, terms, approval steps) are from memory and
 change often. Check each one against the provider's current developer terms
 before committing to it.

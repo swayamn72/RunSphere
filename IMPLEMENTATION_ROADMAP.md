@@ -220,9 +220,17 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
   with the map, and greener parks, woods and grounds in both themes. The Map's "explored" fog is
   gone. Checked on the emulator; phone check left (frame rate).
 
-Planned (2026-12-04, not started): tap-to-plan routes
-([`docs/plans/route-builder.md`](docs/plans/route-builder.md)) and wearables
-([`docs/plans/wearables.md`](docs/plans/wearables.md)).
+Planned (2026-12-04): tap-to-plan routes, not started
+([`docs/plans/route-builder.md`](docs/plans/route-builder.md)).
+
+Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
+[`docs/plans/wearables.md`](docs/plans/wearables.md)):
+
+- ✅ Step 1: ADR-0020.
+- ✅ Step 2: import pipeline, server side (migration 070, source rules, GPX/TCX/FIT readers,
+  `POST /v1/activities/import`, duplicates, claim and XP rules).
+- Step 3: app side of file import (needs `expo-document-picker` and a new dev build). Next.
+- Steps 4+: Health Connect, Garmin, other brands, Bluetooth straps.
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.
