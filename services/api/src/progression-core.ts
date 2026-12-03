@@ -53,7 +53,14 @@ const scoredActivities = (rows: readonly ActivityRow[]): ScoredActivity[] =>
     endedAt: row.processed_at
   }));
 
-/** Derived validated activities within `[start, end)`. */
+/**
+ * Derived validated activities within `[start, end)`.
+ *
+ * A phone run counts in the week it was processed, as it always has: it's
+ * uploaded as it finishes. An imported or synced run counts only in the week it
+ * was actually run (`runSourceRules(...).xpOnlyInItsOwnWeek`, ADR-0020), so a
+ * file of last year's runs can't fill this week's XP.
+ */
 export const derivedActivitiesInWindow = async (
   database: Database,
   accountId: string,
@@ -67,15 +74,21 @@ export const derivedActivitiesInWindow = async (
      WHERE submission.account_id = $1
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at >= $2
-       AND submission.processed_at < $3
+       AND CASE WHEN submission.source = 'phone'
+         THEN submission.processed_at >= $2 AND submission.processed_at < $3
+         ELSE submission.run_started_at >= $2 AND submission.run_started_at < $3
+       END
      ORDER BY submission.processed_at`,
     [accountId, start, end]
   );
   return scoredActivities(result.rows);
 };
 
-/** The account's full derived activity history (for lifetime achievements). */
+/**
+ * The account's full derived activity history (for lifetime achievements).
+ * Runs read from a file don't count (`runSourceRules('file').countsForAchievements`,
+ * ADR-0020): anyone can write one.
+ */
 export const allDerivedActivities = async (
   database: Database,
   accountId: string
@@ -87,6 +100,7 @@ export const allDerivedActivities = async (
      WHERE submission.account_id = $1
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
+       AND submission.source <> 'file'
      ORDER BY submission.processed_at`,
     [accountId]
   );

@@ -11,6 +11,7 @@ import { createGoogleIdTokenVerifier, type GoogleIdTokenVerifier } from './googl
 import { registerSafetyRoutes } from './safety-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerRunLogRoutes } from './run-log-routes.js';
+import { registerRunImportRoutes } from './run-import/run-import-routes.js';
 import { registerQuestRoutes } from './quest-routes.js';
 import { registerAccountPrivacyRoutes } from './account-privacy-routes.js';
 import { registerAccountDeletionPages } from './account-deletion-pages.js';
@@ -92,6 +93,12 @@ export interface BuildAppOptions {
    * Tests pass a fake.
    */
   googleIdTokens?: GoogleIdTokenVerifier;
+  /**
+   * Importing runs from GPX, TCX and FIT files (ADR-0020). Off unless
+   * `WEARABLES_ENABLED=true`, until the whole wearables feature is ready;
+   * while off, the import route doesn't exist. Tests pass `true`.
+   */
+  runImports?: boolean;
 }
 
 /**
@@ -132,7 +139,8 @@ export const buildApp = ({
   sessionChecks = process.env.NODE_ENV !== 'test',
   googleIdTokens = apiConfig?.googleOAuthClientIds?.length
     ? createGoogleIdTokenVerifier(apiConfig.googleOAuthClientIds)
-    : undefined
+    : undefined,
+  runImports = process.env.WEARABLES_ENABLED === 'true'
 }: BuildAppOptions = {}) => {
   assertAuthSecret(authSecret, allowInsecureAuthSecret);
   const config = configuredApiConfig(apiConfig);
@@ -224,6 +232,7 @@ export const buildApp = ({
     registerSafetyRoutes({ routes, database, authSecret });
     registerActivityRoutes({ routes, database, authSecret });
     registerRunLogRoutes({ routes, database, authSecret });
+    if (runImports) registerRunImportRoutes({ routes, database, authSecret });
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });

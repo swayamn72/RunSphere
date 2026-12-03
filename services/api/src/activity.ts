@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson, type ActivityChunkRequest } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
-import { computeRunMetrics, runMetricsForContract } from '@runsphere/domain';
+import {
+  computeRunMetrics,
+  duplicateDecision,
+  isRunSource,
+  runMetricsForContract,
+  type RunSource
+} from '@runsphere/domain';
 
 type Queryable = Pick<Database, 'query'>;
 
@@ -141,8 +147,8 @@ export const processActivity = async (db: Database, activityId: string): Promise
   withTransaction(db, (client) => deriveActivity(client, activityId));
 
 const deriveActivity = async (db: Queryable, activityId: string): Promise<void> => {
-  const activity = await db.query<{ account_id: string; source_checksum: string }>(
-    `SELECT account_id, source_checksum FROM activity_submissions
+  const activity = await db.query<{ account_id: string; source_checksum: string; source: string }>(
+    `SELECT account_id, source_checksum, source FROM activity_submissions
      WHERE id = $1 AND status = $2 AND deleted_at IS NULL
      FOR UPDATE`,
     [activityId, 'validating']
@@ -172,6 +178,19 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
       [activityId]
     );
     return;
+  }
+  const span = runSpan(points);
+  if (span) {
+    const source: RunSource = isRunSource(activity.rows[0].source)
+      ? activity.rows[0].source
+      : 'phone';
+    const duplicate = await settleDuplicates(db, {
+      id: activityId,
+      accountId: activity.rows[0].account_id,
+      source,
+      ...span
+    });
+    if (duplicate) return;
   }
   const candidate = JSON.stringify({
     type: 'MultiPoint',
@@ -274,10 +293,87 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
   );
   await writeActivityMetrics(db, activityId, points);
   await db.query(
-    `UPDATE activity_submissions SET status = $1, processed_at = now(), summary = $2
+    `UPDATE activity_submissions SET status = $1, processed_at = now(), summary = $2,
+       run_started_at = $4, run_ended_at = $5
      WHERE id = $3 AND status = 'validating' AND deleted_at IS NULL`,
-    ['derived', JSON.stringify(summary), activityId]
+    ['derived', JSON.stringify(summary), activityId, span?.startedAt ?? null, span?.endedAt ?? null]
   );
+};
+
+/** When a run really happened: its earliest and latest recorded point. */
+export const runSpan = (
+  points: readonly TracePoint[]
+): { startedAt: Date; endedAt: Date } | undefined => {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const point of points) {
+    const at = Date.parse(point.recordedAt);
+    if (!Number.isFinite(at)) continue;
+    if (at < first) first = at;
+    if (at > last) last = at;
+  }
+  return Number.isFinite(first)
+    ? { startedAt: new Date(first), endedAt: new Date(last) }
+    : undefined;
+};
+
+export const DUPLICATE_RUN_MESSAGE = 'You already have this run from another device or file.';
+
+/**
+ * Keep one copy of a run recorded twice, such as on the phone and on a watch
+ * (ADR-0020). Returns true when the run being derived is the copy that gives
+ * way: it's then rejected as a duplicate, with its points kept for the usual
+ * 30 days so the choice can be reversed. When it's the better copy, the older
+ * ones are rejected instead (`duplicateDecision` decides which).
+ *
+ * Two phone runs are never compared: the app records one run at a time, and
+ * this must not change what an existing phone run does. Runs derived before
+ * migration 070 have no span and are never compared either.
+ */
+const settleDuplicates = async (
+  db: Queryable,
+  run: { id: string; accountId: string; source: RunSource; startedAt: Date; endedAt: Date }
+): Promise<boolean> => {
+  const others = await db.query<{
+    id: string;
+    source: string;
+    run_started_at: Date;
+    run_ended_at: Date;
+    claimed: boolean;
+  }>(
+    `SELECT submission.id, submission.source, submission.run_started_at, submission.run_ended_at,
+       EXISTS (SELECT 1 FROM territory_claims claim WHERE claim.activity_id = submission.id) AS claimed
+     FROM activity_submissions submission
+     WHERE submission.account_id = $1 AND submission.id <> $2
+       AND submission.status = 'derived' AND submission.deleted_at IS NULL
+       AND submission.run_started_at < $4 AND submission.run_ended_at > $3
+       AND ($5 <> 'phone' OR submission.source <> 'phone')`,
+    [run.accountId, run.id, run.startedAt, run.endedAt, run.source]
+  );
+  if (others.rows.length === 0) return false;
+  const decision = duplicateDecision(
+    run,
+    others.rows.map((row) => ({
+      id: row.id,
+      source: isRunSource(row.source) ? row.source : 'phone',
+      startedAt: new Date(row.run_started_at),
+      endedAt: new Date(row.run_ended_at),
+      claimed: row.claimed
+    }))
+  );
+  const reject = async (ids: readonly string[], from: string) =>
+    db.query(
+      `UPDATE activity_submissions SET status = 'rejected', processed_at = now(),
+         rejection_reason = 'duplicate', validation_errors = $2::jsonb
+       WHERE id = ANY($1::uuid[]) AND status = $3 AND deleted_at IS NULL`,
+      [ids, JSON.stringify([DUPLICATE_RUN_MESSAGE]), from]
+    );
+  if (decision.keep === 'existing') {
+    await reject([run.id], 'validating');
+    return true;
+  }
+  if ('replaces' in decision) await reject(decision.replaces, 'derived');
+  return false;
 };
 
 /**

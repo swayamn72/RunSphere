@@ -26,6 +26,7 @@ import {
 import {
   assessRunVerification,
   claimSeasonFor,
+  isRunSource,
   type RunVerification,
   type RunVerificationMethod
 } from '@runsphere/domain';
@@ -54,6 +55,8 @@ export type ActivityRow = {
   run_mode?: RunMode | null;
   quest_version_id?: string | null;
   ghost_claim_id?: string | null;
+  source?: string | null;
+  source_device?: string | null;
 };
 
 /** The verification columns every projection of an activity row needs, in one place. */
@@ -63,7 +66,10 @@ export const activityVerificationColumns =
 /** The run's mode and its target (M9), projected with every read of a run. */
 export const activityModeColumns = 'run_mode, quest_version_id, ghost_claim_id';
 
-const projectedColumns = `${activityVerificationColumns}, ${activityModeColumns}`;
+/** Where the run came from (ADR-0020, migration 070). */
+export const activitySourceColumns = 'source, source_device';
+
+const projectedColumns = `${activityVerificationColumns}, ${activityModeColumns}, ${activitySourceColumns}`;
 
 /**
  * Whether a run's season has ended, so the claim route would refuse it (B32).
@@ -88,6 +94,12 @@ export const claimSeasonEndedFor = (
     valid(row.first_point_at) ?? valid(row.client_started_at) ?? valid(row.created_at);
   return 'refusal' in claimSeasonFor(started, now);
 };
+
+/** Where a run came from, for runs not recorded by the app (ADR-0020). */
+export const sourceResponse = (row: ActivityRow) =>
+  row.source && row.source !== 'phone' && isRunSource(row.source)
+    ? { source: row.source, ...(row.source_device ? { sourceDevice: row.source_device } : {}) }
+    : {};
 
 /** What a client is told about its own run's mode. Absent for pre-mode runs. */
 export const modeResponse = (row: ActivityRow) => ({
@@ -162,6 +174,7 @@ export const statusResponse = async (database: Database, row: ActivityRow) => {
     status: row.status,
     ...verificationResponse(row),
     ...modeResponse(row),
+    ...sourceResponse(row),
     ...(row.movement_type ? { movementType: row.movement_type } : {}),
     ...(row.created_at ? { createdAt: new Date(row.created_at).toISOString() } : {}),
     ...(row.summary ? { summary: row.summary } : {}),

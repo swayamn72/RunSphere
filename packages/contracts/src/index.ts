@@ -643,7 +643,12 @@ const PointSchema = Type.Object(
      * only by runs recorded from recorder schema 13, whose chunks were never
      * uploaded without it. It can only ever lower a run's totals.
      */
-    afterPause: Type.Optional(Type.Boolean())
+    afterPause: Type.Optional(Type.Boolean()),
+    /**
+     * Heart rate at this point, from a watch or strap (ADR-0020). Only imported
+     * runs carry it so far. The runner's own: it never scores (ADR-0005).
+     */
+    heartRateBpm: Type.Optional(Type.Integer({ minimum: 25, maximum: 250 }))
   },
   Strict
 );
@@ -757,6 +762,22 @@ const ActivityVerificationResponseSchema = Type.Object(
   },
   Strict
 );
+/** Where a run came from (ADR-0020, migration 070). `phone` is the app's own recorder. */
+export const ActivitySourceSchema = Type.Union(
+  [
+    Type.Literal('phone'),
+    Type.Literal('file'),
+    Type.Literal('health_connect'),
+    Type.Literal('garmin'),
+    Type.Literal('polar'),
+    Type.Literal('coros'),
+    Type.Literal('suunto'),
+    Type.Literal('wahoo')
+  ],
+  { $id: 'ActivitySource' }
+);
+export type ActivitySource = Static<typeof ActivitySourceSchema>;
+
 export const ActivityStatusResponseSchema = Type.Object(
   {
     id: UuidSchema,
@@ -776,6 +797,10 @@ export const ActivityStatusResponseSchema = Type.Object(
      * claim (B32). Set on list reads, from the same start time the claim uses.
      */
     claimSeasonEnded: Type.Optional(Type.Boolean()),
+    /** Where the run came from (ADR-0020). Absent for runs recorded by the app. */
+    source: Type.Optional(ActivitySourceSchema),
+    /** What recorded an imported run, such as a watch model or app. */
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
     /** The run's mode (M9); absent for runs recorded before modes existed. */
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
@@ -797,6 +822,10 @@ export const ActivityDetailResponseSchema = Type.Object(
     missingSequences: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 10000 })),
     geometry: Type.Optional(Type.Union([Type.Null(), Type.Unknown()])),
     provenance: Type.Optional(ActivityProvenanceSchema),
+    /** Where the run came from (ADR-0020). Absent for runs recorded by the app. */
+    source: Type.Optional(ActivitySourceSchema),
+    /** What recorded an imported run, such as a watch model or app. */
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
     ghostClaimId: Type.Optional(UuidSchema),
@@ -887,6 +916,24 @@ export type RunLogItem = Static<typeof RunLogItemSchema>;
 export type RunLogResponse = Static<typeof RunLogResponseSchema>;
 /** Lifecycle responses reuse the safe status projection; raw submitted points are never included. */
 export const ActivityCreateResponseSchema = ActivityStatusResponseSchema;
+
+/**
+ * The answer to importing a run from a file (ADR-0020). The run then goes
+ * through the same processing as a recorded one; read its status as usual.
+ * `imported: false` means this exact file was imported before, and `id` is
+ * that run.
+ */
+export const ActivityImportResponseSchema = Type.Object(
+  {
+    id: UuidSchema,
+    status: ActivityStatusSchema,
+    imported: Type.Boolean(),
+    source: Type.Literal('file'),
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 }))
+  },
+  { ...Strict, $id: 'ActivityImportResponse' }
+);
+export type ActivityImportResponse = Static<typeof ActivityImportResponseSchema>;
 export const ActivityFinalizeResponseSchema = ActivityStatusResponseSchema;
 export const ActivitySyncStatusResponseSchema = ActivityStatusResponseSchema;
 export const ActivityChunkResponseSchema = Type.Null({ $id: 'ActivityChunkResponse' });

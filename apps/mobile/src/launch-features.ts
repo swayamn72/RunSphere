@@ -8,3 +8,7 @@
 export const CLUBS_ENABLED = false;
 // Enable after reviewed routes are available (roadmap M6.1).
 export const ROUTE_BROWSING_ENABLED = false;
+
+// Runs and heart rate from watches, bands and files (ADR-0020). Off until the
+// whole feature is done; the API's import route is off with it (WEARABLES_ENABLED).
+export const WEARABLES_ENABLED = false;

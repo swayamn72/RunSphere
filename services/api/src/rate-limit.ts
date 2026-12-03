@@ -36,6 +36,14 @@ export const defaultRateRules: readonly RateRule[] = [
     matches: (method, path) => method === 'GET' && path.startsWith('/v1/territory/')
   },
   {
+    // Each import parses a file of up to 10 MiB: plenty for adding a few old
+    // runs, not for a loop of them.
+    name: 'run_import',
+    max: 20,
+    windowMs: 10 * 60_000,
+    matches: (method, path) => method === 'POST' && path === '/v1/activities/import'
+  },
+  {
     name: 'general',
     max: 600,
     windowMs: 60_000,
