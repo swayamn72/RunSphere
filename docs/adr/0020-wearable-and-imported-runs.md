@@ -44,23 +44,32 @@ through two paths.
    There is no second scoring path. The server works everything out from the trace; a device's own
    distance, pace or calories are never trusted for anything that counts.
 
-3. **Trust by source.** Stored on the run and enforced by the server:
+3. **Trust by source.** The source is stored on the run (migration 070); what it allows is worked
+   out from it on every read (`runSourceRules` in `packages/domain`) and enforced by the server:
 
-   | Source                                   | History and stats | XP                            | Claims and Ghost Race                           | Quests |
-   | ---------------------------------------- | ----------------- | ----------------------------- | ----------------------------------------------- | ------ |
-   | Phone recording, with or without a strap | Yes               | Yes                           | Yes                                             | Yes    |
-   | Provider cloud (signed webhook)          | Yes               | Yes                           | Yes, if it arrives within 72 h of the run's end | Yes    |
-   | Health Connect workout with a route      | Yes               | Yes                           | Yes, if it arrives within 72 h of the run's end | Yes    |
-   | File import                              | Yes               | Validated active minutes only | **No**                                          | **No** |
-   | Treadmill (any source, no route)         | Yes               | **No**                        | **No**                                          | **No** |
+   | Source                                   | History and stats                      | XP                     | Achievements | Claims and Ghost Race                           | Quests |
+   | ---------------------------------------- | -------------------------------------- | ---------------------- | ------------ | ----------------------------------------------- | ------ |
+   | Phone recording, with or without a strap | Yes                                    | Yes                    | Yes          | Yes                                             | Yes    |
+   | Provider cloud (signed webhook)          | Yes                                    | In the week it was run | Yes          | Yes, if it arrives within 72 h of the run's end | Yes    |
+   | Health Connect workout with a route      | Yes                                    | In the week it was run | Yes          | Yes, if it arrives within 72 h of the run's end | Yes    |
+   | File import                              | Yes                                    | In the week it was run | **No**       | **No**                                          | **No** |
+   | Treadmill (any source, no route)         | Not yet: refused at import (see below) | **No**                 | **No**       | **No**                                          | **No** |
+
+   XP for a phone run counts in the week it was uploaded, as before, because it's uploaded as it
+   finishes. Every other source counts in the week it was actually run, so a file of last year's runs
+   can't fill this week. A run with no route can't go through the GPS pipeline, so for now it is
+   refused at import with a clear reason; keeping it as time-only history is a later step.
 
    `run-integrity.ts` stays the only place that refuses a run or a claim (ADR-0013), and applies to
    every source. Seasons are judged by the run's own start time from its source (B32), so a run
    synced after its month ended can't claim.
 
 4. **Duplicates.** For one account, two runs whose times overlap by more than half of the shorter
-   one are the same run. The copy with more points and better accuracy is kept, and the runner can
-   swap it. A run claims at most once: if either copy claimed, the other can't. `(source,
+   one are the same run. The first copy to arrive stays, unless the newcomer comes from a more
+   trusted source (phone, then synced, then file) and the older copy hasn't claimed; the copy that
+   gives way is rejected as a duplicate, with its points kept for the usual 30 days, and a later
+   step lets the runner swap them. Two phone runs are never compared. A run claims at most once: if
+   either copy claimed, the other can't. `(source,
 source_activity_id)` is unique, so a repeated webhook or re-sync changes nothing. A band without
    GPS adds its heart rate to the matching phone run instead of making a second run.
 
@@ -69,8 +78,9 @@ source_activity_id)` is unique, so a repeated webhook or re-sync changes nothing
    as `movement_type = 'run'` already requires.
 
 6. **Heart rate is the runner's own.** It never raises a score, XP, a claim or a rank (ADR-0005). It
-   is shown only to the runner, in their run charts. It follows the raw-trace retention rule, is in
-   the account export, and is erased with the account (ADR-0012).
+   is shown only to the runner, in their run charts. It is stored on the run's own points, so it
+   follows the raw-trace retention rule and is erased with the account (ADR-0012); it joins the
+   account export when the app first shows it.
 
 7. **Consent and control.**
    - Each source is connected on its own, from a screen that says what is read and why, and only

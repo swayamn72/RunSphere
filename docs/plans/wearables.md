@@ -3,7 +3,8 @@
 Status: approved (2026-12-04) as
 [ADR-0020](../adr/0020-wearable-and-imported-runs.md), which holds the rules;
 this plan holds the build. Work happens on `feat/wearables` behind
-`WEARABLES_ENABLED` until the whole feature is done. Step 1 (the ADR) is done.
+`WEARABLES_ENABLED` until the whole feature is done. Step 1 (the ADR) and step 2
+(the import pipeline, server side) are done; step 3 is the app side of file import.
 
 Provider details below (API access, terms, approval steps) are from memory and
 change often. Check each one against the provider's current developer terms
@@ -136,6 +137,16 @@ and heart rate in metrics.
   in the green band; see the overhead section below.
 
 ### Phase 1: import foundation and file import (about 1.5 weeks)
+
+**Server side built (2026-12-04), differing from the outline below in three ways:**
+the file readers live in `services/api/src/run-import/`, not `packages/domain`,
+so the phone app doesn't bundle them; the endpoint takes the file as raw bytes
+(`application/octet-stream`) rather than multipart, so no upload library is
+needed; and FIT files are read with `fit-file-parser` (MIT) rather than
+Garmin's SDK, whose licence is an agreement the owner hasn't accepted. Runs
+with no route (treadmill) are refused at import for now. Migration 070, the
+rules in `packages/domain/src/run-source.ts`, and the duplicate check in the
+worker are in. The app side (picker, badges, copy) is still to do.
 
 Build the shared pipeline once, using the simplest source.
 
