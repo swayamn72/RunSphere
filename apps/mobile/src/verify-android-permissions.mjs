@@ -80,6 +80,13 @@ const required = new Set([
   // a demo video for it (docs/play-store-submission.md).
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
+  // Health Connect (ADR-0020): running sessions and heart rate a watch synced,
+  // read only after the runner connects it. Play needs its Health Connect
+  // declaration approved before a build with these goes out
+  // (docs/play-store-submission.md). Background reads and history past 30 days
+  // are separate permissions, not declared yet.
+  'android.permission.health.READ_EXERCISE',
+  'android.permission.health.READ_HEART_RATE',
   'android.permission.INTERNET',
   // Android 13+ runtime grant, added by the expo-notifications plugin and
   // requested in context after sign-in.

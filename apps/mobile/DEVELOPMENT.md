@@ -11,6 +11,20 @@ The committed `android/` directory is the reproducible native path for Android d
 | `android/gradle.properties`                                  | `-Dfile.encoding=UTF-8` in `org.gradle.jvmargs`    | Required on Windows under Java 17; see the comment in that file. Prebuild drops it with the rest of the override.                                                                                                 |
 | `android/app/src/{debug,debugOptimized}/AndroidManifest.xml` | `SYSTEM_ALERT_WINDOW` marked `tools:node="remove"` | `blockedPermissions` in `app.config.ts` only reaches the main manifest, so the debug variants would otherwise re-grant it. `verify-android-permissions.mjs` reads the main manifest only and does not catch this. |
 
+Health Connect (ADR-0020, `feat/wearables` only) was added to `android/` by hand and is also
+described in `app.config.ts`, so a prebuild makes the same thing; check it did:
+
+- `android.minSdkVersion=26` in `android/gradle.properties` (the `withHealthConnectMinSdk` plugin).
+  Health Connect needs Android 8.0, so the app no longer installs on Android 7.
+- `android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the main manifest
+  (`android.permissions`), which `verify-android-permissions.mjs` requires.
+- The `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` intent filter on `MainActivity` and the
+  `ViewPermissionUsageActivity` alias (the `react-native-health-connect` plugin). Health Connect
+  opens these when the runner asks why TURFR wants access.
+
+The library is pinned at exactly `4.1.3`: 4.1.4 to 5.0.0 came out within hours of each other on
+2026-12-03, after four quiet months. Read the changes before moving it.
+
 EAS builds take their API address from EAS, not from git: each profile in `eas.json` names an
 EAS environment (`development`, `preview`, `production`). Set the address once per environment,
 using HTTPS for `preview` and `production` (the app refuses plain HTTP outside local

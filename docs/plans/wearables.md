@@ -5,8 +5,8 @@ Status: approved (2026-12-04) as
 this plan holds the build. Work happens on `feat/wearables` behind
 `WEARABLES_ENABLED` until the whole feature is done. Steps 1 (the ADR), 2 (the
 import pipeline, server side) and 3 (the app side of file import) are built; step 3
-still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a, the
-server side, is built.
+still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a (the
+server side) and 4b (the native module) are built.
 
 ## Pick up here (handoff, 2026-12-04)
 
@@ -41,15 +41,34 @@ server side, is built.
     ones every run uses. The run log now dates and orders a non-phone run by its own first point
     (a file or a back-synced month no longer lands in "This week"). `heartRateBpm` is redacted
     from logs.
-  - **4b, native module:** `react-native-health-connect`, manifest edits by hand, new dev build.
-  - **4c, sync + "Watches and devices" screen.** Decide there: how far back a first sync reads
-    (the API's general limit is 600 requests a minute, and a run is at least three), and use the
-    run's own start rather than `createdAt` for server-only runs in `mergeActivityHistory`.
-  - **4d:** background sync, band heart rate on phone runs, Play's Health Connect declaration.
-- **Next:** check step 3 on a phone. It needs a **new dev build** (two native modules added; no
-  manifest edits, no prebuild). On the phone, also look at a file run's results while it is
-  still being checked: until its detail loads it may briefly show the Turf wording. Then propose
-  4b.
+  - **4b, native module (built):** `react-native-health-connect` pinned at exactly `4.1.3` (4.1.4
+    to 5.0.0 all came out within hours on 2026-12-03 after four quiet months; read them before
+    moving). Its Expo part registers the permission sheet as the app starts, so `MainActivity` is
+    untouched. Hand-edited in `android/` and mirrored in `app.config.ts` (see
+    `apps/mobile/DEVELOPMENT.md`): `READ_EXERCISE` and `READ_HEART_RATE`, the "why TURFR asks"
+    intent filter and `ViewPermissionUsageActivity` alias, and **minSdk 26** (Android 8.0; the
+    app no longer installs on Android 7; ADR-0020 consequences, reversible before merge). JS:
+    `src/health-connect-model.ts` (types, running = 56, treadmill = 57),
+    `src/health-connect.native.ts` (availability, ask, granted, running sessions) and a stub
+    for tests and iOS. Nothing calls it yet, and nothing asks at startup.
+  - **4c, sync + "Watches and devices" screen.** Decide there:
+    - How far back a first sync reads. Health Connect gives 30 days without the separate
+      history permission; the API's general limit is 600 requests a minute, and a run is at
+      least three.
+    - Routes: a session's route comes with it only if the runner allowed routes for TURFR;
+      otherwise `requestExerciseRoute(id)` shows Android's per-run consent. A treadmill
+      session has no route, and the server refuses it for now (ADR-0020 decision 3).
+    - When the app is opened with `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`, show
+      the privacy policy (Play requires it).
+    - Use the run's own start rather than `createdAt` for server-only runs in
+      `mergeActivityHistory`.
+  - **4d:** background sync (its own permission), band heart rate on phone runs, Play's Health
+    Connect declaration (`docs/play-store-submission.md`: no Play upload from this branch until
+    then).
+- **Next:** check steps 3 and 4b on a phone with a **new dev build** (`android:assemble:debug`;
+  the worktree build needed `ANDROID_HOME` set because `local.properties` isn't committed). For
+  step 3, also look at a file run's results while it is still being checked: until its detail
+  loads it may briefly show the Turf wording. Then propose 4c.
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin

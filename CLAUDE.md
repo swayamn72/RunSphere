@@ -148,7 +148,12 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
   while off). Rules per source live in `packages/domain/src/run-source.ts`; file readers and
   `POST /v1/activities/import` in `services/api/src/run-import/` (server-only, never in
-  `packages/domain`). Imported runs go through the normal worker. Next step and status:
+  `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent
+  through the normal `POST /v1/activities` with `source: 'health_connect'` (also gated); the app
+  reads them via `src/health-connect.native.ts` (`react-native-health-connect`, pinned at 4.1.3).
+  On this branch the app needs Android 8.0 (minSdk 26) and declares Health Connect permissions,
+  so **no Play upload from it** until the Health Connect declaration is approved
+  (`docs/play-store-submission.md`). Next step and status:
   [`docs/plans/wearables.md`](docs/plans/wearables.md) "Pick up here". The owner approves each step
   before it starts; merge to `main` only when the whole feature is done.
 

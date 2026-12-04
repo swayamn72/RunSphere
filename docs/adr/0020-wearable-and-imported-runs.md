@@ -109,6 +109,10 @@ source_activity_id)` is unique, so a repeated webhook or re-sync changes nothing
   importing old runs keep them as history.
 - Health Connect, Bluetooth and the file picker are native modules: each needs a new app build,
   with manifest edits made by hand (`apps/mobile/android` is hand-edited).
+- Health Connect needs Android 8.0 (API 26), so the app's minimum rises from Android 7.0 (API 24)
+  for everyone, not only runners who connect a watch (step 4b, 2026-12-04; the owner can reverse
+  it before merge). Forcing the library into an API 24 build was rejected: its permission hook
+  runs at every launch, so an Android 7 phone could fail to open the app at all.
 - Outside steps the product owner takes: provider developer applications (Garmin, Polar, later
   Coros and Suunto), Play's Health Connect declaration with the first build that uses it, and a
   privacy policy that covers watch data and heart rate.

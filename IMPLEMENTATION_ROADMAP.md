@@ -232,7 +232,8 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
 - 🟡 Step 3: app side of file import ("Add a run from a file", source badge, no claim offer for
   file runs). Phone check left; needs a new dev build.
 - 🟡 Step 4: Health Connect. ✅ 4a server side (synced uploads, re-sync and deleted-run rules,
-  run log dated by the run itself). Next 4b (native module), 4c (sync and screen), 4d.
+  run log dated by the run itself). ✅ 4b native module (`react-native-health-connect` 4.1.3,
+  manifest, minSdk 26; phone check left). Next 4c (sync and screen), 4d.
 - Steps 5+: Garmin, other brands, Bluetooth straps.
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.

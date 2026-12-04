@@ -97,6 +97,18 @@ behalf.
 Answer: the app offers **Activity and fitness** features (records runs: distance, time, route). It
 does not use Health Connect and doesn't read heart rate, body measurements or medical data.
 
+**Not true of `feat/wearables` (ADR-0020).** From step 4b that branch declares
+`android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the manifest, whatever the app's
+`WEARABLES_ENABLED` flag says, and needs Android 8.0 or newer. **Don't upload a build from that
+branch** until all of these are done:
+
+- Play's Health Connect declaration is approved: each permission, why the app needs it, and a
+  short video of the connect flow (the flow is step 4c).
+- The privacy policy covers watch data and heart rate, and is linked from the "why TURFR asks"
+  screen Health Connect opens.
+- The Data safety form above adds heart rate under Health and fitness, and the answer here changes
+  to say the app reads running sessions and heart rate from Health Connect.
+
 ### Foreground service declaration (Android 14+)
 
 - **Type:** `location` (declared by expo-location's `LocationTaskService`; permissions
@@ -130,6 +142,8 @@ Checked on every `pnpm test` by `apps/mobile/src/verify-android-permissions.mjs`
 location, network state, foreground service (+ location), internet, notifications, biometric and
 fingerprint (the OS screen-lock prompt for run verification; the app only receives yes/no), and
 vibrate. Blocked: background location, activity recognition, Wi-Fi state, overlay, external storage.
+On `feat/wearables` only, also Health Connect's exercise and heart rate reads (see the Health apps
+declaration above).
 
 Libraries add a few normal, non-prompting permissions to the merged manifest (wake lock, boot
 completed for notifications, Wi-Fi multicast, launcher badges, Play install referrer). They need no
