@@ -191,6 +191,74 @@ describe('activity render lifecycle regressions', () => {
     expect(text(renderer)).toContain('0.10');
   });
 
+  it('adds a run from a file, says so, and reads the list again (ADR-0020)', async () => {
+    mocks.recorder.list.mockResolvedValue([]);
+    const load = vi.fn(async () => ({ items: [], details: {} }));
+    const invalidate = vi.fn();
+    const onAddFromFile = vi.fn(async () => ({
+      kind: 'added' as const,
+      id: 'remote-1',
+      message: 'Run added. We’re checking it now; it shows below.'
+    }));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityHistory
+          accountId={session.accountId}
+          cache={{ peek: () => undefined, load, invalidate }}
+          onOpen={vi.fn()}
+          onAddFromFile={onAddFromFile}
+        />
+      );
+    });
+    const add = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => text({ root: node } as never).includes('Add a run from a file'));
+    expect(add).toBeDefined();
+    expect(text(renderer)).toContain('can’t claim ground');
+    await act(async () => {
+      add!.props.onPress();
+    });
+    expect(onAddFromFile).toHaveBeenCalledTimes(1);
+    expect(text(renderer)).toContain('Run added.');
+    expect(invalidate).toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers no file import while wearables are held back, and marks a file run', async () => {
+    const remote = {
+      ...session,
+      id: 'remote-1',
+      serverOnly: true,
+      state: 'processed' as const,
+      remoteId: 'remote-1',
+      remoteStatus: 'validating' as const
+    };
+    const load = vi.fn(async () => ({
+      items: [remote],
+      details: {
+        'remote-1': {
+          id: 'remote-1',
+          status: 'validating' as const,
+          source: 'file' as const,
+          sourceDevice: 'Forerunner 255'
+        }
+      }
+    }));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityHistory
+          accountId={session.accountId}
+          cache={{ peek: () => undefined, load, invalidate: vi.fn() }}
+          onOpen={vi.fn()}
+        />
+      );
+    });
+    expect(text(renderer)).not.toContain('Add a run from a file');
+    expect(text(renderer)).toContain('From a file · Forerunner 255');
+  });
+
   it('finishes recording without changing hook order', async () => {
     let stored = { ...session };
     mocks.recorder.get.mockImplementation(async () => stored);

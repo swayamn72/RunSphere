@@ -60,6 +60,13 @@ import {
   derivedRouteCenter,
   VERIFYING_RUN_TITLE
 } from './activity-results-model';
+import {
+  ADD_RUN_FROM_FILE,
+  RUN_FILE_NOTE,
+  resultsHudMode,
+  runSourceLabel,
+  type RunFileOutcome
+} from './run-import-model';
 import { LoopCallout } from '../components/LoopCallout';
 import { PrimaryButton } from '../components/primitives';
 import { useLoopGuidance } from '../components/useLoopGuidance';
@@ -1049,6 +1056,9 @@ export function ActivityDetail({
     () => activityResultPresentation(detail, current.remoteStatus),
     [current.remoteStatus, detail]
   );
+  // A run from a file can't claim (ADR-0020), so it reads as a Free run here.
+  const resultMode = resultsHudMode(hudModeOf(current.runStart), detail?.source);
+  const sourceLabel = runSourceLabel(detail?.source, detail?.sourceDevice);
   const metricsPanel = useMemo(
     () => runMetricsPanel(presentation, localSamples),
     [presentation, localSamples]
@@ -1178,6 +1188,7 @@ export function ActivityDetail({
                 ? 'Not sent yet.'
                 : VERIFYING_RUN_TITLE}
       </Text>
+      {sourceLabel ? <Text style={styles.privateNote}>{sourceLabel}</Text> : null}
       {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       <Text style={styles.lead}>
         {presentation.state === 'validated'
@@ -1188,7 +1199,7 @@ export function ActivityDetail({
               ? 'This run was deleted from your account.'
               : current.state === 'failed'
                 ? 'Not sent yet. Refresh to try again.'
-                : pendingCopy(hudModeOf(current.runStart))}
+                : pendingCopy(resultMode)}
       </Text>
       {fallbackNote(current.refusedRunMode) ? (
         <Text style={styles.privateNote}>{fallbackNote(current.refusedRunMode)}</Text>
@@ -1256,7 +1267,7 @@ export function ActivityDetail({
       {presentation.state === 'validated' && (
         <Text
           style={styles.privateNote}
-        >{`Rho: ${rhoCue({ moment: 'post-run', status: 'counted', claims: canClaim(hudModeOf(current.runStart)) })?.message ?? ''}`}</Text>
+        >{`Rho: ${rhoCue({ moment: 'post-run', status: 'counted', claims: canClaim(resultMode) })?.message ?? ''}`}</Text>
       )}
       {presentation.state === 'validated' && (
         <View style={styles.notice} accessibilityLiveRegion="polite">
@@ -1271,10 +1282,10 @@ export function ActivityDetail({
           </View>
         </View>
       )}
-      {presentation.state === 'validated' && countedNext(hudModeOf(current.runStart)) ? (
-        <Text style={styles.privateNote}>{countedNext(hudModeOf(current.runStart))}</Text>
+      {presentation.state === 'validated' && countedNext(resultMode) ? (
+        <Text style={styles.privateNote}>{countedNext(resultMode)}</Text>
       ) : null}
-      {presentation.state === 'validated' && canClaim(hudModeOf(current.runStart)) && openClaim ? (
+      {presentation.state === 'validated' && canClaim(resultMode) && openClaim ? (
         <PrimaryButton label="Claim it on the Map" onPress={openClaim} />
       ) : null}
       {canSync && (
@@ -1370,7 +1381,8 @@ type ActivityHistorySnapshot = Awaited<ReturnType<typeof loadActivityHistory>>;
 export function ActivityHistory({
   accountId,
   cache,
-  onOpen
+  onOpen,
+  onAddFromFile
 }: {
   accountId: string;
   cache: {
@@ -1379,12 +1391,16 @@ export function ActivityHistory({
     invalidate: () => void;
   };
   onOpen: (session: ActivitySession) => void;
+  /** Adding a run from a file (ADR-0020). Absent while wearables are held back. */
+  onAddFromFile?: () => Promise<RunFileOutcome>;
 }) {
   const styles = useAppStyles();
   const [snapshot, setSnapshot] = useState(cache.peek);
   const { items = [], details = {} } = snapshot ?? {};
   const [loading, setLoading] = useState(!snapshot);
   const [error, setError] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<Exclude<RunFileOutcome, { kind: 'canceled' }>>();
   const refreshInFlight = useRef(false);
   const refresh = useCallback(
     async (manual = false) => {
@@ -1417,6 +1433,19 @@ export function ActivityHistory({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const addFromFile = async () => {
+    if (!onAddFromFile || adding) return;
+    setAdding(true);
+    setAdded(undefined);
+    try {
+      const outcome = await onAddFromFile();
+      if (outcome.kind === 'canceled') return;
+      setAdded(outcome);
+      if (outcome.kind === 'added') await refresh(true);
+    } finally {
+      setAdding(false);
+    }
+  };
   return (
     <View style={styles.history}>
       <View style={styles.sectionHeader}>
@@ -1425,6 +1454,30 @@ export function ActivityHistory({
           <Text style={styles.link}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
         </Pressable>
       </View>
+      {onAddFromFile ? (
+        <View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy: adding, disabled: adding }}
+            disabled={adding}
+            onPress={() => void addFromFile()}
+          >
+            <Text style={styles.link}>{adding ? 'Adding your run…' : ADD_RUN_FROM_FILE}</Text>
+          </Pressable>
+          <Text style={styles.rowDetail}>{RUN_FILE_NOTE}</Text>
+        </View>
+      ) : null}
+      {added && (
+        <View
+          style={[styles.notice, ...(added.kind === 'failed' ? [styles.warningNotice] : [])]}
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={styles.noticeIcon}>{added.kind === 'failed' ? '!' : '✓'}</Text>
+          <View style={styles.flexCopy}>
+            <Text style={styles.noticeCopy}>{added.message}</Text>
+          </View>
+        </View>
+      )}
       {loading && !snapshot && <RunCardSkeleton />}
       {error && (
         <View style={[styles.notice, styles.warningNotice]} accessibilityLiveRegion="polite">
@@ -1445,7 +1498,9 @@ export function ActivityHistory({
         </View>
       )}
       {items.map((item) => {
-        const metric = activityHistoryMetric(item, details[item.remoteId ?? '']);
+        const remote = details[item.remoteId ?? ''];
+        const metric = activityHistoryMetric(item, remote);
+        const from = runSourceLabel(remote?.source, remote?.sourceDevice);
         return (
           <Pressable
             key={item.id}
@@ -1468,6 +1523,7 @@ export function ActivityHistory({
                         : ` · ${metric.detail}`
                     }`}
               </Text>
+              {from ? <Text style={styles.rowDetail}>{from}</Text> : null}
             </View>
             <Text style={styles.link}>View ›</Text>
           </Pressable>

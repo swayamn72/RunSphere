@@ -182,6 +182,7 @@ export function RunDetailScreen({
             <Text accessibilityRole="header" style={styles.recordTitle}>
               {card.when}
             </Text>
+            {card.source ? <Text style={styles.muted}>{card.source}</Text> : null}
           </View>
           <Pressable
             accessibilityRole="button"

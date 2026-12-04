@@ -212,6 +212,7 @@ function RunLogCard({
         <Text style={styles.runCardMeta}>
           {card.result ? `${card.pace} · ${card.result}` : card.pace}
         </Text>
+        {card.source ? <Text style={styles.runCardMeta}>{card.source}</Text> : null}
       </View>
     </>
   );

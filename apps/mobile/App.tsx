@@ -110,6 +110,9 @@ import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
 import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
+import { WEARABLES_ENABLED } from './src/launch-features';
+import { pickRunFile } from './src/run-file-picker';
+import { addRunFromFile } from './src/screens/run-import-model';
 
 // Guidance memory is resolved through the registry so no screen imports a
 // native secure-storage module.
@@ -118,6 +121,7 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
+const addRunFromFileHere = () => addRunFromFile(pickRunFile, apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -763,7 +767,12 @@ function RunSphereApp() {
           history={
             accountId &&
             historyCache && (
-              <ActivityHistory accountId={accountId} cache={historyCache} onOpen={setRecording} />
+              <ActivityHistory
+                accountId={accountId}
+                cache={historyCache}
+                onOpen={setRecording}
+                {...(WEARABLES_ENABLED ? { onAddFromFile: addRunFromFileHere } : {})}
+              />
             )
           }
           onReplayTour={() => setTour({ index: 0 })}

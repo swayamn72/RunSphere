@@ -229,7 +229,8 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
 - ✅ Step 1: ADR-0020.
 - ✅ Step 2: import pipeline, server side (migration 070, source rules, GPX/TCX/FIT readers,
   `POST /v1/activities/import`, duplicates, claim and XP rules).
-- Step 3: app side of file import (needs `expo-document-picker` and a new dev build). Next.
+- 🟡 Step 3: app side of file import ("Add a run from a file", source badge, no claim offer for
+  file runs). Phone check left; needs a new dev build.
 - Steps 4+: Health Connect, Garmin, other brands, Bluetooth straps.
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.

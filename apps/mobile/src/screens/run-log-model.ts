@@ -6,6 +6,7 @@ import {
   turfPointsLabel
 } from '@runsphere/domain';
 import { MODE_LABEL } from './run-mode-hud-model';
+import { runSourceLabel } from './run-import-model';
 import type { Lines } from './route-draw-model';
 
 /**
@@ -29,6 +30,8 @@ export interface RunCard {
   badge: string | null;
   /** What the mode came to, in one line, or null. */
   result: string | null;
+  /** "From a file" on a run the app didn't record (ADR-0020), or null. */
+  source: string | null;
   thumbnail: RouteThumbnail | null;
   /** One sentence for TalkBack. */
   accessibilityLabel: string;
@@ -149,6 +152,7 @@ export const runCard = (item: RunLogItem): RunCard => {
   const pace = paceLabel(item.paceSecondsPerKm);
   const badge = item.runMode ? MODE_LABEL[item.runMode] : null;
   const result = resultLine(item);
+  const source = runSourceLabel(item.source, item.sourceDevice);
   return {
     id: item.id,
     when,
@@ -157,8 +161,9 @@ export const runCard = (item: RunLogItem): RunCard => {
     pace,
     badge,
     result,
+    source,
     thumbnail: routeThumbnailPath(item.route),
-    accessibilityLabel: [when, distance, time, pace, badge?.toLowerCase(), result]
+    accessibilityLabel: [when, distance, time, pace, badge?.toLowerCase(), result, source]
       .filter(Boolean)
       .join(', ')
   };

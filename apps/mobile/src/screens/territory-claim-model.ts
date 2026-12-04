@@ -1,10 +1,12 @@
 import {
+  runSourceRules,
   seasonMonthFor,
   turfPointsLabel,
   formatTurfPoints as domainTurfPoints
 } from '@runsphere/domain';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
+  ActivitySource,
   TerritoryClaim,
   TerritoryClaimActivityItem,
   TerritoryClaimBounds,
@@ -617,6 +619,8 @@ export const claimableRunId = (
     readonly createdAt?: string;
     /** The server's word on it (B32); the upload date is only a fallback. */
     readonly claimSeasonEnded?: boolean;
+    /** Absent for runs recorded by the app. */
+    readonly source?: ActivitySource;
   }>,
   requestedRunId?: string,
   now: Date = new Date()
@@ -635,7 +639,10 @@ export const claimableRunId = (
       !alreadyClaimed.has(run.id) &&
       // M9 9.4: the server refuses claims from Free and Quest runs.
       run.runMode !== 'free' &&
-      run.runMode !== 'quest'
+      run.runMode !== 'quest' &&
+      // ADR-0020: a run from a file can't claim, but an older recorded run
+      // behind it still can, so step past it rather than stop.
+      (run.source === undefined || runSourceRules(run.source).canClaim)
     )
       return run.id;
   }

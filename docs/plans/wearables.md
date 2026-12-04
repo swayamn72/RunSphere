@@ -3,8 +3,9 @@
 Status: approved (2026-12-04) as
 [ADR-0020](../adr/0020-wearable-and-imported-runs.md), which holds the rules;
 this plan holds the build. Work happens on `feat/wearables` behind
-`WEARABLES_ENABLED` until the whole feature is done. Step 1 (the ADR) and step 2
-(the import pipeline, server side) are done; step 3 is the app side of file import.
+`WEARABLES_ENABLED` until the whole feature is done. Steps 1 (the ADR), 2 (the
+import pipeline, server side) and 3 (the app side of file import) are built; step 3
+still needs a check on a phone.
 
 ## Pick up here (handoff, 2026-12-04)
 
@@ -12,22 +13,28 @@ this plan holds the build. Work happens on `feat/wearables` behind
   two. Don't merge to `main` until the whole feature is done (owner's call).
 - **How the owner works:** propose one step at a time (what it changes, what the owner must do,
   size), wait for a green flag, then build, test, commit in small pieces and push the branch.
-- **Done:** step 1 (ADR-0020) and step 2 (server side of file import). See the Phase 1 note below
-  for what differs from the outline.
-- **Next, step 3 (already proposed, owner said "tomorrow"):** the app side of file import.
-  1. "Add a run from a file" in the run log, behind `WEARABLES_ENABLED`: pick a file with
-     `expo-document-picker` (native: needs a dependency and a new dev build), send its bytes to
-     `POST /v1/activities/import` as `application/octet-stream` (add a method to
-     `apps/mobile/src/api-client.ts`), then show the run as checking. Refusals come back as 422
-     with words for the runner; show them with `failureMessage`.
-  2. A source badge on run cards and the run page (`source`, `sourceDevice` in run reads).
-  3. Don't offer to claim a file run: `claimableRunId` in
-     `apps/mobile/src/screens/territory-claim-model.ts` should skip `source === 'file'`. A
-     duplicate comes back rejected with `rejectionReason: 'duplicate'`.
-  4. Model and render tests; copy checked against `docs/voice.md`.
+- **Done:** step 1 (ADR-0020), step 2 (server side of file import) and step 3 (app side of file
+  import, 2026-12-04). See the Phase 1 note below for what differs from the outline.
+- **Step 3, as built:**
+  - "Add a run from a file" sits under "Your runs" (`ActivityHistory`, the list that shows runs
+    still being checked; the profile run log lists counted runs only). `App.tsx` passes
+    `onAddFromFile` only when `WEARABLES_ENABLED`. Steps and words live in
+    `apps/mobile/src/screens/run-import-model.ts`; the picker is `src/run-file-picker.native.ts`
+    (`expo-document-picker`, any type, since Android hides `.gpx`/`.fit` behind a filter; the
+    bytes are read with `expo-file-system`'s `File`). The name and the 10 MiB limit
+    (`MAX_RUN_FILE_BYTES`, now in contracts) are checked before sending.
+  - `MobileApiClient.importActivityFile` sends raw bytes with a 120 s limit instead of 25 s.
+  - Badge: "From a file", plus the watch for its owner. The run log (`/v1/runs`) now carries
+    `source` for everyone and `sourceDevice` only on your own log. Shown on run cards, the run page,
+    history rows and the results screen.
+  - A file run is never offered a claim: `claimableRunId` steps past it (via `runSourceRules`), and
+    its results read as a Free run (`resultsHudMode`), so no "claim it on the Map". A
+    `duplicate` rejection has its own sentence.
+- **Next:** check step 3 on a phone. It needs a **new dev build** (two native modules added; no
+  manifest edits, no prebuild). Then propose step 4 (Health Connect, Phase 2).
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
-- **Owner's own to-dos, not blocking step 3:** tester poll (which watches they wear), Garmin
+- **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin
   Connect Developer Program application (draft answers were given in chat; the privacy policy
   still shows a draft banner and says nothing about watch data), Polar AccessLink registration
   (secrets go in `.env`, never in chat).
@@ -175,7 +182,8 @@ needed; and FIT files are read with `fit-file-parser` (MIT) rather than
 Garmin's SDK, whose licence is an agreement the owner hasn't accepted. Runs
 with no route (treadmill) are refused at import for now. Migration 070, the
 rules in `packages/domain/src/run-source.ts`, and the duplicate check in the
-worker are in. The app side (picker, badges, copy) is still to do.
+worker are in. The app side (picker, badges, copy) was built the same day; see
+"Pick up here".
 
 Build the shared pipeline once, using the simplest source.
 
