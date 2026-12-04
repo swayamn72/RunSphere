@@ -355,6 +355,26 @@ describe('activity render lifecycle regressions', () => {
     expect(history.items[2]).toMatchObject({ remoteStatus: 'derived', distanceMeters: 100 });
   });
 
+  it('dates a run synced from a watch by when it was run, not when it arrived', async () => {
+    mocks.recorder.list.mockResolvedValueOnce([]);
+    const listRemote = vi.fn(async () => [
+      {
+        id: 'watch-october',
+        status: 'derived' as const,
+        source: 'health_connect' as const,
+        createdAt: '2026-12-04T06:00:00Z',
+        runStartedAt: '2026-10-15T00:30:00Z'
+      },
+      { id: 'phone-november', status: 'derived' as const, createdAt: '2026-11-20T06:00:00Z' }
+    ]);
+    const history = await loadActivityHistory(session.accountId, {
+      listRemote,
+      syncPending: vi.fn(async () => [])
+    });
+    expect(history.items.map((item) => item.id)).toEqual(['phone-november', 'watch-october']);
+    expect(history.items[1]).toMatchObject({ startedAt: '2026-10-15T00:30:00Z' });
+  });
+
   it('opens a run from another phone using its remote detail', async () => {
     const remote = {
       ...session,

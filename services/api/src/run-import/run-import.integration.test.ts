@@ -481,5 +481,29 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
       .data;
     expect(items.map((item) => item.id)).toEqual([phone, synced]);
     expect(items[1]).toMatchObject({ startedOn: '2026-10-15', startedAt: old.toISOString() });
+
+    // The app's own run list carries the same start, for its history (4c);
+    // a phone run has none, since its upload already dates it.
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/activities',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    const runs = (list.json() as { data: { id: string; runStartedAt?: string }[] }).data;
+    expect(runs.find((run) => run.id === synced)?.runStartedAt).toBe(old.toISOString());
+    expect(runs.find((run) => run.id === phone)).not.toHaveProperty('runStartedAt');
+  });
+
+  it('dates a synced run by the start it sent, before it is processed', async () => {
+    const token = await register();
+    const old = new Date('2026-10-16T00:30:00.000Z');
+    const synced = ((await syncedRun(token, old, 'hc-unprocessed')).json() as { id: string }).id;
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/v1/activities/${synced}`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    expect(detail.json()).toMatchObject({ runStartedAt: old.toISOString() });
+    expect((detail.json() as { status: string }).status).not.toBe('derived');
   });
 });

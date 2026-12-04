@@ -1355,7 +1355,9 @@ export function mergeActivityHistory(
       state: 'processed',
       remoteId: item.id,
       remoteStatus: item.status,
-      startedAt: createdAt,
+      // A synced or file run is dated by when it was run (ADR-0020), so a month
+      // of watch runs doesn't all show up as today.
+      startedAt: item.runStartedAt ?? createdAt,
       updatedAt: createdAt,
       lastHeartbeatAt: createdAt,
       distanceMeters: item.summary?.distanceMeters ?? 0,

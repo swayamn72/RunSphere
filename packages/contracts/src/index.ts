@@ -812,6 +812,12 @@ export const ActivityStatusResponseSchema = Type.Object(
     source: Type.Optional(ActivitySourceSchema),
     /** What recorded an imported run, such as a watch model or app. */
     sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
+    /**
+     * When a run not recorded by the app actually started (ADR-0020): its first
+     * point once processed, or the start its source sent. Lists date these runs
+     * by it, so a synced month or an old file doesn't land in this week.
+     */
+    runStartedAt: Type.Optional(Type.String({ format: 'date-time' })),
     /** The run's mode (M9); absent for runs recorded before modes existed. */
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
@@ -837,6 +843,12 @@ export const ActivityDetailResponseSchema = Type.Object(
     source: Type.Optional(ActivitySourceSchema),
     /** What recorded an imported run, such as a watch model or app. */
     sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
+    /**
+     * When a run not recorded by the app actually started (ADR-0020): its first
+     * point once processed, or the start its source sent. Lists date these runs
+     * by it, so a synced month or an old file doesn't land in this week.
+     */
+    runStartedAt: Type.Optional(Type.String({ format: 'date-time' })),
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
     ghostClaimId: Type.Optional(UuidSchema),

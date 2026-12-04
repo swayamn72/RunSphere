@@ -58,6 +58,7 @@ export type ActivityRow = {
   ghost_claim_id?: string | null;
   source?: string | null;
   source_device?: string | null;
+  run_started_at?: Date | string | null;
 };
 
 /** The verification columns every projection of an activity row needs, in one place. */
@@ -68,7 +69,7 @@ export const activityVerificationColumns =
 export const activityModeColumns = 'run_mode, quest_version_id, ghost_claim_id';
 
 /** Where the run came from (ADR-0020, migration 070). */
-export const activitySourceColumns = 'source, source_device';
+export const activitySourceColumns = 'source, source_device, run_started_at';
 
 const projectedColumns = `${activityVerificationColumns}, ${activityModeColumns}, ${activitySourceColumns}`;
 
@@ -103,6 +104,21 @@ export const sourceResponse = (
   row.source && row.source !== 'phone' && isRunSource(row.source)
     ? { source: row.source, ...(row.source_device ? { sourceDevice: row.source_device } : {}) }
     : {};
+
+/**
+ * When a run not recorded by the app actually started (ADR-0020): its first
+ * point once the worker has read it, else the start its source sent. A phone
+ * run is uploaded as it ends, so its upload time already dates it.
+ */
+export const runStartResponse = (
+  row: Pick<ActivityRow, 'source' | 'run_started_at' | 'client_started_at'>
+): { runStartedAt?: string } => {
+  if (!row.source || row.source === 'phone') return {};
+  const value = row.run_started_at ?? row.client_started_at;
+  if (!value) return {};
+  const at = new Date(value);
+  return Number.isNaN(at.getTime()) ? {} : { runStartedAt: at.toISOString() };
+};
 
 /** What a client is told about its own run's mode. Absent for pre-mode runs. */
 export const modeResponse = (row: ActivityRow) => ({
@@ -178,6 +194,7 @@ export const statusResponse = async (database: Database, row: ActivityRow) => {
     ...verificationResponse(row),
     ...modeResponse(row),
     ...sourceResponse(row),
+    ...runStartResponse(row),
     ...(row.movement_type ? { movementType: row.movement_type } : {}),
     ...(row.created_at ? { createdAt: new Date(row.created_at).toISOString() } : {}),
     ...(row.summary ? { summary: row.summary } : {}),
