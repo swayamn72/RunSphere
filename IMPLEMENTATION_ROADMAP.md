@@ -231,7 +231,9 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
   `POST /v1/activities/import`, duplicates, claim and XP rules).
 - 🟡 Step 3: app side of file import ("Add a run from a file", source badge, no claim offer for
   file runs). Phone check left; needs a new dev build.
-- Steps 4+: Health Connect, Garmin, other brands, Bluetooth straps.
+- 🟡 Step 4: Health Connect. ✅ 4a server side (synced uploads, re-sync and deleted-run rules,
+  run log dated by the run itself). Next 4b (native module), 4c (sync and screen), 4d.
+- Steps 5+: Garmin, other brands, Bluetooth straps.
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.

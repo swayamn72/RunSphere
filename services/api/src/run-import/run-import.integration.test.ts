@@ -302,3 +302,184 @@ describePostgis('importing runs from files (ADR-0020)', () => {
     expect(await runRow(file)).toMatchObject({ status: 'rejected', rejection_reason: 'duplicate' });
   });
 });
+
+/** A run synced from Health Connect, the way the app will send it (ADR-0020, step 4a). */
+const syncedRun = async (
+  token: string,
+  start: Date,
+  sourceActivityId: string,
+  { finalize = true } = {}
+) => {
+  const headers = { authorization: `Bearer ${token}` };
+  const created = await app.inject({
+    method: 'POST',
+    url: '/v1/activities',
+    headers: { ...headers, 'idempotency-key': randomUUID() },
+    payload: {
+      movementType: 'run',
+      startedAt: start.toISOString(),
+      source: 'health_connect',
+      sourceActivityId,
+      sourceDevice: 'Test Watch HC'
+    }
+  });
+  if (created.statusCode !== 201 || !finalize) return created;
+  const id = (created.json() as { id: string }).id;
+  const chunk = {
+    sequence: 0,
+    points: points(start).map((point) => ({ ...point, accuracyMeters: 5, heartRateBpm: 150 }))
+  };
+  const put = await app.inject({
+    method: 'PUT',
+    url: `/v1/activities/${id}/chunks`,
+    headers: { ...headers, 'x-chunk-checksum': chunkHash(chunk) },
+    payload: chunk
+  });
+  expect(put.statusCode).toBe(204);
+  const finalized = await app.inject({
+    method: 'POST',
+    url: `/v1/activities/${id}/finalize`,
+    headers,
+    payload: {
+      expectedChunkCount: 1,
+      checksum: createHash('sha256')
+        .update(activityFinalizeChecksumInput([{ sequence: 0, checksum: chunkHash(chunk) }]))
+        .digest('hex')
+    }
+  });
+  expect(finalized.statusCode).toBe(202);
+  return created;
+};
+
+const create = (token: string, payload: Record<string, unknown>, target = app) =>
+  target.inject({
+    method: 'POST',
+    url: '/v1/activities',
+    headers: { authorization: `Bearer ${token}`, 'idempotency-key': randomUUID() },
+    payload: { movementType: 'run', ...payload }
+  });
+
+describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
+  it('takes a synced run and processes it like any other, marked as synced', async () => {
+    const token = await register();
+    const start = anHourAgo();
+    const created = await syncedRun(token, start, 'hc-first');
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      status: 'received',
+      source: 'health_connect',
+      sourceDevice: 'Test Watch HC'
+    });
+    const id = (created.json() as { id: string }).id;
+    await processActivity(db, id);
+    const row = await runRow(id);
+    expect(row).toMatchObject({ status: 'derived', source: 'health_connect' });
+    expect(row.run_started_at?.toISOString()).toBe(start.toISOString());
+  });
+
+  it('refuses synced runs while the switch is off, and ones incomplete or mixed up', async () => {
+    const token = await register();
+    const base = {
+      startedAt: anHourAgo().toISOString(),
+      source: 'health_connect',
+      sourceActivityId: 'hc-refused'
+    };
+    const noId = { startedAt: base.startedAt, source: base.source };
+    const noStart = { source: base.source, sourceActivityId: base.sourceActivityId };
+    expect((await create(token, base, appWithoutImports)).statusCode).toBe(400);
+    expect((await create(token, noId)).statusCode).toBe(400);
+    expect((await create(token, { sourceActivityId: 'hc-only-id' })).statusCode).toBe(400);
+    expect((await create(token, noStart)).statusCode).toBe(400);
+    expect((await create(token, { ...base, runMode: 'turf' })).statusCode).toBe(400);
+    // None of the refusals left a run behind.
+    const rows = await db.query('SELECT 1 FROM activity_submissions WHERE account_id = $1', [
+      accountIdOf(token)
+    ]);
+    expect(rows.rows).toHaveLength(0);
+  });
+
+  it('gives back the first copy of a run synced again, under any key', async () => {
+    const token = await register();
+    const start = anHourAgo();
+    const first = await syncedRun(token, start, 'hc-again', { finalize: false });
+    const id = (first.json() as { id: string }).id;
+    const again = await syncedRun(token, start, 'hc-again', { finalize: false });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ id, status: 'received', source: 'health_connect' });
+    const rows = await db.query(
+      "SELECT 1 FROM activity_submissions WHERE account_id = $1 AND source = 'health_connect'",
+      [accountIdOf(token)]
+    );
+    expect(rows.rows).toHaveLength(1);
+  });
+
+  it('answers a run you deleted as deleted, rather than adding it back', async () => {
+    const token = await register();
+    const created = await syncedRun(token, anHourAgo(), 'hc-deleted');
+    const id = (created.json() as { id: string }).id;
+    await processActivity(db, id);
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/v1/activities/${id}`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    expect(deleted.statusCode).toBe(204);
+    const again = await syncedRun(token, anHourAgo(), 'hc-deleted');
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ id, status: 'deleted' });
+  });
+
+  it('keeps the phone’s copy when the same run is also synced from the watch', async () => {
+    const token = await register();
+    const start = anHourAgo();
+    const phone = await phoneRun(token, start);
+    await processActivity(db, phone);
+    const synced = (
+      (await syncedRun(token, new Date(start.getTime() + 5_000), 'hc-dup')).json() as {
+        id: string;
+      }
+    ).id;
+    await processActivity(db, synced);
+    expect(await runRow(phone)).toMatchObject({ status: 'derived' });
+    expect(await runRow(synced)).toMatchObject({
+      status: 'rejected',
+      rejection_reason: 'duplicate'
+    });
+  });
+
+  it('refuses a claim from a run that arrived more than 3 days after it ended', async () => {
+    const token = await register();
+    const late = await syncedRun(token, new Date(Date.now() - 4 * 86_400_000), 'hc-late');
+    const id = (late.json() as { id: string }).id;
+    await processActivity(db, id);
+    const claim = await app.inject({
+      method: 'POST',
+      url: '/v1/territory/claims',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { activityId: id }
+    });
+    expect(claim.statusCode).toBe(403);
+    expect(claim.json()).toEqual({
+      message: 'This run arrived more than 3 days after you finished, so it can’t claim ground.'
+    });
+  });
+
+  it('dates a run from a watch or file by when it was run, not when it arrived', async () => {
+    const token = await register();
+    const phone = await phoneRun(token, anHourAgo());
+    await processActivity(db, phone);
+    // 15 October 2026, 06:00 in Mumbai.
+    const old = new Date('2026-10-15T00:30:00.000Z');
+    const synced = ((await syncedRun(token, old, 'hc-october')).json() as { id: string }).id;
+    await processActivity(db, synced);
+    const log = await app.inject({
+      method: 'GET',
+      url: '/v1/runs',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    const items = (log.json() as { data: { id: string; startedOn: string; startedAt: string }[] })
+      .data;
+    expect(items.map((item) => item.id)).toEqual([phone, synced]);
+    expect(items[1]).toMatchObject({ startedOn: '2026-10-15', startedAt: old.toISOString() });
+  });
+});

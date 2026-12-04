@@ -73,6 +73,11 @@ through two paths.
 source_activity_id)` is unique, so a repeated webhook or re-sync changes nothing. A band without
    GPS adds its heart rate to the matching phone run instead of making a second run.
 
+   _Added 2026-12-04 (step 4a):_ a synced run the runner deleted stays deleted. Syncing it again
+   gives back the deleted run instead of adding a new copy, or every sync would bring it back.
+   A file the runner adds again by hand is still taken, since that is a choice. Deleted runs are
+   only removed for good when the account is erased, which is when this stops mattering.
+
 5. **Running only.** Only running sessions are imported (Health Connect running and treadmill
    running, FIT `sport = running`, GPX/TCX marked as a run or unmarked). Everything else is skipped,
    as `movement_type = 'run'` already requires.

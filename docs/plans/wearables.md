@@ -5,7 +5,8 @@ Status: approved (2026-12-04) as
 this plan holds the build. Work happens on `feat/wearables` behind
 `WEARABLES_ENABLED` until the whole feature is done. Steps 1 (the ADR), 2 (the
 import pipeline, server side) and 3 (the app side of file import) are built; step 3
-still needs a check on a phone.
+still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a, the
+server side, is built.
 
 ## Pick up here (handoff, 2026-12-04)
 
@@ -30,10 +31,25 @@ still needs a check on a phone.
   - A file run is never offered a claim: `claimableRunId` steps past it (via `runSourceRules`), and
     its results read as a Free run (`resultsHudMode`), so no "claim it on the Map". A
     `duplicate` rejection has its own sentence.
+- **Step 4 (Health Connect), split with the owner on 2026-12-04:**
+  - **4a, server (built):** `POST /v1/activities` takes `source: 'health_connect'`,
+    `sourceActivityId` (Health Connect's own id), `sourceDevice` and a required `startedAt`, only
+    while `WEARABLES_ENABLED` (`syncedRunRefusal` in `activity-routes.ts`), and never with a mode,
+    quest, ghost race or phone check. The same id again answers with the first copy under any
+    idempotency key; a copy the runner deleted answers as `deleted` (ADR-0020 decision 4,
+    addition). Chunks, finalize, the worker, the 72 h claim window, XP week and duplicates are the
+    ones every run uses. The run log now dates and orders a non-phone run by its own first point
+    (a file or a back-synced month no longer lands in "This week"). `heartRateBpm` is redacted
+    from logs.
+  - **4b, native module:** `react-native-health-connect`, manifest edits by hand, new dev build.
+  - **4c, sync + "Watches and devices" screen.** Decide there: how far back a first sync reads
+    (the API's general limit is 600 requests a minute, and a run is at least three), and use the
+    run's own start rather than `createdAt` for server-only runs in `mergeActivityHistory`.
+  - **4d:** background sync, band heart rate on phone runs, Play's Health Connect declaration.
 - **Next:** check step 3 on a phone. It needs a **new dev build** (two native modules added; no
   manifest edits, no prebuild). On the phone, also look at a file run's results while it is
   still being checked: until its detail loads it may briefly show the Turf wording. Then propose
-  step 4 (Health Connect, Phase 2).
+  4b.
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin

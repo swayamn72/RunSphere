@@ -179,11 +179,10 @@ export const runLogPage = async (
        -- The cursor carries the full microseconds. A JavaScript Date keeps only
        -- milliseconds, and a cursor cut to them skipped any run created later
        -- in the same millisecond as the last one on the page.
-       to_char(submission.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+       to_char(timing.listed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
          AS cursor_at,
-       coalesce(submission.client_started_at, submission.created_at) AS started_at,
-       to_char(coalesce(submission.client_started_at, submission.created_at)
-         AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
+       timing.started_at,
+       to_char(timing.started_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
        submission.summary, submission.run_mode, submission.source, submission.source_device,
        metrics.moving_seconds, metrics.elevation_gain_meters,
        (metrics.metrics->>'movingPaceSecondsPerKm')::double precision AS moving_pace,
@@ -201,13 +200,24 @@ export const runLogPage = async (
          JOIN territory_claims mine ON mine.id = raced.released_to_claim_id
          WHERE raced.id = submission.ghost_claim_id AND mine.activity_id = submission.id) AS ghost_won
      FROM activity_submissions submission
+     -- A phone run is uploaded as it finishes, so its upload time places it.
+     -- A run from a file or a watch can arrive months later (ADR-0020): it is
+     -- dated and placed by its own first point, or last year's run would sit
+     -- under "This week".
+     CROSS JOIN LATERAL (SELECT
+       CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
+         THEN submission.run_started_at ELSE submission.created_at END AS listed_at,
+       CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
+         THEN submission.run_started_at
+         ELSE coalesce(submission.client_started_at, submission.created_at) END AS started_at
+     ) timing
      JOIN activity_derivations derivation ON derivation.activity_id = submission.id
      LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
      LEFT JOIN quest_versions quest ON quest.id = submission.quest_version_id
      WHERE submission.account_id = $1 AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND ($2::timestamptz IS NULL OR (submission.created_at, submission.id) < ($2::timestamptz, $3::uuid))
-     ORDER BY submission.created_at DESC, submission.id DESC
+       AND ($2::timestamptz IS NULL OR (timing.listed_at, submission.id) < ($2::timestamptz, $3::uuid))
+     ORDER BY timing.listed_at DESC, submission.id DESC
      LIMIT $4`,
     [accountId, cursor?.createdAt ?? null, cursor?.id ?? null, RUN_LOG_PAGE_SIZE + 1]
   );

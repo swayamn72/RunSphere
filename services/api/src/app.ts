@@ -96,7 +96,8 @@ export interface BuildAppOptions {
   /**
    * Importing runs from GPX, TCX and FIT files (ADR-0020). Off unless
    * `WEARABLES_ENABLED=true`, until the whole wearables feature is ready;
-   * while off, the import route doesn't exist. Tests pass `true`.
+   * while off, the import route doesn't exist. Tests pass `true`. Runs
+   * synced from Health Connect follow the same switch.
    */
   runImports?: boolean;
 }
@@ -230,7 +231,7 @@ export const buildApp = ({
     registerLegalPages({ routes, contact: config.legalContact });
     registerLegalConsentRoutes({ routes, database, authSecret });
     registerSafetyRoutes({ routes, database, authSecret });
-    registerActivityRoutes({ routes, database, authSecret });
+    registerActivityRoutes({ routes, database, authSecret, syncedRuns: runImports });
     registerRunLogRoutes({ routes, database, authSecret });
     if (runImports) registerRunImportRoutes({ routes, database, authSecret });
 

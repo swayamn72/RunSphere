@@ -232,9 +232,38 @@ export interface ActivityRouteDeps {
   routes: FastifyInstance;
   database: Database | undefined;
   authSecret: string;
+  /** Runs from Health Connect (ADR-0020), on with `WEARABLES_ENABLED`. */
+  syncedRuns?: boolean;
 }
 
-export const registerActivityRoutes = ({ routes, database, authSecret }: ActivityRouteDeps) => {
+/**
+ * Why an upload that names a source can't be taken, or nothing (ADR-0020).
+ * A run synced from Health Connect was started on a watch, so it carries no
+ * TURFR mode, quest, ghost race or phone verification. Anyone could label a
+ * run `health_connect`, but a synced run is allowed less than a phone run
+ * (XP only in its own week, claims only within 72 h), so the label buys
+ * nothing.
+ */
+export const syncedRunRefusal = (
+  body: ActivityCreateRequest,
+  syncedRuns: boolean
+): string | undefined => {
+  if (!body.source && !body.sourceActivityId && !body.sourceDevice) return undefined;
+  if (!syncedRuns) return 'Runs from watches aren’t open yet.';
+  if (!body.source || !body.sourceActivityId)
+    return 'A synced run needs both its source and the source’s id for it.';
+  if (!body.startedAt) return 'A synced run needs its start time.';
+  if (body.runMode || body.questId || body.ghostClaimId || body.verification)
+    return 'A synced run has no mode, quest, ghost race or phone check.';
+  return undefined;
+};
+
+export const registerActivityRoutes = ({
+  routes,
+  database,
+  authSecret,
+  syncedRuns = false
+}: ActivityRouteDeps) => {
   routes.post<{ Body: ActivityCreateRequest }>(
     '/v1/activities',
     {
@@ -265,7 +294,18 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
       // The verification joins it because a replay that quietly swapped
       // `unenrolled` for `biometric` under a key already spent is exactly the
       // shape a forged upgrade would take, and the 409 names it.
-      const { verification, startedAt, runMode, questId, ghostClaimId } = request.body;
+      const {
+        verification,
+        startedAt,
+        runMode,
+        questId,
+        ghostClaimId,
+        source,
+        sourceActivityId,
+        sourceDevice
+      } = request.body;
+      const sourceRefusal = syncedRunRefusal(request.body, syncedRuns);
+      if (sourceRefusal) return reply.code(400).send({ message: sourceRefusal });
       // The mode joins the fingerprint only when present, so a replay from a
       // build that predates modes still matches the key it was first sent with.
       const fingerprint = sha256(
@@ -275,9 +315,28 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
           ...(startedAt ? { startedAt } : {}),
           ...(runMode ? { runMode } : {}),
           ...(questId ? { questId } : {}),
-          ...(ghostClaimId ? { ghostClaimId } : {})
+          ...(ghostClaimId ? { ghostClaimId } : {}),
+          ...(source ? { source, sourceActivityId, sourceDevice } : {})
         })
       );
+      // A run the source already gave us is answered with that run, whatever
+      // the idempotency key: a phone reinstalled or a sync re-run sends the
+      // same run again under a new key. One the runner deleted is answered as
+      // deleted rather than added back, or every sync would bring it back.
+      const synced = async () => {
+        if (!source || !sourceActivityId) return undefined;
+        const found = await database.query<ActivityRow>(
+          `SELECT id, status, summary, rejection_reason, validation_errors, expected_chunk_count,
+             movement_type, created_at, ${projectedColumns}
+           FROM activity_submissions
+           WHERE account_id = $1 AND source = $2 AND source_activity_id = $3
+           ORDER BY (deleted_at IS NULL) DESC, created_at DESC LIMIT 1`,
+          [accountId, source, sourceActivityId]
+        );
+        return found.rows[0];
+      };
+      const already = await synced();
+      if (already) return reply.code(200).send(await statusResponse(database, already));
       // A replay of a key already used skips the mode checks: the quest it was
       // started for may have been completed by that very run in the meantime.
       const seen = await database.query<{ id: string }>(
@@ -288,26 +347,37 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
         const refusal = await runModeRefusal(database, accountId, request.body);
         if (refusal) return reply.code(refusal.code).send({ message: refusal.message });
       }
-      const insert = await database.query<{ id: string; status: 'received' }>(
-        `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
-           verification_method, verified_at, verification_device_id, client_started_at,
-           run_mode, quest_version_id, ghost_claim_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT (account_id, idempotency_key) DO NOTHING RETURNING id, status`,
-        [
-          accountId,
-          key,
-          request.body.movementType,
-          fingerprint,
-          verification?.method ?? null,
-          verification?.verifiedAt ?? null,
-          verification?.deviceId ?? null,
-          startedAt ?? null,
-          runMode ?? null,
-          questId ?? null,
-          ghostClaimId ?? null
-        ]
-      );
+      let insert: { rows: { id: string; status: 'received' }[] };
+      try {
+        insert = await database.query<{ id: string; status: 'received' }>(
+          `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
+             verification_method, verified_at, verification_device_id, client_started_at,
+             run_mode, quest_version_id, ghost_claim_id, source, source_activity_id, source_device)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           ON CONFLICT (account_id, idempotency_key) DO NOTHING RETURNING id, status`,
+          [
+            accountId,
+            key,
+            request.body.movementType,
+            fingerprint,
+            verification?.method ?? null,
+            verification?.verifiedAt ?? null,
+            verification?.deviceId ?? null,
+            startedAt ?? null,
+            runMode ?? null,
+            questId ?? null,
+            ghostClaimId ?? null,
+            source ?? 'phone',
+            sourceActivityId ?? null,
+            sourceDevice ?? null
+          ]
+        );
+      } catch (error) {
+        // The same synced run, sent at the same moment by another request.
+        const raced = (error as { code?: string }).code === '23505' ? await synced() : undefined;
+        if (!raced) throw error;
+        return reply.code(200).send(await statusResponse(database, raced));
+      }
       // Both paths echo the verification back through the same projection the
       // reads use, so a client learns immediately that a pass it sent was read
       // as `unverified` — rather than discovering it on a leaderboard later.
@@ -324,7 +394,8 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
         return reply.code(201).send({
           ...insert.rows[0],
           ...verificationResponse({ ...echo } as ActivityRow),
-          ...modeResponse({ ...echo } as ActivityRow)
+          ...modeResponse({ ...echo } as ActivityRow),
+          ...sourceResponse({ source: source ?? null, source_device: sourceDevice ?? null })
         });
       const current = await database.query<ActivityRow & { request_fingerprint: string }>(
         `SELECT id, status, request_fingerprint, ${projectedColumns}
@@ -341,7 +412,8 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
         id: replayed.id,
         status: replayed.status,
         ...verificationResponse(replayed),
-        ...modeResponse(replayed)
+        ...modeResponse(replayed),
+        ...sourceResponse(replayed)
       });
     }
   );

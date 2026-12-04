@@ -38,6 +38,8 @@ export const pinoRedactionPaths = [
   'req.body.geometry.coordinates',
   'req.body.points.*.latitude',
   'req.body.points.*.longitude',
+  // Heart rate from a watch is the runner's own (ADR-0020 rule 6).
+  'req.body.points.*.heartRateBpm',
   'req.body.polyline',
   'req.body.placeId',
   'req.body.placeIds',
@@ -50,6 +52,7 @@ export const pinoRedactionPaths = [
   'req.body.*.geometry.coordinates',
   'req.body.*.points.*.latitude',
   'req.body.*.points.*.longitude',
+  'req.body.*.points.*.heartRateBpm',
   'req.body.*.polyline',
   'req.body.*.placeId',
   'req.body.*.placeIds',
@@ -62,6 +65,7 @@ export const pinoRedactionPaths = [
   'res.body.geometry.coordinates',
   'res.body.points.*.latitude',
   'res.body.points.*.longitude',
+  'res.body.points.*.heartRateBpm',
   'res.body.polyline',
   'res.body.placeId',
   'res.body.placeIds'
