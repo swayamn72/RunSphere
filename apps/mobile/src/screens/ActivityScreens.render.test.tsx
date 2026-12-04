@@ -229,7 +229,7 @@ describe('activity render lifecycle regressions', () => {
     const remote = {
       ...session,
       id: 'remote-1',
-      serverOnly: true,
+      serverOnly: true as const,
       state: 'processed' as const,
       remoteId: 'remote-1',
       remoteStatus: 'validating' as const

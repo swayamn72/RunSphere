@@ -11,20 +11,16 @@ import {
   addRunFromFile,
   resultsHudMode,
   runFileProblem,
-  runSourceLabel,
-  type PickedRunFile
+  runSourceLabel
 } from './run-import-model';
 
 const RUN_ID = '00000000-0000-4000-8000-000000000001';
 
-const picked = (
-  name: string,
-  size?: number
-): PickedRunFile & { discard: ReturnType<typeof vi.fn> } => ({
+const picked = (name: string, size?: number) => ({
   name,
   ...(size === undefined ? {} : { size }),
   read: vi.fn(async () => new ArrayBuffer(size ?? 16)),
-  discard: vi.fn()
+  discard: vi.fn<() => void>()
 });
 
 const answer = (imported: boolean): ActivityImportResponse => ({
