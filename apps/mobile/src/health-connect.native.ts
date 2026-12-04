@@ -4,7 +4,9 @@ import {
   getSdkStatus,
   initialize,
   readRecords,
+  requestExerciseRoute,
   requestPermission,
+  revokeAllPermissions,
   type Permission
 } from 'react-native-health-connect';
 import {
@@ -13,6 +15,9 @@ import {
   accessFromGranted,
   availabilityFromSdkStatus,
   deviceName,
+  heartRateFromLibrary,
+  routeFromLibrary,
+  routeFromPoints,
   type HealthConnectAccess,
   type HealthConnectSession,
   type HealthConnectSource
@@ -91,11 +96,45 @@ export const healthConnect: HealthConnectSource = {
           startTime: record.startTime,
           endTime: record.endTime,
           treadmill: record.exerciseType === HEALTH_CONNECT_TREADMILL,
-          ...(device ? { device } : {})
+          ...(device ? { device } : {}),
+          route: routeFromLibrary(record.exerciseRoute)
         });
       }
       pageToken = page.pageToken || undefined;
     } while (pageToken);
     return sessions;
+  },
+  requestRoute: async (sessionId) => {
+    if (!onAndroid || !(await initialized())) return { kind: 'none' };
+    try {
+      return routeFromPoints(await requestExerciseRoute(sessionId));
+    } catch {
+      // The runner said no, or closed the sheet.
+      return { kind: 'ask' };
+    }
+  },
+  heartRate: async (from, to) => {
+    if (!onAndroid || !(await initialized())) return [];
+    const records: unknown[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await readRecords('HeartRate', {
+        timeRangeFilter: {
+          operator: 'between',
+          startTime: from.toISOString(),
+          endTime: to.toISOString()
+        },
+        ascendingOrder: true,
+        pageSize: 500,
+        ...(pageToken ? { pageToken } : {})
+      });
+      records.push(...page.records);
+      pageToken = page.pageToken || undefined;
+    } while (pageToken);
+    return heartRateFromLibrary(records);
+  },
+  disconnect: async () => {
+    if (!onAndroid || !(await initialized())) return;
+    await revokeAllPermissions();
   }
 };

@@ -24,7 +24,7 @@ import type {
 import type { MobileApiClient } from '../api-client';
 import { clearAccountData } from '../account-cleanup';
 import { activityQueue } from '../activity-queue.native';
-import { activityRecorder } from '../activity-recorder.native';
+import { clearAccountOnPhone } from '../account-on-phone';
 import { authStorage } from '../auth-storage.native';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../components/primitives';
 import { AppearanceSettings } from './AppearanceSettings';
@@ -273,9 +273,7 @@ export function ProfileScreen({
               api,
               auth: authStorage,
               queue: activityQueue,
-              ...(accountId
-                ? { recorder: { clear: () => activityRecorder.clearAccount(accountId) } }
-                : {})
+              ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
             })
               .then(onLogoutComplete)
               .catch(() =>
@@ -306,7 +304,7 @@ export function ProfileScreen({
           await clearAccountData(
             activityQueue,
             authStorage,
-            accountId ? { clear: () => activityRecorder.clearAccount(accountId) } : undefined
+            accountId ? { clear: () => clearAccountOnPhone(accountId) } : undefined
           );
           Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
           onLogoutComplete();

@@ -717,3 +717,31 @@ describe('adding a run from a file (ADR-0020)', () => {
     await expect(upload).resolves.toMatchObject({ imported: true });
   });
 });
+
+describe('a run synced from Health Connect (ADR-0020 4c)', () => {
+  it('starts it marked as synced, with its own id, start and key', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn(async () =>
+      Response.json(
+        { id: '00000000-0000-4000-8000-000000000002', status: 'received' },
+        { status: 201 }
+      )
+    );
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+    await client.createSyncedActivity(
+      { sourceActivityId: 'hc-1', startedAt: '2026-12-01T00:30:00.000Z', sourceDevice: 'Watch' },
+      'hc:hc-1'
+    );
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.runsphere.test/v1/activities');
+    expect(init.headers).toMatchObject({ 'idempotency-key': 'hc:hc-1' });
+    expect(JSON.parse(String(init.body))).toEqual({
+      movementType: 'run',
+      source: 'health_connect',
+      sourceActivityId: 'hc-1',
+      startedAt: '2026-12-01T00:30:00.000Z',
+      sourceDevice: 'Watch'
+    });
+  });
+});

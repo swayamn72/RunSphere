@@ -162,6 +162,8 @@ export interface ActivityPoint {
   recordedAt: string;
   accuracyMeters?: number;
   altitudeMeters?: number;
+  /** From a watch, on runs synced from Health Connect only (ADR-0020). */
+  heartRateBpm?: number;
 }
 export interface ActivityChunk {
   sequence: number;
@@ -533,6 +535,28 @@ export class MobileApiClient {
         ...(verification ? { verification } : {}),
         ...(startedAt ? { startedAt } : {}),
         ...(start ? runStartFields(start) : {})
+      }
+    });
+  }
+  /**
+   * Start the server-side record of a run synced from Health Connect
+   * (ADR-0020 step 4c). No mode, quest, ghost race or phone check: the server
+   * refuses those on a synced run. The same Health Connect id again gives back
+   * the first copy, or `deleted` if the runner deleted it.
+   */
+  async createSyncedActivity(
+    run: { sourceActivityId: string; startedAt: string; sourceDevice?: string },
+    idempotencyKey: string
+  ): Promise<ActivityStatus> {
+    return this.request('/v1/activities', {
+      method: 'POST',
+      headers: { 'idempotency-key': idempotencyKey },
+      body: {
+        movementType: 'run',
+        source: 'health_connect',
+        sourceActivityId: run.sourceActivityId,
+        startedAt: run.startedAt,
+        ...(run.sourceDevice ? { sourceDevice: run.sourceDevice } : {})
       }
     });
   }

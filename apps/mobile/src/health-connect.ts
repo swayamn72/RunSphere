@@ -8,5 +8,8 @@ export const healthConnect: HealthConnectSource = {
   availability: async () => 'unavailable',
   requestAccess: async () => ({ exercise: false, heartRate: false }),
   grantedAccess: async () => ({ exercise: false, heartRate: false }),
-  runningSessions: async () => []
+  runningSessions: async () => [],
+  requestRoute: async () => ({ kind: 'none' }),
+  heartRate: async () => [],
+  disconnect: async () => undefined
 };

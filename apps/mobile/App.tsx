@@ -111,6 +111,7 @@ import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
 import { WEARABLES_ENABLED } from './src/launch-features';
+import { clearAccountOnPhone } from './src/account-on-phone';
 import { pickRunFile } from './src/run-file-picker';
 import { addRunFromFile } from './src/screens/run-import-model';
 
@@ -397,7 +398,7 @@ function RunSphereApp() {
       push: {
         revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
       },
-      ...(accountId ? { recorder: { clear: () => activityRecorder.clearAccount(accountId) } } : {})
+      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
     }).then(finishSession);
   }, [accountId, finishSession]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
