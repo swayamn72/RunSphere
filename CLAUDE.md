@@ -150,7 +150,11 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   `POST /v1/activities/import` in `services/api/src/run-import/` (server-only, never in
   `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent
   through the normal `POST /v1/activities` with `source: 'health_connect'` (also gated); the app
-  reads them via `src/health-connect.native.ts` (`react-native-health-connect`, pinned at 4.1.3).
+  reads them via `src/health-connect.native.ts` (`react-native-health-connect`, pinned at 4.1.3)
+  and sends them from `src/health-connect-sync.ts` (per-account state, cleared through
+  `src/account-on-phone.ts` on log out). Mobile code may import only **types** from
+  `@runsphere/contracts`: a value import pulls TypeBox into the bundle and the app fails at
+  startup (`src/contracts-imports.test.ts` enforces it; shared constants go in `packages/domain`).
   On this branch the app needs Android 8.0 (minSdk 26) and declares Health Connect permissions,
   so **no Play upload from it** until the Health Connect declaration is approved
   (`docs/play-store-submission.md`). Next step and status:

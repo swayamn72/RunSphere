@@ -6,7 +6,8 @@ this plan holds the build. Work happens on `feat/wearables` behind
 `WEARABLES_ENABLED` until the whole feature is done. Steps 1 (the ADR), 2 (the
 import pipeline, server side) and 3 (the app side of file import) are built; step 3
 still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a (the
-server side) and 4b (the native module) are built.
+server side), 4b (the native module) and 4c (sync and the "Watches and devices" screen) are
+built, and 4b/4c were checked on an Android 16 emulator (2026-12-04).
 
 ## Pick up here (handoff, 2026-12-04)
 
@@ -23,7 +24,8 @@ server side) and 4b (the native module) are built.
     `apps/mobile/src/screens/run-import-model.ts`; the picker is `src/run-file-picker.native.ts`
     (`expo-document-picker`, any type, since Android hides `.gpx`/`.fit` behind a filter; the
     bytes are read with `expo-file-system`'s `File`). The name and the 10 MiB limit
-    (`MAX_RUN_FILE_BYTES`, now in contracts) are checked before sending.
+    (`MAX_RUN_FILE_BYTES`, in `packages/domain` so the app never loads contracts' TypeBox) are
+    checked before sending.
   - `MobileApiClient.importActivityFile` sends raw bytes with a 120 s limit instead of 25 s.
   - Badge: "From a file", plus the watch for its owner. The run log (`/v1/runs`) now carries
     `source` for everyone and `sourceDevice` only on your own log. Shown on run cards, the run page,
@@ -50,25 +52,59 @@ server side) and 4b (the native module) are built.
     app no longer installs on Android 7; ADR-0020 consequences, reversible before merge). JS:
     `src/health-connect-model.ts` (types, running = 56, treadmill = 57),
     `src/health-connect.native.ts` (availability, ask, granted, running sessions) and a stub
-    for tests and iOS. Nothing calls it yet, and nothing asks at startup.
-  - **4c, sync + "Watches and devices" screen.** Decide there:
-    - How far back a first sync reads. Health Connect gives 30 days without the separate
-      history permission; the API's general limit is 600 requests a minute, and a run is at
-      least three.
-    - Routes: a session's route comes with it only if the runner allowed routes for TURFR;
-      otherwise `requestExerciseRoute(id)` shows Android's per-run consent. A treadmill
-      session has no route, and the server refuses it for now (ADR-0020 decision 3).
-    - When the app is opened with `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`, show
-      the privacy policy (Play requires it).
-    - Use the run's own start rather than `createdAt` for server-only runs in
-      `mergeActivityHistory`.
-  - **4d:** background sync (its own permission), band heart rate on phone runs, Play's Health
-    Connect declaration (`docs/play-store-submission.md`: no Play upload from this branch until
-    then).
-- **Next:** check steps 3 and 4b on a phone with a **new dev build** (`android:assemble:debug`;
-  the worktree build needed `ANDROID_HOME` set because `local.properties` isn't committed). For
-  step 3, also look at a file run's results while it is still being checked: until its detail
-  loads it may briefly show the Turf wording. Then propose 4c.
+    for tests and iOS. Nothing asks at startup; only the 4c screen asks.
+  - **4c, sync + "Watches and devices" screen (built):**
+    - **Sync** (`src/health-connect-sync.ts`, pure steps in `health-connect-model.ts`): reads
+      running sessions (treadmill skipped: no route, ADR-0020 decision 3), sends each through
+      the normal `createSyncedActivity` → chunks (250 points, heart rate matched within 15 s,
+      25–250 bpm kept) → finalize, with idempotency key `hc:<session id>`. The first sync reads
+      **30 days** back (what Health Connect allows without the history permission); later
+      ones read from the last sync minus a **3-day overlap**, so a watch that syncs late is
+      still picked up. Runs the server refuses (400/404/409/413/422) are remembered as settled
+      and not sent again; anything else (offline, 5xx) stops the sync and the next one retries.
+      State is **per account** in SecureStore (`turfr.health-connect.v1.<accountId>`), cleared
+      on log out, session expiry and account deletion (`src/account-on-phone.ts`).
+    - **Routes:** a route that came with the session is used. Otherwise Android's per-run
+      route consent (`requestExerciseRoute`) is shown **only from a tap on "Get new runs"**,
+      never from the automatic sync; a run with no route yet is skipped until then.
+    - **Automatic sync** (`src/health-connect-auto.ts`): on app open and on return to the
+      foreground, at most every 15 minutes, only while connected and onboarding is done. New
+      runs refresh the run history.
+    - **Screen** (`src/screens/WatchesScreen.tsx`, words in `watches-model.ts`): Settings →
+      Goals & runs → "Watches and devices", shown only with `WEARABLES_ENABLED` and an
+      account. Connect asks for exercise and heart rate; "Get new runs", "Last checked …",
+      and Disconnect. Copy avoids "sync" (banned by the voice test).
+    - **Disconnect** revokes TURFR's Health Connect access (`revokeAllPermissions`) and keeps
+      the runs already added ("delete any from its page"). ADR-0020 decision 7 says the app
+      asks whether to keep or delete them; that choice needs a server route to delete a
+      source's runs together, so it is a **required 4d item before merge**. Android applies the revoke when the app's process ends (seen on the
+      emulator); until then the app is already disconnected and reads nothing.
+    - **Run history** uses the run's own start (`runStartedAt`, from the API) for watch and
+      file runs, not when they arrived.
+    - **Startup fix:** the app must take only types from `@runsphere/contracts`. A value import
+      pulled TypeBox into the bundle and the app stopped at startup (unit tests still passed);
+      `src/contracts-imports.test.ts` now fails on any such import.
+    - **Emulator check (Android 16, 2026-12-04):** the app starts; the screen shows; Connect
+      opens Android's Health Connect sheet listing only Exercise and Heart rate; after Allow it
+      shows Connected, Last checked and "No new runs" (the emulator has no running sessions, so
+      a real run coming in is **not yet seen**); Disconnect returns to Connect and the
+      permissions read as revoked once the app is stopped.
+    - **Moved to 4d:** the screen shown when the app is opened with
+      `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`. The 4b intent filter opens the app,
+      but showing the privacy policy there needs native code; Play requires it before review,
+      not for a dev build.
+  - **4d:** the keep-or-delete choice on disconnect (ADR-0020 decision 7), background sync (its
+    own permission), band heart rate on phone runs, the permissions-rationale screen above,
+    Play's Health Connect declaration
+    (`docs/play-store-submission.md`: no Play upload from this branch until then).
+- **Next:** a phone check with a **new dev build** (`android:assemble:debug`; set `ANDROID_HOME`
+  because `local.properties` isn't committed; on Windows build from a short path, since deep
+  worktree paths break the native C++ steps). Check:
+  - Step 3: add a GPX/FIT file. While its details load, its results may briefly show the Turf
+    wording.
+  - 4c: a real watch run synced to Health Connect arrives with its route, heart rate and
+    "From Health Connect" badge, with no second copy on another "Get new runs".
+  - Then propose 4d.
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin

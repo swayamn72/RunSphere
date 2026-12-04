@@ -233,7 +233,10 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
   file runs). Phone check left; needs a new dev build.
 - 🟡 Step 4: Health Connect. ✅ 4a server side (synced uploads, re-sync and deleted-run rules,
   run log dated by the run itself). ✅ 4b native module (`react-native-health-connect` 4.1.3,
-  manifest, minSdk 26; phone check left). Next 4c (sync and screen), 4d.
+  manifest, minSdk 26; checked on an emulator). ✅ 4c sync and "Watches and devices" screen
+  (checked on an emulator with no runs in Health Connect; a real watch run still to see on a
+  phone). Next 4d (keep-or-delete runs on disconnect, background sync, band heart rate,
+  rationale screen, Play declaration).
 - Steps 5+: Garmin, other brands, Bluetooth straps.
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
