@@ -31,7 +31,9 @@ still needs a check on a phone.
     its results read as a Free run (`resultsHudMode`), so no "claim it on the Map". A
     `duplicate` rejection has its own sentence.
 - **Next:** check step 3 on a phone. It needs a **new dev build** (two native modules added; no
-  manifest edits, no prebuild). Then propose step 4 (Health Connect, Phase 2).
+  manifest edits, no prebuild). On the phone, also look at a file run's results while it is
+  still being checked: until its detail loads it may briefly show the Turf wording. Then propose
+  step 4 (Health Connect, Phase 2).
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin
