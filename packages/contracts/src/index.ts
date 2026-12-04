@@ -961,12 +961,6 @@ export const ActivityImportResponseSchema = Type.Object(
   { ...Strict, $id: 'ActivityImportResponse' }
 );
 export type ActivityImportResponse = Static<typeof ActivityImportResponseSchema>;
-/**
- * The largest run file the import takes. A FIT file of a 16-hour run at one
- * point a second is about 2 MiB; GPX is wordier. The app checks it before
- * sending, so a runner reads why rather than a refused upload.
- */
-export const MAX_RUN_FILE_BYTES = 10 * 1_048_576;
 export const ActivityFinalizeResponseSchema = ActivityStatusResponseSchema;
 export const ActivitySyncStatusResponseSchema = ActivityStatusResponseSchema;
 export const ActivityChunkResponseSchema = Type.Null({ $id: 'ActivityChunkResponse' });

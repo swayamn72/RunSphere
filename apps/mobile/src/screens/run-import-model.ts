@@ -1,9 +1,5 @@
-import {
-  MAX_RUN_FILE_BYTES,
-  type ActivityImportResponse,
-  type ActivitySource
-} from '@runsphere/contracts';
-import { runSourceRules } from '@runsphere/domain';
+import type { ActivityImportResponse, ActivitySource } from '@runsphere/contracts';
+import { MAX_RUN_FILE_BYTES, runSourceRules } from '@runsphere/domain';
 import { failureMessage } from '../failure-copy';
 import type { HudMode } from './run-mode-hud-model';
 

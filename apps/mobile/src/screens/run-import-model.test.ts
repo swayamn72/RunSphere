@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_RUN_FILE_BYTES, type ActivityImportResponse } from '@runsphere/contracts';
+import type { ActivityImportResponse } from '@runsphere/contracts';
+import { MAX_RUN_FILE_BYTES } from '@runsphere/domain';
 import { ApiFailure } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 import {

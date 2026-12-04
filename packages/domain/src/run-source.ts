@@ -31,6 +31,15 @@ export const runTrustFor = (source: RunSource): RunTrust =>
 /** A synced run may claim only if it reached us this soon after it ended. */
 export const SYNCED_CLAIM_WINDOW_MS = 72 * 60 * 60 * 1_000;
 
+/**
+ * The largest run file the import takes. A FIT file of a 16-hour run at one
+ * point a second is about 2 MiB; GPX is wordier. The app checks it before
+ * sending, so a runner reads why rather than a refused upload. Kept here, not
+ * in contracts: the app may only import types from contracts, since loading
+ * TypeBox breaks its bundle at startup.
+ */
+export const MAX_RUN_FILE_BYTES = 10 * 1_048_576;
+
 export interface RunSourceRules {
   /** Claims and Ghost Races, which put the runner's name on the shared map. */
   readonly canClaim: boolean;

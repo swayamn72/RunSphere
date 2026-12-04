@@ -4,10 +4,10 @@ import {
   ActivityAuthorizationHeadersSchema,
   ActivityImportResponseSchema,
   ErrorResponseSchema,
-  MAX_RUN_FILE_BYTES,
   activityFinalizeChecksumInput,
   type ActivityChunkRequest
 } from '@runsphere/contracts';
+import { MAX_RUN_FILE_BYTES } from '@runsphere/domain';
 import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { requireAccount } from '../auth-routes.js';
 import { chunkHash } from '../activity.js';
