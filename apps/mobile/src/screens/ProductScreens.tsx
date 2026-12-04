@@ -34,7 +34,11 @@ import { coordinateLogout } from '../logout-coordinator';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
-import { CLUBS_ENABLED } from '../launch-features';
+import { CLUBS_ENABLED, WEARABLES_ENABLED } from '../launch-features';
+import { healthConnect } from '../health-connect';
+import { healthConnectStore } from '../account-on-phone';
+import { WatchesScreen } from './WatchesScreen';
+import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
@@ -209,6 +213,7 @@ export function ProfileScreen({
     | 'achievements'
     | 'clubs'
     | 'delete-account'
+    | 'watches'
   >(initialScreen);
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
@@ -362,6 +367,16 @@ export function ProfileScreen({
   // Clubs have no tab in the five-tab bar, but ground can be held for one
   // (`TerritoryClaim.club`), so the screen that manages them has to be
   // reachable from somewhere. Settings is that somewhere.
+  if (screen === 'watches' && WEARABLES_ENABLED && accountId)
+    return (
+      <WatchesScreen
+        api={api}
+        accountId={accountId}
+        source={healthConnect}
+        store={healthConnectStore}
+        onBack={() => setScreen('settings')}
+      />
+    );
   if (screen === 'clubs' && CLUBS_ENABLED)
     return (
       <>
@@ -406,6 +421,9 @@ export function ProfileScreen({
       <SettingsGroup title="Goals & runs">
         <Setting label="Weekly progress" onPress={() => setScreen('goals')} />
         <Setting label="Achievements" onPress={() => setScreen('achievements')} />
+        {WEARABLES_ENABLED && accountId && (
+          <Setting label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
+        )}
       </SettingsGroup>
       <SettingsGroup title="Your standing">
         {sanctionsLoaded && sanctions.length === 0 && (

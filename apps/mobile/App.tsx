@@ -112,6 +112,7 @@ import { persistentThemePreferenceStore } from './src/theme/theme-preference.nat
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
 import { WEARABLES_ENABLED } from './src/launch-features';
 import { clearAccountOnPhone } from './src/account-on-phone';
+import { useHealthConnectAutoSync } from './src/health-connect-auto';
 import { pickRunFile } from './src/run-file-picker';
 import { addRunFromFile } from './src/screens/run-import-model';
 
@@ -223,6 +224,14 @@ function RunSphereApp() {
         : undefined,
     [accountId]
   );
+  const refreshHistory = useCallback(() => historyCache?.invalidate(), [historyCache]);
+  // New watch runs on app open, for an account that connected Health Connect (ADR-0020 4c).
+  useHealthConnectAutoSync({
+    enabled: WEARABLES_ENABLED && onboarding.step === 'complete',
+    accountId,
+    api: apiClient,
+    onAdded: refreshHistory
+  });
   /**
    * The Map tab stays mounted, hidden, once it has been opened, so coming back
    * doesn't rebuild the map and refetch everything. Released on sign-out and

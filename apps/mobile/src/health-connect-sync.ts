@@ -88,8 +88,11 @@ export interface SyncSummary {
   readonly needRoute: readonly HealthConnectSession[];
   /** Runs that can't come in: treadmill, no route, or refused. */
   readonly skipped: number;
-  /** Whether it stopped early (no connection, signed out); the rest go next time. */
-  readonly stopped: boolean;
+  /**
+   * Why it stopped early, if it did: no connection or signed out (the rest go
+   * next time), or Health Connect access was turned off in Android's settings.
+   */
+  readonly stopped?: 'offline' | 'no-access';
 }
 
 const PERMANENT = new Set([400, 404, 409, 413, 422]);
@@ -150,7 +153,7 @@ export const syncHealthConnect = (options: SyncOptions): Promise<SyncSummary> =>
   return sync;
 };
 
-const NOTHING: SyncSummary = { added: 0, needRoute: [], skipped: 0, stopped: false };
+const NOTHING: SyncSummary = { added: 0, needRoute: [], skipped: 0 };
 
 const runSync = async ({
   api,
@@ -163,7 +166,7 @@ const runSync = async ({
   const state = await loadHealthConnectState(store, accountId);
   if (!state.connected || (await source.availability()) !== 'available') return NOTHING;
   const access = await source.grantedAccess();
-  if (!access.exercise) return { ...NOTHING, stopped: true };
+  if (!access.exercise) return { ...NOTHING, stopped: 'no-access' };
   const { from, to } = syncWindow(state, now);
   const sessions = await source.runningSessions(from, to);
   const settled = new Set(state.settled);
@@ -210,7 +213,7 @@ const runSync = async ({
       : { lastSyncedAt: now.toISOString() }),
     settled: [...settled].filter((id) => seen.has(id))
   });
-  return { added, needRoute, skipped, stopped };
+  return { added, needRoute, skipped, ...(stopped ? { stopped: 'offline' as const } : {}) };
 };
 
 export type ConnectOutcome = 'connected' | 'not-allowed' | 'unavailable' | 'needs-update';

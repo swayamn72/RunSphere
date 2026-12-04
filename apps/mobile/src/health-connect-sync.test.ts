@@ -81,7 +81,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     const source = fakeSource([run('a')]);
     const api = fakeApi();
     const summary = await syncHealthConnect({ api, source, store: memoryStore(), accountId, now });
-    expect(summary).toMatchObject({ added: 0, stopped: false });
+    expect(summary).toMatchObject({ added: 0 });
     expect(source.runningSessions).not.toHaveBeenCalled();
     expect(api.createSyncedActivity).not.toHaveBeenCalled();
   });
@@ -92,7 +92,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     const source = fakeSource([run('a', { device: 'Test Watch' })]);
     const api = fakeApi();
     const first = await syncHealthConnect({ api, source, store, accountId, now });
-    expect(first).toMatchObject({ added: 1, skipped: 0, stopped: false });
+    expect(first).toMatchObject({ added: 1, skipped: 0 });
     expect(api.createSyncedActivity).toHaveBeenCalledWith(
       {
         sourceActivityId: 'a',
@@ -180,14 +180,25 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     api.createSyncedActivity.mockRejectedValueOnce(new TypeError('Network request failed'));
     const source = fakeSource([run('a'), run('b')]);
     const summary = await syncHealthConnect({ api, source, store, accountId, now });
-    expect(summary).toMatchObject({ added: 0, stopped: true });
+    expect(summary).toMatchObject({ added: 0, stopped: 'offline' });
     expect(api.createSyncedActivity).toHaveBeenCalledTimes(1);
     const state = await loadHealthConnectState(store, accountId);
     expect(state.settled).toEqual([]);
     expect(state.lastSyncedAt).toBeUndefined();
 
     const next = await syncHealthConnect({ api, source, store, accountId, now });
-    expect(next).toMatchObject({ added: 2, stopped: false });
+    expect(next).toMatchObject({ added: 2 });
+    expect(next.stopped).toBeUndefined();
+  });
+
+  it('says so when Health Connect access was turned off in Android', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const source = fakeSource([run('a')]);
+    vi.mocked(source.grantedAccess).mockResolvedValue({ exercise: false, heartRate: false });
+    const summary = await syncHealthConnect({ api: fakeApi(), source, store, accountId, now });
+    expect(summary).toMatchObject({ added: 0, stopped: 'no-access' });
+    expect(source.runningSessions).not.toHaveBeenCalled();
   });
 
   it('settles a run the server refuses, and carries on with the rest', async () => {
@@ -202,7 +213,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
       accountId,
       now
     });
-    expect(summary).toMatchObject({ added: 1, skipped: 1, stopped: false });
+    expect(summary).toMatchObject({ added: 1, skipped: 1 });
   });
 
   it('reads 30 days on the first sync, then from 3 days before the last one', () => {
