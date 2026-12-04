@@ -27,6 +27,7 @@ import {
   assessRunVerification,
   claimSeasonFor,
   isRunSource,
+  type RunSource,
   type RunVerification,
   type RunVerificationMethod
 } from '@runsphere/domain';
@@ -96,7 +97,9 @@ export const claimSeasonEndedFor = (
 };
 
 /** Where a run came from, for runs not recorded by the app (ADR-0020). */
-export const sourceResponse = (row: ActivityRow) =>
+export const sourceResponse = (
+  row: Pick<ActivityRow, 'source' | 'source_device'>
+): { source?: RunSource; sourceDevice?: string } =>
   row.source && row.source !== 'phone' && isRunSource(row.source)
     ? { source: row.source, ...(row.source_device ? { sourceDevice: row.source_device } : {}) }
     : {};

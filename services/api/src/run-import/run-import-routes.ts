@@ -4,6 +4,7 @@ import {
   ActivityAuthorizationHeadersSchema,
   ActivityImportResponseSchema,
   ErrorResponseSchema,
+  MAX_RUN_FILE_BYTES,
   activityFinalizeChecksumInput,
   type ActivityChunkRequest
 } from '@runsphere/contracts';
@@ -12,8 +13,6 @@ import { requireAccount } from '../auth-routes.js';
 import { chunkHash } from '../activity.js';
 import { importRefusalMessage, readRunFile, type ImportedPoint } from './run-file.js';
 
-/** One run file. A FIT file of a 16-hour run at one point a second is about 2 MiB; GPX is wordier. */
-export const MAX_RUN_FILE_BYTES = 10 * 1_048_576;
 /** Points per stored chunk, as the app uploads them. */
 const POINTS_PER_CHUNK = 500;
 const rawTraceRetentionInterval = '30 days';

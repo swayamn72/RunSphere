@@ -13,6 +13,7 @@ import {
 import type { Database } from '@runsphere/db';
 import { routeThumbnail, trimRouteEnds } from '@runsphere/domain';
 import { requireAccount } from './auth-routes.js';
+import { sourceResponse } from './activity-routes.js';
 import { PROFILE_SELECT, canSeeProfile, type ProfileRow } from './social-identity-routes.js';
 import { normalizeUsername } from '@runsphere/domain';
 
@@ -35,9 +36,19 @@ export interface RunLogView {
   showRoute: boolean;
   /** Metres cut from each end of the route, on top of privacy zones. */
   trimEndsMetres: number;
+  /**
+   * The watch or app an imported run came from. Only the owner sees it: the
+   * badge tells others a run came from elsewhere, not which watch they wear.
+   */
+  showSourceDevice: boolean;
 }
 
-export const OWNER_VIEW: RunLogView = { showStartTimes: true, showRoute: true, trimEndsMetres: 0 };
+export const OWNER_VIEW: RunLogView = {
+  showStartTimes: true,
+  showRoute: true,
+  trimEndsMetres: 0,
+  showSourceDevice: true
+};
 
 /** "Hide start and finish" cuts this much from each end for viewers (ADR-0015). */
 export const TRIM_START_FINISH_METRES = 200;
@@ -66,7 +77,8 @@ export const runLogViewFor = (
   return {
     showStartTimes: settings.show_start_times,
     showRoute: settings.show_route_maps,
-    trimEndsMetres: settings.trim_start_finish ? TRIM_START_FINISH_METRES : 0
+    trimEndsMetres: settings.trim_start_finish ? TRIM_START_FINISH_METRES : 0,
+    showSourceDevice: false
   };
 };
 
@@ -100,6 +112,8 @@ interface RunLogRow {
   started_on: string;
   summary: { distanceMeters?: number; durationSeconds?: number } | null;
   run_mode: RunMode | null;
+  source: string | null;
+  source_device: string | null;
   moving_seconds: number | null;
   moving_pace: number | null;
   elevation_gain_meters: number | null;
@@ -135,6 +149,7 @@ const itemFrom = (row: RunLogRow, view: RunLogView): RunLogItem => {
     if (row.quest_title) result.questTitle = row.quest_title;
   }
   if (row.run_mode === 'ghost') result.ghostWon = Boolean(row.ghost_won);
+  const { source, sourceDevice } = sourceResponse(row);
   return {
     id: row.id,
     startedOn: row.started_on,
@@ -146,6 +161,8 @@ const itemFrom = (row: RunLogRow, view: RunLogView): RunLogItem => {
     elevationGainMeters:
       row.elevation_gain_meters === null ? null : Number(row.elevation_gain_meters),
     ...(row.run_mode ? { runMode: row.run_mode } : {}),
+    ...(source ? { source } : {}),
+    ...(view.showSourceDevice && sourceDevice ? { sourceDevice } : {}),
     result,
     route: lines ? routeThumbnail(lines) : null
   };
@@ -167,7 +184,7 @@ export const runLogPage = async (
        coalesce(submission.client_started_at, submission.created_at) AS started_at,
        to_char(coalesce(submission.client_started_at, submission.created_at)
          AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
-       submission.summary, submission.run_mode,
+       submission.summary, submission.run_mode, submission.source, submission.source_device,
        metrics.moving_seconds, metrics.elevation_gain_meters,
        (metrics.metrics->>'movingPaceSecondsPerKm')::double precision AS moving_pace,
        -- A thumbnail needs the shape, not every GPS point: simplified to about

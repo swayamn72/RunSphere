@@ -341,6 +341,20 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect(hidden.json()).toEqual({ visible: false, data: [], nextCursor: null });
   });
 
+  it('marks an imported run for everyone, and names its watch only to its owner (ADR-0020)', async () => {
+    const { owner, friend } = await setup();
+    await db.query(
+      `UPDATE activity_submissions SET source = 'file', source_activity_id = 'fixture',
+         source_device = 'Fixture Watch 1' WHERE account_id = $1`,
+      [owner.id]
+    );
+    const mine = (await log(owner.token)).json() as RunLogResponse;
+    expect(mine.data[0]).toMatchObject({ source: 'file', sourceDevice: 'Fixture Watch 1' });
+    const seen = await page(friend, owner.username);
+    expect(seen.data[0]).toMatchObject({ source: 'file' });
+    expect(seen.data[0]).not.toHaveProperty('sourceDevice');
+  });
+
   it('applies every setting: everyone, only me, route maps, start times and the trim', async () => {
     const { owner, friend, stranger } = await setup();
 
