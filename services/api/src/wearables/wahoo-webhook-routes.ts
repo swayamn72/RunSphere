@@ -39,6 +39,7 @@ interface WahooNotice {
   webhook_token?: unknown;
   user?: { id?: unknown } | null;
   workout_summary?: {
+    file?: { url?: unknown } | null;
     workout?: { id?: unknown; workout_type_id?: unknown } | null;
   } | null;
 }
@@ -79,6 +80,10 @@ export const registerWahooWebhookRoutes = ({
         !WAHOO_OUTDOOR_RUN_TYPES.has(workout.workout_type_id)
       )
         return reply.code(200).send();
+      // No file yet: Wahoo sends the summary again once it has one. Queuing
+      // now would settle the job as gone, and the later notice, which has the
+      // same dedupe key, would then be dropped with the run.
+      if (typeof notice.workout_summary?.file?.url !== 'string') return reply.code(200).send();
 
       const connection = await database.query<{ id: string; account_id: string }>(
         `SELECT id, account_id FROM wearable_connections

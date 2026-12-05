@@ -194,6 +194,17 @@ describePostgis('Wahoo’s webhook (ADR-0020 phase 4)', () => {
     expect(await jobsFor(runner.accountId)).toEqual([]);
   });
 
+  it('waits for the notice that has the file, so the run isn’t lost', async () => {
+    const runner = await connectedRunner(later());
+    const early = notice(runner.wahooUser, 47);
+    const withoutFile = { ...early, workout_summary: { ...early.workout_summary, file: null } };
+    expect((await send(withoutFile)).statusCode).toBe(200);
+    expect(await jobsFor(runner.accountId)).toEqual([]);
+    // Wahoo's next notice, with the file, is the one that queues the import.
+    expect((await send(notice(runner.wahooUser, 47))).statusCode).toBe(200);
+    expect(await jobsFor(runner.accountId)).toHaveLength(1);
+  });
+
   it('refuses a notice without the app’s webhook token', async () => {
     const runner = await connectedRunner(later());
     expect((await send(notice(runner.wahooUser, 45, 1, 'wrong'))).statusCode).toBe(401);
