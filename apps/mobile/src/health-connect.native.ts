@@ -7,7 +7,6 @@ import {
   requestExerciseRoute,
   requestPermission,
   revokeAllPermissions,
-  type BackgroundAccessPermission,
   type Permission
 } from 'react-native-health-connect';
 import {
@@ -37,17 +36,7 @@ const PERMISSIONS: Permission[] = [
   { accessType: 'read', recordType: 'HeartRate' }
 ];
 
-/**
- * Asked on its own, after the runs themselves: Android's docs don't say what
- * asking for it does where background reads don't exist (older Health
- * Connect), so it can never cost the runner the connection. Without it, runs
- * still come in when the app opens.
- */
-const BACKGROUND: BackgroundAccessPermission[] = [
-  { accessType: 'read', recordType: 'BackgroundAccessPermission' }
-];
-
-const NO_ACCESS: HealthConnectAccess = { exercise: false, heartRate: false, background: false };
+const NO_ACCESS: HealthConnectAccess = { exercise: false, heartRate: false };
 
 let ready: Promise<boolean> | undefined;
 /** The client must be set up once before any other call. */
@@ -72,14 +61,7 @@ export const healthConnect: HealthConnectSource = {
   },
   requestAccess: async () => {
     if (!onAndroid || !(await initialized())) return NO_ACCESS;
-    const access = accessFromGranted(await requestPermission(PERMISSIONS));
-    if (!access.exercise || access.background) return access;
-    try {
-      await requestPermission(BACKGROUND);
-      return accessFromGranted(await getGrantedPermissions());
-    } catch {
-      return access;
-    }
+    return accessFromGranted(await requestPermission(PERMISSIONS));
   },
   grantedAccess: async () => {
     if (!onAndroid || !(await initialized())) return NO_ACCESS;

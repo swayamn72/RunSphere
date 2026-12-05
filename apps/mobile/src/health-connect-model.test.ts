@@ -37,12 +37,8 @@ describe('Health Connect model (ADR-0020 step 4b)', () => {
         { accessType: 'read', recordType: 'ExerciseSession' },
         { accessType: 'write', recordType: 'HeartRate' }
       ])
-    ).toEqual({ exercise: true, heartRate: false, background: false });
-    expect(accessFromGranted([])).toEqual({ exercise: false, heartRate: false, background: false });
-    expect(
-      accessFromGranted([{ accessType: 'read', recordType: 'BackgroundAccessPermission' }])
-        .background
-    ).toBe(true);
+    ).toEqual({ exercise: true, heartRate: false });
+    expect(accessFromGranted([])).toEqual({ exercise: false, heartRate: false });
   });
 
   // Shaped as the Kotlin side sends it, not as the library's types say.
@@ -130,11 +126,7 @@ describe('Health Connect model (ADR-0020 step 4b)', () => {
 
   it('is off outside an Android build', async () => {
     expect(await healthConnect.availability()).toBe('unavailable');
-    expect(await healthConnect.requestAccess()).toEqual({
-      exercise: false,
-      heartRate: false,
-      background: false
-    });
+    expect(await healthConnect.requestAccess()).toEqual({ exercise: false, heartRate: false });
     expect(await healthConnect.runningSessions(new Date(0), new Date())).toEqual([]);
   });
 });

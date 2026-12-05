@@ -83,12 +83,10 @@ const required = new Set([
   // Health Connect (ADR-0020): running sessions and heart rate a watch synced,
   // read only after the runner connects it. Play needs its Health Connect
   // declaration approved before a build with these goes out
-  // (docs/play-store-submission.md). Background reads let the 15-minute
-  // background task bring watch runs in while TURFR is closed; history past
-  // 30 days is a separate permission, not declared.
+  // (docs/play-store-submission.md). Background reads and history past 30 days
+  // are separate permissions, not declared yet.
   'android.permission.health.READ_EXERCISE',
   'android.permission.health.READ_HEART_RATE',
-  'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
   'android.permission.INTERNET',
   // Android 13+ runtime grant, added by the expo-notifications plugin and
   // requested in context after sign-in.

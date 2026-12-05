@@ -12,9 +12,6 @@ export const WATCHES_INTRO =
 export const WATCHES_HEART_RATE =
   'Your heart rate is only for you. It never changes your score, XP or turf.';
 export const WATCHES_TURF = 'A watch run can claim turf if it reaches TURFR within 3 days.';
-/** For Android's "background" switch in the same sheet (ADR-0020 4d). */
-export const WATCHES_BACKGROUND =
-  'Allow background access too and your runs come in even while TURFR is closed.';
 export const CONNECT_LABEL = 'Connect Health Connect';
 export const GET_RUNS_LABEL = 'Get new runs';
 export const GETTING_RUNS_LABEL = 'Getting runs…';

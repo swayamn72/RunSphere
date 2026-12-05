@@ -12,7 +12,6 @@ import {
   resetHealthConnectSync,
   saveHealthConnectState,
   syncHealthConnect,
-  syncHealthConnectInBackground,
   syncWindow,
   type SyncStore
 } from './health-connect-sync';
@@ -52,8 +51,8 @@ const memoryStore = (): SyncStore & { items: Map<string, string> } => {
 
 const fakeSource = (sessions: HealthConnectSession[]): HealthConnectSource => ({
   availability: vi.fn(async () => 'available' as const),
-  requestAccess: vi.fn(async () => ({ exercise: true, heartRate: true, background: false })),
-  grantedAccess: vi.fn(async () => ({ exercise: true, heartRate: true, background: false })),
+  requestAccess: vi.fn(async () => ({ exercise: true, heartRate: true })),
+  grantedAccess: vi.fn(async () => ({ exercise: true, heartRate: true })),
   runningSessions: vi.fn(async () => sessions),
   requestRoute: vi.fn(async () => route()),
   heartRate: vi.fn(async () => [{ at: Date.UTC(2026, 11, 3, 0, 30, 0), bpm: 150.4 }]),
@@ -119,11 +118,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     const store = memoryStore();
     await connected(store);
     const source = fakeSource([run('a')]);
-    vi.mocked(source.grantedAccess).mockResolvedValue({
-      exercise: true,
-      heartRate: false,
-      background: false
-    });
+    vi.mocked(source.grantedAccess).mockResolvedValue({ exercise: true, heartRate: false });
     const api = fakeApi();
     await syncHealthConnect({ api, source, store, accountId, now });
     expect(source.heartRate).not.toHaveBeenCalled();
@@ -204,11 +199,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     const store = memoryStore();
     await connected(store);
     const source = fakeSource([run('a')]);
-    vi.mocked(source.grantedAccess).mockResolvedValue({
-      exercise: false,
-      heartRate: false,
-      background: false
-    });
+    vi.mocked(source.grantedAccess).mockResolvedValue({ exercise: false, heartRate: false });
     const summary = await syncHealthConnect({ api: fakeApi(), source, store, accountId, now });
     expect(summary).toMatchObject({ added: 0, stopped: 'no-access' });
     expect(source.runningSessions).not.toHaveBeenCalled();
@@ -259,11 +250,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
   it('connects only on a yes, and disconnecting forgets the choice', async () => {
     const store = memoryStore();
     const source = fakeSource([]);
-    vi.mocked(source.requestAccess).mockResolvedValueOnce({
-      exercise: false,
-      heartRate: false,
-      background: false
-    });
+    vi.mocked(source.requestAccess).mockResolvedValueOnce({ exercise: false, heartRate: false });
     expect(await connectHealthConnect({ source, store, accountId })).toBe('not-allowed');
     expect((await loadHealthConnectState(store, accountId)).connected).toBe(false);
 
@@ -361,59 +348,5 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
       'needs-update'
     );
     expect(source.requestAccess).not.toHaveBeenCalled();
-  });
-});
-
-describe('Health Connect in the background (ADR-0020 4d)', () => {
-  const withBackground = (source: HealthConnectSource, background: boolean) => {
-    vi.mocked(source.grantedAccess).mockResolvedValue({
-      exercise: true,
-      heartRate: true,
-      background
-    });
-    return source;
-  };
-
-  it('brings in new runs while TURFR is closed when Android allows it', async () => {
-    const store = memoryStore();
-    await connected(store);
-    const source = withBackground(fakeSource([run('a')]), true);
-    const summary = await syncHealthConnectInBackground({
-      api: fakeApi(),
-      source,
-      store,
-      accountId,
-      now
-    });
-    expect(summary.added).toBe(1);
-    expect(source.requestRoute).not.toHaveBeenCalled();
-  });
-
-  it('reads nothing without Android’s background access', async () => {
-    const store = memoryStore();
-    await connected(store);
-    const source = withBackground(fakeSource([run('a')]), false);
-    const summary = await syncHealthConnectInBackground({
-      api: fakeApi(),
-      source,
-      store,
-      accountId,
-      now
-    });
-    expect(summary.added).toBe(0);
-    expect(source.runningSessions).not.toHaveBeenCalled();
-  });
-
-  it('doesn’t touch Health Connect for an account that never connected it here', async () => {
-    const source = withBackground(fakeSource([run('a')]), true);
-    await syncHealthConnectInBackground({
-      api: fakeApi(),
-      source,
-      store: memoryStore(),
-      accountId,
-      now
-    });
-    expect(source.availability).not.toHaveBeenCalled();
-    expect(source.grantedAccess).not.toHaveBeenCalled();
   });
 });

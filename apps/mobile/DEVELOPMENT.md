@@ -17,10 +17,8 @@ described in `app.config.ts`, so a prebuild makes the same thing; check it did:
 
 - `android.minSdkVersion=26` in `android/gradle.properties` (the `withHealthConnectMinSdk` plugin).
   Health Connect needs Android 8.0, so the app no longer installs on Android 7.
-- `android.permission.health.READ_EXERCISE`, `READ_HEART_RATE` and
-  `READ_HEALTH_DATA_IN_BACKGROUND` in the main manifest (`android.permissions`), which
-  `verify-android-permissions.mjs` requires. The last lets the background task in `App.tsx`
-  bring watch runs in while TURFR is closed.
+- `android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the main manifest
+  (`android.permissions`), which `verify-android-permissions.mjs` requires.
 - The `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` intent filter on `MainActivity` and the
   `ViewPermissionUsageActivity` alias (the `react-native-health-connect` plugin). Health Connect
   opens these when the runner asks why TURFR wants access.

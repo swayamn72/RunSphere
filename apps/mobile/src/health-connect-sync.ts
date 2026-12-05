@@ -158,22 +158,6 @@ export const syncHealthConnect = (options: SyncOptions): Promise<SyncSummary> =>
 
 const NOTHING: SyncSummary = { added: 0, needRoute: [], skipped: 0 };
 
-/**
- * The same sync from Android's background task (ADR-0020 4d), every 15
- * minutes or so while TURFR is closed: only for an account that connected
- * Health Connect on this phone, and only with Android's background access
- * granted, since reading without it throws. Never asks anything: a run whose
- * route needs the runner's OK waits for them to open the app.
- */
-export const syncHealthConnectInBackground = async (
-  options: Omit<SyncOptions, 'askForRoutes'>
-): Promise<SyncSummary> => {
-  const state = await loadHealthConnectState(options.store, options.accountId);
-  if (!state.connected || (await options.source.availability()) !== 'available') return NOTHING;
-  if (!(await options.source.grantedAccess()).background) return NOTHING;
-  return syncHealthConnect(options);
-};
-
 const runSync = async ({
   api,
   source,

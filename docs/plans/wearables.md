@@ -125,14 +125,14 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
     Only the owner's detail route serves metrics; never add it to a shared picture. The worker's
     metrics backfill recomputes runs still holding raw points (last 30 days) under version 3.
     This is the visible use Play's review of `READ_HEART_RATE` needs.
-  - **4d, background sync (built 2026-12-06, not yet seen on a phone):** the Health Connect
-    connect then asks, in its own request so it can never cost the connection, `BackgroundAccessPermission` (`READ_HEALTH_DATA_IN_BACKGROUND`, declared
-    in the manifest, `app.config.ts` and the permission check). The existing 15-minute
-    background task in `App.tsx` calls `syncHealthConnectInBackground`, which runs only for
-    an account connected on this phone with that permission granted (reading without it
-    throws) and never asks about routes. Where Android has no such switch, runs still come
-    in when the app opens. Phone check: allow background access, close TURFR, finish a watch
-    run, and see it arrive within about 15 minutes (Android may delay background work).
+  - **4d, background sync: decided against (2026-12-06).** Built and then taken out the same
+    day. Android's docs: "Your app can't read exercise route data created by other apps when
+    it runs in the background" (`ConsentRequired` even with "Always allow"). TURFR never
+    writes to Health Connect, so every watch run's route belongs to another app, and a
+    background read could never send a run: it would only park it as needing the runner's
+    OK. Asking `READ_HEALTH_DATA_IN_BACKGROUND` for no visible use would also fail Play's
+    review. Runs keep coming in when the app opens (4c). A later option: a background check
+    that only notifies "a watch run is waiting", if Play accepts that as a use.
   - **Bluetooth strap heart rate on phone runs (phase 5), started 2026-12-06:** the pure part
     is built: `src/heart-rate-strap-model.ts` reads the standard Heart Rate Measurement
     (0x2A37: 8/16-bit value, drops "off the skin", ignores energy and RR), decodes the base64

@@ -23,11 +23,6 @@ export const availabilityFromSdkStatus = (status: number): HealthConnectAvailabi
 export interface HealthConnectAccess {
   readonly exercise: boolean;
   readonly heartRate: boolean;
-  /**
-   * Android's "access data in the background": without it, reading while
-   * TURFR is closed throws, so the background sync runs only with it.
-   */
-  readonly background: boolean;
 }
 
 /** One point of a session's route, cleaned up for upload. */
@@ -108,10 +103,6 @@ export const accessFromGranted = (
   ),
   heartRate: granted.some(
     (permission) => permission.accessType === 'read' && permission.recordType === 'HeartRate'
-  ),
-  background: granted.some(
-    (permission) =>
-      permission.accessType === 'read' && permission.recordType === 'BackgroundAccessPermission'
   )
 });
 

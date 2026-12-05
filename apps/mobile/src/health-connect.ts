@@ -6,8 +6,8 @@ import type { HealthConnectSource } from './health-connect-model';
  */
 export const healthConnect: HealthConnectSource = {
   availability: async () => 'unavailable',
-  requestAccess: async () => ({ exercise: false, heartRate: false, background: false }),
-  grantedAccess: async () => ({ exercise: false, heartRate: false, background: false }),
+  requestAccess: async () => ({ exercise: false, heartRate: false }),
+  grantedAccess: async () => ({ exercise: false, heartRate: false }),
   runningSessions: async () => [],
   requestRoute: async () => ({ kind: 'none' }),
   heartRate: async () => [],

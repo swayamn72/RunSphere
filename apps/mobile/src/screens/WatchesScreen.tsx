@@ -34,7 +34,6 @@ import {
   WATCHES_INTRO,
   WATCHES_TITLE,
   WATCHES_TURF,
-  WATCHES_BACKGROUND,
   availabilityNotice,
   connectNotice,
   disconnectedNote,
@@ -155,7 +154,6 @@ export function WatchesScreen({
       <Text style={styles.lead}>{WATCHES_INTRO}</Text>
       <Text style={styles.settingsHint}>{WATCHES_HEART_RATE}</Text>
       <Text style={styles.settingsHint}>{WATCHES_TURF}</Text>
-      <Text style={styles.settingsHint}>{WATCHES_BACKGROUND}</Text>
       <SettingsGroup title="Health Connect">
         {availability === undefined ? null : unavailable ? (
           <>

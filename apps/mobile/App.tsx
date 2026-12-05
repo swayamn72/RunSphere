@@ -114,10 +114,8 @@ import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
 import { WEARABLES_ENABLED } from './src/launch-features';
-import { clearAccountOnPhone, healthConnectStore } from './src/account-on-phone';
+import { clearAccountOnPhone } from './src/account-on-phone';
 import { useHealthConnectAutoSync } from './src/health-connect-auto';
-import { healthConnect } from './src/health-connect';
-import { syncHealthConnectInBackground } from './src/health-connect-sync';
 import { pickRunFile } from './src/run-file-picker';
 import { addRunFromFile } from './src/screens/run-import-model';
 import { configureHaptics } from './src/haptics';
@@ -145,17 +143,7 @@ if (TaskManager && BackgroundFetch) {
         if (!session) return BackgroundFetch!.BackgroundFetchResult.NoData;
         const accountId = accountIdFromSession(session);
         const pending = await activitySync.syncPending(accountId);
-        // Watch runs from Health Connect while TURFR is closed (ADR-0020 4d);
-        // a failure here must not hide the runs synced above.
-        const fromWatch = WEARABLES_ENABLED
-          ? await syncHealthConnectInBackground({
-              api: apiClient,
-              source: healthConnect,
-              store: healthConnectStore,
-              accountId
-            }).catch(() => undefined)
-          : undefined;
-        if (pending.length > 0 || (fromWatch?.added ?? 0) > 0) {
+        if (pending.length > 0) {
           return BackgroundFetch!.BackgroundFetchResult.NewData;
         }
         return BackgroundFetch!.BackgroundFetchResult.NoData;
