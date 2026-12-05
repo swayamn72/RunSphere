@@ -110,9 +110,18 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
       finish, starts none meanwhile, deletes on the server, then revokes and forgets. If the
       delete fails, nothing else happens: the runner stays connected and can try again.
       Deleted runs refresh the profile run log and "Your runs".
+  - **4d, why TURFR asks (built 2026-12-06, not yet seen on a phone):** `MainActivity.kt`
+    rewrites Health Connect's two "why does this app need access" intents
+    (`ACTION_SHOW_PERMISSIONS_RATIONALE`, Android 13 and older; `VIEW_PERMISSION_USAGE`
+    through the `ViewPermissionUsageActivity` alias, 14 and newer) as
+    `runsphere://health-permissions`. `App.tsx` shows `screens/HealthPermissionsInfo.tsx`
+    for it, before sign-in matters (a reviewer may open it signed out): what TURFR reads,
+    what it never reads or writes, and the privacy notice link. A hand edit
+    (`apps/mobile/DEVELOPMENT.md`). Phone check: Android settings → Apps → TURFR →
+    Permissions → Health Connect → the "why" link opens the screen, cold and warm.
   - **4d, still open:** background sync (its own permission), band heart rate on phone runs,
-    the permissions-rationale screen above, Play's Health Connect declaration
-    (`docs/play-store-submission.md`: no Play upload from this branch until then).
+    Play's Health Connect declaration (`docs/play-store-submission.md`: no Play upload from
+    this branch until then).
 - **Next:** a phone check with a **new dev build** (`android:assemble:debug`; set `ANDROID_HOME`
   because `local.properties` isn't committed; on Windows build from a short path, since deep
   worktree paths break the native C++ steps). Check:

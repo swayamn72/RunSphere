@@ -48,6 +48,8 @@ import {
 } from './src/location-adapter';
 import { inviteTokenFromUrl } from './src/invite-link';
 import { brandReturnFromUrl, brandReturns } from './src/brand-sign-in-return';
+import { HealthPermissionsInfo } from './src/screens/HealthPermissionsInfo';
+import { isHealthPermissionsLink } from './src/screens/health-permissions-model';
 import { InviteAcceptSheet } from './src/screens/InviteAcceptSheet';
 import { RunsSharingPrompt } from './src/screens/RunsSharingPrompt';
 import { RunDetailProvider } from './src/screens/RunDetailHost';
@@ -304,6 +306,7 @@ function RunSphereApp() {
    * is signed in, so a link opened before sign-up still works afterwards.
    */
   const [pendingInvite, setPendingInvite] = useState<string>();
+  const [healthPermissionsShown, setHealthPermissionsShown] = useState(false);
   useEffect(() => {
     const take = (url: string | null) => {
       const token = inviteTokenFromUrl(url);
@@ -311,6 +314,8 @@ function RunSphereApp() {
       // A watch-brand sign-in coming back (ADR-0020 5c): "Watches and devices" finishes it.
       const brand = WEARABLES_ENABLED ? brandReturnFromUrl(url) : undefined;
       if (brand) brandReturns.put(brand);
+      // Health Connect asking why TURFR wants access (ADR-0020 4d; MainActivity).
+      if (WEARABLES_ENABLED && isHealthPermissionsLink(url)) setHealthPermissionsShown(true);
     };
     void Linking.getInitialURL()
       .then(take)
@@ -492,6 +497,18 @@ function RunSphereApp() {
           </Text>
           <PrimaryButton label="Try again" onPress={retryStorage} />
         </View>
+      </SafeAreaView>
+    );
+  // Before sign-in matters: Health Connect may open this for someone signed out.
+  if (healthPermissionsShown)
+    return (
+      <SafeAreaView style={styles.screen}>
+        <FocusedScrollShell>
+          <HealthPermissionsInfo
+            privacyUrl={apiClient.legalPageUrl('privacy')}
+            onClose={() => setHealthPermissionsShown(false)}
+          />
+        </FocusedScrollShell>
       </SafeAreaView>
     );
   if (onboarding.step === 'complete' && pendingInvite && accountId)
