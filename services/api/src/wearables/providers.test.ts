@@ -17,7 +17,8 @@ const fakeBrand: WearableProvider = {
   usesPkce: false,
   authorizeUrl: () => 'https://brand.example/authorize',
   finishSignIn: async () => ({ providerUserId: 'u', tokens: { accessToken: 'a' }, scopes: [] }),
-  revoke: async () => undefined
+  revoke: async () => undefined,
+  fetchRunFile: async () => Buffer.alloc(0)
 };
 
 describe('sealing brand tokens (ADR-0020 decision 7)', () => {

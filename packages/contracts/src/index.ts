@@ -1018,7 +1018,9 @@ export const WearableConnectionSchema = Type.Object(
     /** False when the brand is connected but TURFR has stopped offering it. */
     available: Type.Boolean(),
     connectedAt: Type.Optional(Type.String({ format: 'date-time' })),
-    lastSyncedAt: Type.Optional(Type.String({ format: 'date-time' }))
+    lastSyncedAt: Type.Optional(Type.String({ format: 'date-time' })),
+    /** The brand stopped taking TURFR's access (revoked or lapsed): connect again. */
+    needsReconnect: Type.Optional(Type.Boolean())
   },
   { ...Strict, $id: 'WearableConnection' }
 );
@@ -1061,7 +1063,11 @@ export const WearableFinishRequestSchema = Type.Object(
   { ...Strict, $id: 'WearableFinishRequest' }
 );
 export type WearableFinishRequest = Static<typeof WearableFinishRequestSchema>;
-/** How sign-in ended: `taken` means that brand account is connected to another TURFR account. */
+/**
+ * How sign-in ended: `taken` means that brand account is connected to another
+ * TURFR account; `consent` that the runner must first accept the brand's own
+ * data-sharing terms (Polar: at account.polar.com), then connect again.
+ */
 export const WearableFinishResponseSchema = Type.Object(
   {
     result: Type.Union([
@@ -1069,6 +1075,7 @@ export const WearableFinishResponseSchema = Type.Object(
       Type.Literal('denied'),
       Type.Literal('taken'),
       Type.Literal('expired'),
+      Type.Literal('consent'),
       Type.Literal('failed')
     ])
   },

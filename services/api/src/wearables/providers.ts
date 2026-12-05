@@ -36,19 +36,63 @@ export interface WearableProvider {
   /**
    * Turns the code the brand sent back into tokens and the runner's brand id,
    * doing whatever else the brand needs to start sending runs (Polar, for
-   * one, wants the user registered).
+   * one, wants the user registered). Tries once: some brands (Polar) end
+   * every token of a grant whose code is used twice. Throws
+   * `SignInRefused` when the brand says the runner must do something first.
    */
   finishSignIn(input: {
     readonly code: string;
     readonly redirectUri: string;
     readonly codeVerifier?: string;
+    /** A random id for this connection, for brands that want one of ours (Polar's `member-id`). */
+    readonly memberId: string;
   }): Promise<ProviderSignIn>;
   /** Asks the brand to forget TURFR's access. Called after the tokens are deleted; best effort. */
   revoke(connection: {
     readonly providerUserId: string;
     readonly tokens: ProviderTokens;
   }): Promise<void>;
+  /**
+   * One run's file (FIT, GPX or TCX), by the brand's id for it, as its notice
+   * named it. Throws `ProviderHttpError` with the brand's status.
+   */
+  fetchRunFile(tokens: ProviderTokens, runId: string): Promise<Buffer>;
 }
+
+/** A brand answered with a status that isn't success. Carries only the status, never the body. */
+export class ProviderHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`brand answered ${status}`);
+    this.name = 'ProviderHttpError';
+  }
+}
+
+/** The brand won't connect until the runner does something on its side. */
+export class SignInRefused extends Error {
+  constructor(readonly reason: 'consent') {
+    super(`sign-in refused: ${reason}`);
+    this.name = 'SignInRefused';
+  }
+}
+
+/** `last_error` when the brand stopped taking TURFR's access: the runner connects again. */
+export const ACCESS_LOST = 'access_lost';
+
+/** What a brand's tokens are sealed against: one brand, one account. */
+export const tokensContext = (provider: WearableProviderId, accountId: string) =>
+  `tokens:${provider}:${accountId}`;
+
+/** A UUID named by a string (SHA-256 based), for outbox dedupe keys. */
+export const namedUuid = (name: string): string => {
+  const hex = createHash('sha256').update(name, 'utf8').digest('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `5${hex.slice(13, 16)}`,
+    `${((parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}`,
+    hex.slice(20, 32)
+  ].join('-');
+};
 
 export interface WearableSetup {
   readonly tokenKey: TokenKey;

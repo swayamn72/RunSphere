@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
   ActivityAuthorizationHeadersSchema,
@@ -22,11 +23,14 @@ import { withTransaction, type Database } from '@runsphere/db';
 import { deleteSourceRuns } from '../activity-routes.js';
 import { requireAccount } from '../auth-routes.js';
 import {
+  ACCESS_LOST,
   APP_RETURN_URL,
   callbackUrl,
   newConnectState,
   newPkcePair,
+  SignInRefused,
   stateHash,
+  tokensContext,
   type ProviderTokens,
   type WearableSetup
 } from './providers.js';
@@ -60,8 +64,6 @@ const PROVIDERS = WearableProviderIdSchema.anyOf.map(
   (literal) => literal.const
 ) as readonly WearableProviderId[];
 
-const tokensContext = (provider: WearableProviderId, accountId: string) =>
-  `tokens:${provider}:${accountId}`;
 const verifierContext = (provider: WearableProviderId, accountId: string) =>
   `pkce:${provider}:${accountId}`;
 
@@ -94,10 +96,12 @@ export const registerWearableRoutes = ({
         provider: WearableProviderId;
         connected_at: Date;
         last_synced_at: Date | null;
+        needs_reconnect: boolean;
       }>(
-        `SELECT provider, connected_at, last_synced_at FROM wearable_connections
+        `SELECT provider, connected_at, last_synced_at,
+           last_error IS NOT DISTINCT FROM $2 AS needs_reconnect FROM wearable_connections
          WHERE account_id = $1`,
-        [accountId]
+        [accountId, ACCESS_LOST]
       );
       const connected = new Map(rows.rows.map((row) => [row.provider, row]));
       const connections: WearableConnection[] = PROVIDERS.flatMap((provider) => {
@@ -110,7 +114,8 @@ export const registerWearableRoutes = ({
             connected: Boolean(row),
             available,
             ...(row ? { connectedAt: row.connected_at.toISOString() } : {}),
-            ...(row?.last_synced_at ? { lastSyncedAt: row.last_synced_at.toISOString() } : {})
+            ...(row?.last_synced_at ? { lastSyncedAt: row.last_synced_at.toISOString() } : {}),
+            ...(row?.needs_reconnect ? { needsReconnect: true } : {})
           }
         ];
       });
@@ -238,9 +243,12 @@ export const registerWearableRoutes = ({
         signIn = await brand.finishSignIn({
           code: request.body.code,
           redirectUri: callbackUrl(setup.baseUrl, provider),
+          // Random, so the brand learns nothing of TURFR's own ids.
+          memberId: randomUUID(),
           ...(codeVerifier ? { codeVerifier } : {})
         });
       } catch (error) {
+        if (error instanceof SignInRefused) return send(error.reason);
         request.log.warn({ provider, kind: failureKind(error) }, 'wearable.sign_in_failed');
         return send('failed');
       }

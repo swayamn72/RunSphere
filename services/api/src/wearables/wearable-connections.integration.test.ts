@@ -8,7 +8,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { createAccessToken } from '../auth.js';
-import { wearableSetupFrom, type WearableProvider } from './providers.js';
+import { SignInRefused, wearableSetupFrom, type WearableProvider } from './providers.js';
 
 /**
  * Connecting a watch brand's cloud (ADR-0020 phases 3 and 4) against real
@@ -41,6 +41,7 @@ const brand = {
     async ({ code }: { code: string; redirectUri: string; codeVerifier?: string }) => {
       const user = signIns.get(code);
       if (!user) throw new Error('bad code');
+      if (user === 'needs-consent') throw new SignInRefused('consent');
       return {
         providerUserId: user,
         tokens: { accessToken: `access-${user}`, refreshToken: `refresh-${user}` },
@@ -48,7 +49,8 @@ const brand = {
       };
     }
   ),
-  revoke: vi.fn(async () => undefined)
+  revoke: vi.fn(async () => undefined),
+  fetchRunFile: vi.fn(async () => Buffer.alloc(0))
 } satisfies WearableProvider;
 
 const setup = wearableSetupFrom(
@@ -226,6 +228,15 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
       (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [account]))
         .rowCount
     ).toBe(0);
+  });
+
+  it('says when the runner must accept the brand’s own data sharing first', async () => {
+    const account = await createAccount();
+    expect(await connect(account, 'needs-consent')).toBe('consent');
+    // A random id stands for the runner at the brand, never TURFR's own.
+    const { memberId } = brand.finishSignIn.mock.calls[0]![0] as { memberId: string };
+    expect(memberId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(memberId).not.toBe(account);
   });
 
   it('never finishes a sign-in someone else started', async () => {

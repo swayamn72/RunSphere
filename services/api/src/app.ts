@@ -12,7 +12,9 @@ import { registerSafetyRoutes } from './safety-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerRunLogRoutes } from './run-log-routes.js';
 import { registerRunImportRoutes } from './run-import/run-import-routes.js';
-import { wearableSetupFrom, type WearableSetup } from './wearables/providers.js';
+import { configuredWearableSetup } from './wearables/configured.js';
+import { registerPolarWebhookRoutes } from './wearables/polar-webhook-routes.js';
+import type { WearableSetup } from './wearables/providers.js';
 import { registerWearableRoutes } from './wearables/wearable-routes.js';
 import { registerQuestRoutes } from './quest-routes.js';
 import { registerAccountPrivacyRoutes } from './account-privacy-routes.js';
@@ -108,6 +110,8 @@ export interface BuildAppOptions {
    * undefined leaves nothing to connect. Tests pass a fake brand.
    */
   wearables?: WearableSetup | undefined;
+  /** Checks Polar's webhook notices (`POLAR_WEBHOOK_SECRET`); unset refuses all but Polar's PING. */
+  polarWebhookSecret?: string | undefined;
 }
 
 /**
@@ -150,7 +154,8 @@ export const buildApp = ({
     ? createGoogleIdTokenVerifier(apiConfig.googleOAuthClientIds)
     : undefined,
   runImports = process.env.WEARABLES_ENABLED === 'true',
-  wearables = runImports ? wearableSetupFrom(process.env) : undefined
+  wearables = runImports ? configuredWearableSetup(process.env) : undefined,
+  polarWebhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim() || undefined
 }: BuildAppOptions = {}) => {
   assertAuthSecret(authSecret, allowInsecureAuthSecret);
   const config = configuredApiConfig(apiConfig);
@@ -244,6 +249,8 @@ export const buildApp = ({
     registerRunLogRoutes({ routes, database, authSecret });
     if (runImports) registerRunImportRoutes({ routes, database, authSecret });
     if (runImports) registerWearableRoutes({ routes, database, authSecret, setup: wearables });
+    if (runImports && wearables?.providers.has('polar'))
+      registerPolarWebhookRoutes({ routes, database, webhookSecret: polarWebhookSecret });
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });
