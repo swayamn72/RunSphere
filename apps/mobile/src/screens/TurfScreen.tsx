@@ -15,6 +15,7 @@ import {
   View
 } from 'react-native';
 import { Text } from '../components/Text';
+import { MaskReveal } from '../components/MaskReveal';
 import {
   Camera,
   GeoJSONSource,
@@ -1380,29 +1381,32 @@ export function TurfScreen({
             ) : null}
 
             {celebration ? (
-              <View
-                accessible
-                accessibilityLabel={celebration.accessibilityLabel}
-                accessibilityLiveRegion="polite"
-                style={styles.celebration}
-              >
-                <Text style={styles.celebrationHeadline}>{celebration.headline}</Text>
-                <Text style={styles.celebrationDetail}>{celebration.detail}</Text>
-                {privacyPrompt ? (
-                  <Text style={styles.celebrationDetail}>{FIRST_CLAIM_PRIVACY_PROMPT}</Text>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss capture result"
-                  onPress={() => {
-                    setCelebration(undefined);
-                    setPrivacyPrompt(false);
-                    setNotice('');
-                  }}
+              // Opens from the middle, once per claim (tip 5).
+              <MaskReveal from="center">
+                <View
+                  accessible
+                  accessibilityLabel={celebration.accessibilityLabel}
+                  accessibilityLiveRegion="polite"
+                  style={styles.celebration}
                 >
-                  <Text style={styles.link}>Done</Text>
-                </Pressable>
-              </View>
+                  <Text style={styles.celebrationHeadline}>{celebration.headline}</Text>
+                  <Text style={styles.celebrationDetail}>{celebration.detail}</Text>
+                  {privacyPrompt ? (
+                    <Text style={styles.celebrationDetail}>{FIRST_CLAIM_PRIVACY_PROMPT}</Text>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss capture result"
+                    onPress={() => {
+                      setCelebration(undefined);
+                      setPrivacyPrompt(false);
+                      setNotice('');
+                    }}
+                  >
+                    <Text style={styles.link}>Done</Text>
+                  </Pressable>
+                </View>
+              </MaskReveal>
             ) : null}
 
             {chosen ? (

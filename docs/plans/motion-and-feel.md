@@ -1,6 +1,6 @@
 # Motion and feel: 10 UI/UX tips applied to TURFR mobile
 
-Status: steps 1–6 done (2026-12-05). Haptics (`expo-haptics`) are held back until the next APK rebuild, as they need a native module. Each step needs the owner's go-ahead.
+Status: steps 1–7 done (2026-12-05). Step 7 reveals the run result numbers and the Turf claim card; achievements have no client-side unlock moment yet (the worker awards them later). Haptics (`expo-haptics`) are held back until the next APK rebuild, as they need a native module. Each step needs the owner's go-ahead.
 Source: a short video of ten UI/UX tips (theecommguy, 2026-11-27). Tip 10 was held back in the video. The "frequency of
 use" tip was shown at #7 and then replaced by Fitts's law, so this plan counts it as a tenth tip.
 

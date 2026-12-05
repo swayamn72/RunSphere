@@ -3,6 +3,7 @@ import { space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, PanResponder, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
+import { MaskReveal } from '../components/MaskReveal';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
 import { linesFromGeometry } from './run-detail-layout-model';
@@ -1656,20 +1657,23 @@ function ActivityResults({
       <Text style={styles.lead}>{copy.lead}</Text>
       {/* Distance, time, and pace as one row of equals, which is how a
           finished run is actually read. */}
-      <View style={styles.metricRow}>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{(session.distanceMeters / 1000).toFixed(2)}</Text>
-          <Text style={styles.metricCellLabel}>Distance km</Text>
+      {/* The numbers you just ran are uncovered, not faded in (tip 5). */}
+      <MaskReveal>
+        <View style={styles.metricRow}>
+          <View style={styles.metricCell}>
+            <Text style={styles.metricCellValue}>{(session.distanceMeters / 1000).toFixed(2)}</Text>
+            <Text style={styles.metricCellLabel}>Distance km</Text>
+          </View>
+          <View style={styles.metricCell}>
+            <Text style={styles.metricCellValue}>{formatDuration(session.durationSeconds)}</Text>
+            <Text style={styles.metricCellLabel}>Time</Text>
+          </View>
+          <View style={styles.metricCell}>
+            <Text style={styles.metricCellValue}>{pace}</Text>
+            <Text style={styles.metricCellLabel}>Pace /km</Text>
+          </View>
         </View>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{formatDuration(session.durationSeconds)}</Text>
-          <Text style={styles.metricCellLabel}>Time</Text>
-        </View>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{pace}</Text>
-          <Text style={styles.metricCellLabel}>Pace /km</Text>
-        </View>
-      </View>
+      </MaskReveal>
       <PrimaryButton label="Save run" onPress={onQueue} />
       <Pressable onPress={onDiscard}>
         <Text style={styles.textButton}>Discard this run</Text>
