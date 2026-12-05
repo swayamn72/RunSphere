@@ -33,6 +33,7 @@
     "build": "rm -rf dist && tsc -b --force",
     "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
     "lint": "eslint src",
+    "polar:webhook": "tsx --env-file-if-exists=../../.env src/wearables/polar-webhook-cli.ts",
     "start": "node dist/server.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"

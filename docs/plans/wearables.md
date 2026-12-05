@@ -10,7 +10,7 @@ server side), 4b (the native module) and 4c (sync and the "Watches and devices" 
 built, and 4b/4c were checked on an Android 16 emulator (2026-12-04). 4d's first item,
 keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open. Step 5
 (watch brands' clouds) started 2026-12-05, ahead of the tester poll at the owner's
-choice: 5a, the shared server groundwork, is built; no brand is wired in yet.
+choice: 5a, the shared server groundwork, is built, and 5b, Polar on the server and worker, is built (not yet tried against real Polar). Next: 5c, the app side.
 
 ## Pick up here (handoff, 2026-12-04; 4d keep-or-delete and 5a added 2026-12-05)
 
@@ -148,19 +148,51 @@ choice: 5a, the shared server groundwork, is built; no brand is wired in yet.
     (`redactUrlSecrets`), and a brand's error text is never logged, only its kind. A
     `wearable_connect` rate limit covers connect and callback. Test:
     `wearables/wearable-connections.integration.test.ts` (in `test:integration`).
-  - **5b, Polar (next, needs the owner):** check AccessLink's current docs first (the details in
-    this plan are from memory). A `WearableProvider` for Polar (sign-in, register the user,
-    revoke), its webhook for new runs queuing a `wearable_import` outbox job, and a worker job
-    that fetches the FIT file and creates the run through the existing reader with
-    `source = 'polar'`. Owner: register an AccessLink client with the callback
-    `APP_BASE_URL/v1/wearables/polar/callback`, put its id and secret in `.env`, set
-    `WEARABLE_TOKEN_KEY`, and give the API a public HTTPS address. Check per brand, in its
-    current docs: how revoking works (per token or per brand account), what a second sign-in
-    by the same brand user does to the first grant, and whether tokens expire.
-    `WearableProvider` has no token refresh yet (Polar's tokens don't expire, from memory;
-    most other brands' do), and assumes an OAuth2 code flow; confirm Garmin's fits it. A
-    runner who reconnects with a different brand account overwrites the old tokens without
-    revoking them; revoke the old ones then.
+  - **5b, Polar (built, server and worker, 2026-12-05; not yet seen against real Polar):**
+    from AccessLink v3's docs as read on 2026-12-05 (polar.com/accesslink-api). The page's
+    appendix (sport list) and changelog (newest entry 2026-11-20) didn't load; read the
+    changelog before going live.
+    - `wearables/polar.ts`: sign-in at `flow.polar.com/oauth2/authorization` (code flow, no
+      PKCE, scope `accesslink.read_all`); one token exchange at
+      `polarremote.com/v2/oauth2/token` with the client's Basic auth, **never retried** (Polar
+      ends every token of a grant whose code is reused); then `POST /v3/users` with a random
+      `member-id` (409 "already registered" counts as connected; 403 means Polar consents
+      aren't accepted and answers `consent`, so the app can say "accept Polar's data sharing
+      at account.polar.com"). Revoke is `DELETE /v3/users/{id}`. Runs are read as FIT
+      (`/v3/exercises/{id}/fit`); the reader refuses non-runs and route-less treadmill files.
+      The docs give `expires_in` (about a year) and also say tokens last until revoked:
+      `expiresAt` is kept, and a 401/403 marks the connection `needsReconnect`.
+    - `POST /v1/webhooks/polar` (`polar-webhook-routes.ts`): HMAC-SHA256 hex of the raw body
+      under `POLAR_WEBHOOK_SECRET`, in `Polar-Webhook-Signature` (raw body is our reading;
+      the first real notice confirms it, and a mismatch logs `wearable.webhook_bad_signature`).
+      Polar's `PING` is answered 200 unchecked (it comes before the secret exists). An
+      `EXERCISE` notice for a connected runner queues one `wearable.import` job (migration
+      `072` dedupes a resent notice); others are answered 200 and dropped.
+    - The worker job (`importWearableRun`, in `services/worker/src/delivery.ts`) fetches the
+      file with the runner's token and stores it through `storeImportedRun` as
+      `source = 'polar'`. A run the runner deleted stays deleted. Settled without a run: gone
+      (404, or disconnected), not a run, access lost. Retried: 429, 5xx, network, or the
+      worker not set up (it fails rather than drops, so a run isn't lost).
+    - **No backfill:** AccessLink returns only exercises uploaded after the runner was
+      registered, within 30 days, so "bring in your last 30 days" doesn't apply to Polar.
+    - **Owner, to go live (in this order):**
+      1. Register two AccessLink clients at admin.polaraccesslink.com, one for a dev tunnel
+         and one for production (Polar allows one webhook per client). Callback:
+         `APP_BASE_URL/v1/wearables/polar/callback`.
+      2. Set `WEARABLES_ENABLED=true`, `WEARABLE_TOKEN_KEY` (`openssl rand -base64 32`),
+         `APP_BASE_URL` (public https), `POLAR_CLIENT_ID`, `POLAR_CLIENT_SECRET` for **both**
+         the API and the worker, and deploy this branch.
+      3. `pnpm --filter @runsphere/api polar:webhook create` (Polar's PING must reach the
+         deployed API). It prints `POLAR_WEBHOOK_SECRET` once: set it on the API and
+         redeploy. Notices before that are refused and Polar resends them.
+      4. Read Polar's API agreement (polar.com/en/legal/polar-api-agreement). If it limits
+         who may see a user's data, as Strava's terms do, `runSourceRules` should keep Polar
+         runs off the shared map: a product decision.
+    - Check per brand, in its current docs: how revoking works (per token or per brand
+      account), what a second sign-in by the same brand user does to the first grant, and
+      whether tokens expire. `WearableProvider` has no token refresh yet, and assumes an
+      OAuth2 code flow; confirm Garmin's fits it. A runner who reconnects with a different
+      brand account overwrites the old tokens without revoking them; revoke the old ones then.
   - **5c, app:** a brand row in "Watches and devices" that opens the sign-in address in the
     system browser (`WebBrowser.openAuthSessionAsync` with `runsphere://wearables/<brand>`),
     sends what comes back to `finish`, and shows the result, with the same keep-or-delete

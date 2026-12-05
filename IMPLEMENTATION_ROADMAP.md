@@ -238,8 +238,9 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
   phone). 🟡 4d: ✅ keep-or-delete runs on disconnect (`DELETE /v1/activity-sources/:source/runs`,
   2026-12-05); left: background sync, band heart rate, rationale screen, Play declaration.
 - 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
-  connect/callback/disconnect routes, 2026-12-05). Next 5b Polar (needs an AccessLink client),
-  then 5c the app side.
+  connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,
+  FIT import job, migration 072, `polar:webhook` script, 2026-12-05; needs an AccessLink client to try
+  for real). Next 5c the app side.
 - Steps 6+: Garmin, other brands, Bluetooth straps.
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
