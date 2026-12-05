@@ -14,6 +14,7 @@ import {
   validateDisplayName,
   type IdentityState
 } from './profile-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The display name (milestone 2.9).
@@ -160,7 +161,12 @@ export function ProfileIdentityScreen({
                 : 'Your display name could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={load}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={load}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

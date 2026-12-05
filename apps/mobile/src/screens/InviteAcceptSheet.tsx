@@ -6,6 +6,7 @@ import { ApiFailure, type MobileApiClient } from '../api-client';
 import { PrimaryButton } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 export const INVITE_EXPIRED = 'This invite has expired. Ask your friend for a new one.';
 
@@ -90,7 +91,7 @@ export function InviteAcceptSheet({
           {notice}
         </Text>
       )}
-      <Pressable accessibilityRole="button" onPress={onClose}>
+      <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onClose}>
         <Text style={styles.textButton}>{done || !inviter ? 'Done' : 'Not now'}</Text>
       </Pressable>
     </View>

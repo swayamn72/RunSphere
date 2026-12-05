@@ -25,6 +25,7 @@ import {
   usernameHint,
   type ToggleCopy
 } from './privacy-settings-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 type Api = Pick<
   MobileApiClient,
@@ -177,7 +178,11 @@ export function PrivacySettingsScreen({
           {identity &&
           username.trim().replace(/^@/, '').toLowerCase() !== identity.username &&
           !hint ? (
-            <Pressable accessibilityRole="button" onPress={() => void saveUsername()}>
+            <Pressable
+              hitSlop={TEXT_TAP_SLOP}
+              accessibilityRole="button"
+              onPress={() => void saveUsername()}
+            >
               <Text style={styles.link}>Save username</Text>
             </Pressable>
           ) : null}
@@ -197,7 +202,11 @@ export function PrivacySettingsScreen({
         {choosingArea && (
           <View style={styles.filterRow}>
             {identity?.homeArea ? (
-              <Pressable accessibilityRole="button" onPress={() => void saveArea(null)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void saveArea(null)}
+              >
                 <Text style={styles.link}>Clear</Text>
               </Pressable>
             ) : null}
@@ -264,7 +273,7 @@ export function PrivacySettingsScreen({
         {TOGGLES.runs.map(toggleRow)}
         {onOpenSafety ? (
           <View style={styles.settingStack}>
-            <Pressable accessibilityRole="button" onPress={onOpenSafety}>
+            <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onOpenSafety}>
               <Text style={styles.link}>Privacy zones and safety contacts ›</Text>
             </Pressable>
           </View>

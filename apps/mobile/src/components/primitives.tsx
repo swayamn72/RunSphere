@@ -14,6 +14,7 @@ import { useAppStyles } from './styles';
 import { Chevron } from './Chevron';
 import { AnimatedIconSwap } from './AnimatedIconSwap';
 import { useAppTheme } from '../theme/theme';
+import { slopFor } from './touch';
 
 export function StepHeader({ step, onBack }: { step: string; onBack: () => void }) {
   const styles = useAppStyles();
@@ -24,6 +25,7 @@ export function StepHeader({ step, onBack }: { step: string; onBack: () => void 
         accessibilityRole="button"
         accessibilityLabel="Go back"
         onPress={onBack}
+        hitSlop={slopFor(40)}
         style={styles.backButton}
       >
         <Chevron direction="back" color={tokens.text.primary} />
@@ -183,6 +185,7 @@ export function BackHeader({
         accessibilityRole="button"
         accessibilityLabel="Go back"
         onPress={onBack}
+        hitSlop={slopFor(40)}
         style={styles.backButton}
       >
         <Chevron direction="back" color={tokens.text.primary} />

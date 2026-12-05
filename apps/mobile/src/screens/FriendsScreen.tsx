@@ -32,6 +32,7 @@ import {
   REPORT_REASON_LABEL,
   reportFailureNotice
 } from './moderation-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Friends, requests, and blocks (milestone 2.9). Every route here shipped with
@@ -377,6 +378,7 @@ export function FriendsScreen({
                 </Text>
               </View>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Report ${row.nameLabel}`}
                 accessibilityHint={REPORT_CONSEQUENCE_HINT}
@@ -385,6 +387,7 @@ export function FriendsScreen({
                 <Text style={styles.settingValue}>Report</Text>
               </Pressable>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Unblock ${row.nameLabel}`}
                 accessibilityHint="They can send you a friend request again. It does not restore the friendship."
@@ -414,7 +417,12 @@ export function FriendsScreen({
                 : 'Your friends, requests, and blocks could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={reload}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={reload}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

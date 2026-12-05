@@ -39,6 +39,7 @@ import type { AccountMode, initialOnboardingState, onboardingReducer } from '../
 import { PermissionCard, PrimaryButton, StepHeader } from '../components/primitives';
 import { KeyboardSafe } from '../components/ScreenShell';
 import { useAppStyles } from '../components/styles';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 type AccountField = keyof ReturnType<typeof accountFieldProblems>;
 type AccountUpdate = Extract<Parameters<typeof onboardingReducer>[1], { type: 'updateAccount' }>;
@@ -476,7 +477,11 @@ export function Onboarding({
                 />
                 {fieldMessage('email')}
                 {emailConflict && (
-                  <Pressable accessibilityRole="button" onPress={() => openAccount('login')}>
+                  <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
+                    accessibilityRole="button"
+                    onPress={() => openAccount('login')}
+                  >
                     <Text style={styles.textButton}>Sign in with this email</Text>
                   </Pressable>
                 )}
@@ -627,7 +632,11 @@ export function Onboarding({
                 </>
               )}
               {state.location !== 'granted' && (
-                <Pressable accessibilityRole="button" onPress={finishOnboarding}>
+                <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
+                  accessibilityRole="button"
+                  onPress={finishOnboarding}
+                >
                   <Text style={styles.textButton}>Continue without location</Text>
                 </Pressable>
               )}
@@ -653,6 +662,7 @@ export function Onboarding({
                 onPress={() => void requestLocation()}
               />
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 onPress={() => dispatch({ type: 'continueWithoutLocation' })}
               >

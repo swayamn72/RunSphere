@@ -218,8 +218,14 @@ describe('activity render lifecycle regressions', () => {
       .findAllByType('Pressable' as React.ElementType)
       .find((node) => node.props['accessibilityLabel'] === 'End run');
     expect(finish).toBeDefined();
+    // A tap alone never ends a run: it only says to hold.
     await act(async () => {
       finish!.props.onPress();
+    });
+    expect(text(renderer)).toContain('Hold to end your run');
+    expect(text(renderer)).not.toContain('New ground covered');
+    await act(async () => {
+      finish!.props.onLongPress();
     });
 
     expect(text(renderer)).toContain('New ground covered');
@@ -257,7 +263,7 @@ describe('activity render lifecycle regressions', () => {
       .findAllByType('Pressable' as React.ElementType)
       .find((node) => node.props['accessibilityLabel'] === 'End run');
     await act(async () => {
-      finish!.props.onPress();
+      finish!.props.onLongPress();
     });
     expect(stored.state).toBe('completed-local');
   });

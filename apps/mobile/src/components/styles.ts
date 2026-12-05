@@ -381,6 +381,20 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 56,
       paddingHorizontal: space.xl
     },
+    /** Clips the hold fill to the pill (HoldToConfirmButton). */
+    holdButton: { overflow: 'hidden' },
+    /** The fill that grows across a held button; its width is animated. */
+    holdFill: {
+      backgroundColor: t.scrim.subtle,
+      borderRadius: radius.pill,
+      bottom: 0,
+      left: 0,
+      position: 'absolute',
+      top: 0
+    },
+    holdHint: { color: t.text.secondary, fontSize: 13, marginTop: space.xs, textAlign: 'center' },
+    /** Pause on the live run: the control you reach for mid-stride, so bigger than 48. */
+    liveControl: { minHeight: 64 },
     dangerText: { color: t.text.primary, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
     secondaryButton: {
       alignItems: 'center',

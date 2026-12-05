@@ -16,6 +16,7 @@ import {
   syncNotice,
   type AchievementsRemoteState
 } from './achievements-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Achievements (milestone 2.9). The list and its earned state are read from
@@ -152,6 +153,7 @@ export function AchievementsScreen({
 
       {(state === 'ready' || state === 'empty') && (
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           accessibilityLabel="Check for new achievements"
           accessibilityState={{ disabled: busy }}
@@ -177,7 +179,12 @@ export function AchievementsScreen({
                 : 'Your achievements could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={load}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={load}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

@@ -109,6 +109,7 @@ import { useGameWorld } from '../theme/use-game-world';
 import { MapLoadingCover, useMapLoadingCover } from '../maps/MapLoadingCover';
 import { shouldShowTurfStory } from './turf-story-model';
 import { setMapBuildings, useMapBuildings } from '../maps/map-preferences';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Turf — the territory map (Phase 5, milestone 5.1; ADR-0011).
@@ -1237,6 +1238,7 @@ export function TurfScreen({
             <Text style={styles.helper}>{summaryLine(summary)}</Text>
             {onOpenStory ? (
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 onPress={() => {
                   setMapInfoOpen(false);
@@ -1278,6 +1280,7 @@ export function TurfScreen({
                     {recommendations.map((recommendation) => (
                       <Pressable
                         key={recommendation.claim.id}
+                        style={styles.recommendationRow}
                         accessibilityRole="button"
                         accessibilityLabel={`Show ${recommendation.claim.owner.displayName}'s territory. ${recommendation.reason}`}
                         onPress={() => selectClaim(recommendation.claim.id)}
@@ -1395,6 +1398,7 @@ export function TurfScreen({
                     <Text style={styles.celebrationDetail}>{FIRST_CLAIM_PRIVACY_PROMPT}</Text>
                   ) : null}
                   <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
                     accessibilityRole="button"
                     accessibilityLabel="Dismiss capture result"
                     onPress={() => {
@@ -1449,6 +1453,7 @@ export function TurfScreen({
                 )}
                 {!chosen.owner.isSelf && chosen.owner.username ? (
                   <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
                     accessibilityRole="button"
                     accessibilityLabel={`Open @${chosen.owner.username}'s profile`}
                     onPress={() => setHolderProfile(chosen.owner.username)}
@@ -1849,6 +1854,8 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     subtitle: { color: world.hud.text, fontSize: 15, fontWeight: '700', marginTop: space.sm },
     body: { color: world.hud.text, fontSize: 14, lineHeight: 20 },
     helper: { color: world.hud.textSoft, fontSize: 13, lineHeight: 18 },
+    /** Stacked rows get a real 48 dp height, not hitSlop, so they can't steal each other's taps. */
+    recommendationRow: { justifyContent: 'center', minHeight: 48, paddingVertical: space.xs },
     notice: { color: world.hud.textSoft, fontSize: 13, lineHeight: 18 },
     feedLine: { color: world.hud.textSoft, fontSize: 14, lineHeight: 20 },
     link: { color: world.hud.textSoft, fontSize: 13, fontWeight: '700', marginTop: 6 },

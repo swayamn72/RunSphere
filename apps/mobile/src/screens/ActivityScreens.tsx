@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, PanResponder, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { MaskReveal } from '../components/MaskReveal';
+import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
 import { linesFromGeometry } from './run-detail-layout-model';
@@ -103,6 +104,7 @@ import { questStopRows, questStopsLine } from './quest-stops-model';
 import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from './quest-map-model';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 export function ActivityPreparation({
   accountId,
@@ -450,7 +452,7 @@ export function ActivityPreparation({
         permission === 'denied' ||
         permission === 'failure' ||
         acquisition?.status === 'timed-out') && (
-        <Pressable accessibilityRole="button" onPress={retry}>
+        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={retry}>
           <Text style={styles.textButton}>
             {gate.status === 'failed' || gate.status === 'cancelled'
               ? 'Try verifying again'
@@ -459,11 +461,12 @@ export function ActivityPreparation({
         </Pressable>
       )}
       {isAcquiring && (
-        <Pressable accessibilityRole="button" onPress={cancelAcquiring}>
+        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={cancelAcquiring}>
           <Text style={styles.textButton}>Cancel GPS check</Text>
         </Pressable>
       )}
       <Pressable
+        hitSlop={TEXT_TAP_SLOP}
         accessibilityRole="button"
         onPress={() => {
           cancelAcquiring();
@@ -970,22 +973,24 @@ export function ActivityRecording({
             accessibilityRole="button"
             accessibilityLabel="Pause run"
             onPress={() => void transition('paused')}
-            style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              styles.liveControl,
+              pressed && styles.buttonPressed
+            ]}
           >
             <Text style={styles.secondaryText}>Pause run</Text>
           </Pressable>
         ) : null}
         {/* Ending a run is the one destructive-feeling action on this screen,
-            and the design gives it the weight to match. */}
+            and the design gives it the weight to match: it needs a hold, so a
+            stray tap mid-run can't end it (tip 8). */}
         {panelOpen ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="End run"
-            onPress={() => void finish()}
-            style={({ pressed }) => [styles.dangerButton, pressed && styles.buttonPressed]}
-          >
-            <Text style={styles.dangerText}>End run</Text>
-          </Pressable>
+          <HoldToConfirmButton
+            label="End run"
+            hint="Hold to end your run"
+            onConfirm={() => void finish()}
+          />
         ) : null}
       </View>
     </View>
@@ -1285,7 +1290,11 @@ export function ActivityDetail({
         />
       )}
       {canRefresh && (
-        <Pressable accessibilityRole="button" onPress={() => void updateFromServer(current)}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          onPress={() => void updateFromServer(current)}
+        >
           <Text style={styles.textButton}>
             {current.remoteStatus === 'derived' ? 'Refresh result' : 'Check again'}
           </Text>
@@ -1297,6 +1306,7 @@ export function ActivityDetail({
         </Text>
       )}
       <Pressable
+        hitSlop={TEXT_TAP_SLOP}
         accessibilityRole="button"
         accessibilityState={{
           disabled: deleteState === 'deleting',
@@ -1313,7 +1323,7 @@ export function ActivityDetail({
               : 'Delete run'}
         </Text>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={onExit}>
+      <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onExit}>
         <Text style={styles.textButton}>Back to home</Text>
       </Pressable>
     </View>
@@ -1422,7 +1432,11 @@ export function ActivityHistory({
     <View style={styles.history}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Your runs</Text>
-        <Pressable accessibilityRole="button" onPress={() => void refresh(true)}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          onPress={() => void refresh(true)}
+        >
           <Text style={styles.link}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
         </Pressable>
       </View>
@@ -1675,7 +1689,7 @@ function ActivityResults({
         </View>
       </MaskReveal>
       <PrimaryButton label="Save run" onPress={onQueue} />
-      <Pressable onPress={onDiscard}>
+      <Pressable hitSlop={TEXT_TAP_SLOP} onPress={onDiscard}>
         <Text style={styles.textButton}>Discard this run</Text>
       </Pressable>
     </View>

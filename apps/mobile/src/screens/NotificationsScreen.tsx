@@ -31,6 +31,7 @@ import {
   type NotificationsRemoteState,
   type NotificationTarget
 } from './notifications-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The notification inbox and its delivery preferences (milestone 2.9).
@@ -241,6 +242,7 @@ export function NotificationsScreen({
               </View>
               {row.target && (
                 <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
                   accessibilityRole="button"
                   accessibilityLabel={NOTIFICATION_TARGET_LABEL[row.target]}
                   onPress={() => onOpenTarget(row.target!)}
@@ -377,7 +379,12 @@ export function NotificationsScreen({
                 : 'Your inbox and settings could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={reload}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={reload}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

@@ -11,6 +11,7 @@ import {
   sharedRowLabel,
   type LatestUpdate
 } from './shared-with-you-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Safety shares other runners are sending you (M3.6). Each one can be checked:
@@ -63,6 +64,7 @@ export function SharedWithYou({
             <Text style={styles.rowTitle}>{label.title}</Text>
             <Text style={styles.rowDetail}>{label.detail}</Text>
             <Pressable
+              hitSlop={TEXT_TAP_SLOP}
               accessibilityRole="button"
               accessibilityLabel={`Check in on ${share.sharerDisplayName}`}
               onPress={() => void check(share.id)}
@@ -78,6 +80,7 @@ export function SharedWithYou({
                 </Text>
                 {result.kind === 'seen' && (
                   <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
                     accessibilityRole="button"
                     accessibilityLabel={`Open the approximate area for ${share.sharerDisplayName} in maps`}
                     onPress={() => void openUrl(approximateAreaUrl(result.centre))}

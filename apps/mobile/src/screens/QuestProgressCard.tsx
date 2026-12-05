@@ -9,6 +9,7 @@ import {
   questActionFailure,
   type QuestProgress
 } from './quest-progress-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Take a quest on, see that you're on it, drop it, or see it's done (M6.3).
@@ -79,6 +80,7 @@ export function QuestProgressCard({
       )}
       {progress === 'taken' && (
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           accessibilityLabel="Drop this quest"
           disabled={busy}

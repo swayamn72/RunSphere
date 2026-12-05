@@ -80,6 +80,7 @@ import {
   sanctionRows,
   validateAppeal
 } from './moderation-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 type RemoteState = HomeRemoteState;
 
@@ -955,11 +956,19 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
               </Text>
             </View>
             {contact.status === 'accepted' ? (
-              <Pressable accessibilityRole="button" onPress={() => void startShare(contact)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void startShare(contact)}
+              >
                 <Text style={styles.link}>Start share</Text>
               </Pressable>
             ) : (
-              <Pressable accessibilityRole="button" onPress={() => void acceptContact(contact)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void acceptContact(contact)}
+              >
                 <Text style={styles.link}>Accept invite</Text>
               </Pressable>
             )}
@@ -976,6 +985,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </View>
         {activeShareId ? (
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Stop sharing"
             onPress={() => void stopShare()}
@@ -1007,7 +1017,7 @@ function ErrorState({ copy, onRetry }: { copy: string; onRetry?: () => void }) {
         <Text style={styles.noticeTitle}>Something needs attention</Text>
         <Text style={styles.noticeCopy}>{copy}</Text>
         {onRetry && (
-          <Pressable accessibilityRole="button" onPress={onRetry}>
+          <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onRetry}>
             <Text style={styles.link}>Try again</Text>
           </Pressable>
         )}

@@ -17,6 +17,7 @@ import {
   runnerAction,
   runnerSubtitle
 } from './runner-search-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /** Two initials from a display name, for the avatar circle. */
 export const initialsOf = (name: string): string =>
@@ -103,7 +104,12 @@ export function RunnerProfileSheet({
     <View style={styles.recordCard} accessibilityViewIsModal>
       <View style={styles.contactRow}>
         <Text style={styles.eyebrow}>RUNNER</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close profile" onPress={onClose}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          accessibilityLabel="Close profile"
+          onPress={onClose}
+        >
           <Text style={styles.textButton}>Close</Text>
         </Pressable>
       </View>
@@ -155,6 +161,7 @@ export function RunnerProfileSheet({
               />
             ) : (
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Report @${profile.username}`}
                 accessibilityHint={REPORT_CONSEQUENCE_HINT}
