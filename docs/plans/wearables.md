@@ -133,8 +133,30 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
     throws) and never asks about routes. Where Android has no such switch, runs still come
     in when the app opens. Phone check: allow background access, close TURFR, finish a watch
     run, and see it arrive within about 15 minutes (Android may delay background work).
-  - **4d, still open:** band heart rate on phone runs, and Play's Health Connect declaration
-    (`docs/play-store-submission.md`: no Play upload from this branch until then).
+  - **Bluetooth strap heart rate on phone runs (phase 5), started 2026-12-06:** the pure part
+    is built: `src/heart-rate-strap-model.ts` reads the standard Heart Rate Measurement
+    (0x2A37: 8/16-bit value, drops "off the skin", ignores energy and RR), decodes the base64
+    a Bluetooth library hands over, and matches the latest reading within 5 s to a GPS point.
+    Nothing imports it yet. Left, in order:
+    1. **Pick the native library on a machine that can build.** `react-native-ble-plx` 3.5.1
+       (last release February 2026) has no new-architecture `codegenConfig`, and this app is
+       new-architecture only (`newArchEnabled=true`), so it would run through the interop
+       layer: compile it in a throwaway branch with `android:assemble:debug` before it goes
+       near `feat/wearables`. This worktree can't build (Windows path length breaks the C++
+       steps of `react-native-worklets` and `expo-sqlite`); the owner's shorter checkout can.
+    2. A `heart_rate_bpm` column on `activity_location_samples` (a local migration in
+       `activity-recorder-core.ts`) and `heartRateBpm` on uploaded phone points; the server
+       already keeps it and run metrics already show it.
+    3. Manifest: `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, legacy
+       `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at SDK 30; the allowlist, `app.config.ts`,
+       `DEVELOPMENT.md` and the Play permission list. Ask only on "Add heart rate strap".
+    4. Phone check: readings keep arriving with the screen locked (runs record under a
+       `location` foreground service; whether Android 14+ also wants `connectedDevice` is
+       unverified).
+  - **4d, still open:** Play's Health Connect declaration (`docs/play-store-submission.md`: no
+    Play upload from this branch until then).
+  - **Never compiled yet:** the `MainActivity.kt` hand edit (the "why TURFR asks" screen). The
+    next dev build is its first compile; if it fails, that is the place to look.
 - **Next:** a phone check with a **new dev build** (`android:assemble:debug`; set `ANDROID_HOME`
   because `local.properties` isn't committed; on Windows build from a short path, since deep
   worktree paths break the native C++ steps). Check:
