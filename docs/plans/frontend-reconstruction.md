@@ -234,6 +234,17 @@ The admin uses the same roles. It can step `title` up to 32 and `display` to 44 
   - `e3`: sheets and dialogs, `0 12 32` at 16%, elevation 12.
   - `shadowColor` is a token.
 - `motion`: `fast 120, base 200, slow 320` ms. Honour `reduceMotion`, which `ThemeProvider` already exposes.
+  `springs.settle` (no overshoot) for anything that moves into place; `springs.pop` only for a confirm pulse.
+- Motion and choice rules (from [motion-and-feel.md](motion-and-feel.md)):
+  - **The more often something is used, the less it animates.** The tab bar, list rows, the live run HUD and the
+    Start/Pause controls change instantly. Reveals, pulses and crossfades are for moments: a save, a claim, a
+    finished run.
+  - **Social state answers at once**; the server catches up and a failure puts it back. Never for XP, claims, awards
+    or run results.
+  - **Every control is at least 48 dp to the thumb**, drawn or through `hitSlop` (`components/touch.ts`;
+    `touch-targets.test.ts` enforces it).
+  - **One main action per place; rare or destructive ones wait a step**: behind More (⋯), a confirmation sheet, or
+    a hold (End run). Nothing irreversible happens on a single tap.
 - Web layout:
   - breakpoints `sm 640, md 768, lg 1024, xl 1280`;
   - content max width 1200; sidebar 240 at ≥1024;

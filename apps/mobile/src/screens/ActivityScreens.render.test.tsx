@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
 import { FREE_RUN } from '../run-start.js';
+import { haptic } from '../haptics';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -20,6 +21,31 @@ const mocks = vi.hoisted(() => ({
   }
 }));
 
+// The real sheet needs StyleSheet and Reanimated; here it shows its content only while open.
+vi.mock('../components/BottomSheet', async () => {
+  const React = await import('react');
+  return {
+    BottomSheet: ({
+      visible,
+      title,
+      children,
+      actions
+    }: {
+      visible: boolean;
+      title: string;
+      children?: React.ReactNode;
+      actions?: React.ReactNode;
+    }) =>
+      visible
+        ? React.createElement(
+            'Sheet',
+            { title },
+            children as React.ReactNode,
+            actions as React.ReactNode
+          )
+        : null
+  };
+});
 vi.mock('expo-location', () => ({
   getForegroundPermissionsAsync: async () => ({
     status: 'granted',
@@ -267,6 +293,7 @@ describe('activity render lifecycle regressions', () => {
       return true;
     });
     const sync = { sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() };
+    const onExit = vi.fn();
     let renderer!: ReactTestRenderer;
 
     await act(async () => {
@@ -275,7 +302,7 @@ describe('activity render lifecycle regressions', () => {
           session={session}
           accountId={session.accountId}
           onChange={vi.fn()}
-          onExit={vi.fn()}
+          onExit={onExit}
           sync={sync as never}
         />
       );
@@ -286,11 +313,33 @@ describe('activity render lifecycle regressions', () => {
       .findAllByType('Pressable' as React.ElementType)
       .find((node) => node.props['accessibilityLabel'] === 'End run');
     expect(finish).toBeDefined();
+    // A tap alone never ends a run: it only says to hold.
     await act(async () => {
       finish!.props.onPress();
     });
+    expect(text(renderer)).toContain('Hold to end your run');
+    expect(text(renderer)).not.toContain('New ground covered');
+    expect(haptic).not.toHaveBeenCalledWith('commit');
+    await act(async () => {
+      finish!.props.onLongPress();
+    });
+    expect(haptic).toHaveBeenCalledWith('commit');
 
     expect(text(renderer)).toContain('New ground covered');
+
+    // Discarding asks first: one tap on the link alone never throws a run away.
+    const pressable = (label: string) =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === label)!;
+    await act(async () => pressable('Discard this run').props.onPress());
+    expect(text(renderer)).toContain('It won’t be saved');
+    await act(async () => pressable('Keep this run').props.onPress());
+    expect(text(renderer)).not.toContain('It won’t be saved');
+    expect(onExit).not.toHaveBeenCalled();
+    await act(async () => pressable('Discard this run').props.onPress());
+    await act(async () => pressable('Discard the run for good').props.onPress());
+    expect(onExit).toHaveBeenCalled();
   });
 
   it('finishes from the saved state when a point has moved the run on since the screen read it', async () => {
@@ -325,7 +374,7 @@ describe('activity render lifecycle regressions', () => {
       .findAllByType('Pressable' as React.ElementType)
       .find((node) => node.props['accessibilityLabel'] === 'End run');
     await act(async () => {
-      finish!.props.onPress();
+      finish!.props.onLongPress();
     });
     expect(stored.state).toBe('completed-local');
   });

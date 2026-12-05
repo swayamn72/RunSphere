@@ -18,6 +18,8 @@ import Animated, {
   withTiming,
   type SharedValue
 } from 'react-native-reanimated';
+import { springs } from '@runsphere/ui';
+import { followDrag } from '../components/drag-model';
 import { useAppTheme } from '../theme/theme';
 import {
   OPEN_SPRING,
@@ -40,6 +42,11 @@ import {
  * again, since the list may have moved, and shrinks back into it. A card that
  * is off screen, or couldn't be measured, rises from and falls back below the
  * screen. With reduce motion on, the detail only fades.
+ *
+ * Dragging the header down moves the detail with your finger; let go early and
+ * it settles back, past the threshold and it closes from where it is. Dragging
+ * back above where it started stretches a little and springs back (tip 4 in
+ * docs/plans/motion-and-feel.md).
  *
  * Screens open a run with `useOpenRun()`. Outside a provider it returns
  * undefined, and run cards simply aren't tappable.
@@ -76,6 +83,8 @@ export function RunDetailProvider({
   const { width, height } = useWindowDimensions();
   const [run, setRun] = useState<OpenRun>();
   const progress = useSharedValue(0);
+  /** How far the header has been dragged, in dp (down is positive). */
+  const dragY = useSharedValue(0);
   const from = useSharedValue<Rect>({ x: 0, y: height, width, height });
   const closing = useRef(false);
   const screen = useMemo(() => ({ x: 0, y: 0, width, height }), [width, height]);
@@ -85,10 +94,11 @@ export function RunDetailProvider({
       closing.current = false;
       from.value = transitionFrom(next.origin, screen);
       progress.value = 0;
+      dragY.value = 0;
       setRun(next);
       progress.value = reduceMotion ? withTiming(1, { duration: 180 }) : withSpring(1, OPEN_SPRING);
     },
-    [from, progress, reduceMotion, screen]
+    [from, progress, dragY, reduceMotion, screen]
   );
 
   const finishClose = useCallback(() => {
@@ -101,13 +111,12 @@ export function RunDetailProvider({
     closing.current = true;
     const shrink = (origin: Rect | undefined) => {
       from.value = transitionFrom(origin, screen);
-      progress.value = withTiming(
-        0,
-        { duration: reduceMotion ? 150 : 280, easing: Easing.out(Easing.cubic) },
-        (finished) => {
-          if (finished) runOnJS(finishClose)();
-        }
-      );
+      const leave = { duration: reduceMotion ? 150 : 280, easing: Easing.out(Easing.cubic) };
+      // A drag in progress travels home with the shrink instead of jumping.
+      dragY.value = withTiming(0, leave);
+      progress.value = withTiming(0, leave, (finished) => {
+        if (finished) runOnJS(finishClose)();
+      });
     };
     const measure = run.measureOrigin;
     if (!measure || reduceMotion) shrink(run.origin);
@@ -115,7 +124,7 @@ export function RunDetailProvider({
       void measure()
         .catch(() => undefined)
         .then(shrink);
-  }, [run, from, progress, reduceMotion, screen, finishClose]);
+  }, [run, from, progress, dragY, reduceMotion, screen, finishClose]);
 
   useEffect(() => {
     onOpenChange?.(Boolean(run));
@@ -132,20 +141,37 @@ export function RunDetailProvider({
 
   const closeRef = useRef(close);
   closeRef.current = close;
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
   const drag = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => startsCloseDrag(gesture.dy, gesture.dx),
+        onPanResponderMove: (_event, gesture) => {
+          dragY.value = followDrag(gesture.dy, reduceMotionRef.current);
+        },
         onPanResponderRelease: (_event, gesture) => {
           if (shouldCloseOnDrag(gesture.dy, gesture.vy)) closeRef.current();
+          else dragY.value = withSpring(0, springs.settle);
+        },
+        onPanResponderTerminate: () => {
+          dragY.value = withSpring(0, springs.settle);
         }
       }),
-    []
+    [dragY]
   );
 
   const frame = useAnimatedStyle(() => {
     if (reduceMotion)
-      return { left: 0, top: 0, width, height, borderRadius: 0, opacity: progress.value };
+      return {
+        left: 0,
+        top: 0,
+        width,
+        height,
+        borderRadius: 0,
+        opacity: progress.value,
+        transform: [{ translateY: dragY.value }]
+      };
     const rect = rectAt(from.value, { x: 0, y: 0, width, height }, progress.value);
     return {
       left: rect.x,
@@ -153,7 +179,8 @@ export function RunDetailProvider({
       width: rect.width,
       height: rect.height,
       borderRadius: radiusAt(progress.value),
-      opacity: 1
+      opacity: 1,
+      transform: [{ translateY: dragY.value }]
     };
   });
 

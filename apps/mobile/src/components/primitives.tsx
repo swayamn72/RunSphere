@@ -1,10 +1,21 @@
 import type React from 'react';
+import { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming
+} from 'react-native-reanimated';
+import { motion, springs } from '@runsphere/ui';
 import { Text } from './Text';
 import { useAppStyles } from './styles';
 import { Chevron } from './Chevron';
-import { Icon } from './Icon';
+import { AnimatedIconSwap } from './AnimatedIconSwap';
 import { useAppTheme } from '../theme/theme';
+import { slopFor } from './touch';
+import { haptic } from '../haptics';
 
 export function StepHeader({ step, onBack }: { step: string; onBack: () => void }) {
   const styles = useAppStyles();
@@ -15,6 +26,7 @@ export function StepHeader({ step, onBack }: { step: string; onBack: () => void 
         accessibilityRole="button"
         accessibilityLabel="Go back"
         onPress={onBack}
+        hitSlop={slopFor(40)}
         style={styles.backButton}
       >
         <Chevron direction="back" color={tokens.text.primary} />
@@ -53,7 +65,9 @@ export function PrimaryButton({
   label,
   onPress,
   disabled = false,
-  accessibilityLabel
+  accessibilityLabel,
+  confirmed = false,
+  confirmedLabel = 'Saved'
 }: {
   label: string;
   onPress: () => void;
@@ -63,28 +77,57 @@ export function PrimaryButton({
    * screen reader is not told the control was renamed mid-action.
    */
   accessibilityLabel?: string;
+  /**
+   * The action just worked (`useConfirm`): show a check and `confirmedLabel`,
+   * and pulse once (docs/plans/motion-and-feel.md, tip 1). Only for actions
+   * that keep you on the screen; never for starting or stopping a run.
+   */
+  confirmed?: boolean;
+  confirmedLabel?: string;
 }) {
   const styles = useAppStyles();
-  const { tokens } = useAppTheme();
+  const { tokens, reduceMotion } = useAppTheme();
+  const scale = useSharedValue(1);
+  useEffect(() => {
+    if (!confirmed) return;
+    haptic('confirm');
+    if (reduceMotion) return;
+    scale.value = withSequence(
+      withTiming(1.04, { duration: motion.fast }),
+      withSpring(1, springs.pop)
+    );
+  }, [confirmed, reduceMotion, scale]);
+  const pulse = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.primaryButton,
-        (pressed || disabled) && styles.buttonPressed,
-        disabled && styles.buttonDisabled
-      ]}
-    >
-      <View style={styles.primaryArrow} />
-      <Text style={[styles.primaryText, styles.primaryCenteredLabel]}>{label}</Text>
-      <View style={styles.primaryArrow}>
-        <Icon name="arrow-right" color={tokens.text.onAccent} size={20} />
-      </View>
-    </Pressable>
+    <Animated.View style={pulse}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.primaryButton,
+          (pressed || disabled) && styles.buttonPressed,
+          disabled && styles.buttonDisabled
+        ]}
+      >
+        <View style={styles.primaryArrow} />
+        <Text
+          accessibilityLiveRegion={confirmed ? 'polite' : 'none'}
+          style={[styles.primaryText, styles.primaryCenteredLabel]}
+        >
+          {confirmed ? confirmedLabel : label}
+        </Text>
+        <View style={styles.primaryArrow}>
+          <AnimatedIconSwap
+            name={confirmed ? 'check' : 'arrow-right'}
+            color={tokens.text.onAccent}
+            size={20}
+          />
+        </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -145,6 +188,7 @@ export function BackHeader({
         accessibilityRole="button"
         accessibilityLabel="Go back"
         onPress={onBack}
+        hitSlop={slopFor(40)}
         style={styles.backButton}
       >
         <Chevron direction="back" color={tokens.text.primary} />

@@ -8,6 +8,7 @@ import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
 import { progressionPresentation } from './home-progression-model';
 import { type AchievementMedallion, type ProfileStatCell } from './profile-overview-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The profile overview: identity, weekly figures, and the
@@ -149,6 +150,7 @@ export function AchievementStrip({
           Achievements
         </Text>
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           accessibilityLabel="View all achievements"
           onPress={onViewAll}

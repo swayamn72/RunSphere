@@ -29,6 +29,7 @@ import {
   type RoutePreviewCard,
   type RoutePreviewState
 } from './route-preview-model';
+import { slopFor, TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Choosing a route before a run (`map-ux.md` section 2; `screens.md` 3.1).
@@ -224,6 +225,7 @@ export function RoutePreviewScreen({
             <PrimaryButton label="Find routes near me" onPress={() => void load()} />
           )}
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Start without a route"
             onPress={onStartWithout}
@@ -245,6 +247,7 @@ export function RoutePreviewScreen({
           </Text>
           <PrimaryButton label="Try again" onPress={() => void load()} />
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Start without a route"
             onPress={onStartWithout}
@@ -278,6 +281,7 @@ export function RoutePreviewScreen({
               <Text style={styles.rowDetail}>{card.startLabel}</Text>
               <PrimaryButton label="Start this route" onPress={() => void use()} />
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel="Not this one"
                 onPress={() => void decline()}
@@ -382,6 +386,7 @@ export function RoutePreviewScreen({
           <Text style={styles.fieldLabel}>DISTANCE</Text>
           <View style={styles.stepperRow}>
             <Pressable
+              hitSlop={slopFor(40)}
               accessibilityRole="button"
               accessibilityLabel="Shorter"
               accessibilityState={{ disabled: !canStepTarget(target ?? MIN_TARGET_METRES, 'down') }}
@@ -394,6 +399,7 @@ export function RoutePreviewScreen({
               {formatRouteDistance(target ?? MIN_TARGET_METRES)}
             </Text>
             <Pressable
+              hitSlop={slopFor(40)}
               accessibilityRole="button"
               accessibilityLabel="Longer"
               accessibilityState={{ disabled: !canStepTarget(target ?? MIN_TARGET_METRES, 'up') }}
@@ -427,6 +433,7 @@ export function RoutePreviewScreen({
           {note ? <Text style={styles.privateNote}>{note}</Text> : null}
 
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Start without a route"
             onPress={onStartWithout}

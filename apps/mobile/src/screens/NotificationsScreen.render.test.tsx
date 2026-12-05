@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import type { NotificationTarget } from './notifications-model';
+import { haptic } from '../haptics';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -208,6 +209,40 @@ describe('Notifications screen', () => {
     >;
     expect(Object.keys(body)).toEqual(['categories']);
     expect((body.categories as Record<string, boolean>).challenges).toBe(false);
+  });
+
+  it('confirms a save on the button itself, then goes back to the label', async () => {
+    vi.useFakeTimers();
+    try {
+      const renderer = await render(stubApi());
+      await act(async () =>
+        (
+          byLabel(renderer, 'Challenges')[0]!.props as { onValueChange: (v: boolean) => void }
+        ).onValueChange(false)
+      );
+      await act(async () =>
+        (
+          byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
+        ).onPress()
+      );
+      const label = () =>
+        renderer.root
+          .findAll(
+            (node) =>
+              (node.type as unknown) === 'Text' &&
+              (node.props as { accessibilityLiveRegion?: string }).accessibilityLiveRegion !==
+                undefined
+          )
+          .map((node) => (node.props as { children: unknown }).children);
+      expect(label()).toContain('Saved');
+      expect(haptic).toHaveBeenCalledWith('confirm');
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(label()).toContain('Save notification settings');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears quiet hours with an explicit null so the window can be switched off', async () => {

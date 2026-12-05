@@ -15,6 +15,7 @@ import {
   ownerColour,
   statusLabel
 } from './territory-claim-model';
+import { slopFor } from '../components/touch';
 
 /**
  * One territory, in full (Phase 5, milestone 5.7; spec section 30).
@@ -69,6 +70,7 @@ export function TerritoryDetailScreen({
           accessibilityRole="button"
           accessibilityLabel="Back to the map"
           onPress={onBack}
+          hitSlop={slopFor(40)}
           style={styles.backButton}
         >
           <Chevron direction="back" color={tokens.text.primary} />

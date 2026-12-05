@@ -15,6 +15,7 @@ import {
   type GhostRun,
   type GhostState
 } from './ghost-race-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The Ghost Race confirmation (`screens.md` 1.4).
@@ -121,7 +122,12 @@ export function GhostRaceSheet({
         </Text>
       )}
 
-      <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={onCancel}>
+      <Pressable
+        hitSlop={TEXT_TAP_SLOP}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        onPress={onCancel}
+      >
         <Text style={styles.textButton}>Cancel</Text>
       </Pressable>
     </View>

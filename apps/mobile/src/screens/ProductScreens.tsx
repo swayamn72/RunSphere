@@ -30,6 +30,7 @@ import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../comp
 import { AppearanceSettings } from './AppearanceSettings';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { coordinateLogout } from '../logout-coordinator';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
@@ -83,6 +84,8 @@ import {
   sanctionRows,
   validateAppeal
 } from './moderation-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
+import { HapticsSetting } from './HapticsSetting';
 
 type RemoteState = HomeRemoteState;
 
@@ -394,6 +397,7 @@ export function ProfileScreen({
   const settingsView = (
     <>
       <AppearanceSettings />
+      <HapticsSetting />
       <SettingsGroup title="Account">
         <Setting
           label="Display name"
@@ -690,6 +694,8 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   const [minutes, setMinutes] = useState('150');
   const [distance, setDistance] = useState('5');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const { confirmed, confirm } = useConfirm();
   useEffect(() => {
     if (!goal) return;
     setMinutes(goal.activeMinutes.goal?.toString() ?? '');
@@ -699,9 +705,10 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
     const activeMinutes = Number(minutes);
     const distanceMeters = Math.round(Number(distance) * 1000);
     if (!activeMinutes && !distanceMeters) {
-      Alert.alert('Add a goal', 'Choose active minutes, distance, or both.');
+      setSaveError('Add active minutes, distance, or both.');
       return;
     }
+    setSaveError('');
     setSaving(true);
     try {
       setGoal(
@@ -711,8 +718,9 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         })
       );
       setState('ready');
+      confirm();
     } catch (error) {
-      Alert.alert('Goal not saved', failureMessage(error, 'Try again when connected.'));
+      setSaveError(failureMessage(error, 'Goal not saved. Try again when connected.'));
     } finally {
       setSaving(false);
     }
@@ -767,10 +775,18 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         placeholderTextColor={tokens.text.secondary}
       />
       <PrimaryButton
+        accessibilityLabel="Save weekly goal"
         label={saving ? 'Saving…' : 'Save weekly goal'}
         disabled={saving}
         onPress={() => void save()}
+        confirmed={confirmed}
+        confirmedLabel="Goal saved"
       />
+      {saveError !== '' && (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {saveError}
+        </Text>
+      )}
     </>
   );
 }
@@ -965,11 +981,19 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
               </Text>
             </View>
             {contact.status === 'accepted' ? (
-              <Pressable accessibilityRole="button" onPress={() => void startShare(contact)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void startShare(contact)}
+              >
                 <Text style={styles.link}>Start share</Text>
               </Pressable>
             ) : (
-              <Pressable accessibilityRole="button" onPress={() => void acceptContact(contact)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void acceptContact(contact)}
+              >
                 <Text style={styles.link}>Accept invite</Text>
               </Pressable>
             )}
@@ -986,6 +1010,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </View>
         {activeShareId ? (
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Stop sharing"
             onPress={() => void stopShare()}
@@ -1017,7 +1042,7 @@ function ErrorState({ copy, onRetry }: { copy: string; onRetry?: () => void }) {
         <Text style={styles.noticeTitle}>Something needs attention</Text>
         <Text style={styles.noticeCopy}>{copy}</Text>
         {onRetry && (
-          <Pressable accessibilityRole="button" onPress={onRetry}>
+          <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onRetry}>
             <Text style={styles.link}>Try again</Text>
           </Pressable>
         )}

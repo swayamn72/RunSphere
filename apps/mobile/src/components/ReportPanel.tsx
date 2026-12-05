@@ -12,6 +12,7 @@ import {
 } from '../screens/moderation-model';
 import { SettingsGroup } from './primitives';
 import { useAppStyles } from './styles';
+import { TEXT_TAP_SLOP } from './touch';
 
 export interface ReportSubject {
   type: ReportSubjectType;
@@ -57,6 +58,7 @@ export function ReportPanel({
       <Text style={styles.settingsHint}>{REPORT_CONSEQUENCE_HINT}</Text>
       {REPORT_REASONS_IN_ORDER.map((reason) => (
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           key={reason}
           accessibilityRole="button"
           accessibilityLabel={`Report for ${REPORT_REASON_LABEL[reason]}`}
@@ -67,6 +69,7 @@ export function ReportPanel({
         </Pressable>
       ))}
       <Pressable
+        hitSlop={TEXT_TAP_SLOP}
         accessibilityRole="button"
         accessibilityLabel="Cancel the report"
         onPress={onCancel}

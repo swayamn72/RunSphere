@@ -49,16 +49,13 @@ export const OPEN_SPRING = {
   overshootClamping: true
 } as const;
 
-/** Drag down at least this far, or flick this fast, and the detail closes. */
-export const CLOSE_DRAG_DISTANCE = 96;
-export const CLOSE_DRAG_VELOCITY = 0.9;
-
-export const shouldCloseOnDrag = (dy: number, vy: number): boolean =>
-  dy > CLOSE_DRAG_DISTANCE || (dy > 16 && vy > CLOSE_DRAG_VELOCITY);
-
-/** Only a downward drag from near the top moves the detail; scrolling stays scrolling. */
-export const startsCloseDrag = (dy: number, dx: number): boolean =>
-  dy > 8 && Math.abs(dy) > Math.abs(dx) * 1.5;
+/** Drag-to-close rules are shared with BottomSheet (components/drag-model). */
+export {
+  CLOSE_DRAG_DISTANCE,
+  CLOSE_DRAG_VELOCITY,
+  shouldCloseOnDrag,
+  startsCloseDrag
+} from '../components/drag-model';
 
 /**
  * Where the detail starts and ends. Without a usable card rectangle (it

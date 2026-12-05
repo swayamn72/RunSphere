@@ -56,6 +56,7 @@ import {
 } from './clubs-model';
 import { ReportPanel, type ReportSubject } from '../components/ReportPanel';
 import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Clubs (Phase 3, milestone 3.1), reached from the account settings: the
@@ -359,7 +360,12 @@ export function ClubsScreen({
                 : 'Your clubs could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={reload}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={reload}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}
@@ -590,6 +596,7 @@ function ClubDetail({
             like a key.
           </Text>
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Share the invite code"
             onPress={() =>
@@ -765,6 +772,7 @@ function ClubDetail({
             <View style={styles.settingStack}>
               <Text style={styles.rowDetail}>{CLUB_CHALLENGE_CANCEL_CONSEQUENCE}</Text>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityLabel="Cancel challenge"
                 accessibilityRole="button"
                 disabled={blocked}
@@ -780,6 +788,7 @@ function ClubDetail({
               <View style={styles.filterRow}>
                 {(['active_minutes', 'active_days'] as const).map((mode) => (
                   <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
                     key={mode}
                     accessibilityLabel={`Score on ${CLUB_CHALLENGE_MODE_LABEL[mode]}`}
                     accessibilityRole="button"
@@ -795,6 +804,7 @@ function ClubDetail({
               <View style={styles.filterRow}>
                 {CLUB_CHALLENGE_LENGTHS.map((length) => (
                   <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
                     key={length}
                     accessibilityLabel={`Run for ${length} days`}
                     accessibilityRole="button"
@@ -839,6 +849,7 @@ function ClubDetail({
                 <View style={styles.filterRow}>
                   {row.nextRole && (
                     <Pressable
+                      hitSlop={TEXT_TAP_SLOP}
                       accessibilityRole="button"
                       accessibilityLabel={
                         row.nextRole === 'admin'
@@ -862,6 +873,7 @@ function ClubDetail({
                   )}
                   {row.canRemove && (
                     <Pressable
+                      hitSlop={TEXT_TAP_SLOP}
                       accessibilityRole="button"
                       accessibilityLabel={`Remove ${row.nameLabel} from the club`}
                       accessibilityHint="They lose access immediately. They can rejoin with the invite code."
@@ -880,6 +892,7 @@ function ClubDetail({
               )}
               {row.accountId !== accountId && (
                 <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
                   accessibilityRole="button"
                   accessibilityLabel={`Report ${row.nameLabel}`}
                   accessibilityHint={REPORT_CONSEQUENCE_HINT}
@@ -917,7 +930,12 @@ function ClubDetail({
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>Members are unavailable</Text>
             <Text style={styles.noticeCopy}>The member list could not load.</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={load}>
+            <Pressable
+              hitSlop={TEXT_TAP_SLOP}
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              onPress={load}
+            >
               <Text style={styles.textButton}>Try again</Text>
             </Pressable>
           </View>
@@ -964,6 +982,7 @@ function ClubDetail({
             <Text style={styles.rowDetail}>{ARCHIVE_CONSEQUENCE}</Text>
             <View style={styles.filterRow}>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel="Confirm archiving this club"
                 disabled={blocked}
@@ -972,6 +991,7 @@ function ClubDetail({
                 <Text style={[styles.textButton, styles.destructive]}>Archive it</Text>
               </Pressable>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel="Keep the club"
                 onPress={() => setConfirmArchive(false)}

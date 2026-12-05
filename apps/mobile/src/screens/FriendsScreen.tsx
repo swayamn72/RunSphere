@@ -10,6 +10,9 @@ import { LoopCallout } from '../components/LoopCallout';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
 import { useAppStyles } from '../components/styles';
+import { BottomSheet } from '../components/BottomSheet';
+import { Icon } from '../components/Icon';
+import { useAppTheme } from '../theme/theme';
 import {
   BLOCK_CONSEQUENCE_HINT,
   blockFailureNotice,
@@ -18,8 +21,11 @@ import {
   friendRows,
   friendsErrorState,
   friendsStatusMessage,
+  answerLocally,
   requestRows,
   respondFailureNotice,
+  undoAnswer,
+  type FriendLists,
   type FriendsRemoteState
 } from './friends-model';
 import {
@@ -29,6 +35,7 @@ import {
   REPORT_REASON_LABEL,
   reportFailureNotice
 } from './moderation-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Friends, requests, and blocks (milestone 2.9). Every route here shipped with
@@ -49,14 +56,17 @@ interface FriendsData {
   readonly blocks: readonly BlockedAccount[];
   readonly state: FriendsRemoteState;
   readonly reload: () => void;
+  /** Resolves at once: the lists already show the answer, and a failure puts it back. */
   readonly answer: (requestId: string, accept: boolean) => Promise<string | undefined>;
   readonly block: (accountId: string) => Promise<string | undefined>;
   readonly unblock: (accountId: string) => Promise<string | undefined>;
 }
 
 const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): FriendsData => {
-  const [friends, setFriends] = useState<readonly Profile[]>([]);
-  const [requests, setRequests] = useState<readonly FriendRequest[]>([]);
+  const [lists, setLists] = useState<FriendLists>({ friends: [], requests: [] });
+  // The lists as last rendered, so an answer can find its request without a stale closure.
+  const listsRef = useRef(lists);
+  listsRef.current = lists;
   const [blocks, setBlocks] = useState<readonly BlockedAccount[]>([]);
   const [state, setState] = useState<FriendsRemoteState>('loading');
   const mounted = useRef(true);
@@ -73,24 +83,32 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
     [onSessionExpired]
   );
 
-  const load = useCallback(() => {
-    const requestGeneration = ++generation.current;
-    setState('loading');
-    void Promise.all([api.listFriends(), api.listFriendRequests(), api.listBlocks()])
-      .then(([nextFriends, nextRequests, nextBlocks]) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        setFriends(nextFriends);
-        setRequests(nextRequests);
-        setBlocks(nextBlocks);
-        setState(friendListState(nextFriends, nextRequests));
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current || requestGeneration !== generation.current) return;
-        const next = friendsErrorState(error);
-        setState(next);
-        expire(next);
-      });
-  }, [api, expire]);
+  /**
+   * `quiet` refreshes after a change without blanking the screen to "Loading
+   * friends.": what you just did stays on screen while the server confirms it.
+   */
+  const load = useCallback(
+    (quiet = false) => {
+      const requestGeneration = ++generation.current;
+      if (!quiet) setState('loading');
+      void Promise.all([api.listFriends(), api.listFriendRequests(), api.listBlocks()])
+        .then(([nextFriends, nextRequests, nextBlocks]) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          setLists({ friends: nextFriends, requests: nextRequests });
+          setBlocks(nextBlocks);
+          setState(friendListState(nextFriends, nextRequests));
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current || requestGeneration !== generation.current) return;
+          const next = friendsErrorState(error);
+          // A quiet refresh that fails keeps what is shown; only a session expiry matters.
+          if (quiet && next !== 'session-expired') return;
+          setState(next);
+          expire(next);
+        });
+    },
+    [api, expire]
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -102,11 +120,18 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
 
   const answer = useCallback(
     async (requestId: string, accept: boolean) => {
+      const request = listsRef.current.requests.find((candidate) => candidate.id === requestId);
+      if (!request) return undefined;
+      const addedFriend =
+        accept &&
+        !listsRef.current.friends.some((friend) => friend.id === request.counterpartProfile.id);
+      setLists((current) => answerLocally(current, requestId, accept));
       try {
         await api.respondFriendRequest(requestId, accept);
-        load();
+        if (mounted.current) load(true);
         return undefined;
       } catch (error) {
+        if (mounted.current) setLists((current) => undoAnswer(current, request, addedFriend));
         return respondFailureNotice(error);
       }
     },
@@ -117,7 +142,7 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
     async (accountId: string) => {
       try {
         await api.blockAccount({ accountId });
-        load();
+        if (mounted.current) load(true);
         return undefined;
       } catch (error) {
         return blockFailureNotice(error);
@@ -130,7 +155,7 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
     async (accountId: string) => {
       try {
         await api.unblockAccount(accountId);
-        load();
+        if (mounted.current) load(true);
         return undefined;
       } catch (error) {
         return blockFailureNotice(error);
@@ -139,7 +164,20 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
     [api, load]
   );
 
-  return { friends, requests, blocks, state, reload: load, answer, block, unblock };
+  // Answers change the lists locally, so ready/empty follows them, not the last load.
+  const shownState =
+    state === 'ready' || state === 'empty' ? friendListState(lists.friends, lists.requests) : state;
+  const reload = useCallback(() => load(), [load]);
+  return {
+    friends: lists.friends,
+    requests: lists.requests,
+    blocks,
+    state: shownState,
+    reload,
+    answer,
+    block,
+    unblock
+  };
 };
 
 export function FriendsScreen({
@@ -152,6 +190,7 @@ export function FriendsScreen({
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const { friends, requests, blocks, state, reload, answer, block, unblock } = useFriendsData(
     api,
     onSessionExpired
@@ -159,7 +198,13 @@ export function FriendsScreen({
   /** The runner whose profile is open, from search (SI.6). */
   const [openProfile, setOpenProfile] = useState<string>();
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+  /**
+   * The one action waiting on the server, e.g. `block:<id>`, or none. Only that
+   * button waits; the rest of the screen stays usable (tip 10).
+   */
+  const [pending, setPending] = useState<string>();
+  /** The friend whose More sheet (Report, Block) is open, or none. */
+  const [actionsFor, setActionsFor] = useState<{ accountId: string; nameLabel: string }>();
   /** The account a reason is being chosen for, or none. */
   const [reporting, setReporting] = useState<{ accountId: string; nameLabel: string }>();
 
@@ -170,7 +215,7 @@ export function FriendsScreen({
    */
   const sendReport = async (reason: ReportReason) => {
     if (!reporting) return;
-    setBusy(true);
+    setPending('report');
     try {
       await api.fileReport('account', reporting.accountId, reason);
       setNotice(REPORT_ACKNOWLEDGED_NOTICE);
@@ -178,7 +223,7 @@ export function FriendsScreen({
     } catch (error) {
       setNotice(reportFailureNotice(error));
     }
-    setBusy(false);
+    setPending(undefined);
   };
 
   const requestList = useMemo(() => requestRows(requests), [requests]);
@@ -191,10 +236,16 @@ export function FriendsScreen({
   const guidance = useLoopGuidance(guidanceCandidates);
   const statusMessage = friendsStatusMessage(state, notice, requestList.length);
 
-  const act = async (action: Promise<string | undefined>) => {
-    setBusy(true);
-    setNotice((await action) ?? '');
-    setBusy(false);
+  /** Answers resolve at once (they are shown before the server replies). */
+  const answerRequest = async (requestId: string, accept: boolean) => {
+    setNotice('');
+    setNotice((await answer(requestId, accept)) ?? '');
+  };
+
+  const act = async (key: string, run: () => Promise<string | undefined>) => {
+    setPending(key);
+    setNotice((await run()) ?? '');
+    setPending(undefined);
   };
 
   return (
@@ -226,8 +277,7 @@ export function FriendsScreen({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Accept the friend request from ${row.nameLabel}`}
-                  disabled={busy}
-                  onPress={() => void act(answer(row.id, true))}
+                  onPress={() => void answerRequest(row.id, true)}
                   style={[styles.primaryButton, styles.friendRequestAccept]}
                 >
                   <Text style={styles.primaryText}>Accept</Text>
@@ -235,9 +285,8 @@ export function FriendsScreen({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Decline the friend request from ${row.nameLabel}`}
-                  disabled={busy}
                   style={styles.friendRowAction}
-                  onPress={() => void act(answer(row.id, false))}
+                  onPress={() => void answerRequest(row.id, false)}
                 >
                   <Text style={styles.secondaryText}>Not now</Text>
                 </Pressable>
@@ -266,28 +315,55 @@ export function FriendsScreen({
                 {row.nameLabel}
               </Text>
             </View>
+            {/* Report and Block are rare and serious, so they wait behind one
+                More button instead of filling every row (tip 9). */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Report ${row.nameLabel}`}
-              accessibilityHint={REPORT_CONSEQUENCE_HINT}
-              disabled={busy}
-              style={styles.friendRowAction}
-              onPress={() => setReporting({ accountId: row.accountId, nameLabel: row.nameLabel })}
+              accessibilityLabel={`More for ${row.nameLabel}`}
+              accessibilityState={{ busy: pending === `block:${row.accountId}` }}
+              style={[styles.friendRowAction, styles.moreButton]}
+              onPress={() => setActionsFor({ accountId: row.accountId, nameLabel: row.nameLabel })}
             >
-              <Text style={styles.settingValue}>Report</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Block ${row.nameLabel}`}
-              accessibilityHint={BLOCK_CONSEQUENCE_HINT}
-              disabled={busy}
-              style={styles.friendRowAction}
-              onPress={() => void act(block(row.accountId))}
-            >
-              <Text style={[styles.settingValue, styles.destructive]}>Block</Text>
+              <Icon name="ellipsis" color={tokens.text.secondary} />
             </Pressable>
           </View>
         ))}
+        <BottomSheet
+          visible={actionsFor !== undefined}
+          title={actionsFor?.nameLabel ?? ''}
+          onClose={() => setActionsFor(undefined)}
+        >
+          {actionsFor ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Report ${actionsFor.nameLabel}`}
+                accessibilityHint={REPORT_CONSEQUENCE_HINT}
+                style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
+                onPress={() => {
+                  setReporting(actionsFor);
+                  setActionsFor(undefined);
+                }}
+              >
+                <Text style={styles.rowTitle}>Report</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Block ${actionsFor.nameLabel}`}
+                accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+                style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
+                onPress={() => {
+                  const { accountId } = actionsFor;
+                  setActionsFor(undefined);
+                  void act(`block:${accountId}`, () => block(accountId));
+                }}
+              >
+                <Text style={[styles.rowTitle, styles.destructive]}>Block</Text>
+                <Text style={styles.settingsHint}>{BLOCK_CONSEQUENCE_HINT}</Text>
+              </Pressable>
+            </>
+          ) : null}
+        </BottomSheet>
         {!friendList.length && state !== 'loading' && (
           <Text style={styles.friendEmpty}>No friends yet.</Text>
         )}
@@ -303,7 +379,7 @@ export function FriendsScreen({
               key={reason}
               accessibilityRole="button"
               accessibilityLabel={`Report for ${REPORT_REASON_LABEL[reason]}`}
-              disabled={busy}
+              disabled={pending === 'report'}
               onPress={() => void sendReport(reason)}
               style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
             >
@@ -333,22 +409,26 @@ export function FriendsScreen({
                 </Text>
               </View>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Report ${row.nameLabel}`}
                 accessibilityHint={REPORT_CONSEQUENCE_HINT}
-                disabled={busy}
                 onPress={() => setReporting({ accountId: row.accountId, nameLabel: row.nameLabel })}
               >
                 <Text style={styles.settingValue}>Report</Text>
               </Pressable>
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Unblock ${row.nameLabel}`}
                 accessibilityHint="They can send you a friend request again. It does not restore the friendship."
-                disabled={busy}
-                onPress={() => void act(unblock(row.accountId))}
+                accessibilityState={{ busy: pending === `unblock:${row.accountId}` }}
+                disabled={pending === `unblock:${row.accountId}`}
+                onPress={() => void act(`unblock:${row.accountId}`, () => unblock(row.accountId))}
               >
-                <Text style={styles.settingValue}>Unblock</Text>
+                <Text style={styles.settingValue}>
+                  {pending === `unblock:${row.accountId}` ? 'Unblocking…' : 'Unblock'}
+                </Text>
               </Pressable>
             </View>
           ))}
@@ -368,7 +448,12 @@ export function FriendsScreen({
                 : 'Your friends, requests, and blocks could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={reload}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={reload}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

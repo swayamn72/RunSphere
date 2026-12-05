@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import type { PrivacyZoneResponse } from '@runsphere/contracts';
 import { useAppStyles } from '../components/styles';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The runner's saved privacy zones, each with a way to remove it (M3.6). A
@@ -26,6 +27,7 @@ export function PrivacyZoneList({
             <Text style={styles.rowDetail}>{`${zone.radiusMeters} m around a saved center`}</Text>
           </View>
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel={`Remove privacy zone ${zone.name}`}
             onPress={() => onRemove(zone)}

@@ -11,6 +11,7 @@ import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
 import { runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
 import type { Rect } from './run-detail-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /** One page as either endpoint returns it; `visible` is absent on your own log. */
 export interface RunLogPage {
@@ -95,7 +96,11 @@ export function RunLogSection({
       </View>
       {state === 'loading' && items.length === 0 ? <RunCardSkeleton /> : null}
       {state === 'failed' ? (
-        <Pressable accessibilityRole="button" onPress={() => void fetchPage()}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          onPress={() => void fetchPage()}
+        >
           <Text style={styles.muted}>
             {`${failureMessage(failure, "Couldn't load runs.")} Tap to try again.`}
           </Text>
@@ -127,6 +132,7 @@ export function RunLogSection({
       ))}
       {cursor && state !== 'loading' ? (
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           disabled={state === 'more'}
           onPress={() => void fetchPage(cursor)}

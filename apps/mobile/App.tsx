@@ -116,6 +116,8 @@ import { clearAccountOnPhone } from './src/account-on-phone';
 import { useHealthConnectAutoSync } from './src/health-connect-auto';
 import { pickRunFile } from './src/run-file-picker';
 import { addRunFromFile } from './src/screens/run-import-model';
+import { configureHaptics } from './src/haptics';
+import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
 // Guidance memory is resolved through the registry so no screen imports a
 // native secure-storage module.
@@ -188,6 +190,9 @@ const keepAliveStyles = StyleSheet.create({
 void loadDeviceMapPreferences();
 
 export default function App() {
+  useEffect(() => {
+    void configureHaptics(persistentHapticsPreferenceStore);
+  }, []);
   return (
     <SafeAreaProvider>
       <ThemeProvider store={persistentThemePreferenceStore}>

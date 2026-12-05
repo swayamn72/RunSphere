@@ -381,6 +381,22 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 56,
       paddingHorizontal: space.xl
     },
+    /** Clips the hold fill to the pill (HoldToConfirmButton). */
+    holdButton: { overflow: 'hidden' },
+    /** Discard sits well clear of Save, so a slip of the thumb lands on neither. */
+    discardLink: { marginTop: space.xxl },
+    /** The fill that grows across a held button; its width is animated. */
+    holdFill: {
+      backgroundColor: t.scrim.subtle,
+      borderRadius: radius.pill,
+      bottom: 0,
+      left: 0,
+      position: 'absolute',
+      top: 0
+    },
+    holdHint: { color: t.text.secondary, fontSize: 13, marginTop: space.xs, textAlign: 'center' },
+    /** Pause on the live run: the control you reach for mid-stride, so bigger than 48. */
+    liveControl: { minHeight: 64 },
     dangerText: { color: t.text.primary, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
     secondaryButton: {
       alignItems: 'center',
@@ -393,6 +409,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.xl
     },
     secondaryText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
+    /** A primary button after it has done its job (Add friend → Requested): quiet, same shape. */
+    requestedButton: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderWidth: 1
+    },
     textButton: {
       color: t.action.primary,
       fontSize: 15,
@@ -539,7 +561,15 @@ export const createAppStyles = (t: SemanticTokens) =>
       flexDirection: 'row'
     },
     passwordInput: { backgroundColor: 'transparent', borderWidth: 0, flex: 1 },
-    passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.sm },
+    passwordToggle: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 48,
+      minWidth: 48,
+      paddingHorizontal: space.md
+    },
+    /** A small icon and its label side by side, e.g. Add → Requested. */
+    inlineAction: { alignItems: 'center', flexDirection: 'row', gap: space.xs, minHeight: 44 },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
       alignItems: 'center',
@@ -721,7 +751,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginTop: space.sm
     },
     friendRequestAccept: { borderRadius: radius.control, marginTop: 0, minHeight: 44 },
-    friendRowAction: { justifyContent: 'center', minHeight: 44, paddingHorizontal: space.xs },
+    friendRowAction: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.xs },
+    moreButton: { alignItems: 'center', minWidth: 48 },
     friendEmpty: { color: t.text.secondary, fontSize: 14, padding: space.lg, paddingTop: space.sm },
     reportReason: {
       borderTopColor: t.border.subtle,

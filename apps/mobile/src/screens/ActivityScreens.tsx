@@ -3,6 +3,9 @@ import { space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, PanResponder, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
+import { MaskReveal } from '../components/MaskReveal';
+import { BottomSheet } from '../components/BottomSheet';
+import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
 import { linesFromGeometry } from './run-detail-layout-model';
@@ -109,6 +112,7 @@ import { questStopRows, questStopsLine } from './quest-stops-model';
 import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from './quest-map-model';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 export function ActivityPreparation({
   accountId,
@@ -456,7 +460,7 @@ export function ActivityPreparation({
         permission === 'denied' ||
         permission === 'failure' ||
         acquisition?.status === 'timed-out') && (
-        <Pressable accessibilityRole="button" onPress={retry}>
+        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={retry}>
           <Text style={styles.textButton}>
             {gate.status === 'failed' || gate.status === 'cancelled'
               ? 'Try verifying again'
@@ -465,11 +469,12 @@ export function ActivityPreparation({
         </Pressable>
       )}
       {isAcquiring && (
-        <Pressable accessibilityRole="button" onPress={cancelAcquiring}>
+        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={cancelAcquiring}>
           <Text style={styles.textButton}>Cancel GPS check</Text>
         </Pressable>
       )}
       <Pressable
+        hitSlop={TEXT_TAP_SLOP}
         accessibilityRole="button"
         onPress={() => {
           cancelAcquiring();
@@ -976,22 +981,24 @@ export function ActivityRecording({
             accessibilityRole="button"
             accessibilityLabel="Pause run"
             onPress={() => void transition('paused')}
-            style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              styles.liveControl,
+              pressed && styles.buttonPressed
+            ]}
           >
             <Text style={styles.secondaryText}>Pause run</Text>
           </Pressable>
         ) : null}
         {/* Ending a run is the one destructive-feeling action on this screen,
-            and the design gives it the weight to match. */}
+            and the design gives it the weight to match: it needs a hold, so a
+            stray tap mid-run can't end it (tip 8). */}
         {panelOpen ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="End run"
-            onPress={() => void finish()}
-            style={({ pressed }) => [styles.dangerButton, pressed && styles.buttonPressed]}
-          >
-            <Text style={styles.dangerText}>End run</Text>
-          </Pressable>
+          <HoldToConfirmButton
+            label="End run"
+            hint="Hold to end your run"
+            onConfirm={() => void finish()}
+          />
         ) : null}
       </View>
     </View>
@@ -1295,7 +1302,11 @@ export function ActivityDetail({
         />
       )}
       {canRefresh && (
-        <Pressable accessibilityRole="button" onPress={() => void updateFromServer(current)}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          onPress={() => void updateFromServer(current)}
+        >
           <Text style={styles.textButton}>
             {current.remoteStatus === 'derived' ? 'Refresh result' : 'Check again'}
           </Text>
@@ -1307,6 +1318,7 @@ export function ActivityDetail({
         </Text>
       )}
       <Pressable
+        hitSlop={TEXT_TAP_SLOP}
         accessibilityRole="button"
         accessibilityState={{
           disabled: deleteState === 'deleting',
@@ -1323,7 +1335,7 @@ export function ActivityDetail({
               : 'Delete run'}
         </Text>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={onExit}>
+      <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onExit}>
         <Text style={styles.textButton}>Back to home</Text>
       </Pressable>
     </View>
@@ -1452,13 +1464,18 @@ export function ActivityHistory({
     <View style={styles.history}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Your runs</Text>
-        <Pressable accessibilityRole="button" onPress={() => void refresh(true)}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          onPress={() => void refresh(true)}
+        >
           <Text style={styles.link}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
         </Pressable>
       </View>
       {onAddFromFile ? (
         <View>
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityState={{ busy: adding, disabled: adding }}
             disabled={adding}
@@ -1706,6 +1723,8 @@ function ActivityResults({
   const mode = hudModeOf(session.runStart);
   const copy = resultCopy(mode);
   const pace = calculatedPace(session);
+  /** Discarding can't be undone, so it asks first (tip 9: rare, destructive things wait a step). */
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   return (
     <View style={styles.recordCard}>
       <Text style={styles.eyebrow}>{`${MODE_LABEL[mode]} · LOCAL RESULT`}</Text>
@@ -1714,24 +1733,64 @@ function ActivityResults({
       <Text style={styles.lead}>{copy.lead}</Text>
       {/* Distance, time, and pace as one row of equals, which is how a
           finished run is actually read. */}
-      <View style={styles.metricRow}>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{(session.distanceMeters / 1000).toFixed(2)}</Text>
-          <Text style={styles.metricCellLabel}>Distance km</Text>
+      {/* The numbers you just ran are uncovered, not faded in (tip 5). */}
+      <MaskReveal>
+        <View style={styles.metricRow}>
+          <View style={styles.metricCell}>
+            <Text style={styles.metricCellValue}>{(session.distanceMeters / 1000).toFixed(2)}</Text>
+            <Text style={styles.metricCellLabel}>Distance km</Text>
+          </View>
+          <View style={styles.metricCell}>
+            <Text style={styles.metricCellValue}>{formatDuration(session.durationSeconds)}</Text>
+            <Text style={styles.metricCellLabel}>Time</Text>
+          </View>
+          <View style={styles.metricCell}>
+            <Text style={styles.metricCellValue}>{pace}</Text>
+            <Text style={styles.metricCellLabel}>Pace /km</Text>
+          </View>
         </View>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{formatDuration(session.durationSeconds)}</Text>
-          <Text style={styles.metricCellLabel}>Time</Text>
-        </View>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{pace}</Text>
-          <Text style={styles.metricCellLabel}>Pace /km</Text>
-        </View>
-      </View>
+      </MaskReveal>
       <PrimaryButton label="Save run" onPress={onQueue} />
-      <Pressable onPress={onDiscard}>
-        <Text style={styles.textButton}>Discard this run</Text>
+      <Pressable
+        hitSlop={TEXT_TAP_SLOP}
+        accessibilityRole="button"
+        accessibilityLabel="Discard this run"
+        onPress={() => setConfirmingDiscard(true)}
+      >
+        <Text style={[styles.textButton, styles.discardLink]}>Discard this run</Text>
       </Pressable>
+      <BottomSheet
+        visible={confirmingDiscard}
+        title="Discard this run?"
+        onClose={() => setConfirmingDiscard(false)}
+        actions={
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Keep this run"
+              onPress={() => setConfirmingDiscard(false)}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+            >
+              <Text style={styles.secondaryText}>Keep it</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Discard the run for good"
+              onPress={() => {
+                setConfirmingDiscard(false);
+                onDiscard();
+              }}
+              style={({ pressed }) => [styles.dangerButton, pressed && styles.buttonPressed]}
+            >
+              <Text style={styles.dangerText}>Discard</Text>
+            </Pressable>
+          </>
+        }
+      >
+        <Text style={styles.lead}>
+          It won’t be saved, and it won’t count toward Turf or your week.
+        </Text>
+      </BottomSheet>
     </View>
   );
 }

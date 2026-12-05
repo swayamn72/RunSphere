@@ -14,6 +14,7 @@ import {
   RUNS_HELP,
   type Audience
 } from './privacy-settings-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 type Api = Pick<MobileApiClient, 'savePrivacySettings' | 'saveIdentity' | 'createPrivacyZone'>;
 
@@ -166,6 +167,7 @@ export function OnboardingSocialStep({
           Most runs start at your door. Hide 200 m around here from your routes and Turf.
         </Text>
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           accessibilityLabel="Hide 200 metres around where I am now"
           disabled={busy}

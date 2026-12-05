@@ -15,6 +15,7 @@ import {
   View
 } from 'react-native';
 import { Text } from '../components/Text';
+import { MaskReveal } from '../components/MaskReveal';
 import {
   Camera,
   GeoJSONSource,
@@ -108,6 +109,8 @@ import { useGameWorld } from '../theme/use-game-world';
 import { MapLoadingCover, useMapLoadingCover } from '../maps/MapLoadingCover';
 import { shouldShowTurfStory } from './turf-story-model';
 import { setMapBuildings, useMapBuildings } from '../maps/map-preferences';
+import { TEXT_TAP_SLOP } from '../components/touch';
+import { haptic } from '../haptics';
 
 /**
  * Turf — the territory map (Phase 5, milestone 5.1; ADR-0011).
@@ -1236,6 +1239,7 @@ export function TurfScreen({
             <Text style={styles.helper}>{summaryLine(summary)}</Text>
             {onOpenStory ? (
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 onPress={() => {
                   setMapInfoOpen(false);
@@ -1277,6 +1281,7 @@ export function TurfScreen({
                     {recommendations.map((recommendation) => (
                       <Pressable
                         key={recommendation.claim.id}
+                        style={styles.recommendationRow}
                         accessibilityRole="button"
                         accessibilityLabel={`Show ${recommendation.claim.owner.displayName}'s territory. ${recommendation.reason}`}
                         onPress={() => selectClaim(recommendation.claim.id)}
@@ -1380,29 +1385,33 @@ export function TurfScreen({
             ) : null}
 
             {celebration ? (
-              <View
-                accessible
-                accessibilityLabel={celebration.accessibilityLabel}
-                accessibilityLiveRegion="polite"
-                style={styles.celebration}
-              >
-                <Text style={styles.celebrationHeadline}>{celebration.headline}</Text>
-                <Text style={styles.celebrationDetail}>{celebration.detail}</Text>
-                {privacyPrompt ? (
-                  <Text style={styles.celebrationDetail}>{FIRST_CLAIM_PRIVACY_PROMPT}</Text>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss capture result"
-                  onPress={() => {
-                    setCelebration(undefined);
-                    setPrivacyPrompt(false);
-                    setNotice('');
-                  }}
+              // Opens from the middle, once per claim (tip 5).
+              <MaskReveal from="center">
+                <View
+                  accessible
+                  accessibilityLabel={celebration.accessibilityLabel}
+                  accessibilityLiveRegion="polite"
+                  style={styles.celebration}
                 >
-                  <Text style={styles.link}>Done</Text>
-                </Pressable>
-              </View>
+                  <Text style={styles.celebrationHeadline}>{celebration.headline}</Text>
+                  <Text style={styles.celebrationDetail}>{celebration.detail}</Text>
+                  {privacyPrompt ? (
+                    <Text style={styles.celebrationDetail}>{FIRST_CLAIM_PRIVACY_PROMPT}</Text>
+                  ) : null}
+                  <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss capture result"
+                    onPress={() => {
+                      setCelebration(undefined);
+                      setPrivacyPrompt(false);
+                      setNotice('');
+                    }}
+                  >
+                    <Text style={styles.link}>Done</Text>
+                  </Pressable>
+                </View>
+              </MaskReveal>
             ) : null}
 
             {chosen ? (
@@ -1445,6 +1454,7 @@ export function TurfScreen({
                 )}
                 {!chosen.owner.isSelf && chosen.owner.username ? (
                   <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
                     accessibilityRole="button"
                     accessibilityLabel={`Open @${chosen.owner.username}'s profile`}
                     onPress={() => setHolderProfile(chosen.owner.username)}
@@ -1550,6 +1560,7 @@ export function TurfScreen({
                         setClaimableRunId(undefined);
                       }
                       if (result.claimed) {
+                        haptic('confirm');
                         onClaimed?.();
                         setIntelRevision((revision) => revision + 1);
                         setCelebration(captureCelebration(result.claim, result.takenOverCount));
@@ -1845,6 +1856,8 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     subtitle: { color: world.hud.text, fontSize: 15, fontWeight: '700', marginTop: space.sm },
     body: { color: world.hud.text, fontSize: 14, lineHeight: 20 },
     helper: { color: world.hud.textSoft, fontSize: 13, lineHeight: 18 },
+    /** Stacked rows get a real 48 dp height, not hitSlop, so they can't steal each other's taps. */
+    recommendationRow: { justifyContent: 'center', minHeight: 48, paddingVertical: space.xs },
     notice: { color: world.hud.textSoft, fontSize: 13, lineHeight: 18 },
     feedLine: { color: world.hud.textSoft, fontSize: 14, lineHeight: 20 },
     link: { color: world.hud.textSoft, fontSize: 13, fontWeight: '700', marginTop: 6 },

@@ -3,6 +3,7 @@ import { Linking, Pressable, View } from 'react-native';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { TEXT_TAP_SLOP } from '../components/touch';
 import { Text } from '../components/Text';
 import { failureMessage } from '../failure-copy';
 import type { HealthConnectAvailability, HealthConnectSource } from '../health-connect-model';
@@ -212,7 +213,7 @@ export function WatchesScreen({
         {...(openUrl ? { openUrl } : {})}
         {...(onRunsDeleted ? { onRunsDeleted } : {})}
       />
-      <Pressable accessibilityRole="button" onPress={onBack}>
+      <Pressable accessibilityRole="button" hitSlop={TEXT_TAP_SLOP} onPress={onBack}>
         <Text style={styles.textButton}>Done</Text>
       </Pressable>
     </View>
