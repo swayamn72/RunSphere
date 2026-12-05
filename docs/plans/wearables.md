@@ -155,8 +155,10 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
        unverified).
   - **4d, still open:** Play's Health Connect declaration (`docs/play-store-submission.md`: no
     Play upload from this branch until then).
-  - **Never compiled yet:** the `MainActivity.kt` hand edit (the "why TURFR asks" screen). The
-    next dev build is its first compile; if it fails, that is the place to look.
+  - **Compile check (2026-12-06):** `./gradlew :app:compileDebugKotlin` passes, so the
+    `MainActivity.kt` hand edit (the "why TURFR asks" screen) compiles. A full
+    `assembleDebug` wasn't possible from this worktree (Windows path length breaks the C++
+    steps); the owner's next dev build is the first full build.
 - **Next:** a phone check with a **new dev build** (`android:assemble:debug`; set `ANDROID_HOME`
   because `local.properties` isn't committed; on Windows build from a short path, since deep
   worktree paths break the native C++ steps). Check:
