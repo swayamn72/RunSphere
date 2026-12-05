@@ -12,6 +12,52 @@ keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open. Ste
 (watch brands' clouds) started 2026-12-05, ahead of the tester poll at the owner's
 choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and worker, and 5c, the app side, are built; not yet tried against real Polar.
 
+## Start here (state at 2026-12-06, end of day)
+
+A fresh session should read this block, then the details further down as needed.
+
+- **Branch and deploy:** all work is on `feat/wearables` (head `6654436` or later), pushed.
+  Railway production's API and worker **deploy from `feat/wearables`** with
+  `WEARABLES_ENABLED=true` and the Polar settings; the closed test has no runners yet. When the
+  feature merges, point both services' deploy triggers back at `main`. Don't merge to `main`
+  until the owner says the whole feature is done.
+- **How the owner works:** one step at a time: propose (what, what the owner does, size), wait
+  for a go-ahead, build, run lint + typecheck + affected tests (database tests for DB or
+  route code against `runsphere_test` on port 15435; full suites when `packages/contracts` or
+  `packages/domain` change), commit small, push `feat/wearables`, check the Railway deploy is
+  healthy.
+- **Built and tested in code:** file import (steps 2–3); Health Connect sync, "Watches and
+  devices", keep-or-delete on disconnect, the "why TURFR asks" screen (`MainActivity.kt` hand
+  edit, Kotlin compiles); heart rate on your own run page (run metrics v3); watch-brand
+  groundwork (5a) with token refresh and revoking a replaced brand account; **Polar** (live on
+  production, webhook `x5l1n10d`); **Wahoo** (needs Wahoo's app approval and `WAHOO_*`
+  settings); account erasure revokes brand access; longer retries for watch jobs.
+- **Decided against:** Health Connect background sync (Android hides other apps' routes from
+  background reads; see 4d below).
+- **Not built, and why:**
+  - Bluetooth strap heart rate: only the parser (`apps/mobile/src/heart-rate-strap-model.ts`).
+    The native library must first be shown to build on the owner's machine; steps below
+    ("Bluetooth strap heart rate").
+  - Suunto, Garmin, COROS: technical docs need partner access. Build each only from its
+    current docs once the owner has access.
+- **Waiting on the owner (nothing here blocks code):**
+  1. Pull `feat/wearables` in the main checkout and make a dev build
+     (`pnpm --filter @runsphere/mobile android:assemble:debug`): the first full build of the
+     recent work. Full builds fail from `.claude/worktrees/*` (Windows path length).
+  2. Phone check with `WEARABLES_ENABLED = true` set locally only: Polar connect + a real
+     run; Health Connect run with heart rate; the "why" link from Android settings; file
+     import; Disconnect → Delete.
+  3. Rotate the Polar client secret (it was shown in chat), then update `.env` and both
+     Railway services.
+  4. Privacy policy: cover watch and heart-rate data, drop the draft banner (Polar agreement
+     3.1.4, Play's Health Connect review).
+  5. Play's Health Connect declaration and video (draft in `docs/play-store-submission.md`).
+  6. Wahoo app request; Garmin Starter access; Suunto partner program; ask testers which
+     watches they wear.
+- **Next code step to propose:** Bluetooth strap heart rate once the owner has tried
+  `react-native-ble-plx` in a throwaway branch and it builds; otherwise fix whatever the phone
+  check finds first.
+
 ## Pick up here (handoff, 2026-12-04; 4d keep-or-delete and 5a added 2026-12-05)
 
 - **Branch:** `feat/wearables`, from `main` at `e24f2d7`. Bring `main` into it every week or

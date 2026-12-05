@@ -81,7 +81,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Multi-statement writes go through `withTransaction` from `@runsphere/db`.
 - Async side effects go through `outbox_events` (claimed with `FOR UPDATE SKIP LOCKED`, `attempts`,
   `failed_at`) and are processed by the worker. Make consumers idempotent (dedupe keys or `ON CONFLICT`).
-- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` (next is `071` on `feat/wearables`, which holds `070`; `070` on `main` until it merges). Never edit an applied
+- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` (next is `073` on `feat/wearables`, which holds `070`–`072`; `070` on `main` until it merges). Never edit an applied
   migration. Use `IF NOT EXISTS`; there are no down-migrations, so document rollback in the file header.
   Run `pnpm verify:migrations`.
 - Domain logic belongs in `packages/domain` (pure, unit-tested). Only `h3-indexer.ts` may import `h3-js`.
@@ -158,8 +158,9 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   On this branch the app needs Android 8.0 (minSdk 26) and declares Health Connect permissions,
   so **no Play upload from it** until the Health Connect declaration is approved
   (`docs/play-store-submission.md`). Next step and status:
-  [`docs/plans/wearables.md`](docs/plans/wearables.md) "Pick up here". The owner approves each step
-  before it starts; merge to `main` only when the whole feature is done.
+  [`docs/plans/wearables.md`](docs/plans/wearables.md) "Start here" (then "Pick up here" for
+  detail). Railway production deploys from `feat/wearables` until it merges. The owner approves
+  each step before it starts; merge to `main` only when the whole feature is done.
 
 ## Local pitfalls (Windows checkout)
 
