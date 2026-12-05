@@ -13,6 +13,31 @@ const ME = '00000000-0000-4000-8000-00000000000a';
 const RAVI = '00000000-0000-4000-8000-00000000000b';
 const ANA = '00000000-0000-4000-8000-00000000000c';
 
+// The real sheet needs StyleSheet and Reanimated; here it shows its content only while open.
+vi.mock('../components/BottomSheet', async () => {
+  const React = await import('react');
+  return {
+    BottomSheet: ({
+      visible,
+      title,
+      children,
+      actions
+    }: {
+      visible: boolean;
+      title: string;
+      children?: React.ReactNode;
+      actions?: React.ReactNode;
+    }) =>
+      visible
+        ? React.createElement(
+            'Sheet',
+            { title },
+            children as React.ReactNode,
+            actions as React.ReactNode
+          )
+        : null
+  };
+});
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -123,6 +148,12 @@ const byLabel = (renderer: ReactTestRenderer, predicate: (label: string) => bool
       predicate(String((node.props as Record<string, unknown>)['accessibilityLabel'] ?? ''))
   );
 
+/** Report and Block live behind each friend's More button (tip 9). */
+const openMore = async (renderer: ReactTestRenderer, name: string) => {
+  const more = byLabel(renderer, (label) => label === `More for ${name}`)[0]!;
+  await act(async () => (more.props as { onPress: () => void }).onPress());
+};
+
 describe('Friends screen', () => {
   beforeEach(() => setGuidanceStore(createMemoryGuidanceStore()));
 
@@ -203,6 +234,7 @@ describe('Friends screen', () => {
   it('warns what a block does before it is pressed', async () => {
     const api = stubApi({ friends: [profile(RAVI, 'Ravi')] });
     const renderer = await render(api);
+    await openMore(renderer, 'Ravi');
     const block = byLabel(renderer, (label) => label === 'Block Ravi')[0]!;
 
     expect(String(block.props.accessibilityHint)).toContain('removes the friendship');
@@ -263,6 +295,9 @@ describe('reporting', () => {
 
   it('offers reporting alongside blocking, since they answer different needs', async () => {
     const renderer = await render(stubApi({ friends: [profile(RAVI, 'Ravi')] }));
+    // The row itself offers one More button, not a row of red links.
+    expect(byLabel(renderer, (label) => label === 'Block Ravi')).toHaveLength(0);
+    await openMore(renderer, 'Ravi');
 
     expect(byLabel(renderer, (label) => label === 'Report Ravi')).toHaveLength(1);
     expect(byLabel(renderer, (label) => label === 'Block Ravi')).toHaveLength(1);
@@ -277,6 +312,7 @@ describe('reporting', () => {
   it('asks for a published reason before it sends anything', async () => {
     const api = stubApi({ friends: [profile(RAVI, 'Ravi')] });
     const renderer = await render(api);
+    await openMore(renderer, 'Ravi');
     const report = byLabel(renderer, (label) => label === 'Report Ravi')[0]!;
     await act(async () => (report.props as { onPress: () => void }).onPress());
 
@@ -291,6 +327,7 @@ describe('reporting', () => {
   it('files the chosen reason and promises no follow-up', async () => {
     const api = stubApi({ friends: [profile(RAVI, 'Ravi')] });
     const renderer = await render(api);
+    await openMore(renderer, 'Ravi');
     await act(async () =>
       (
         byLabel(renderer, (label) => label === 'Report Ravi')[0]!.props as { onPress: () => void }
@@ -318,6 +355,7 @@ describe('reporting', () => {
       }
     });
     const renderer = await render(api);
+    await openMore(renderer, 'Ravi');
     await act(async () =>
       (
         byLabel(renderer, (label) => label === 'Report Ravi')[0]!.props as { onPress: () => void }

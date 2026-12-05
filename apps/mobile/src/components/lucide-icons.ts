@@ -12,6 +12,11 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'm12 5 7 7-7 7' } }
   ],
   check: [{ tag: 'path', attributes: { d: 'M20 6 9 17l-5-5' } }],
+  ellipsis: [
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '1' } },
+    { tag: 'circle', attributes: { cx: '19', cy: '12', r: '1' } },
+    { tag: 'circle', attributes: { cx: '5', cy: '12', r: '1' } }
+  ],
   'eye-off': [
     {
       tag: 'path',

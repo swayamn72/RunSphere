@@ -10,6 +10,9 @@ import { LoopCallout } from '../components/LoopCallout';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
 import { useAppStyles } from '../components/styles';
+import { BottomSheet } from '../components/BottomSheet';
+import { Icon } from '../components/Icon';
+import { useAppTheme } from '../theme/theme';
 import {
   BLOCK_CONSEQUENCE_HINT,
   blockFailureNotice,
@@ -187,6 +190,7 @@ export function FriendsScreen({
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const { friends, requests, blocks, state, reload, answer, block, unblock } = useFriendsData(
     api,
     onSessionExpired
@@ -199,6 +203,8 @@ export function FriendsScreen({
    * button waits; the rest of the screen stays usable (tip 10).
    */
   const [pending, setPending] = useState<string>();
+  /** The friend whose More sheet (Report, Block) is open, or none. */
+  const [actionsFor, setActionsFor] = useState<{ accountId: string; nameLabel: string }>();
   /** The account a reason is being chosen for, or none. */
   const [reporting, setReporting] = useState<{ accountId: string; nameLabel: string }>();
 
@@ -309,30 +315,55 @@ export function FriendsScreen({
                 {row.nameLabel}
               </Text>
             </View>
+            {/* Report and Block are rare and serious, so they wait behind one
+                More button instead of filling every row (tip 9). */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Report ${row.nameLabel}`}
-              accessibilityHint={REPORT_CONSEQUENCE_HINT}
-              style={styles.friendRowAction}
-              onPress={() => setReporting({ accountId: row.accountId, nameLabel: row.nameLabel })}
-            >
-              <Text style={styles.settingValue}>Report</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Block ${row.nameLabel}`}
-              accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+              accessibilityLabel={`More for ${row.nameLabel}`}
               accessibilityState={{ busy: pending === `block:${row.accountId}` }}
-              disabled={pending === `block:${row.accountId}`}
-              style={styles.friendRowAction}
-              onPress={() => void act(`block:${row.accountId}`, () => block(row.accountId))}
+              style={[styles.friendRowAction, styles.moreButton]}
+              onPress={() => setActionsFor({ accountId: row.accountId, nameLabel: row.nameLabel })}
             >
-              <Text style={[styles.settingValue, styles.destructive]}>
-                {pending === `block:${row.accountId}` ? 'Blocking…' : 'Block'}
-              </Text>
+              <Icon name="ellipsis" color={tokens.text.secondary} />
             </Pressable>
           </View>
         ))}
+        <BottomSheet
+          visible={actionsFor !== undefined}
+          title={actionsFor?.nameLabel ?? ''}
+          onClose={() => setActionsFor(undefined)}
+        >
+          {actionsFor ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Report ${actionsFor.nameLabel}`}
+                accessibilityHint={REPORT_CONSEQUENCE_HINT}
+                style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
+                onPress={() => {
+                  setReporting(actionsFor);
+                  setActionsFor(undefined);
+                }}
+              >
+                <Text style={styles.rowTitle}>Report</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Block ${actionsFor.nameLabel}`}
+                accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+                style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
+                onPress={() => {
+                  const { accountId } = actionsFor;
+                  setActionsFor(undefined);
+                  void act(`block:${accountId}`, () => block(accountId));
+                }}
+              >
+                <Text style={[styles.rowTitle, styles.destructive]}>Block</Text>
+                <Text style={styles.settingsHint}>{BLOCK_CONSEQUENCE_HINT}</Text>
+              </Pressable>
+            </>
+          ) : null}
+        </BottomSheet>
         {!friendList.length && state !== 'loading' && (
           <Text style={styles.friendEmpty}>No friends yet.</Text>
         )}

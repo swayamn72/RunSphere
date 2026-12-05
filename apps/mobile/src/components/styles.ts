@@ -383,6 +383,8 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     /** Clips the hold fill to the pill (HoldToConfirmButton). */
     holdButton: { overflow: 'hidden' },
+    /** Discard sits well clear of Save, so a slip of the thumb lands on neither. */
+    discardLink: { marginTop: space.xxl },
     /** The fill that grows across a held button; its width is animated. */
     holdFill: {
       backgroundColor: t.scrim.subtle,
@@ -749,7 +751,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginTop: space.sm
     },
     friendRequestAccept: { borderRadius: radius.control, marginTop: 0, minHeight: 44 },
-    friendRowAction: { justifyContent: 'center', minHeight: 44, paddingHorizontal: space.xs },
+    friendRowAction: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.xs },
+    moreButton: { alignItems: 'center', minWidth: 48 },
     friendEmpty: { color: t.text.secondary, fontSize: 14, padding: space.lg, paddingTop: space.sm },
     reportReason: {
       borderTopColor: t.border.subtle,

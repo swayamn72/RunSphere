@@ -20,6 +20,31 @@ const mocks = vi.hoisted(() => ({
   }
 }));
 
+// The real sheet needs StyleSheet and Reanimated; here it shows its content only while open.
+vi.mock('../components/BottomSheet', async () => {
+  const React = await import('react');
+  return {
+    BottomSheet: ({
+      visible,
+      title,
+      children,
+      actions
+    }: {
+      visible: boolean;
+      title: string;
+      children?: React.ReactNode;
+      actions?: React.ReactNode;
+    }) =>
+      visible
+        ? React.createElement(
+            'Sheet',
+            { title },
+            children as React.ReactNode,
+            actions as React.ReactNode
+          )
+        : null
+  };
+});
 vi.mock('expo-location', () => ({
   getForegroundPermissionsAsync: async () => ({
     status: 'granted',
@@ -199,6 +224,7 @@ describe('activity render lifecycle regressions', () => {
       return true;
     });
     const sync = { sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() };
+    const onExit = vi.fn();
     let renderer!: ReactTestRenderer;
 
     await act(async () => {
@@ -207,7 +233,7 @@ describe('activity render lifecycle regressions', () => {
           session={session}
           accountId={session.accountId}
           onChange={vi.fn()}
-          onExit={vi.fn()}
+          onExit={onExit}
           sync={sync as never}
         />
       );
@@ -229,6 +255,20 @@ describe('activity render lifecycle regressions', () => {
     });
 
     expect(text(renderer)).toContain('New ground covered');
+
+    // Discarding asks first: one tap on the link alone never throws a run away.
+    const pressable = (label: string) =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === label)!;
+    await act(async () => pressable('Discard this run').props.onPress());
+    expect(text(renderer)).toContain('It won’t be saved');
+    await act(async () => pressable('Keep this run').props.onPress());
+    expect(text(renderer)).not.toContain('It won’t be saved');
+    expect(onExit).not.toHaveBeenCalled();
+    await act(async () => pressable('Discard this run').props.onPress());
+    await act(async () => pressable('Discard the run for good').props.onPress());
+    expect(onExit).toHaveBeenCalled();
   });
 
   it('finishes from the saved state when a point has moved the run on since the screen read it', async () => {

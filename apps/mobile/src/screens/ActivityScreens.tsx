@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, PanResponder, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { MaskReveal } from '../components/MaskReveal';
+import { BottomSheet } from '../components/BottomSheet';
 import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
@@ -1663,6 +1664,8 @@ function ActivityResults({
   const mode = hudModeOf(session.runStart);
   const copy = resultCopy(mode);
   const pace = calculatedPace(session);
+  /** Discarding can't be undone, so it asks first (tip 9: rare, destructive things wait a step). */
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   return (
     <View style={styles.recordCard}>
       <Text style={styles.eyebrow}>{`${MODE_LABEL[mode]} · LOCAL RESULT`}</Text>
@@ -1689,9 +1692,46 @@ function ActivityResults({
         </View>
       </MaskReveal>
       <PrimaryButton label="Save run" onPress={onQueue} />
-      <Pressable hitSlop={TEXT_TAP_SLOP} onPress={onDiscard}>
-        <Text style={styles.textButton}>Discard this run</Text>
+      <Pressable
+        hitSlop={TEXT_TAP_SLOP}
+        accessibilityRole="button"
+        accessibilityLabel="Discard this run"
+        onPress={() => setConfirmingDiscard(true)}
+      >
+        <Text style={[styles.textButton, styles.discardLink]}>Discard this run</Text>
       </Pressable>
+      <BottomSheet
+        visible={confirmingDiscard}
+        title="Discard this run?"
+        onClose={() => setConfirmingDiscard(false)}
+        actions={
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Keep this run"
+              onPress={() => setConfirmingDiscard(false)}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+            >
+              <Text style={styles.secondaryText}>Keep it</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Discard the run for good"
+              onPress={() => {
+                setConfirmingDiscard(false);
+                onDiscard();
+              }}
+              style={({ pressed }) => [styles.dangerButton, pressed && styles.buttonPressed]}
+            >
+              <Text style={styles.dangerText}>Discard</Text>
+            </Pressable>
+          </>
+        }
+      >
+        <Text style={styles.lead}>
+          It won’t be saved, and it won’t count toward Turf or your week.
+        </Text>
+      </BottomSheet>
     </View>
   );
 }
