@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import type { NotificationTarget } from './notifications-model';
+import { haptic } from '../haptics';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -234,6 +235,7 @@ describe('Notifications screen', () => {
           )
           .map((node) => (node.props as { children: unknown }).children);
       expect(label()).toContain('Saved');
+      expect(haptic).toHaveBeenCalledWith('confirm');
       await act(async () => {
         vi.advanceTimersByTime(2000);
       });

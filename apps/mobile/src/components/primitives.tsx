@@ -15,6 +15,7 @@ import { Chevron } from './Chevron';
 import { AnimatedIconSwap } from './AnimatedIconSwap';
 import { useAppTheme } from '../theme/theme';
 import { slopFor } from './touch';
+import { haptic } from '../haptics';
 
 export function StepHeader({ step, onBack }: { step: string; onBack: () => void }) {
   const styles = useAppStyles();
@@ -88,7 +89,9 @@ export function PrimaryButton({
   const { tokens, reduceMotion } = useAppTheme();
   const scale = useSharedValue(1);
   useEffect(() => {
-    if (!confirmed || reduceMotion) return;
+    if (!confirmed) return;
+    haptic('confirm');
+    if (reduceMotion) return;
     scale.value = withSequence(
       withTiming(1.04, { duration: motion.fast }),
       withSpring(1, springs.pop)

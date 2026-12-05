@@ -81,6 +81,7 @@ import {
   validateAppeal
 } from './moderation-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
+import { HapticsSetting } from './HapticsSetting';
 
 type RemoteState = HomeRemoteState;
 
@@ -376,6 +377,7 @@ export function ProfileScreen({
   const settingsView = (
     <>
       <AppearanceSettings />
+      <HapticsSetting />
       <SettingsGroup title="Account">
         <Setting
           label="Display name"

@@ -110,6 +110,7 @@ import { MapLoadingCover, useMapLoadingCover } from '../maps/MapLoadingCover';
 import { shouldShowTurfStory } from './turf-story-model';
 import { setMapBuildings, useMapBuildings } from '../maps/map-preferences';
 import { TEXT_TAP_SLOP } from '../components/touch';
+import { haptic } from '../haptics';
 
 /**
  * Turf — the territory map (Phase 5, milestone 5.1; ADR-0011).
@@ -1559,6 +1560,7 @@ export function TurfScreen({
                         setClaimableRunId(undefined);
                       }
                       if (result.claimed) {
+                        haptic('confirm');
                         onClaimed?.();
                         setIntelRevision((revision) => revision + 1);
                         setCelebration(captureCelebration(result.claim, result.takenOverCount));

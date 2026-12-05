@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
 import { FREE_RUN } from '../run-start.js';
+import { haptic } from '../haptics';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -250,9 +251,11 @@ describe('activity render lifecycle regressions', () => {
     });
     expect(text(renderer)).toContain('Hold to end your run');
     expect(text(renderer)).not.toContain('New ground covered');
+    expect(haptic).not.toHaveBeenCalledWith('commit');
     await act(async () => {
       finish!.props.onLongPress();
     });
+    expect(haptic).toHaveBeenCalledWith('commit');
 
     expect(text(renderer)).toContain('New ground covered');
 

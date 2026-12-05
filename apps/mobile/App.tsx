@@ -110,6 +110,8 @@ import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
 import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
+import { configureHaptics } from './src/haptics';
+import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
 // Guidance memory is resolved through the registry so no screen imports a
 // native secure-storage module.
@@ -181,6 +183,9 @@ const keepAliveStyles = StyleSheet.create({
 void loadDeviceMapPreferences();
 
 export default function App() {
+  useEffect(() => {
+    void configureHaptics(persistentHapticsPreferenceStore);
+  }, []);
   return (
     <SafeAreaProvider>
       <ThemeProvider store={persistentThemePreferenceStore}>

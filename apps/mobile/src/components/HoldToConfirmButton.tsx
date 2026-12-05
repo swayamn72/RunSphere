@@ -11,6 +11,7 @@ import { motion } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from './styles';
 import { Text } from './Text';
+import { haptic } from '../haptics';
 
 /** Long enough that a stray tap or a pocket bump can't end a run. */
 export const HOLD_TO_CONFIRM_MS = 600;
@@ -47,6 +48,7 @@ export function HoldToConfirmButton({
     if (confirmed.current) return;
     confirmed.current = true;
     setShowHint(false);
+    haptic('commit');
     onConfirm();
   };
   const fillStyle = useAnimatedStyle(() => ({ width: `${fill.value * 100}%` }));
