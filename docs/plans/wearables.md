@@ -7,9 +7,10 @@ this plan holds the build. Work happens on `feat/wearables` behind
 import pipeline, server side) and 3 (the app side of file import) are built; step 3
 still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a (the
 server side), 4b (the native module) and 4c (sync and the "Watches and devices" screen) are
-built, and 4b/4c were checked on an Android 16 emulator (2026-12-04).
+built, and 4b/4c were checked on an Android 16 emulator (2026-12-04). 4d's first item,
+keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open.
 
-## Pick up here (handoff, 2026-12-04)
+## Pick up here (handoff, 2026-12-04; 4d keep-or-delete added 2026-12-05)
 
 - **Branch:** `feat/wearables`, from `main` at `e24f2d7`. Bring `main` into it every week or
   two. Don't merge to `main` until the whole feature is done (owner's call).
@@ -74,11 +75,10 @@ built, and 4b/4c were checked on an Android 16 emulator (2026-12-04).
       Goals & runs → "Watches and devices", shown only with `WEARABLES_ENABLED` and an
       account. Connect asks for exercise and heart rate; "Get new runs", "Last checked …",
       and Disconnect. Copy avoids "sync" (banned by the voice test).
-    - **Disconnect** revokes TURFR's Health Connect access (`revokeAllPermissions`) and keeps
-      the runs already added ("delete any from its page"). ADR-0020 decision 7 says the app
-      asks whether to keep or delete them; that choice needs a server route to delete a
-      source's runs together, so it is a **required 4d item before merge**. Android applies the revoke when the app's process ends (seen on the
-      emulator); until then the app is already disconnected and reads nothing.
+    - **Disconnect** revokes TURFR's Health Connect access (`revokeAllPermissions`). Since 4d
+      it first asks whether to keep or delete the runs already added (see 4d below). Android
+      applies the revoke when the app's process ends (seen on the emulator); until then the
+      app is already disconnected and reads nothing.
     - **Run history** uses the run's own start (`runStartedAt`, from the API) for watch and
       file runs, not when they arrived.
     - **Startup fix:** the app must take only types from `@runsphere/contracts`. A value import
@@ -93,9 +93,23 @@ built, and 4b/4c were checked on an Android 16 emulator (2026-12-04).
       `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`. The 4b intent filter opens the app,
       but showing the privacy policy there needs native code; Play requires it before review,
       not for a dev build.
-  - **4d:** the keep-or-delete choice on disconnect (ADR-0020 decision 7), background sync (its
-    own permission), band heart rate on phone runs, the permissions-rationale screen above,
-    Play's Health Connect declaration
+  - **4d, keep-or-delete on disconnect (built, 2026-12-05; ADR-0020 decision 7):**
+    - **Server:** `DELETE /v1/activity-sources/:source/runs` answers `{ source, deleted }`. It
+      exists only while `WEARABLES_ENABLED`, and takes only a connected source
+      (`ConnectedRunSourceSchema`: Health Connect and the provider clouds), never `phone` or
+      `file` (400). It deletes every run of the account from that source, still uploading or
+      not, in one transaction, locked in id order, through the same `deleteRun` helper as
+      deleting one run (ground released with `run_deleted_at`, ghost removed, pending work
+      stopped). A deleted copy answers as `deleted` on a later sync, so connecting again
+      doesn't bring them back; the screen says so. Test:
+      `source-runs-delete.integration.test.ts` (in the root `test:integration`).
+    - **App:** Disconnect shows the choice in the screen ("Keep them and disconnect", "Delete
+      them and disconnect", Cancel). `disconnectHealthConnect({ runs })` lets a running sync
+      finish, starts none meanwhile, deletes on the server, then revokes and forgets. If the
+      delete fails, nothing else happens: the runner stays connected and can try again.
+      Deleted runs refresh the profile run log and "Your runs".
+  - **4d, still open:** background sync (its own permission), band heart rate on phone runs,
+    the permissions-rationale screen above, Play's Health Connect declaration
     (`docs/play-store-submission.md`: no Play upload from this branch until then).
 - **Next:** a phone check with a **new dev build** (`android:assemble:debug`; set `ANDROID_HOME`
   because `local.properties` isn't committed; on Windows build from a short path, since deep
@@ -104,7 +118,9 @@ built, and 4b/4c were checked on an Android 16 emulator (2026-12-04).
     wording.
   - 4c: a real watch run synced to Health Connect arrives with its route, heart rate and
     "From Health Connect" badge, with no second copy on another "Get new runs".
-  - Then propose 4d.
+  - 4d: Disconnect → "Delete them and disconnect" removes those runs from "Your runs"; a
+    later Connect doesn't bring them back.
+  - Then propose the next 4d item.
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin

@@ -35,6 +35,8 @@ import type {
   ClubRelayCreateRequest,
   ClubRelayListResponse,
   ClubRelaySummary,
+  ConnectedRunSource,
+  SourceRunsDeleteResponse,
   CompetitionEnrollmentRequest,
   CompetitionListResponse,
   CompetitionStandingsResponse,
@@ -598,6 +600,14 @@ export class MobileApiClient {
    */
   async importActivityFile(file: ArrayBuffer | Uint8Array): Promise<ActivityImportResponse> {
     return this.request('/v1/activities/import', { method: 'POST', file });
+  }
+  /**
+   * Deletes every run a connected source added, when the runner disconnects
+   * it and chooses to (ADR-0020 decision 7). The server never takes `phone`
+   * or `file` here, so runs recorded or added one by one can't go this way.
+   */
+  async deleteRunsFromSource(source: ConnectedRunSource): Promise<SourceRunsDeleteResponse> {
+    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE' });
   }
 
   /**

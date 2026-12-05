@@ -180,6 +180,7 @@ export function ProfileScreen({
   onReplayTour,
   onNavigate,
   history,
+  onRunsDeleted,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
@@ -193,6 +194,8 @@ export function ProfileScreen({
   /** The level and XP chip, shown on the overview only (component plan §4.1). */
   /** The on-this-phone activity list, shown under the overview only, not under every sub-screen. */
   history?: React.ReactNode;
+  /** Runs went all at once (a watch disconnected, ADR-0020): `history` should load again. */
+  onRunsDeleted?: () => void;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -375,6 +378,10 @@ export function ProfileScreen({
         source={healthConnect}
         store={healthConnectStore}
         onBack={() => setScreen('settings')}
+        onRunsDeleted={() => {
+          resources.runs.invalidate();
+          onRunsDeleted?.();
+        }}
       />
     );
   if (screen === 'clubs' && CLUBS_ENABLED)

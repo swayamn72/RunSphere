@@ -85,10 +85,15 @@ const source = (overrides: Partial<HealthConnectSource> = {}): HealthConnectSour
 const api = {
   createSyncedActivity: vi.fn(async () => ({ id: 'server-a', status: 'received' as const })),
   uploadActivityChunk: vi.fn(async () => undefined),
-  finalizeActivity: vi.fn(async () => ({ id: 'server-a', status: 'accepted' as const }))
+  finalizeActivity: vi.fn(async () => ({ id: 'server-a', status: 'accepted' as const })),
+  deleteRunsFromSource: vi.fn(async (source: 'health_connect') => ({ source, deleted: 2 }))
 };
 
-const mount = async (health: HealthConnectSource, store = memoryStore()) => {
+const mount = async (
+  health: HealthConnectSource,
+  store = memoryStore(),
+  onRunsDeleted: () => void = () => undefined
+) => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
@@ -98,11 +103,17 @@ const mount = async (health: HealthConnectSource, store = memoryStore()) => {
         source={health}
         store={store}
         onBack={() => undefined}
+        onRunsDeleted={onRunsDeleted}
       />
     );
   });
   return renderer;
 };
+
+const connectButtons = (renderer: ReactTestRenderer) =>
+  renderer.root.findAll(
+    (node) => (node.type as unknown) === 'Primary' && node.props.label === 'Connect Health Connect'
+  );
 
 const texts = (renderer: ReactTestRenderer) =>
   renderer.root
@@ -156,18 +167,59 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     ).toHaveLength(0);
   });
 
-  it('disconnects and keeps the runs already added', async () => {
+  it('asks before disconnecting, and Cancel leaves everything as it was', async () => {
     const health = source();
     const renderer = await mount(health);
     await press(renderer, 'Primary', 'Connect Health Connect');
     await press(renderer, 'Setting', 'Disconnect');
+    expect(health.disconnect).not.toHaveBeenCalled();
+    expect(texts(renderer)).toContain('Keep the runs Health Connect added?');
+    await press(renderer, 'Setting', 'Cancel');
+    expect(health.disconnect).not.toHaveBeenCalled();
+    expect(texts(renderer)).not.toContain('Keep the runs Health Connect added?');
+    expect(connectButtons(renderer)).toHaveLength(0);
+  });
+
+  it('disconnects and keeps the runs already added', async () => {
+    const health = source();
+    api.deleteRunsFromSource.mockClear();
+    const renderer = await mount(health);
+    await press(renderer, 'Primary', 'Connect Health Connect');
+    await press(renderer, 'Setting', 'Disconnect');
+    await press(renderer, 'Setting', 'Keep them and disconnect');
     expect(health.disconnect).toHaveBeenCalled();
-    expect(texts(renderer).some((line) => line.startsWith('Disconnected.'))).toBe(true);
-    expect(
-      renderer.root.findAll(
-        (node) =>
-          (node.type as unknown) === 'Primary' && node.props.label === 'Connect Health Connect'
-      )
-    ).toHaveLength(1);
+    expect(api.deleteRunsFromSource).not.toHaveBeenCalled();
+    expect(texts(renderer)).toContain('Disconnected. Your runs stay; delete any from its page.');
+    expect(connectButtons(renderer)).toHaveLength(1);
+  });
+
+  it('deletes the runs it added when the runner chooses to', async () => {
+    const health = source();
+    const onRunsDeleted = vi.fn();
+    const renderer = await mount(health, memoryStore(), onRunsDeleted);
+    await press(renderer, 'Primary', 'Connect Health Connect');
+    await press(renderer, 'Setting', 'Disconnect');
+    await press(renderer, 'Setting', 'Delete them and disconnect');
+    expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect');
+    expect(health.disconnect).toHaveBeenCalled();
+    expect(onRunsDeleted).toHaveBeenCalledTimes(1);
+    expect(texts(renderer)).toContain('Disconnected. Deleted 2 runs.');
+    expect(connectButtons(renderer)).toHaveLength(1);
+  });
+
+  it('stays connected when the runs couldn’t be deleted', async () => {
+    const health = source();
+    const onRunsDeleted = vi.fn();
+    api.deleteRunsFromSource.mockRejectedValueOnce(new Error('offline'));
+    const renderer = await mount(health, memoryStore(), onRunsDeleted);
+    await press(renderer, 'Primary', 'Connect Health Connect');
+    await press(renderer, 'Setting', 'Disconnect');
+    await press(renderer, 'Setting', 'Delete them and disconnect');
+    expect(health.disconnect).not.toHaveBeenCalled();
+    expect(onRunsDeleted).not.toHaveBeenCalled();
+    expect(texts(renderer)).toContain(
+      'Couldn’t delete your runs, so you’re still connected. Try again in a moment.'
+    );
+    expect(connectButtons(renderer)).toHaveLength(0);
   });
 });

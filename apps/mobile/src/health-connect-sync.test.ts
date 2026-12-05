@@ -68,6 +68,10 @@ const fakeApi = (status: 'received' | 'derived' | 'deleted' = 'received') => ({
   finalizeActivity: vi.fn(async () => ({ id: 'x', status: 'accepted' as const }))
 });
 
+const deleteApi = (deleted = 0) => ({
+  deleteRunsFromSource: vi.fn(async (source: 'health_connect') => ({ source, deleted }))
+});
+
 const now = new Date('2026-12-04T05:00:00.000Z');
 const accountId = 'account-1';
 
@@ -253,10 +257,88 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     expect(await connectHealthConnect({ source, store, accountId })).toBe('connected');
     expect((await loadHealthConnectState(store, accountId)).connected).toBe(true);
 
-    await disconnectHealthConnect({ source, store, accountId });
+    const api = deleteApi();
+    expect(await disconnectHealthConnect({ api, source, store, accountId, runs: 'keep' })).toBe(0);
+    expect(api.deleteRunsFromSource).not.toHaveBeenCalled();
     expect(source.disconnect).toHaveBeenCalled();
     expect((await loadHealthConnectState(store, accountId)).connected).toBe(false);
     expect(store.items.size).toBe(0);
+  });
+
+  it('deletes the runs it added before letting go, when the runner chooses to', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const source = fakeSource([]);
+    const api = deleteApi(3);
+    expect(await disconnectHealthConnect({ api, source, store, accountId, runs: 'delete' })).toBe(
+      3
+    );
+    expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect');
+    expect(vi.mocked(api.deleteRunsFromSource).mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(source.disconnect).mock.invocationCallOrder[0]!
+    );
+    expect((await loadHealthConnectState(store, accountId)).connected).toBe(false);
+  });
+
+  it('stays connected when the runs couldn’t be deleted, so the runner can try again', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const source = fakeSource([]);
+    const api = deleteApi();
+    vi.mocked(api.deleteRunsFromSource).mockRejectedValueOnce(
+      new ApiFailure(503, 'Service unavailable')
+    );
+    await expect(
+      disconnectHealthConnect({ api, source, store, accountId, runs: 'delete' })
+    ).rejects.toBeInstanceOf(ApiFailure);
+    expect(source.disconnect).not.toHaveBeenCalled();
+    expect((await loadHealthConnectState(store, accountId)).connected).toBe(true);
+    // And nothing is left blocking the next sync.
+    expect(await syncHealthConnect({ api: fakeApi(), source, store, accountId, now })).toEqual({
+      added: 0,
+      needRoute: [],
+      skipped: 0
+    });
+    expect(source.runningSessions).toHaveBeenCalled();
+  });
+
+  it('lets a running sync finish first and starts none while disconnecting', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const source = fakeSource([run('hc-1')]);
+    let release!: () => void;
+    const api = fakeApi();
+    api.createSyncedActivity.mockImplementationOnce(
+      (input: { sourceActivityId: string }) =>
+        new Promise((resolve) => {
+          release = () => resolve({ id: `server-${input.sourceActivityId}`, status: 'received' });
+        })
+    );
+    const deleting = deleteApi(1);
+    const sync = syncHealthConnect({ api, source, store, accountId, now });
+    await vi.waitFor(() => expect(api.createSyncedActivity).toHaveBeenCalled());
+
+    const disconnect = disconnectHealthConnect({
+      api: deleting,
+      source,
+      store,
+      accountId,
+      runs: 'delete'
+    });
+    // A second sync asked for now doesn't start.
+    expect(await syncHealthConnect({ api, source, store, accountId, now })).toEqual({
+      added: 0,
+      needRoute: [],
+      skipped: 0
+    });
+    expect(deleting.deleteRunsFromSource).not.toHaveBeenCalled();
+
+    release();
+    await sync;
+    expect(await disconnect).toBe(1);
+    expect(deleting.deleteRunsFromSource).toHaveBeenCalledTimes(1);
+    // The finished sync saved its state first; the disconnect cleared it after.
+    expect((await loadHealthConnectState(store, accountId)).connected).toBe(false);
   });
 
   it('does not ask for access on a phone without Health Connect', async () => {

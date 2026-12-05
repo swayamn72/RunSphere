@@ -785,6 +785,7 @@ function RunSphereApp() {
               />
             )
           }
+          onRunsDeleted={refreshHistory}
           onReplayTour={() => setTour({ index: 0 })}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges

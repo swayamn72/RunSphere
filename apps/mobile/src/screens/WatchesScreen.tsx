@@ -11,12 +11,19 @@ import {
   disconnectHealthConnect,
   loadHealthConnectState,
   syncHealthConnect,
+  type DisconnectRuns,
   type SyncStore
 } from '../health-connect-sync';
 import {
+  CANCEL_LABEL,
   CONNECT_LABEL,
+  DELETE_RUNS_FAILED,
+  DELETE_RUNS_LABEL,
+  DELETING_RUNS_LABEL,
+  DISCONNECT_DELETE_HINT,
   DISCONNECT_LABEL,
-  DISCONNECT_NOTE,
+  DISCONNECT_QUESTION,
+  KEEP_RUNS_LABEL,
   GETTING_RUNS_LABEL,
   GET_RUNS_FAILED,
   GET_RUNS_LABEL,
@@ -28,6 +35,7 @@ import {
   WATCHES_TURF,
   availabilityNotice,
   connectNotice,
+  disconnectedNote,
   lastCheckedLabel,
   resultLines
 } from './watches-model';
@@ -35,26 +43,36 @@ import {
 /**
  * "Watches and devices" (ADR-0020 step 4c): connect Health Connect, get new
  * runs, disconnect. Android's permission sheet only ever opens from a tap
- * here (ADR-0020 decision 7).
+ * here, and disconnecting asks whether to keep or delete the runs already
+ * added (ADR-0020 decision 7).
  */
 export function WatchesScreen({
   api,
   accountId,
   source,
   store,
-  onBack
+  onBack,
+  onRunsDeleted
 }: {
-  api: Pick<MobileApiClient, 'createSyncedActivity' | 'uploadActivityChunk' | 'finalizeActivity'>;
+  api: Pick<
+    MobileApiClient,
+    'createSyncedActivity' | 'uploadActivityChunk' | 'finalizeActivity' | 'deleteRunsFromSource'
+  >;
   accountId: string;
   source: HealthConnectSource;
   store: SyncStore;
   onBack: () => void;
+  /** Runs went: lists that show them should load again. */
+  onRunsDeleted?: () => void;
 }) {
   const styles = useAppStyles();
   const [availability, setAvailability] = useState<HealthConnectAvailability>();
   const [connected, setConnected] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>();
   const [busy, setBusy] = useState(false);
+  /** Disconnect was tapped: the keep-or-delete choice is showing. */
+  const [choosing, setChoosing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
 
   const reload = useCallback(async () => {
@@ -103,12 +121,21 @@ export function WatchesScreen({
     await getRuns(false);
   };
 
-  const disconnect = async () => {
+  const disconnect = async (runs: DisconnectRuns) => {
     setBusy(true);
-    await disconnectHealthConnect({ source, store, accountId });
-    setLines([DISCONNECT_NOTE]);
-    await reload();
-    setBusy(false);
+    setDeleting(runs === 'delete');
+    try {
+      const deleted = await disconnectHealthConnect({ api, source, store, accountId, runs });
+      setLines([disconnectedNote(runs === 'keep' ? 'kept' : deleted)]);
+      if (deleted > 0) onRunsDeleted?.();
+    } catch (error) {
+      setLines([failureMessage(error, DELETE_RUNS_FAILED)]);
+    } finally {
+      setChoosing(false);
+      setDeleting(false);
+      await reload();
+      setBusy(false);
+    }
   };
 
   const unavailable = availability ? availabilityNotice(availability) : undefined;
@@ -136,12 +163,31 @@ export function WatchesScreen({
               disabled={busy}
               onPress={() => void getRuns(true)}
             />
-            <Setting
-              label={DISCONNECT_LABEL}
-              destructive
-              disabled={busy}
-              onPress={() => void disconnect()}
-            />
+            {choosing ? (
+              <>
+                <Text style={styles.settingsHint}>{DISCONNECT_QUESTION}</Text>
+                <Text style={styles.settingsHint}>{DISCONNECT_DELETE_HINT}</Text>
+                <Setting
+                  label={KEEP_RUNS_LABEL}
+                  disabled={busy}
+                  onPress={() => void disconnect('keep')}
+                />
+                <Setting
+                  label={deleting ? DELETING_RUNS_LABEL : DELETE_RUNS_LABEL}
+                  destructive
+                  disabled={busy}
+                  onPress={() => void disconnect('delete')}
+                />
+                <Setting label={CANCEL_LABEL} disabled={busy} onPress={() => setChoosing(false)} />
+              </>
+            ) : (
+              <Setting
+                label={DISCONNECT_LABEL}
+                destructive
+                disabled={busy}
+                onPress={() => setChoosing(true)}
+              />
+            )}
           </>
         ) : (
           <PrimaryButton label={CONNECT_LABEL} disabled={busy} onPress={() => void connect()} />

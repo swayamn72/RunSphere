@@ -140,12 +140,15 @@ export interface SyncOptions {
 }
 
 const running = new Map<string, Promise<SyncSummary>>();
+/** Accounts mid-disconnect: no sync starts for them until it ends. */
+const disconnecting = new Set<string>();
 
 /**
  * Sends this account's new Health Connect runs. One sync at a time per
  * account: opening the app and tapping "Sync now" share it.
  */
 export const syncHealthConnect = (options: SyncOptions): Promise<SyncSummary> => {
+  if (disconnecting.has(options.accountId)) return Promise.resolve(NOTHING);
   const current = running.get(options.accountId);
   if (current) return current;
   const sync = runSync(options).finally(() => running.delete(options.accountId));
@@ -236,18 +239,47 @@ export const connectHealthConnect = async ({
   return 'connected';
 };
 
+/** What happens to the runs Health Connect already added, the runner's choice (ADR-0020 decision 7). */
+export type DisconnectRuns = 'keep' | 'delete';
+
+export interface DisconnectOptions extends Pick<SyncOptions, 'source' | 'store' | 'accountId'> {
+  readonly api: Pick<MobileApiClient, 'deleteRunsFromSource'>;
+  readonly runs: DisconnectRuns;
+}
+
 /**
  * Stops syncing: hands back Android's permissions and forgets this account's
- * choice. Runs already sent stay; each can be deleted from its run page.
+ * choice, keeping or deleting the runs already added, as the runner chose.
+ *
+ * Deleting happens first and on the server: if it fails (offline), this
+ * throws and the account stays connected, so the runner can try again rather
+ * than land on "Connect" with runs they wanted gone. A sync already running
+ * is let finish first, and none starts meanwhile, so no run arrives after the
+ * delete and nothing marks the account connected again after the clear.
+ * Answers how many runs were deleted.
  */
 export const disconnectHealthConnect = async ({
+  api,
   source,
   store,
-  accountId
-}: Pick<SyncOptions, 'source' | 'store' | 'accountId'>): Promise<void> => {
-  await source.disconnect().catch(() => undefined);
-  await clearHealthConnectState(store, accountId);
+  accountId,
+  runs
+}: DisconnectOptions): Promise<number> => {
+  disconnecting.add(accountId);
+  try {
+    await running.get(accountId)?.catch(() => undefined);
+    const deleted =
+      runs === 'delete' ? (await api.deleteRunsFromSource('health_connect')).deleted : 0;
+    await source.disconnect().catch(() => undefined);
+    await clearHealthConnectState(store, accountId);
+    return deleted;
+  } finally {
+    disconnecting.delete(accountId);
+  }
 };
 
 /** For tests only. */
-export const resetHealthConnectSync = () => running.clear();
+export const resetHealthConnectSync = () => {
+  running.clear();
+  disconnecting.clear();
+};

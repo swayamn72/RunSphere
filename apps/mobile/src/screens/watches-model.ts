@@ -16,7 +16,24 @@ export const CONNECT_LABEL = 'Connect Health Connect';
 export const GET_RUNS_LABEL = 'Get new runs';
 export const GETTING_RUNS_LABEL = 'Getting runs…';
 export const DISCONNECT_LABEL = 'Disconnect';
-export const DISCONNECT_NOTE = 'Disconnected. Runs already added stay; delete any from its page.';
+// Disconnecting asks what happens to the runs already added (ADR-0020 decision 7).
+export const DISCONNECT_QUESTION = 'Keep the runs Health Connect added?';
+export const DISCONNECT_DELETE_HINT =
+  'Deleted runs let go of any turf they hold, and won’t come back if you connect again.';
+export const KEEP_RUNS_LABEL = 'Keep them and disconnect';
+export const DELETE_RUNS_LABEL = 'Delete them and disconnect';
+export const DELETING_RUNS_LABEL = 'Deleting runs…';
+export const CANCEL_LABEL = 'Cancel';
+export const DELETE_RUNS_FAILED =
+  'Couldn’t delete your runs, so you’re still connected. Try again in a moment.';
+
+/** What the runner sees once disconnected: kept, or how many runs went. */
+export const disconnectedNote = (deleted: number | 'kept'): string =>
+  deleted === 'kept'
+    ? 'Disconnected. Your runs stay; delete any from its page.'
+    : deleted === 0
+      ? 'Disconnected. There were no runs to delete.'
+      : `Disconnected. Deleted ${runs(deleted)}.`;
 export const OPEN_PLAY_STORE = 'Open the Play Store';
 export const HEALTH_CONNECT_PLAY_URL = 'market://details?id=com.google.android.apps.healthdata';
 export const GET_RUNS_FAILED = 'Couldn’t get your runs. Try again in a moment; nothing was lost.';
