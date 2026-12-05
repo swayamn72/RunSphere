@@ -23,6 +23,10 @@
     "./achievements": {
       "types": "./dist/achievement-core.d.ts",
       "default": "./dist/achievement-core.js"
+    },
+    "./wearables": {
+      "types": "./dist/wearables/wearable-import.d.ts",
+      "default": "./dist/wearables/wearable-import.js"
     }
   },
   "scripts": {

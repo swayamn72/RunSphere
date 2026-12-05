@@ -9,6 +9,7 @@ import { createLogger, type Logger } from '@runsphere/observability';
 import { processActivity } from '@runsphere/api/activity';
 import { syncAchievementsForActivity } from '@runsphere/api/achievements';
 import { completeQuestsForActivity } from '@runsphere/api/quests';
+import { WEARABLE_IMPORT_TOPIC } from '@runsphere/api/wearables';
 import {
   CHALLENGE_FINISHED_TOPIC,
   cancelExpiredChallengeInvites,
@@ -563,6 +564,8 @@ const deliveryTopics = [
   'notification.created',
   'email.transactional',
   CAMPAIGN_TOPIC,
+  // Runs a watch brand said are new (ADR-0020 5b), fetched and stored.
+  WEARABLE_IMPORT_TOPIC,
   ...activityFollowUpJobs.keys()
 ] as const;
 

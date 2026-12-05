@@ -15,6 +15,7 @@ import { unseal } from './token-seal.js';
 
 export { WEARABLE_IMPORT_TOPIC } from './polar-webhook-routes.js';
 export { configuredWearableSetup };
+export type { WearableSetup };
 
 /**
  * The worker's `wearable.import` job (ADR-0020 step 5b): a brand said a
