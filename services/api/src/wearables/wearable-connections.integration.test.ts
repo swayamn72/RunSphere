@@ -112,11 +112,35 @@ const callback = (query: Record<string, string>) =>
     url: `/v1/wearables/polar/callback?${new URLSearchParams(query).toString()}`
   });
 
+/** What the callback hands the app, read from where it sends the browser. */
+const handedToApp = (location: string) => {
+  expect(location.startsWith('runsphere://wearables/polar?')).toBe(true);
+  return Object.fromEntries(new URL(location).searchParams) as {
+    state?: string;
+    code?: string;
+    error?: string;
+  };
+};
+
+/** The app finishing a sign-in with its own login; answers the result. */
+const finish = async (account: string, body: Record<string, string | undefined>) => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/v1/wearables/polar/finish',
+    headers: auth(account),
+    payload: body
+  });
+  expect(response.statusCode).toBe(200);
+  return response.json<{ result: string }>().result;
+};
+
+/** The whole sign-in: start, the brand's redirect, the app finishing it. */
 const connect = async (account: string, brandUser: string) => {
   const { state } = await startConnect(account);
   const code = randomUUID();
   signIns.set(code, brandUser);
-  return callback({ code, state });
+  const passed = await callback({ code, state });
+  return finish(account, handedToApp(passed.headers.location as string));
 };
 
 const run = async (account: string, source: string) =>
@@ -153,9 +177,12 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     expect(redirectUri).toBe('https://api.example/v1/wearables/polar/callback');
     const code = randomUUID();
     signIns.set(code, `brand-${account}`);
-    const done = await callback({ code, state });
-    expect(done.statusCode).toBe(302);
-    expect(done.headers.location).toBe('runsphere://wearables/polar?result=connected');
+    const passed = await callback({ code, state });
+    expect(passed.statusCode).toBe(302);
+    // The callback decides nothing: it hands the brand's answer to the app.
+    expect(handedToApp(passed.headers.location as string)).toEqual({ state, code });
+    expect(brand.finishSignIn).not.toHaveBeenCalled();
+    expect(await finish(account, { state, code })).toBe('connected');
 
     // PKCE: the verifier given to the brand matches the challenge it was shown.
     const { codeVerifier } = brand.finishSignIn.mock.calls[0]![0];
@@ -176,16 +203,16 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     });
 
     // The state is single-use.
-    const again = await callback({ code, state });
-    expect(again.headers.location).toBe('runsphere://wearables/polar?result=failed');
+    expect(await finish(account, { state, code })).toBe('failed');
   });
 
   it('says so when the runner says no, or took too long', async () => {
     const account = await createAccount();
     const declined = await startConnect(account);
-    expect(
-      (await callback({ state: declined.state, error: 'access_denied' })).headers.location
-    ).toBe('runsphere://wearables/polar?result=denied');
+    const passed = await callback({ state: declined.state, error: 'access_denied' });
+    const answer = handedToApp(passed.headers.location as string);
+    expect(answer).toEqual({ state: declined.state, error: 'denied' });
+    expect(await finish(account, answer)).toBe('denied');
 
     const late = await startConnect(account);
     await db.query(
@@ -193,9 +220,7 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
        WHERE account_id = $1`,
       [account]
     );
-    expect((await callback({ state: late.state, code: 'x' })).headers.location).toBe(
-      'runsphere://wearables/polar?result=expired'
-    );
+    expect(await finish(account, { state: late.state, code: 'x' })).toBe('expired');
     expect(brand.finishSignIn).not.toHaveBeenCalled();
     expect(
       (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [account]))
@@ -203,20 +228,40 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     ).toBe(0);
   });
 
-  it('won’t give one brand account to two runners, and hands back the second sign-in', async () => {
+  it('never finishes a sign-in someone else started', async () => {
+    // Someone starts a sign-in on their account and gets another runner to
+    // open the link and sign in to the brand.
+    const starter = await createAccount();
+    const runner = await createAccount();
+    const { state } = await startConnect(starter);
+    const code = randomUUID();
+    signIns.set(code, `victim-${runner}`);
+    const answer = handedToApp((await callback({ code, state })).headers.location as string);
+
+    // The runner's app can't finish it: the sign-in isn't theirs.
+    expect(await finish(runner, answer)).toBe('failed');
+    expect(brand.finishSignIn).not.toHaveBeenCalled();
+    expect(
+      (
+        await db.query('SELECT 1 FROM wearable_connections WHERE account_id = ANY($1::uuid[])', [
+          [starter, runner]
+        ])
+      ).rowCount
+    ).toBe(0);
+  });
+
+  it('won’t give one brand account to two runners, and leaves the first connected', async () => {
     const first = await createAccount();
     const second = await createAccount();
     const shared = `shared-${randomUUID()}`;
-    expect((await connect(first, shared)).headers.location).toBe(
-      'runsphere://wearables/polar?result=connected'
-    );
-    expect((await connect(second, shared)).headers.location).toBe(
-      'runsphere://wearables/polar?result=taken'
-    );
-    expect(brand.revoke).toHaveBeenCalledWith({
-      providerUserId: shared,
-      tokens: { accessToken: `access-${shared}`, refreshToken: `refresh-${shared}` }
-    });
+    expect(await connect(first, shared)).toBe('connected');
+    expect(await connect(second, shared)).toBe('taken');
+    // Handing back the second sign-in could end the first runner's access
+    // at brands that revoke per brand account, so nothing is revoked.
+    expect(brand.revoke).not.toHaveBeenCalled();
+    expect(
+      (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [first])).rowCount
+    ).toBe(1);
   });
 
   it('disconnects keeping the runs, and asks the brand to forget TURFR', async () => {

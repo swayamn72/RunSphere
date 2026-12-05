@@ -7,11 +7,15 @@ import {
   WearableConnectResponseSchema,
   WearableDisconnectQuerySchema,
   WearableDisconnectResponseSchema,
+  WearableFinishRequestSchema,
+  WearableFinishResponseSchema,
   WearableProviderIdSchema,
   WearableProviderParamsSchema,
   type WearableCallbackQuery,
   type WearableConnection,
   type WearableDisconnectQuery,
+  type WearableFinishRequest,
+  type WearableFinishResponse,
   type WearableProviderId
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
@@ -35,8 +39,9 @@ import { seal, unseal } from './token-seal.js';
  *
  * Sign-in goes through the system browser: the app asks `connect` for the
  * brand's sign-in address, the brand sends the runner to `callback` here,
- * and `callback` sends them back into the app with how it went. The brand's
- * tokens are sealed before they touch the database and never logged.
+ * `callback` hands the brand's answer back to the app, and the app sends it
+ * to `finish` with its own login. The brand's tokens are sealed before they
+ * touch the database and never logged.
  */
 
 export interface WearableRouteDeps {
@@ -49,8 +54,7 @@ export interface WearableRouteDeps {
 /** How long a runner has to finish signing in to the brand. */
 const CONNECT_WINDOW = '10 minutes';
 
-/** How sign-in ended, as the app is told. */
-export type ConnectResult = 'connected' | 'denied' | 'taken' | 'expired' | 'failed';
+type ConnectResult = WearableFinishResponse['result'];
 
 const PROVIDERS = WearableProviderIdSchema.anyOf.map(
   (literal) => literal.const
@@ -60,9 +64,6 @@ const tokensContext = (provider: WearableProviderId, accountId: string) =>
   `tokens:${provider}:${accountId}`;
 const verifierContext = (provider: WearableProviderId, accountId: string) =>
   `pkce:${provider}:${accountId}`;
-
-const returnTo = (provider: WearableProviderId, result: ConnectResult) =>
-  `${APP_RETURN_URL}/${provider}?result=${result}`;
 
 /** A failure's kind, never its message: a brand's error text can carry tokens or codes. */
 const failureKind = (error: unknown) => (error instanceof Error ? error.name : typeof error);
@@ -167,32 +168,63 @@ export const registerWearableRoutes = ({
     }
   );
 
-  // The brand sends the runner's browser here, so there is no TURFR login:
-  // the single-use `state` says whose sign-in this is.
+  // The brand sends the runner's browser here. Nothing is decided here: the
+  // brand's answer is handed to the app, which finishes the sign-in with its
+  // own login (`finish`). Finishing here instead would link whichever brand
+  // account signed in to whoever started the sign-in, so a link started on
+  // one account and opened by someone else would send their runs to it.
   routes.get<{ Params: { provider: WearableProviderId }; Querystring: WearableCallbackQuery }>(
     '/v1/wearables/:provider/callback',
     { schema: { params: WearableProviderParamsSchema, querystring: WearableCallbackQuerySchema } },
     async (request, reply) => {
-      const { provider } = request.params;
-      const send = (result: ConnectResult) => reply.redirect(returnTo(provider, result), 302);
-      const brand = setup?.providers.get(provider);
-      if (!database || !setup || !brand || !request.query.state) return send('failed');
+      const { code, state, error } = request.query;
+      const answer = new URLSearchParams({
+        ...(state ? { state } : {}),
+        ...(code && !error ? { code } : {}),
+        ...(error || !code ? { error: 'denied' } : {})
+      });
+      return reply.redirect(
+        `${APP_RETURN_URL}/${request.params.provider}?${answer.toString()}`,
+        302
+      );
+    }
+  );
 
-      const pending = await database.query<{
-        account_id: string;
-        provider: WearableProviderId;
-        code_verifier: Buffer | null;
-        live: boolean;
-      }>(
-        `DELETE FROM wearable_connect_states WHERE state_hash = $1
-         RETURNING account_id, provider, code_verifier, expires_at > now() AS live`,
-        [stateHash(request.query.state)]
+  // The app hands back what the brand answered. The sign-in must be one this
+  // runner started: a state from another account is never used.
+  routes.post<{ Params: { provider: WearableProviderId }; Body: WearableFinishRequest }>(
+    '/v1/wearables/:provider/finish',
+    {
+      schema: {
+        params: WearableProviderParamsSchema,
+        headers: ActivityAuthorizationHeadersSchema,
+        body: WearableFinishRequestSchema,
+        response: {
+          200: WearableFinishResponseSchema,
+          401: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const { provider } = request.params;
+      const send = (result: ConnectResult) => ({ result });
+      const brand = setup?.providers.get(provider);
+      if (!setup || !brand) return send('failed');
+
+      const pending = await database.query<{ code_verifier: Buffer | null; live: boolean }>(
+        `DELETE FROM wearable_connect_states
+         WHERE state_hash = $1 AND account_id = $2 AND provider = $3
+         RETURNING code_verifier, expires_at > now() AS live`,
+        [stateHash(request.body.state), accountId, provider]
       );
       const started = pending.rows[0];
-      if (!started || started.provider !== provider) return send('failed');
+      if (!started) return send('failed');
       if (!started.live) return send('expired');
-      if (request.query.error || !request.query.code) return send('denied');
-      const accountId = started.account_id;
+      if (request.body.error || !request.body.code) return send('denied');
 
       let signIn;
       try {
@@ -204,7 +236,7 @@ export const registerWearableRoutes = ({
             ) as string)
           : undefined;
         signIn = await brand.finishSignIn({
-          code: request.query.code,
+          code: request.body.code,
           redirectUri: callbackUrl(setup.baseUrl, provider),
           ...(codeVerifier ? { codeVerifier } : {})
         });
@@ -230,13 +262,10 @@ export const registerWearableRoutes = ({
         );
       } catch (error) {
         // That brand account is already connected to another TURFR account.
-        // Hand back this sign-in's access, which nothing will use.
-        if ((error as { code?: string }).code === '23505') {
-          await brand
-            .revoke({ providerUserId: signIn.providerUserId, tokens: signIn.tokens })
-            .catch(() => undefined);
-          return send('taken');
-        }
+        // This sign-in's access is not handed back: for some brands that
+        // ends TURFR's access for the brand account as a whole, which would
+        // silently cut off the runner already connected.
+        if ((error as { code?: string }).code === '23505') return send('taken');
         throw error;
       }
       return send('connected');

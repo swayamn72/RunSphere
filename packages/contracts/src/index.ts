@@ -1047,6 +1047,34 @@ export const WearableCallbackQuerySchema = Type.Object(
   { $id: 'WearableCallbackQuery' }
 );
 export type WearableCallbackQuery = Static<typeof WearableCallbackQuerySchema>;
+/**
+ * The app finishing a sign-in with what the brand answered (the API's
+ * callback passes it on to `runsphere://wearables/<brand>`). Only a sign-in
+ * this runner started can finish.
+ */
+export const WearableFinishRequestSchema = Type.Object(
+  {
+    state: Type.String({ minLength: 1, maxLength: 256 }),
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    error: Type.Optional(Type.String({ maxLength: 256 }))
+  },
+  { ...Strict, $id: 'WearableFinishRequest' }
+);
+export type WearableFinishRequest = Static<typeof WearableFinishRequestSchema>;
+/** How sign-in ended: `taken` means that brand account is connected to another TURFR account. */
+export const WearableFinishResponseSchema = Type.Object(
+  {
+    result: Type.Union([
+      Type.Literal('connected'),
+      Type.Literal('denied'),
+      Type.Literal('taken'),
+      Type.Literal('expired'),
+      Type.Literal('failed')
+    ])
+  },
+  { ...Strict, $id: 'WearableFinishResponse' }
+);
+export type WearableFinishResponse = Static<typeof WearableFinishResponseSchema>;
 /** Disconnecting keeps or deletes the runs the brand added: the runner's choice (decision 7). */
 export const WearableDisconnectQuerySchema = Type.Object(
   { runs: Type.Union([Type.Literal('keep'), Type.Literal('delete')]) },

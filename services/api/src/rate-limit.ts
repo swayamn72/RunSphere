@@ -44,15 +44,15 @@ export const defaultRateRules: readonly RateRule[] = [
     matches: (method, path) => method === 'POST' && path === '/v1/activities/import'
   },
   {
-    // Starting a watch-brand sign-in, and the brand sending the runner back
-    // (ADR-0020). A runner connects a brand a handful of times, ever; the
+    // Starting a watch-brand sign-in, the brand sending the runner back, and
+    // the app finishing it (ADR-0020). A runner connects a brand a handful of times, ever; the
     // callback needs no login, so it is limited by address like the rest.
     name: 'wearable_connect',
     max: 20,
     windowMs: 10 * 60_000,
     matches: (method, path) =>
       path.startsWith('/v1/wearables/') &&
-      ((method === 'POST' && path.endsWith('/connect')) ||
+      ((method === 'POST' && (path.endsWith('/connect') || path.endsWith('/finish'))) ||
         (method === 'GET' && path.endsWith('/callback')))
   },
   {

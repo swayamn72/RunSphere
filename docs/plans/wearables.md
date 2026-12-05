@@ -135,8 +135,13 @@ choice: 5a, the shared server groundwork, is built; no brand is wired in yet.
     only with the key, `APP_BASE_URL` and at least one brand, and none is wired in yet.
     Routes (`wearables/wearable-routes.ts`, only while `WEARABLES_ENABLED`):
     `GET /v1/wearables`, `POST /v1/wearables/:provider/connect` (gives the sign-in address),
-    `GET /v1/wearables/:provider/callback` (no login; the single-use state says whose sign-in
-    it is; sends the browser to `runsphere://wearables/<brand>?result=connected|denied|taken|expired|failed`),
+    `GET /v1/wearables/:provider/callback` (no login; decides nothing, only hands the brand's
+    answer to the app as `runsphere://wearables/<brand>?state=…&code=…` or `&error=denied`),
+    `POST /v1/wearables/:provider/finish` (the app, with its login, sends that answer; the
+    sign-in must be one this account started, so a link started on someone else's account
+    can't send your runs to it; answers `connected|denied|taken|expired|failed`; `taken`
+    revokes nothing, since some brands revoke per brand account and that would cut off the
+    runner already connected),
     `DELETE /v1/wearables/:provider?runs=keep|delete` (tokens and, if chosen, the brand's runs go
     in one transaction through `deleteSourceRuns`; then the brand is asked to forget TURFR,
     best effort). Logs carry neither tokens nor the callback's `code`/`state`
@@ -149,10 +154,17 @@ choice: 5a, the shared server groundwork, is built; no brand is wired in yet.
     that fetches the FIT file and creates the run through the existing reader with
     `source = 'polar'`. Owner: register an AccessLink client with the callback
     `APP_BASE_URL/v1/wearables/polar/callback`, put its id and secret in `.env`, set
-    `WEARABLE_TOKEN_KEY`, and give the API a public HTTPS address.
+    `WEARABLE_TOKEN_KEY`, and give the API a public HTTPS address. Check per brand, in its
+    current docs: how revoking works (per token or per brand account), what a second sign-in
+    by the same brand user does to the first grant, and whether tokens expire.
+    `WearableProvider` has no token refresh yet (Polar's tokens don't expire, from memory;
+    most other brands' do), and assumes an OAuth2 code flow; confirm Garmin's fits it. A
+    runner who reconnects with a different brand account overwrites the old tokens without
+    revoking them; revoke the old ones then.
   - **5c, app:** a brand row in "Watches and devices" that opens the sign-in address in the
-    system browser and reads the `runsphere://wearables/…` result, with the same
-    keep-or-delete choice on disconnect.
+    system browser (`WebBrowser.openAuthSessionAsync` with `runsphere://wearables/<brand>`),
+    sends what comes back to `finish`, and shows the result, with the same keep-or-delete
+    choice on disconnect.
   - **Open before merge:** account deletion removes connections with the account (cascade)
     but doesn't yet ask the brand to forget TURFR; add that to the deletion job. The account
     export should list connected brands.

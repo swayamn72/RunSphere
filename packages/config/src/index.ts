@@ -40,6 +40,9 @@ export const pinoRedactionPaths = [
   'req.body.points.*.longitude',
   // Heart rate from a watch is the runner's own (ADR-0020 rule 6).
   'req.body.points.*.heartRateBpm',
+  // A watch brand's sign-in code, passed on by the app to finish connecting.
+  'req.body.code',
+  'req.body.state',
   'req.body.polyline',
   'req.body.placeId',
   'req.body.placeIds',
