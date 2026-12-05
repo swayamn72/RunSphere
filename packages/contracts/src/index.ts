@@ -966,6 +966,34 @@ export const ActivitySyncStatusResponseSchema = ActivityStatusResponseSchema;
 export const ActivityChunkResponseSchema = Type.Null({ $id: 'ActivityChunkResponse' });
 export const ActivityDeleteResponseSchema = Type.Null({ $id: 'ActivityDeleteResponse' });
 
+/**
+ * A source the runner connects and can disconnect (ADR-0020 decision 7):
+ * never `phone` or `file`, so deleting "a source's runs" can't reach the
+ * runs TURFR recorded or files added one by one.
+ */
+export const ConnectedRunSourceSchema = Type.Union(
+  [
+    Type.Literal('health_connect'),
+    Type.Literal('garmin'),
+    Type.Literal('polar'),
+    Type.Literal('coros'),
+    Type.Literal('suunto'),
+    Type.Literal('wahoo')
+  ],
+  { $id: 'ConnectedRunSource' }
+);
+export type ConnectedRunSource = Static<typeof ConnectedRunSourceSchema>;
+export const ConnectedSourceParamsSchema = Type.Object(
+  { source: ConnectedRunSourceSchema },
+  { ...Strict, $id: 'ConnectedSourceParams' }
+);
+/** Deleting every run a source added, when the runner disconnects it and chooses to. */
+export const SourceRunsDeleteResponseSchema = Type.Object(
+  { source: ConnectedRunSourceSchema, deleted: Type.Integer({ minimum: 0 }) },
+  { ...Strict, $id: 'SourceRunsDeleteResponse' }
+);
+export type SourceRunsDeleteResponse = Static<typeof SourceRunsDeleteResponseSchema>;
+
 export type HealthResponse = Static<typeof HealthResponseSchema>;
 export type StaffReviewItem = Static<typeof StaffReviewItemSchema>;
 export type StaffReviewQueueResponse = Static<typeof StaffReviewQueueResponseSchema>;

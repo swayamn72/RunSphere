@@ -15,12 +15,15 @@ import {
   ActivityParamsSchema,
   ActivitySyncQuerySchema,
   ActivitySyncStatusResponseSchema,
+  ConnectedSourceParamsSchema,
   ErrorResponseSchema,
+  SourceRunsDeleteResponseSchema,
   activityFinalizeChecksumInput,
   type ActivityChunkRequest,
   type ActivityCreateRequest,
   type ActivityFinalizeRequest,
   type ActivityMetrics,
+  type ConnectedRunSource,
   type RunMode
 } from '@runsphere/contracts';
 import {
@@ -243,6 +246,50 @@ export const runModeRefusal = async (
     if (!access.ok) return { code: access.code, message: access.message };
   }
   return undefined;
+};
+
+/**
+ * Deletes one of the account's runs inside the caller's transaction, or
+ * answers false if there is no such run. Shared by deleting one run and
+ * deleting a disconnected source's runs (ADR-0020 decision 7), so both
+ * release ground, drop the ghost and stop pending work the same way.
+ */
+const deleteRun = async (
+  client: Pick<Database, 'query'>,
+  activityId: string,
+  accountId: string
+): Promise<boolean> => {
+  const result = await client.query<{ id: string }>(
+    `UPDATE activity_submissions SET status = 'deleted', deleted_at = coalesce(deleted_at, now()),
+     summary = NULL, rejection_reason = NULL, validation_errors = '[]'::jsonb,
+     raw_trace_purged_at = coalesce(raw_trace_purged_at, now())
+     WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL RETURNING id`,
+    [activityId, accountId]
+  );
+  if (!result.rows[0]) return false;
+  await client.query('DELETE FROM activity_chunks WHERE activity_id = $1', [activityId]);
+  await client.query('DELETE FROM activity_derivations WHERE activity_id = $1', [activityId]);
+  // The ground this run claimed is released, not deleted (ADR-0011
+  // amendment, B26): no run backs it any more, but its history stays.
+  // A claim a faster loop is taking right now is locked by that claim;
+  // this waits, then skips it if it was released meanwhile.
+  await client.query(
+    `UPDATE territory_claims SET released_at = now(), run_deleted_at = now()
+     WHERE activity_id = $1 AND released_at IS NULL`,
+    [activityId]
+  );
+  // The ghost is this run's route, so it goes with the run, whether or
+  // not the claim was still held.
+  await client.query(
+    `DELETE FROM territory_claim_ghost_traces
+     WHERE claim_id IN (SELECT id FROM territory_claims WHERE activity_id = $1)`,
+    [activityId]
+  );
+  await client.query(
+    'UPDATE outbox_events SET processed_at = now(), last_error = $2 WHERE aggregate_id = $1 AND processed_at IS NULL',
+    [activityId, 'activity deleted']
+  );
+  return true;
 };
 
 export interface ActivityRouteDeps {
@@ -786,46 +833,51 @@ export const registerActivityRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const deleted = await withTransaction(database, async (client) => {
-        const result = await client.query<{ id: string }>(
-          `UPDATE activity_submissions SET status = 'deleted', deleted_at = coalesce(deleted_at, now()),
-           summary = NULL, rejection_reason = NULL, validation_errors = '[]'::jsonb,
-           raw_trace_purged_at = coalesce(raw_trace_purged_at, now())
-           WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL RETURNING id`,
-          [request.params.activityId, accountId]
-        );
-        if (!result.rows[0]) return false;
-        await client.query('DELETE FROM activity_chunks WHERE activity_id = $1', [
-          request.params.activityId
-        ]);
-        await client.query('DELETE FROM activity_derivations WHERE activity_id = $1', [
-          request.params.activityId
-        ]);
-        // The ground this run claimed is released, not deleted (ADR-0011
-        // amendment, B26): no run backs it any more, but its history stays.
-        // A claim a faster loop is taking right now is locked by that claim;
-        // this waits, then skips it if it was released meanwhile.
-        await client.query(
-          `UPDATE territory_claims SET released_at = now(), run_deleted_at = now()
-           WHERE activity_id = $1 AND released_at IS NULL`,
-          [request.params.activityId]
-        );
-        // The ghost is this run's route, so it goes with the run, whether or
-        // not the claim was still held.
-        await client.query(
-          `DELETE FROM territory_claim_ghost_traces
-           WHERE claim_id IN (SELECT id FROM territory_claims WHERE activity_id = $1)`,
-          [request.params.activityId]
-        );
-        await client.query(
-          'UPDATE outbox_events SET processed_at = now(), last_error = $2 WHERE aggregate_id = $1 AND processed_at IS NULL',
-          [request.params.activityId, 'activity deleted']
-        );
-        return true;
-      });
+      const deleted = await withTransaction(database, (client) =>
+        deleteRun(client, request.params.activityId, accountId)
+      );
       return deleted
         ? reply.code(204).send()
         : reply.code(404).send({ message: 'Activity not found' });
+    }
+  );
+
+  // Disconnecting a source can delete the runs it added, if the runner
+  // chooses to (ADR-0020 decision 7). Like the other wearables routes, it
+  // doesn't exist while WEARABLES_ENABLED is off.
+  if (!syncedRuns) return;
+  routes.delete<{ Params: { source: ConnectedRunSource } }>(
+    '/v1/activity-sources/:source/runs',
+    {
+      schema: {
+        params: ConnectedSourceParamsSchema,
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          200: SourceRunsDeleteResponseSchema,
+          401: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const { source } = request.params;
+      const deleted = await withTransaction(database, async (client) => {
+        // Every run from the source, still uploading or not, locked in id
+        // order so two of these, or this and a one-run delete, can't
+        // deadlock. All or nothing: a failure leaves every run in place.
+        const runs = await client.query<{ id: string }>(
+          `SELECT id FROM activity_submissions
+           WHERE account_id = $1 AND source = $2 AND deleted_at IS NULL
+           ORDER BY id FOR UPDATE`,
+          [accountId, source]
+        );
+        let count = 0;
+        for (const run of runs.rows) if (await deleteRun(client, run.id, accountId)) count += 1;
+        return count;
+      });
+      return reply.code(200).send({ source, deleted });
     }
   );
 };
