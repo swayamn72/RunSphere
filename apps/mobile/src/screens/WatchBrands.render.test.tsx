@@ -113,6 +113,8 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const openUrl = vi.fn(async () => undefined);
     const renderer = await mount(api, createBrandReturnInbox(), { openUrl });
     expect(texts(renderer)).toContain('Only runs you finish after connecting come in.');
+    // What TURFR reads is said before the runner signs in (Polar's terms, 3.1.2).
+    expect(texts(renderer).some((line) => line.startsWith('TURFR reads your runs'))).toBe(true);
     await press(renderer, 'Primary', 'Connect Polar');
     expect(api.connectWearable).toHaveBeenCalledWith('polar');
     expect(openUrl).toHaveBeenCalledWith('https://flow.polar.com/oauth2/x');

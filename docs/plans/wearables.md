@@ -173,10 +173,10 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
       `source = 'polar'`. A run the runner deleted stays deleted. Settled without a run: gone
       (404, or disconnected), not a run, access lost. Retried: 429, 5xx, network, or the
       worker not set up (it fails rather than drops, so a run isn't lost).
-    - **Before going live:** a run whose import keeps failing (Polar down or limiting for
-      longer than the outbox's five tries over about 81 minutes) is marked failed and lost,
-      because Polar was already answered 200 and won't resend. Either give
-      `wearable.import` longer retries, or a staff "retry failed imports" action.
+    - **Retries (done 2026-12-06):** `wearable.import` and `wearable.revoke` get 30 tries,
+      about a day (`longRetryTopics` in `services/worker/src/worker.ts`), since Polar was
+      already answered 200 and won't resend. A brand down for longer still loses the run; a
+      staff "retry failed imports" action would cover that if it ever happens.
     - **No backfill:** AccessLink returns only exercises uploaded after the runner was
       registered, within 30 days, so "bring in your last 30 days" doesn't apply to Polar.
     - **Owner, to go live (in this order):**
@@ -208,15 +208,23 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
     Disconnect asks keep-or-delete. **Phone check:** that the browser hands `runsphere://`
     back to the app after Polar's sign-in (Chrome may ask first), and that a cold start
     through that link finishes once "Watches and devices" opens.
-  - **Open before merge:** account deletion removes connections with the account (cascade)
-    but doesn't yet ask the brand to forget TURFR; add that to the deletion job. The account
-    export should list connected brands.
+  - **Done before merge (2026-12-06):** account erasure queues a `wearable.revoke` job per
+    connection in the erasure transaction (`wearables/wearable-revoke.ts`), so the brand is
+    told even while it's down (Polar's agreement 3.3); the account export lists
+    `watchAccounts`; "Watch accounts" says what TURFR reads before connecting (agreement
+    3.1.2).
+- **Live on production since 2026-12-06** (the closed test has no runners): Railway's api and
+  worker deploy from `feat/wearables` with `WEARABLES_ENABLED` and the Polar settings, and
+  Polar's webhook `x5l1n10d` points at production. Every push to `feat/wearables` deploys.
+  When the feature merges, point both services' deploy triggers back at `main`. Rotate the
+  Polar client secret (it was shared in chat) before real runners connect.
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin
-  Connect Developer Program application (draft answers were given in chat; the privacy policy
-  still shows a draft banner and says nothing about watch data), Polar AccessLink registration
-  (secrets go in `.env`, never in chat).
+  Connect Developer Program application (draft answers were given in chat), the privacy policy
+  (still a draft banner; must cover watch data: Polar's agreement 3.1.4 and Play's Health
+  Connect review), Polar's Brand Guidelines for the "From Polar" credit, and the phone check
+  of the Polar sign-in and a real Polar run.
 - **Tests:** `services/api/src/run-import/*.test.ts` (readers, unit), and
   `run-import.integration.test.ts` (PostGIS, in the root `test:integration` script), against
   `runsphere_test` on port 15435.

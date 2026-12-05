@@ -10,6 +10,7 @@ import { failureMessage } from '../failure-copy';
 import {
   BRAND_NAMES,
   BRANDS_INTRO,
+  BRANDS_READS,
   BRANDS_TITLE,
   CONNECTING_LABEL,
   CONNECT_AGAIN_LABEL,
@@ -132,6 +133,7 @@ export function WatchBrands({
     <View>
       <SettingsGroup title={BRANDS_TITLE}>
         <Text style={styles.settingsHint}>{BRANDS_INTRO}</Text>
+        <Text style={styles.settingsHint}>{BRANDS_READS}</Text>
         {shown.map((brand) => {
           const { provider } = brand;
           const name = BRAND_NAMES[provider];
