@@ -18,3 +18,10 @@ export const sheetMotion = (reduceMotion: boolean): SheetMotion =>
   reduceMotion
     ? { slides: false, openMs: motion.fast, closeMs: motion.fast }
     : { slides: true, openMs: motion.base, closeMs: motion.base };
+
+/**
+ * How long a button shows its "done" state after an action works (tip 1:
+ * pulse to confirm). Long enough to read a short word, short enough that the
+ * button is back before you reach for it again.
+ */
+export const CONFIRM_HOLD_MS = 1400;

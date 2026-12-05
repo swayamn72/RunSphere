@@ -5,6 +5,7 @@ import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { useAppTheme } from '../theme/theme';
 import {
   NOTIFICATION_CATEGORY_HINT,
@@ -148,6 +149,7 @@ export function NotificationsScreen({
   const [capDraft, setCapDraft] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const { confirmed, confirm } = useConfirm();
   const markedFor = useRef<string | undefined>(undefined);
 
   // Adopt server preferences once, then keep local edits until they are saved.
@@ -176,7 +178,9 @@ export function NotificationsScreen({
   const commit = async () => {
     if (!edited) return;
     setBusy(true);
-    setNotice((await save(edited)) ?? 'Notification settings saved.');
+    const failure = await save(edited);
+    setNotice(failure ?? '');
+    if (!failure) confirm();
     setBusy(false);
   };
 
@@ -351,8 +355,9 @@ export function NotificationsScreen({
           <PrimaryButton
             accessibilityLabel="Save notification settings"
             label={busy ? 'Saving…' : 'Save notification settings'}
-            disabled={busy || !dirty}
+            disabled={busy || (!dirty && !confirmed)}
             onPress={() => void commit()}
+            confirmed={confirmed}
           />
         </>
       )}

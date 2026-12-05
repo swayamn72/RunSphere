@@ -6,6 +6,7 @@ import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { useAppTheme } from '../theme/theme';
 import {
   DISPLAY_NAME_MAX,
@@ -40,6 +41,7 @@ export function ProfileIdentityScreen({
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const { confirmed, confirm } = useConfirm();
   const mounted = useRef(true);
 
   const load = useCallback(() => {
@@ -77,7 +79,8 @@ export function ProfileIdentityScreen({
       if (mounted.current) {
         setDraft(profile.displayName);
         setState('ready');
-        setNotice('Display name saved.');
+        setNotice('');
+        confirm();
       }
       onSaved?.(profile);
     } catch (error) {
@@ -135,6 +138,7 @@ export function ProfileIdentityScreen({
               label={busy ? 'Saving…' : 'Save display name'}
               disabled={busy}
               onPress={() => void save()}
+              confirmed={confirmed}
             />
             <Text style={styles.rowDetail}>
               Up to {DISPLAY_NAME_MAX} characters. Your email address is never shown to anyone.

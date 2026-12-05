@@ -11,6 +11,7 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M5 12h14' } },
     { tag: 'path', attributes: { d: 'm12 5 7 7-7 7' } }
   ],
+  check: [{ tag: 'path', attributes: { d: 'M20 6 9 17l-5-5' } }],
   'land-plot': [
     { tag: 'path', attributes: { d: 'm12 8 6-3-6-3v10' } },
     {

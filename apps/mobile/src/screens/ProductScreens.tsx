@@ -30,6 +30,7 @@ import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../comp
 import { AppearanceSettings } from './AppearanceSettings';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { coordinateLogout } from '../logout-coordinator';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
@@ -667,6 +668,8 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   const [minutes, setMinutes] = useState('150');
   const [distance, setDistance] = useState('5');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const { confirmed, confirm } = useConfirm();
   useEffect(() => {
     if (!goal) return;
     setMinutes(goal.activeMinutes.goal?.toString() ?? '');
@@ -676,9 +679,10 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
     const activeMinutes = Number(minutes);
     const distanceMeters = Math.round(Number(distance) * 1000);
     if (!activeMinutes && !distanceMeters) {
-      Alert.alert('Add a goal', 'Choose active minutes, distance, or both.');
+      setSaveError('Add active minutes, distance, or both.');
       return;
     }
+    setSaveError('');
     setSaving(true);
     try {
       setGoal(
@@ -688,8 +692,9 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         })
       );
       setState('ready');
+      confirm();
     } catch (error) {
-      Alert.alert('Goal not saved', failureMessage(error, 'Try again when connected.'));
+      setSaveError(failureMessage(error, 'Goal not saved. Try again when connected.'));
     } finally {
       setSaving(false);
     }
@@ -744,10 +749,18 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         placeholderTextColor={tokens.text.secondary}
       />
       <PrimaryButton
+        accessibilityLabel="Save weekly goal"
         label={saving ? 'Saving…' : 'Save weekly goal'}
         disabled={saving}
         onPress={() => void save()}
+        confirmed={confirmed}
+        confirmedLabel="Goal saved"
       />
+      {saveError !== '' && (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {saveError}
+        </Text>
+      )}
     </>
   );
 }
