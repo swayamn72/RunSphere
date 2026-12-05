@@ -15,6 +15,7 @@ vi.mock('react-native', async () => {
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
     Modal: native('Modal'),
+    PanResponder: { create: () => ({ panHandlers: {} }) },
     Pressable: native('Pressable'),
     ScrollView: native('ScrollView'),
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {} },
