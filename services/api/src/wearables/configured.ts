@@ -1,5 +1,6 @@
 import { polarCredentialsFrom, polarProvider } from './polar.js';
 import { wearableSetupFrom, type WearableProvider, type WearableSetup } from './providers.js';
+import { wahooCredentialsFrom, wahooProvider } from './wahoo.js';
 
 /**
  * The brands whose settings are present, and the setup built from them. The
@@ -8,7 +9,8 @@ import { wearableSetupFrom, type WearableProvider, type WearableSetup } from './
  */
 export const configuredWearableProviders = (environment: NodeJS.ProcessEnv): WearableProvider[] => {
   const polar = polarCredentialsFrom(environment);
-  return polar ? [polarProvider(polar)] : [];
+  const wahoo = wahooCredentialsFrom(environment);
+  return [...(polar ? [polarProvider(polar)] : []), ...(wahoo ? [wahooProvider(wahoo)] : [])];
 };
 
 export const configuredWearableSetup = (

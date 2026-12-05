@@ -14,6 +14,7 @@ import { registerRunLogRoutes } from './run-log-routes.js';
 import { registerRunImportRoutes } from './run-import/run-import-routes.js';
 import { configuredWearableSetup } from './wearables/configured.js';
 import { registerPolarWebhookRoutes } from './wearables/polar-webhook-routes.js';
+import { registerWahooWebhookRoutes } from './wearables/wahoo-webhook-routes.js';
 import type { WearableSetup } from './wearables/providers.js';
 import { registerWearableRoutes } from './wearables/wearable-routes.js';
 import { registerQuestRoutes } from './quest-routes.js';
@@ -112,6 +113,8 @@ export interface BuildAppOptions {
   wearables?: WearableSetup | undefined;
   /** Checks Polar's webhook notices (`POLAR_WEBHOOK_SECRET`); unset refuses all but Polar's PING. */
   polarWebhookSecret?: string | undefined;
+  /** Checks Wahoo's webhook notices (`WAHOO_WEBHOOK_TOKEN`); unset refuses them all. */
+  wahooWebhookToken?: string | undefined;
 }
 
 /**
@@ -155,7 +158,8 @@ export const buildApp = ({
     : undefined,
   runImports = process.env.WEARABLES_ENABLED === 'true',
   wearables = runImports ? configuredWearableSetup(process.env) : undefined,
-  polarWebhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim() || undefined
+  polarWebhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim() || undefined,
+  wahooWebhookToken = process.env.WAHOO_WEBHOOK_TOKEN?.trim() || undefined
 }: BuildAppOptions = {}) => {
   assertAuthSecret(authSecret, allowInsecureAuthSecret);
   const config = configuredApiConfig(apiConfig);
@@ -251,6 +255,8 @@ export const buildApp = ({
     if (runImports) registerWearableRoutes({ routes, database, authSecret, setup: wearables });
     if (runImports && wearables?.providers.has('polar'))
       registerPolarWebhookRoutes({ routes, database, webhookSecret: polarWebhookSecret });
+    if (runImports && wearables?.providers.has('wahoo'))
+      registerWahooWebhookRoutes({ routes, database, webhookToken: wahooWebhookToken });
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });

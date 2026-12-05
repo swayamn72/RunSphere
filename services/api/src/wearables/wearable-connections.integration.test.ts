@@ -261,6 +261,27 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     ).toBe(0);
   });
 
+  it('hands back the old brand account’s access when a runner switches accounts', async () => {
+    const runner = await createAccount();
+    const oldUser = `old-${randomUUID()}`;
+    const newUser = `new-${randomUUID()}`;
+    expect(await connect(runner, oldUser)).toBe('connected');
+    // The same brand account again: nothing to hand back.
+    expect(await connect(runner, oldUser)).toBe('connected');
+    expect(brand.revoke).not.toHaveBeenCalled();
+    expect(await connect(runner, newUser)).toBe('connected');
+    expect(brand.revoke).toHaveBeenCalledTimes(1);
+    expect(brand.revoke).toHaveBeenCalledWith({
+      providerUserId: oldUser,
+      tokens: { accessToken: `access-${oldUser}`, refreshToken: `refresh-${oldUser}` }
+    });
+    const stored = await db.query<{ provider_user_id: string }>(
+      'SELECT provider_user_id FROM wearable_connections WHERE account_id = $1',
+      [runner]
+    );
+    expect(stored.rows).toEqual([{ provider_user_id: newUser }]);
+  });
+
   it('won’t give one brand account to two runners, and leaves the first connected', async () => {
     const first = await createAccount();
     const second = await createAccount();

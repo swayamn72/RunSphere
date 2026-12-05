@@ -1,17 +1,19 @@
 import { MAX_RUN_FILE_BYTES } from '@runsphere/domain';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 import { WearableProviderIdSchema, type WearableProviderId } from '@runsphere/contracts';
 import { storeImportedRun } from '../run-import/imported-run.js';
 import { readRunFile } from '../run-import/run-file.js';
 import { configuredWearableSetup } from './configured.js';
 import {
   ACCESS_LOST,
+  needsRefresh,
   ProviderHttpError,
   tokensContext,
   type ProviderTokens,
+  type WearableProvider,
   type WearableSetup
 } from './providers.js';
-import { unseal } from './token-seal.js';
+import { seal, unseal } from './token-seal.js';
 
 export { WEARABLE_IMPORT_TOPIC } from './polar-webhook-routes.js';
 export { configuredWearableSetup };
@@ -61,6 +63,48 @@ const payloadFrom = (payload: unknown): ImportPayload | undefined => {
     : undefined;
 };
 
+/** The brand won't swap the refresh token: the runner has to connect again. */
+class RefreshRefused extends Error {}
+
+/**
+ * Refreshes a connection's tokens with its row locked, and stores them before
+ * anyone uses them: Wahoo ends the old pair once the new access token is
+ * used, so two jobs refreshing at once would leave one holding dead tokens.
+ * A job that waited on the lock finds them fresh and uses them as they are.
+ * Undefined when the runner disconnected meanwhile.
+ */
+const refreshStored = async (
+  db: Database,
+  setup: WearableSetup,
+  brand: WearableProvider,
+  connectionId: string,
+  context: string
+): Promise<ProviderTokens | undefined> =>
+  withTransaction(db, async (client) => {
+    const locked = await client.query<{ tokens: Buffer }>(
+      'SELECT tokens FROM wearable_connections WHERE id = $1 FOR UPDATE',
+      [connectionId]
+    );
+    const row = locked.rows[0];
+    if (!row) return undefined;
+    const current = unseal(setup.tokenKey, context, row.tokens) as ProviderTokens;
+    if (!needsRefresh(brand, current) || !brand.refresh) return current;
+    let fresh: ProviderTokens;
+    try {
+      fresh = await brand.refresh(current);
+    } catch (error) {
+      // 400/401 from the token endpoint: the refresh token is spent or revoked.
+      if (error instanceof ProviderHttpError && (error.status === 400 || error.status === 401))
+        throw new RefreshRefused('refresh refused');
+      throw error;
+    }
+    await client.query('UPDATE wearable_connections SET tokens = $2 WHERE id = $1', [
+      connectionId,
+      seal(setup.tokenKey, context, fresh)
+    ]);
+    return fresh;
+  });
+
 export const importWearableRun = async (
   db: Database,
   payload: unknown,
@@ -78,26 +122,30 @@ export const importWearableRun = async (
   );
   const found = connection.rows[0];
   if (!found) return 'gone';
-  const tokens = unseal(
-    setup.tokenKey,
-    tokensContext(job.provider, job.accountId),
-    found.tokens
-  ) as ProviderTokens;
+  const context = tokensContext(job.provider, job.accountId);
+  let tokens = unseal(setup.tokenKey, context, found.tokens) as ProviderTokens;
+  const accessLost = async (): Promise<'access_lost'> => {
+    await db.query('UPDATE wearable_connections SET last_error = $2 WHERE id = $1', [
+      job.connectionId,
+      ACCESS_LOST
+    ]);
+    return 'access_lost';
+  };
 
   let file: Buffer;
   try {
+    if (needsRefresh(brand, tokens)) {
+      const fresh = await refreshStored(db, setup, brand, job.connectionId, context);
+      if (!fresh) return 'gone';
+      tokens = fresh;
+    }
     file = await brand.fetchRunFile(tokens, job.runId);
   } catch (error) {
     if (error instanceof ProviderHttpError) {
       if (error.status === 404) return 'gone';
-      if (error.status === 401 || error.status === 403) {
-        await db.query('UPDATE wearable_connections SET last_error = $2 WHERE id = $1', [
-          job.connectionId,
-          ACCESS_LOST
-        ]);
-        return 'access_lost';
-      }
+      if (error.status === 401 || error.status === 403) return accessLost();
     }
+    if (error instanceof RefreshRefused) return accessLost();
     throw error;
   }
   if (file.length === 0 || file.length > MAX_RUN_FILE_BYTES) return 'refused';

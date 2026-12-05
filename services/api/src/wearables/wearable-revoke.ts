@@ -1,6 +1,11 @@
 import type { Database } from '@runsphere/db';
 import { WearableProviderIdSchema, type WearableProviderId } from '@runsphere/contracts';
-import { tokensContext, type ProviderTokens, type WearableSetup } from './providers.js';
+import {
+  tokensContext,
+  usableTokens,
+  type ProviderTokens,
+  type WearableSetup
+} from './providers.js';
 import { unseal } from './token-seal.js';
 
 /**
@@ -86,7 +91,11 @@ export const revokeErasedConnection = async (
     tokensContext(job.provider, job.accountId),
     Buffer.from(job.tokens, 'base64')
   ) as ProviderTokens;
-  await brand.revoke({ providerUserId: job.providerUserId, tokens });
+  // An erased account's tokens may have run out by now (Wahoo's last two hours).
+  await brand.revoke({
+    providerUserId: job.providerUserId,
+    tokens: await usableTokens(brand, tokens)
+  });
   await db.query(
     `UPDATE outbox_events SET payload = jsonb_build_object('provider', payload->>'provider')
      WHERE topic = $1 AND aggregate_id = $2`,

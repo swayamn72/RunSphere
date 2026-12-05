@@ -209,9 +209,34 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
          runs off the shared map: a product decision.
     - Check per brand, in its current docs: how revoking works (per token or per brand
       account), what a second sign-in by the same brand user does to the first grant, and
-      whether tokens expire. `WearableProvider` has no token refresh yet, and assumes an
-      OAuth2 code flow; confirm Garmin's fits it. A runner who reconnects with a different
-      brand account overwrites the old tokens without revoking them; revoke the old ones then.
+      whether tokens expire. `WearableProvider` assumes an OAuth2 code flow; confirm
+      Garmin's fits it.
+    - **Token refresh (built 2026-12-06):** a brand may implement `refresh`. The import job
+      refreshes tokens within five minutes of their end with the connection row locked,
+      and stores the new pair before using it (Wahoo ends the old pair once the new token
+      is used). A refused refresh (400/401) marks the connection `access_lost`; the brand
+      being down retries the job. Disconnect and erasure refresh before revoking.
+    - **Reconnecting with a different brand account (built 2026-12-06)** revokes the old
+      account's grant after the new one is stored; the same account's is left alone.
+  - **Wahoo (built 2026-12-06, not yet tried against Wahoo):** `wearables/wahoo.ts` and
+    `wahoo-webhook-routes.ts`, from Wahoo's public docs read that day
+    (cloud-api.wahooligan.com). OAuth2 code flow with the secret, scopes `user_read
+workouts_read offline_data`; the Wahoo id from `/v1/user`; tokens last two hours and
+    are refreshed; `POST /v1/webhooks/wahoo` takes a `workout_summary` notice carrying the
+    app's `webhook_token` (Wahoo doesn't sign) and queues outdoor runs only (types 1, 3, 4,
+    67); the job reads the FIT through `/v1/workouts/:id` → `workout_summary.file.url`,
+    fetched only from `*.wahooligan.com`; revoking is `DELETE /v1/permissions`. Owner:
+    request a Wahoo app (approval needed; a sandbox app allows 25 calls in 5 minutes),
+    register the redirect and webhook URLs and a webhook token, set `WAHOO_CLIENT_ID`,
+    `WAHOO_CLIENT_SECRET` (API and worker) and `WAHOO_WEBHOOK_TOKEN` (API), and read
+    Wahoo's API agreement for limits on showing runs to others. Unverified until a real
+    Wahoo run: the token call taking a form body (the docs show query parameters), and
+    whether the file address needs the token (the docs don't say; it's fetched without).
+  - **Blocked on access (checked 2026-12-06):** Suunto's partner program hides the FIT
+    download, refresh, revoke and webhook signing behind its login; Garmin's technical
+    docs come with Starter access (apply at garmin.com/en-US/forms/StarterGarminConnectDeveloperAccess);
+    COROS has no public developer program. None is built from memory: each needs its
+    current docs first.
   - **5c, app (built 2026-12-05):** a "Watch accounts" group in "Watches and devices"
     (`screens/WatchBrands.tsx`, words in `watch-brands-model.ts`), shown only for brands the
     API offers. Connect opens the brand's sign-in in the phone's browser with React Native's

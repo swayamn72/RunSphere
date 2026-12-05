@@ -57,7 +57,35 @@ export interface WearableProvider {
    * named it. Throws `ProviderHttpError` with the brand's status.
    */
   fetchRunFile(tokens: ProviderTokens, runId: string): Promise<Buffer>;
+  /**
+   * New tokens for ones that are running out, for brands whose access tokens
+   * expire (Wahoo's last two hours). Brands without it keep theirs until
+   * revoked. Some brands (Wahoo) end the old refresh token once the new
+   * access token is used, so the caller stores the answer before using it.
+   */
+  refresh?(tokens: ProviderTokens): Promise<ProviderTokens>;
 }
+
+/** Refresh this long before the end, so a fetch never starts on a dying token. */
+const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+
+/** Whether `brand` can and should refresh `tokens` before using them. */
+export const needsRefresh = (
+  brand: WearableProvider,
+  tokens: ProviderTokens,
+  now: Date = new Date()
+): boolean =>
+  Boolean(brand.refresh) &&
+  Boolean(tokens.refreshToken) &&
+  tokens.expiresAt !== undefined &&
+  Date.parse(tokens.expiresAt) - REFRESH_MARGIN_MS <= now.getTime();
+
+/** Tokens fit to use once: refreshed first if they're running out. Nothing is stored. */
+export const usableTokens = async (
+  brand: WearableProvider,
+  tokens: ProviderTokens
+): Promise<ProviderTokens> =>
+  needsRefresh(brand, tokens) && brand.refresh ? brand.refresh(tokens) : tokens;
 
 /** A brand answered with a status that isn't success. Carries only the status, never the body. */
 export class ProviderHttpError extends Error {

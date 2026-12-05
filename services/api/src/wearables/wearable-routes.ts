@@ -31,6 +31,7 @@ import {
   SignInRefused,
   stateHash,
   tokensContext,
+  usableTokens,
   type ProviderTokens,
   type WearableSetup
 } from './providers.js';
@@ -253,6 +254,10 @@ export const registerWearableRoutes = ({
         return send('failed');
       }
 
+      const before = await database.query<{ provider_user_id: string; tokens: Buffer }>(
+        'SELECT provider_user_id, tokens FROM wearable_connections WHERE account_id = $1 AND provider = $2',
+        [accountId, provider]
+      );
       try {
         await database.query(
           `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens, scopes)
@@ -275,6 +280,26 @@ export const registerWearableRoutes = ({
         // silently cut off the runner already connected.
         if ((error as { code?: string }).code === '23505') return send('taken');
         throw error;
+      }
+      // Connected again with a different brand account: the old account's
+      // grant is no longer stored anywhere, so hand it back (Polar's
+      // agreement 3.3). The same account's is left alone: for Polar that
+      // would end the grant just made.
+      const replaced = before.rows[0];
+      if (replaced && replaced.provider_user_id !== signIn.providerUserId) {
+        try {
+          const old = unseal(
+            setup.tokenKey,
+            tokensContext(provider, accountId),
+            replaced.tokens
+          ) as ProviderTokens;
+          await brand.revoke({
+            providerUserId: replaced.provider_user_id,
+            tokens: await usableTokens(brand, old)
+          });
+        } catch (error) {
+          request.log.warn({ provider, kind: failureKind(error) }, 'wearable.revoke_failed');
+        }
       }
       return send('connected');
     }
@@ -324,7 +349,10 @@ export const registerWearableRoutes = ({
             tokensContext(provider, accountId),
             outcome.connection.tokens
           ) as ProviderTokens;
-          await brand.revoke({ providerUserId: outcome.connection.provider_user_id, tokens });
+          await brand.revoke({
+            providerUserId: outcome.connection.provider_user_id,
+            tokens: await usableTokens(brand, tokens)
+          });
         } catch (error) {
           request.log.warn({ provider, kind: failureKind(error) }, 'wearable.revoke_failed');
         }
