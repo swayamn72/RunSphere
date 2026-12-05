@@ -32,14 +32,18 @@ import {
  * and gets nothing, since the library is Android only.
  */
 
-/**
- * Asked in one sheet. Background access shows as its own switch (Android 14
- * and up, or a recent Health Connect app); where it doesn't exist it simply
- * isn't granted, and runs come in when the app opens instead.
- */
-const PERMISSIONS: (Permission | BackgroundAccessPermission)[] = [
+const PERMISSIONS: Permission[] = [
   { accessType: 'read', recordType: 'ExerciseSession' },
-  { accessType: 'read', recordType: 'HeartRate' },
+  { accessType: 'read', recordType: 'HeartRate' }
+];
+
+/**
+ * Asked on its own, after the runs themselves: Android's docs don't say what
+ * asking for it does where background reads don't exist (older Health
+ * Connect), so it can never cost the runner the connection. Without it, runs
+ * still come in when the app opens.
+ */
+const BACKGROUND: BackgroundAccessPermission[] = [
   { accessType: 'read', recordType: 'BackgroundAccessPermission' }
 ];
 
@@ -68,7 +72,14 @@ export const healthConnect: HealthConnectSource = {
   },
   requestAccess: async () => {
     if (!onAndroid || !(await initialized())) return NO_ACCESS;
-    return accessFromGranted(await requestPermission(PERMISSIONS));
+    const access = accessFromGranted(await requestPermission(PERMISSIONS));
+    if (!access.exercise || access.background) return access;
+    try {
+      await requestPermission(BACKGROUND);
+      return accessFromGranted(await getGrantedPermissions());
+    } catch {
+      return access;
+    }
   },
   grantedAccess: async () => {
     if (!onAndroid || !(await initialized())) return NO_ACCESS;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { needsRefresh, ProviderHttpError, usableTokens } from './providers.js';
-import { wahooCredentialsFrom, wahooProvider } from './wahoo.js';
+import { isPublicHttps, wahooCredentialsFrom, wahooProvider } from './wahoo.js';
 import { wahooTokenMatches } from './wahoo-webhook-routes.js';
 
 const credentials = { clientId: 'client-1', clientSecret: 'secret-1' };
@@ -113,7 +113,7 @@ describe('Wahoo Cloud API (ADR-0020 phase 4)', () => {
     expect(used).toMatchObject({ accessToken: 'tok-2', refreshToken: 'ref' });
   });
 
-  it('fetches a workout’s FIT through its summary, from Wahoo’s own host only', async () => {
+  it('fetches a workout’s FIT through its summary, from a public https host only', async () => {
     const fit = Buffer.from('fit-bytes');
     const { fetcher, calls } = scripted(
       json(200, { workout_summary: { file: { url: 'https://cdn.wahooligan.com/x/run.fit' } } }),
@@ -128,11 +128,11 @@ describe('Wahoo Cloud API (ADR-0020 phase 4)', () => {
     expect(calls[1]!.url).toBe('https://cdn.wahooligan.com/x/run.fit');
 
     const elsewhere = scripted(
-      json(200, { workout_summary: { file: { url: 'https://attacker.example/run.fit' } } })
+      json(200, { workout_summary: { file: { url: 'https://169.254.169.254/latest/run.fit' } } })
     );
     await expect(
       wahooProvider(credentials, elsewhere.fetcher).fetchRunFile({ accessToken: 'tok' }, '77')
-    ).rejects.toThrow('not on Wahoo');
+    ).rejects.toThrow('not public https');
 
     const noFile = scripted(json(200, { workout_summary: null }));
     await expect(
@@ -157,5 +157,18 @@ describe('Wahoo Cloud API (ADR-0020 phase 4)', () => {
     expect(wahooTokenMatches('hook-token', 'hook-tokem')).toBe(false);
     expect(wahooTokenMatches('hook-token', '')).toBe(false);
     expect(wahooTokenMatches('hook-token', undefined)).toBe(false);
+  });
+
+  it('downloads files only from public https hosts', () => {
+    const ok = (address: string) => isPublicHttps(new URL(address));
+    expect(ok('https://cdn.wahooligan.com/a.fit')).toBe(true);
+    expect(ok('https://bucket.s3.amazonaws.com/a.fit')).toBe(true);
+    expect(ok('http://cdn.wahooligan.com/a.fit')).toBe(false);
+    expect(ok('https://10.0.0.5/a.fit')).toBe(false);
+    expect(ok('https://[::1]/a.fit')).toBe(false);
+    expect(ok('https://localhost/a.fit')).toBe(false);
+    expect(ok('https://db.internal/a.fit')).toBe(false);
+    expect(ok('https://cdn.wahooligan.com:8443/a.fit')).toBe(false);
+    expect(ok('https://user:pw@cdn.wahooligan.com/a.fit')).toBe(false);
   });
 });

@@ -39,6 +39,25 @@ export const wahooCredentialsFrom = (
 
 type Fetch = typeof fetch;
 
+/**
+ * An https address on a named public host: no IP literals, no localhost or
+ * internal names, no credentials, default port. Enough for an address that
+ * came from Wahoo's own authenticated answer, which only Wahoo writes.
+ */
+export const isPublicHttps = (url: URL): boolean => {
+  const host = url.hostname.toLowerCase();
+  return (
+    url.protocol === 'https:' &&
+    url.port === '' &&
+    url.username === '' &&
+    url.password === '' &&
+    host.includes('.') &&
+    !host.startsWith('[') &&
+    !/^\d+(\.\d+){3}$/.test(host) &&
+    !/(^|\.)(localhost|local|internal|lan|home|arpa)$/.test(host)
+  );
+};
+
 /** Wahoo's token answer, read without trusting its shape. */
 const tokensFrom = (body: unknown, previous?: ProviderTokens): ProviderTokens => {
   const value = body as {
@@ -138,10 +157,10 @@ export const wahooProvider = (
       // No summary or file yet: Wahoo sends another notice when it has one.
       if (typeof fileUrl !== 'string') throw new ProviderHttpError(404);
       const url = new URL(fileUrl);
-      // Wahoo's own file host only: the address came from Wahoo, but it is
-      // fetched by the server, so it never goes anywhere else.
-      if (url.protocol !== 'https:' || !/(^|\.)wahooligan\.com$/.test(url.hostname))
-        throw new Error('Wahoo file address is not on Wahoo');
+      // Wahoo's docs show only a placeholder host for these files, so any
+      // public https address is taken. The server fetches it, so never one
+      // inside a network, and the runner's token is never sent with it.
+      if (!isPublicHttps(url)) throw new Error('Wahoo file address is not public https');
       const response = await fetcher(url, { headers: { accept: '*/*' } });
       if (!response.ok) throw new ProviderHttpError(response.status);
       return Buffer.from(await response.arrayBuffer());

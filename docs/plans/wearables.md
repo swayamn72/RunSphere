@@ -126,7 +126,7 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
     metrics backfill recomputes runs still holding raw points (last 30 days) under version 3.
     This is the visible use Play's review of `READ_HEART_RATE` needs.
   - **4d, background sync (built 2026-12-06, not yet seen on a phone):** the Health Connect
-    sheet also asks `BackgroundAccessPermission` (`READ_HEALTH_DATA_IN_BACKGROUND`, declared
+    connect then asks, in its own request so it can never cost the connection, `BackgroundAccessPermission` (`READ_HEALTH_DATA_IN_BACKGROUND`, declared
     in the manifest, `app.config.ts` and the permission check). The existing 15-minute
     background task in `App.tsx` calls `syncHealthConnectInBackground`, which runs only for
     an account connected on this phone with that permission granted (reading without it
@@ -232,7 +232,7 @@ workouts_read offline_data`; the Wahoo id from `/v1/user`; tokens last two hours
     are refreshed; `POST /v1/webhooks/wahoo` takes a `workout_summary` notice carrying the
     app's `webhook_token` (Wahoo doesn't sign) and queues outdoor runs only (types 1, 3, 4,
     67); the job reads the FIT through `/v1/workouts/:id` → `workout_summary.file.url`,
-    fetched only from `*.wahooligan.com`; revoking is `DELETE /v1/permissions`. Owner:
+    fetched from any public https host without the token (the docs show only a placeholder host); revoking is `DELETE /v1/permissions`. Owner:
     request a Wahoo app (approval needed; a sandbox app allows 25 calls in 5 minutes),
     register the redirect and webhook URLs and a webhook token, set `WAHOO_CLIENT_ID`,
     `WAHOO_CLIENT_SECRET` (API and worker) and `WAHOO_WEBHOOK_TOKEN` (API), and read
