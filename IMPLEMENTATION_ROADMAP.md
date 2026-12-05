@@ -226,6 +226,11 @@ Planned (2026-12-04, not started): tap-to-plan routes
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.
+- 🟡 Motion and feel (2026-12-05, [`docs/plans/motion-and-feel.md`](docs/plans/motion-and-feel.md)):
+  sheets fade their scrim and drag to close, save buttons confirm with a pulse, friend actions answer
+  at once, icons crossfade, the run result and Turf claim are revealed, every control is 48 dp,
+  End run needs a hold, Discard asks first, and a Vibration setting with haptics on save, claim and
+  End run. Floating bottom dock. Phone check left (haptics need a new APK).
 
 ## Milestone 7 — Housekeeping (any time, low risk)
 
