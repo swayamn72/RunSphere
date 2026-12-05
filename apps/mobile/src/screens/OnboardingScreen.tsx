@@ -8,6 +8,7 @@ import { AppState, Linking, Pressable, ScrollView, Switch, View } from 'react-na
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
+import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
 import { statusBarStyleFor } from '../theme/theme-state';
 import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
@@ -498,9 +499,10 @@ export function Onboarding({
                     onPress={() => setShowPassword((visible) => !visible)}
                     style={styles.passwordToggle}
                   >
-                    <Text style={[styles.textButton, styles.passwordToggleText]}>
-                      {showPassword ? 'Hide' : 'Show'}
-                    </Text>
+                    <AnimatedIconSwap
+                      name={showPassword ? 'eye-off' : 'eye'}
+                      color={tokens.text.secondary}
+                    />
                   </Pressable>
                 </View>
                 {fieldMessage('password')}

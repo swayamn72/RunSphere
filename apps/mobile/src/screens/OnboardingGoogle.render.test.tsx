@@ -41,7 +41,13 @@ vi.mock('react-native-svg', async () => {
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { default: native('Svg'), Path: native('Path') };
+  return {
+    default: native('Svg'),
+    Path: native('Path'),
+    Circle: native('Circle'),
+    Rect: native('Rect'),
+    Line: native('Line')
+  };
 });
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-location', () => ({

@@ -393,6 +393,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.xl
     },
     secondaryText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
+    /** A primary button after it has done its job (Add friend → Requested): quiet, same shape. */
+    requestedButton: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderWidth: 1
+    },
     textButton: {
       color: t.action.primary,
       fontSize: 15,
@@ -539,9 +545,15 @@ export const createAppStyles = (t: SemanticTokens) =>
       flexDirection: 'row'
     },
     passwordInput: { backgroundColor: 'transparent', borderWidth: 0, flex: 1 },
-    passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.md },
-    /** textButton without its top margin, which pushed Show/Hide below the field's centre. */
-    passwordToggleText: { marginTop: 0 },
+    passwordToggle: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 48,
+      minWidth: 48,
+      paddingHorizontal: space.md
+    },
+    /** A small icon and its label side by side, e.g. Add → Requested. */
+    inlineAction: { alignItems: 'center', flexDirection: 'row', gap: space.xs, minHeight: 44 },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
       alignItems: 'center',

@@ -4,6 +4,8 @@ import { Text } from '../components/Text';
 import type { PublicProfile } from '@runsphere/contracts';
 import { ApiFailure, type MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
+import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
+import { useAppTheme } from '../theme/theme';
 import { ReportPanel } from '../components/ReportPanel';
 import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
 import { failureMessage } from '../failure-copy';
@@ -48,6 +50,7 @@ export function RunnerProfileSheet({
   onClose: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [profile, setProfile] = useState<PublicProfile>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,15 +116,28 @@ export function RunnerProfileSheet({
             {profile.displayName}
           </Text>
           <Text style={styles.profileHandle}>{runnerSubtitle(profile)}</Text>
-          {action?.kind === 'add' ? (
+          {action?.kind === 'add' || profile.relationship === 'request_sent' ? (
+            // One button for Add friend and Requested, so the icon crossfades (tip 3).
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Add @${profile.username} as a friend`}
-              disabled={busy}
+              accessibilityLabel={
+                action?.kind === 'add'
+                  ? `Add @${profile.username} as a friend`
+                  : `Requested @${profile.username}`
+              }
+              accessibilityState={{ disabled: action?.kind !== 'add' || busy }}
+              disabled={action?.kind !== 'add' || busy}
               onPress={() => void add()}
-              style={styles.primaryButton}
+              style={[styles.primaryButton, action?.kind !== 'add' && styles.requestedButton]}
             >
-              <Text style={styles.primaryText}>Add friend</Text>
+              <AnimatedIconSwap
+                name={action?.kind === 'add' ? 'user-plus' : 'check'}
+                color={action?.kind === 'add' ? tokens.text.onAccent : tokens.text.secondary}
+                size={18}
+              />
+              <Text style={action?.kind === 'add' ? styles.primaryText : styles.secondaryText}>
+                {action?.kind === 'add' ? 'Add friend' : 'Requested'}
+              </Text>
             </Pressable>
           ) : action ? (
             <Text style={styles.settingValue}>{action.label}</Text>

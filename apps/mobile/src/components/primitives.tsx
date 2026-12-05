@@ -12,7 +12,7 @@ import { motion, springs } from '@runsphere/ui';
 import { Text } from './Text';
 import { useAppStyles } from './styles';
 import { Chevron } from './Chevron';
-import { Icon } from './Icon';
+import { AnimatedIconSwap } from './AnimatedIconSwap';
 import { useAppTheme } from '../theme/theme';
 
 export function StepHeader({ step, onBack }: { step: string; onBack: () => void }) {
@@ -115,7 +115,11 @@ export function PrimaryButton({
           {confirmed ? confirmedLabel : label}
         </Text>
         <View style={styles.primaryArrow}>
-          <Icon name={confirmed ? 'check' : 'arrow-right'} color={tokens.text.onAccent} size={20} />
+          <AnimatedIconSwap
+            name={confirmed ? 'check' : 'arrow-right'}
+            color={tokens.text.onAccent}
+            size={20}
+          />
         </View>
       </Pressable>
     </Animated.View>
