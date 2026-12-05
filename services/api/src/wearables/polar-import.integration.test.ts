@@ -181,6 +181,14 @@ describePostgis('Polar’s webhook (ADR-0020 5b)', () => {
       'polar-webhook-event': 'PING'
     });
     expect(response.statusCode).toBe(200);
+    // Even without the event header, and before the secret exists.
+    const bare = await appWithoutSecret.inject({
+      method: 'POST',
+      url: '/v1/webhooks/polar',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ event: 'PING', timestamp: 'x' })
+    });
+    expect(bare.statusCode).toBe(200);
   });
 
   it('queues one import for a signed notice, however often Polar sends it', async () => {

@@ -173,6 +173,10 @@ choice: 5a, the shared server groundwork, is built, and 5b, Polar on the server 
       `source = 'polar'`. A run the runner deleted stays deleted. Settled without a run: gone
       (404, or disconnected), not a run, access lost. Retried: 429, 5xx, network, or the
       worker not set up (it fails rather than drops, so a run isn't lost).
+    - **Before going live:** a run whose import keeps failing (Polar down or limiting for
+      longer than the outbox's five tries over about 81 minutes) is marked failed and lost,
+      because Polar was already answered 200 and won't resend. Either give
+      `wearable.import` longer retries, or a staff "retry failed imports" action.
     - **No backfill:** AccessLink returns only exercises uploaded after the runner was
       registered, within 30 days, so "bring in your last 30 days" doesn't apply to Polar.
     - **Owner, to go live (in this order):**

@@ -38,6 +38,16 @@ export const polarSignatureMatches = (secret: string, body: Buffer, signature: s
   return given.length === expected.length && timingSafeEqual(given, expected);
 };
 
+/** A PING does nothing, so taking it unsigned costs nothing. */
+const isPing = (body: unknown) => {
+  if (!Buffer.isBuffer(body)) return false;
+  try {
+    return (JSON.parse(body.toString('utf8')) as { event?: unknown }).event === 'PING';
+  } catch {
+    return false;
+  }
+};
+
 export const registerPolarWebhookRoutes = ({
   routes,
   database,
@@ -55,8 +65,10 @@ export const registerPolarWebhookRoutes = ({
       '/v1/webhooks/polar',
       { bodyLimit: MAX_NOTICE_BYTES },
       async (request, reply) => {
+        // The header, or the body if it's missing: refusing the PING would
+        // fail the webhook's creation, and with it the only showing of the secret.
         const event = request.headers['polar-webhook-event'];
-        if (event === 'PING') return reply.code(200).send();
+        if (event === 'PING' || isPing(request.body)) return reply.code(200).send();
         if (!database || !webhookSecret) return reply.code(503).send();
 
         const signature = request.headers['polar-webhook-signature'];
