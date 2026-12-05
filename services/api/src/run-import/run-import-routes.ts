@@ -1,21 +1,15 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
   ActivityAuthorizationHeadersSchema,
   ActivityImportResponseSchema,
-  ErrorResponseSchema,
-  activityFinalizeChecksumInput,
-  type ActivityChunkRequest
+  ErrorResponseSchema
 } from '@runsphere/contracts';
 import { MAX_RUN_FILE_BYTES } from '@runsphere/domain';
-import { sha256, withTransaction, type Database } from '@runsphere/db';
+import type { Database } from '@runsphere/db';
 import { requireAccount } from '../auth-routes.js';
-import { chunkHash } from '../activity.js';
-import { importRefusalMessage, readRunFile, type ImportedPoint } from './run-file.js';
-
-/** Points per stored chunk, as the app uploads them. */
-const POINTS_PER_CHUNK = 500;
-const rawTraceRetentionInterval = '30 days';
+import { storeImportedRun, type StoredRun } from './imported-run.js';
+import { importRefusalMessage, readRunFile } from './run-file.js';
 
 export interface RunImportRouteDeps {
   routes: FastifyInstance;
@@ -85,70 +79,21 @@ export const registerRunImportRoutes = ({ routes, database, authSecret }: RunImp
         if ('refusal' in run)
           return reply.code(422).send({ message: importRefusalMessage[run.refusal] });
 
-        const chunks: ActivityChunkRequest[] = [];
-        for (let start = 0; start < run.points.length; start += POINTS_PER_CHUNK)
-          chunks.push({
-            sequence: chunks.length,
-            points: run.points.slice(start, start + POINTS_PER_CHUNK) as ImportedPoint[]
-          });
-        const hashes = chunks.map((chunk) => chunkHash(chunk));
-        const checksum = sha256(
-          activityFinalizeChecksumInput(
-            hashes.map((hash, sequence) => ({ sequence, checksum: hash }))
-          )
-        );
-
-        const created = await withTransaction(database, async (client) => {
-          const inserted = await client.query<{ id: string; status: 'validating' }>(
-            `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
-               status, source, source_activity_id, source_device, source_checksum, finalized_checksum,
-               raw_trace_checksum, expected_chunk_count, finalized_at, raw_trace_retention_until)
-             VALUES ($1, $2, 'run', $3, 'validating', 'file', $3, $4, $5, $5, $5, $6, now(),
-               now() + $7::interval)
-             ON CONFLICT (account_id, source, source_activity_id)
-               WHERE source_activity_id IS NOT NULL AND deleted_at IS NULL
-             DO NOTHING
-             RETURNING id, status`,
-            [
-              accountId,
-              `import:${randomUUID()}`,
-              fileId,
-              run.device ?? null,
-              checksum,
-              chunks.length,
-              rawTraceRetentionInterval
-            ]
-          );
-          const row = inserted.rows[0];
-          // The same file, imported at the same moment by another request.
-          if (!row) return undefined;
-          for (const [index, chunk] of chunks.entries()) {
-            const payload = JSON.stringify(chunk);
-            const bytes = Buffer.byteLength(payload);
-            await client.query(
-              `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash, encoding, compressed_bytes, uncompressed_bytes)
-               VALUES ($1, $2, $3, $4, 'identity', $5, $5)`,
-              [row.id, chunk.sequence, payload, hashes[index], bytes]
-            );
-          }
-          await client.query(
-            `INSERT INTO outbox_events (topic, aggregate_id, payload) VALUES ('activity.finalized', $1, $2)
-             ON CONFLICT (topic, aggregate_id) WHERE topic = 'activity.finalized' DO NOTHING`,
-            [row.id, JSON.stringify({ activityId: row.id })]
-          );
-          return row;
-        });
-        if (!created) {
-          const raced = await existingImport(database, accountId, fileId);
-          if (raced) return reply.code(200).send(raced);
-          return reply.code(503).send({ message: 'Service unavailable' });
-        }
-        return reply.code(201).send({
-          id: created.id,
-          status: created.status,
-          imported: true,
+        // A file the runner deleted can be added again: they chose it.
+        const stored = await storeImportedRun(database, {
+          accountId,
           source: 'file',
-          ...(run.device ? { sourceDevice: run.device } : {})
+          sourceActivityId: fileId,
+          points: run.points,
+          deletedStaysDeleted: false,
+          ...(run.device ? { device: run.device } : {})
+        });
+        return reply.code(stored.stored ? 201 : 200).send({
+          id: stored.id,
+          status: stored.status as Exclude<StoredRun['status'], 'deleted'>,
+          imported: stored.stored,
+          source: 'file',
+          ...(stored.sourceDevice ? { sourceDevice: stored.sourceDevice } : {})
         });
       }
     );
