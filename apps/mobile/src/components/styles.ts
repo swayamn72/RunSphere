@@ -539,7 +539,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       flexDirection: 'row'
     },
     passwordInput: { backgroundColor: 'transparent', borderWidth: 0, flex: 1 },
-    passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.sm },
+    passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.md },
+    /** textButton without its top margin, which pushed Show/Hide below the field's centre. */
+    passwordToggleText: { marginTop: 0 },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
       alignItems: 'center',

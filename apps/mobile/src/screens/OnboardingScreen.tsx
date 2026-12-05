@@ -498,7 +498,9 @@ export function Onboarding({
                     onPress={() => setShowPassword((visible) => !visible)}
                     style={styles.passwordToggle}
                   >
-                    <Text style={styles.textButton}>{showPassword ? 'Hide' : 'Show'}</Text>
+                    <Text style={[styles.textButton, styles.passwordToggleText]}>
+                      {showPassword ? 'Hide' : 'Show'}
+                    </Text>
                   </Pressable>
                 </View>
                 {fieldMessage('password')}
