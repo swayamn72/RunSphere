@@ -10,7 +10,7 @@ server side), 4b (the native module) and 4c (sync and the "Watches and devices" 
 built, and 4b/4c were checked on an Android 16 emulator (2026-12-04). 4d's first item,
 keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open. Step 5
 (watch brands' clouds) started 2026-12-05, ahead of the tester poll at the owner's
-choice: 5a, the shared server groundwork, is built, and 5b, Polar on the server and worker, is built (not yet tried against real Polar). Next: 5c, the app side.
+choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and worker, and 5c, the app side, are built; not yet tried against real Polar.
 
 ## Pick up here (handoff, 2026-12-04; 4d keep-or-delete and 5a added 2026-12-05)
 
@@ -197,10 +197,17 @@ choice: 5a, the shared server groundwork, is built, and 5b, Polar on the server 
       whether tokens expire. `WearableProvider` has no token refresh yet, and assumes an
       OAuth2 code flow; confirm Garmin's fits it. A runner who reconnects with a different
       brand account overwrites the old tokens without revoking them; revoke the old ones then.
-  - **5c, app:** a brand row in "Watches and devices" that opens the sign-in address in the
-    system browser (`WebBrowser.openAuthSessionAsync` with `runsphere://wearables/<brand>`),
-    sends what comes back to `finish`, and shows the result, with the same keep-or-delete
-    choice on disconnect.
+  - **5c, app (built 2026-12-05):** a "Watch accounts" group in "Watches and devices"
+    (`screens/WatchBrands.tsx`, words in `watch-brands-model.ts`), shown only for brands the
+    API offers. Connect opens the brand's sign-in in the phone's browser with React Native's
+    `Linking` (no new native module, so no extra build). The API's callback sends the runner
+    to `runsphere://wearables/<brand>?state=…&code=…`; `App.tsx` puts that link in
+    `brand-sign-in-return.ts`'s inbox and the screen finishes the sign-in, including one
+    that came back before the screen was open. Each sign-in result has its own line (Polar's
+    "consent" points to account.polar.com), `needsReconnect` shows "Connect again", and
+    Disconnect asks keep-or-delete. **Phone check:** that the browser hands `runsphere://`
+    back to the app after Polar's sign-in (Chrome may ask first), and that a cold start
+    through that link finishes once "Watches and devices" opens.
   - **Open before merge:** account deletion removes connections with the account (cascade)
     but doesn't yet ask the brand to forget TURFR; add that to the deletion job. The account
     export should list connected brands.

@@ -47,6 +47,7 @@ import {
   publishRunLocations
 } from './src/location-adapter';
 import { inviteTokenFromUrl } from './src/invite-link';
+import { brandReturnFromUrl, brandReturns } from './src/brand-sign-in-return';
 import { InviteAcceptSheet } from './src/screens/InviteAcceptSheet';
 import { RunsSharingPrompt } from './src/screens/RunsSharingPrompt';
 import { RunDetailProvider } from './src/screens/RunDetailHost';
@@ -302,6 +303,9 @@ function RunSphereApp() {
     const take = (url: string | null) => {
       const token = inviteTokenFromUrl(url);
       if (token) setPendingInvite(token);
+      // A watch-brand sign-in coming back (ADR-0020 5c): "Watches and devices" finishes it.
+      const brand = WEARABLES_ENABLED ? brandReturnFromUrl(url) : undefined;
+      if (brand) brandReturns.put(brand);
     };
     void Linking.getInitialURL()
       .then(take)

@@ -86,7 +86,12 @@ const api = {
   createSyncedActivity: vi.fn(async () => ({ id: 'server-a', status: 'received' as const })),
   uploadActivityChunk: vi.fn(async () => undefined),
   finalizeActivity: vi.fn(async () => ({ id: 'server-a', status: 'accepted' as const })),
-  deleteRunsFromSource: vi.fn(async (source: 'health_connect') => ({ source, deleted: 2 }))
+  deleteRunsFromSource: vi.fn(async (source: 'health_connect') => ({ source, deleted: 2 })),
+  // No watch brand can be connected here: that part has its own tests.
+  listWearables: vi.fn(async () => ({ connections: [] })),
+  connectWearable: vi.fn(),
+  finishWearable: vi.fn(),
+  disconnectWearable: vi.fn()
 };
 
 const mount = async (

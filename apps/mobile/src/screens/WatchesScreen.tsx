@@ -39,6 +39,8 @@ import {
   lastCheckedLabel,
   resultLines
 } from './watches-model';
+import { WatchBrands, type WatchBrandsApi } from './WatchBrands';
+import type { BrandReturnInbox } from '../brand-sign-in-return';
 
 /**
  * "Watches and devices" (ADR-0020 step 4c): connect Health Connect, get new
@@ -52,18 +54,24 @@ export function WatchesScreen({
   source,
   store,
   onBack,
-  onRunsDeleted
+  onRunsDeleted,
+  brandReturns,
+  openUrl
 }: {
   api: Pick<
     MobileApiClient,
     'createSyncedActivity' | 'uploadActivityChunk' | 'finalizeActivity' | 'deleteRunsFromSource'
-  >;
+  > &
+    WatchBrandsApi;
   accountId: string;
   source: HealthConnectSource;
   store: SyncStore;
   onBack: () => void;
   /** Runs went: lists that show them should load again. */
   onRunsDeleted?: () => void;
+  /** For tests: the app's own inbox and browser otherwise. */
+  brandReturns?: BrandReturnInbox;
+  openUrl?: (url: string) => Promise<unknown>;
 }) {
   const styles = useAppStyles();
   const [availability, setAvailability] = useState<HealthConnectAvailability>();
@@ -198,6 +206,12 @@ export function WatchesScreen({
           {line}
         </Text>
       ))}
+      <WatchBrands
+        api={api}
+        {...(brandReturns ? { brandReturns } : {})}
+        {...(openUrl ? { openUrl } : {})}
+        {...(onRunsDeleted ? { onRunsDeleted } : {})}
+      />
       <Pressable accessibilityRole="button" onPress={onBack}>
         <Text style={styles.textButton}>Done</Text>
       </Pressable>

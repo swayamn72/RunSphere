@@ -37,6 +37,12 @@ import type {
   ClubRelaySummary,
   ConnectedRunSource,
   SourceRunsDeleteResponse,
+  WearableConnectResponse,
+  WearableConnectionListResponse,
+  WearableDisconnectResponse,
+  WearableFinishRequest,
+  WearableFinishResponse,
+  WearableProviderId,
   CompetitionEnrollmentRequest,
   CompetitionListResponse,
   CompetitionStandingsResponse,
@@ -608,6 +614,28 @@ export class MobileApiClient {
    */
   async deleteRunsFromSource(source: ConnectedRunSource): Promise<SourceRunsDeleteResponse> {
     return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE' });
+  }
+
+  /** Watch brands the runner can connect, or has (ADR-0020 step 5). */
+  async listWearables(): Promise<WearableConnectionListResponse> {
+    return this.request('/v1/wearables', { method: 'GET' });
+  }
+  /** Starts a brand sign-in: the address to open in the phone's browser. */
+  async connectWearable(provider: WearableProviderId): Promise<WearableConnectResponse> {
+    return this.request(`/v1/wearables/${provider}/connect`, { method: 'POST' });
+  }
+  /** Finishes a sign-in with what the brand sent back to the app. */
+  async finishWearable(
+    provider: WearableProviderId,
+    answer: WearableFinishRequest
+  ): Promise<WearableFinishResponse> {
+    return this.request(`/v1/wearables/${provider}/finish`, { method: 'POST', body: answer });
+  }
+  async disconnectWearable(
+    provider: WearableProviderId,
+    runs: 'keep' | 'delete'
+  ): Promise<WearableDisconnectResponse> {
+    return this.request(`/v1/wearables/${provider}?runs=${runs}`, { method: 'DELETE' });
   }
 
   /**
