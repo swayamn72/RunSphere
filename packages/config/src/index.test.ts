@@ -65,6 +65,15 @@ describe('URL secret redaction', () => {
     expect(redactUrlSecrets('/v1/activities?tokenish=1')).toBe('/v1/activities?tokenish=1');
   });
 
+  it('redacts the sign-in code and state a watch brand sends back (ADR-0020)', () => {
+    expect(redactUrlSecrets('/v1/wearables/polar/callback?code=abc&state=xyz&scope=a')).toBe(
+      '/v1/wearables/polar/callback?code=[REDACTED]&state=[REDACTED]&scope=a'
+    );
+    expect(redactUrlSecrets('/v1/runs?codename=1&statement=2')).toBe(
+      '/v1/runs?codename=1&statement=2'
+    );
+  });
+
   it('logs the same request fields as Fastify, with the URL redacted', () => {
     expect(
       requestLogSerializer({

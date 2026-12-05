@@ -994,6 +994,71 @@ export const SourceRunsDeleteResponseSchema = Type.Object(
 );
 export type SourceRunsDeleteResponse = Static<typeof SourceRunsDeleteResponseSchema>;
 
+/** A watch brand whose cloud TURFR connects to (ADR-0020 phases 3 and 4). */
+export const WearableProviderIdSchema = Type.Union(
+  [
+    Type.Literal('garmin'),
+    Type.Literal('polar'),
+    Type.Literal('coros'),
+    Type.Literal('suunto'),
+    Type.Literal('wahoo')
+  ],
+  { $id: 'WearableProviderId' }
+);
+export type WearableProviderId = Static<typeof WearableProviderIdSchema>;
+export const WearableProviderParamsSchema = Type.Object(
+  { provider: WearableProviderIdSchema },
+  { ...Strict, $id: 'WearableProviderParams' }
+);
+/** One brand the runner can connect, or has. */
+export const WearableConnectionSchema = Type.Object(
+  {
+    provider: WearableProviderIdSchema,
+    connected: Type.Boolean(),
+    /** False when the brand is connected but TURFR has stopped offering it. */
+    available: Type.Boolean(),
+    connectedAt: Type.Optional(Type.String({ format: 'date-time' })),
+    lastSyncedAt: Type.Optional(Type.String({ format: 'date-time' }))
+  },
+  { ...Strict, $id: 'WearableConnection' }
+);
+export type WearableConnection = Static<typeof WearableConnectionSchema>;
+export const WearableConnectionListResponseSchema = Type.Object(
+  { connections: Type.Array(WearableConnectionSchema, { maxItems: 10 }) },
+  { ...Strict, $id: 'WearableConnectionListResponse' }
+);
+export type WearableConnectionListResponse = Static<typeof WearableConnectionListResponseSchema>;
+/** Where to send the runner to sign in to the brand; the API brings them back to the app. */
+export const WearableConnectResponseSchema = Type.Object(
+  { authorizeUrl: Type.String({ format: 'uri', maxLength: 2048 }) },
+  { ...Strict, $id: 'WearableConnectResponse' }
+);
+export type WearableConnectResponse = Static<typeof WearableConnectResponseSchema>;
+/**
+ * What the brand sends back after sign-in. Not strict: brands add their own
+ * parameters. `error` is set when the runner said no.
+ */
+export const WearableCallbackQuerySchema = Type.Object(
+  {
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    state: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    error: Type.Optional(Type.String({ maxLength: 256 }))
+  },
+  { $id: 'WearableCallbackQuery' }
+);
+export type WearableCallbackQuery = Static<typeof WearableCallbackQuerySchema>;
+/** Disconnecting keeps or deletes the runs the brand added: the runner's choice (decision 7). */
+export const WearableDisconnectQuerySchema = Type.Object(
+  { runs: Type.Union([Type.Literal('keep'), Type.Literal('delete')]) },
+  { ...Strict, $id: 'WearableDisconnectQuery' }
+);
+export type WearableDisconnectQuery = Static<typeof WearableDisconnectQuerySchema>;
+export const WearableDisconnectResponseSchema = Type.Object(
+  { provider: WearableProviderIdSchema, deleted: Type.Integer({ minimum: 0 }) },
+  { ...Strict, $id: 'WearableDisconnectResponse' }
+);
+export type WearableDisconnectResponse = Static<typeof WearableDisconnectResponseSchema>;
+
 export type HealthResponse = Static<typeof HealthResponseSchema>;
 export type StaffReviewItem = Static<typeof StaffReviewItemSchema>;
 export type StaffReviewQueueResponse = Static<typeof StaffReviewQueueResponseSchema>;

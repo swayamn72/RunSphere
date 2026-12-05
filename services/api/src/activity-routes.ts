@@ -292,6 +292,28 @@ const deleteRun = async (
   return true;
 };
 
+/**
+ * Deletes every run of the account from one connected source, inside the
+ * caller's transaction, and answers how many (ADR-0020 decision 7). Runs
+ * still uploading go too. They are locked in id order, so two of these, or
+ * this and a one-run delete, can't deadlock; a failure rolls back the lot.
+ */
+export const deleteSourceRuns = async (
+  client: Pick<Database, 'query'>,
+  accountId: string,
+  source: ConnectedRunSource
+): Promise<number> => {
+  const runs = await client.query<{ id: string }>(
+    `SELECT id FROM activity_submissions
+     WHERE account_id = $1 AND source = $2 AND deleted_at IS NULL
+     ORDER BY id FOR UPDATE`,
+    [accountId, source]
+  );
+  let count = 0;
+  for (const run of runs.rows) if (await deleteRun(client, run.id, accountId)) count += 1;
+  return count;
+};
+
 export interface ActivityRouteDeps {
   routes: FastifyInstance;
   database: Database | undefined;
@@ -863,20 +885,9 @@ export const registerActivityRoutes = ({
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
       const { source } = request.params;
-      const deleted = await withTransaction(database, async (client) => {
-        // Every run from the source, still uploading or not, locked in id
-        // order so two of these, or this and a one-run delete, can't
-        // deadlock. All or nothing: a failure leaves every run in place.
-        const runs = await client.query<{ id: string }>(
-          `SELECT id FROM activity_submissions
-           WHERE account_id = $1 AND source = $2 AND deleted_at IS NULL
-           ORDER BY id FOR UPDATE`,
-          [accountId, source]
-        );
-        let count = 0;
-        for (const run of runs.rows) if (await deleteRun(client, run.id, accountId)) count += 1;
-        return count;
-      });
+      const deleted = await withTransaction(database, (client) =>
+        deleteSourceRuns(client, accountId, source)
+      );
       return reply.code(200).send({ source, deleted });
     }
   );

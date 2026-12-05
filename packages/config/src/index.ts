@@ -78,7 +78,9 @@ export const pinoRedactionPaths = [
  * URLs through this before they are written.
  */
 export const redactUrlSecrets = (url: string): string =>
-  url.replace(/([?&]token=)[^&#]*/gi, '$1[REDACTED]');
+  // `code` and `state` arrive when a watch brand sends a runner back after
+  // sign-in (ADR-0020): the code is exchangeable for their tokens.
+  url.replace(/([?&](?:token|code|state)=)[^&#]*/gi, '$1[REDACTED]');
 
 /** The parts of a Fastify request that its default `req` log line uses. */
 interface LoggedRequest {

@@ -12,6 +12,8 @@ import { registerSafetyRoutes } from './safety-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerRunLogRoutes } from './run-log-routes.js';
 import { registerRunImportRoutes } from './run-import/run-import-routes.js';
+import { wearableSetupFrom, type WearableSetup } from './wearables/providers.js';
+import { registerWearableRoutes } from './wearables/wearable-routes.js';
 import { registerQuestRoutes } from './quest-routes.js';
 import { registerAccountPrivacyRoutes } from './account-privacy-routes.js';
 import { registerAccountDeletionPages } from './account-deletion-pages.js';
@@ -100,6 +102,12 @@ export interface BuildAppOptions {
    * synced from Health Connect follow the same switch.
    */
   runImports?: boolean;
+  /**
+   * Watch brands' clouds (ADR-0020 phases 3 and 4), on with `runImports`.
+   * From `WEARABLE_TOKEN_KEY`, `APP_BASE_URL` and each brand's own settings;
+   * undefined leaves nothing to connect. Tests pass a fake brand.
+   */
+  wearables?: WearableSetup | undefined;
 }
 
 /**
@@ -141,7 +149,8 @@ export const buildApp = ({
   googleIdTokens = apiConfig?.googleOAuthClientIds?.length
     ? createGoogleIdTokenVerifier(apiConfig.googleOAuthClientIds)
     : undefined,
-  runImports = process.env.WEARABLES_ENABLED === 'true'
+  runImports = process.env.WEARABLES_ENABLED === 'true',
+  wearables = runImports ? wearableSetupFrom(process.env) : undefined
 }: BuildAppOptions = {}) => {
   assertAuthSecret(authSecret, allowInsecureAuthSecret);
   const config = configuredApiConfig(apiConfig);
@@ -234,6 +243,7 @@ export const buildApp = ({
     registerActivityRoutes({ routes, database, authSecret, syncedRuns: runImports });
     registerRunLogRoutes({ routes, database, authSecret });
     if (runImports) registerRunImportRoutes({ routes, database, authSecret });
+    if (runImports) registerWearableRoutes({ routes, database, authSecret, setup: wearables });
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });

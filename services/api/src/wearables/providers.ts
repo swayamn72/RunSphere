@@ -1,0 +1,98 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { WearableProviderId } from '@runsphere/contracts';
+import { tokenKeyFrom, type TokenKey } from './token-seal.js';
+
+/**
+ * What every watch brand's cloud must do for TURFR (ADR-0020, plan phases 3
+ * and 4). A brand is one object implementing this; the routes, the token
+ * store and disconnecting are shared. Brand-specific work (webhooks, fetching
+ * a run's file) builds on this in its own module.
+ */
+
+export interface ProviderTokens {
+  readonly accessToken: string;
+  readonly refreshToken?: string;
+  /** ISO time the access token stops working, when the brand says. */
+  readonly expiresAt?: string;
+}
+
+export interface ProviderSignIn {
+  /** The brand's own id for the runner: how its notices name them. */
+  readonly providerUserId: string;
+  readonly tokens: ProviderTokens;
+  readonly scopes: readonly string[];
+}
+
+export interface WearableProvider {
+  readonly id: WearableProviderId;
+  /** Whether sign-in uses PKCE (RFC 7636); the routes then make and keep the verifier. */
+  readonly usesPkce: boolean;
+  /** Where to send the runner to sign in to the brand and allow TURFR. */
+  authorizeUrl(input: {
+    readonly state: string;
+    readonly redirectUri: string;
+    readonly codeChallenge?: string;
+  }): string;
+  /**
+   * Turns the code the brand sent back into tokens and the runner's brand id,
+   * doing whatever else the brand needs to start sending runs (Polar, for
+   * one, wants the user registered).
+   */
+  finishSignIn(input: {
+    readonly code: string;
+    readonly redirectUri: string;
+    readonly codeVerifier?: string;
+  }): Promise<ProviderSignIn>;
+  /** Asks the brand to forget TURFR's access. Called after the tokens are deleted; best effort. */
+  revoke(connection: {
+    readonly providerUserId: string;
+    readonly tokens: ProviderTokens;
+  }): Promise<void>;
+}
+
+export interface WearableSetup {
+  readonly tokenKey: TokenKey;
+  /** The API's public address (`APP_BASE_URL`); brands send the runner back under it. */
+  readonly baseUrl: string;
+  readonly providers: ReadonlyMap<WearableProviderId, WearableProvider>;
+}
+
+/**
+ * Watch-brand connections from the environment: open only with a token key,
+ * a public address, and at least one brand whose own settings are present.
+ * Brands are added to `available` as they are built; until then, none is.
+ */
+export const wearableSetupFrom = (
+  environment: NodeJS.ProcessEnv,
+  available: readonly WearableProvider[] = []
+): WearableSetup | undefined => {
+  const tokenKey = tokenKeyFrom(environment.WEARABLE_TOKEN_KEY);
+  const baseUrl = environment.APP_BASE_URL?.trim().replace(/\/$/, '');
+  if (!tokenKey || !baseUrl || available.length === 0) return undefined;
+  return {
+    tokenKey,
+    baseUrl,
+    providers: new Map(available.map((provider) => [provider.id, provider]))
+  };
+};
+
+/** Where a brand sends the runner back after sign-in. Registered with each brand as is. */
+export const callbackUrl = (baseUrl: string, provider: WearableProviderId): string =>
+  `${baseUrl}/v1/wearables/${provider}/callback`;
+
+/** Where the API sends the runner when sign-in ends: back into the app. */
+export const APP_RETURN_URL = 'runsphere://wearables';
+
+export const newConnectState = (): string => randomBytes(32).toString('base64url');
+
+export const stateHash = (state: string): string =>
+  createHash('sha256').update(state, 'utf8').digest('hex');
+
+/** A PKCE verifier and its S256 challenge. */
+export const newPkcePair = (): { verifier: string; challenge: string } => {
+  const verifier = randomBytes(32).toString('base64url');
+  return {
+    verifier,
+    challenge: createHash('sha256').update(verifier, 'ascii').digest('base64url')
+  };
+};

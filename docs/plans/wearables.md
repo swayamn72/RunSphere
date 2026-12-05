@@ -8,9 +8,11 @@ import pipeline, server side) and 3 (the app side of file import) are built; ste
 still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a (the
 server side), 4b (the native module) and 4c (sync and the "Watches and devices" screen) are
 built, and 4b/4c were checked on an Android 16 emulator (2026-12-04). 4d's first item,
-keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open.
+keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open. Step 5
+(watch brands' clouds) started 2026-12-05, ahead of the tester poll at the owner's
+choice: 5a, the shared server groundwork, is built; no brand is wired in yet.
 
-## Pick up here (handoff, 2026-12-04; 4d keep-or-delete added 2026-12-05)
+## Pick up here (handoff, 2026-12-04; 4d keep-or-delete and 5a added 2026-12-05)
 
 - **Branch:** `feat/wearables`, from `main` at `e24f2d7`. Bring `main` into it every week or
   two. Don't merge to `main` until the whole feature is done (owner's call).
@@ -121,6 +123,39 @@ keep-or-delete on disconnect, is built (2026-12-05); the rest of 4d is open.
   - 4d: Disconnect → "Delete them and disconnect" removes those runs from "Your runs"; a
     later Connect doesn't bring them back.
   - Then propose the next 4d item.
+- **Step 5, watch brands' clouds (owner chose 2026-12-05 to build ahead of the tester poll;
+  Polar first, because AccessLink is open to anyone):**
+  - **5a, shared groundwork (built, server only):** migration `071_wearable_connections.sql`
+    (`wearable_connections`, one row per runner and brand, deleted on disconnect; one brand
+    account per TURFR account; `wearable_connect_states` for a sign-in in progress, ten
+    minutes, only a hash of the state). Tokens sealed with AES-256-GCM under
+    `WEARABLE_TOKEN_KEY`, bound to brand and account (`services/api/src/wearables/token-seal.ts`).
+    A brand is one `WearableProvider` (`wearables/providers.ts`: sign-in address, finish
+    sign-in, revoke; PKCE when the brand uses it); `wearableSetupFrom` opens connections
+    only with the key, `APP_BASE_URL` and at least one brand, and none is wired in yet.
+    Routes (`wearables/wearable-routes.ts`, only while `WEARABLES_ENABLED`):
+    `GET /v1/wearables`, `POST /v1/wearables/:provider/connect` (gives the sign-in address),
+    `GET /v1/wearables/:provider/callback` (no login; the single-use state says whose sign-in
+    it is; sends the browser to `runsphere://wearables/<brand>?result=connected|denied|taken|expired|failed`),
+    `DELETE /v1/wearables/:provider?runs=keep|delete` (tokens and, if chosen, the brand's runs go
+    in one transaction through `deleteSourceRuns`; then the brand is asked to forget TURFR,
+    best effort). Logs carry neither tokens nor the callback's `code`/`state`
+    (`redactUrlSecrets`), and a brand's error text is never logged, only its kind. A
+    `wearable_connect` rate limit covers connect and callback. Test:
+    `wearables/wearable-connections.integration.test.ts` (in `test:integration`).
+  - **5b, Polar (next, needs the owner):** check AccessLink's current docs first (the details in
+    this plan are from memory). A `WearableProvider` for Polar (sign-in, register the user,
+    revoke), its webhook for new runs queuing a `wearable_import` outbox job, and a worker job
+    that fetches the FIT file and creates the run through the existing reader with
+    `source = 'polar'`. Owner: register an AccessLink client with the callback
+    `APP_BASE_URL/v1/wearables/polar/callback`, put its id and secret in `.env`, set
+    `WEARABLE_TOKEN_KEY`, and give the API a public HTTPS address.
+  - **5c, app:** a brand row in "Watches and devices" that opens the sign-in address in the
+    system browser and reads the `runsphere://wearables/…` result, with the same
+    keep-or-delete choice on disconnect.
+  - **Open before merge:** account deletion removes connections with the account (cascade)
+    but doesn't yet ask the brand to forget TURFR; add that to the deletion job. The account
+    export should list connected brands.
 - **Trying it locally:** run the API with `WEARABLES_ENABLED=true`, flip the app flag on a local
   build only, and ask before starting the emulator.
 - **Owner's own to-dos, not blocking the build:** tester poll (which watches they wear), Garmin
