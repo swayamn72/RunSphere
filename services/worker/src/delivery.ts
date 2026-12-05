@@ -2,6 +2,8 @@ import {
   WEARABLE_IMPORT_TOPIC,
   configuredWearableSetup,
   importWearableRun,
+  WEARABLE_REVOKE_TOPIC,
+  revokeErasedConnection,
   type WearableSetup
 } from '@runsphere/api/wearables';
 import type { Database } from '@runsphere/db';
@@ -77,6 +79,11 @@ export const createDelivery = ({
     if (topic === WEARABLE_IMPORT_TOPIC) {
       const outcome = await importWearableRun(db, payload, wearables);
       logger.info('wearable.import', { outcome });
+      return;
+    }
+    if (topic === WEARABLE_REVOKE_TOPIC) {
+      const outcome = await revokeErasedConnection(db, aggregateId, payload, wearables);
+      logger.info('wearable.revoke', { outcome });
       return;
     }
     logger.info('delivery.deferred', { topic });

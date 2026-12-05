@@ -17,6 +17,7 @@ import {
 } from './providers.js';
 import { seal } from './token-seal.js';
 import { importWearableRun } from './wearable-import.js';
+import { queueBrandRevokes, revokeErasedConnection } from './wearable-revoke.js';
 
 /**
  * A Polar run reaching TURFR (ADR-0020 step 5b) against real PostgreSQL,
@@ -325,5 +326,59 @@ describePostgis('importing a Polar run (ADR-0020 5b)', () => {
         undefined
       )
     ).rejects.toThrow(/isn't set up/);
+  });
+});
+
+const revokeJob = async (connectionId: string) =>
+  (
+    await db.query<{ payload: Record<string, unknown> }>(
+      `SELECT payload FROM outbox_events WHERE topic = 'wearable.revoke' AND aggregate_id = $1`,
+      [connectionId]
+    )
+  ).rows[0];
+
+describePostgis('telling Polar an erased account is gone (ADR-0012, ADR-0020)', () => {
+  it('queues a revoke that outlives the account, revokes, then blanks the login', async () => {
+    const runner = await connectedRunner();
+    await db.query(
+      `INSERT INTO outbox_events (topic, aggregate_id, payload) VALUES ('wearable.import', $1, $2)`,
+      [randomUUID(), JSON.stringify({ provider: 'polar', accountId: runner.accountId, runId: 'r' })]
+    );
+    await queueBrandRevokes(db, runner.accountId);
+    await db.query('DELETE FROM accounts WHERE id = $1', [runner.accountId]);
+
+    const imports = await db.query(
+      `SELECT 1 FROM outbox_events WHERE topic = 'wearable.import' AND payload->>'accountId' = $1`,
+      [runner.accountId]
+    );
+    expect(imports.rows).toHaveLength(0);
+    const job = await revokeJob(runner.connectionId);
+    expect(job?.payload).toMatchObject({ provider: 'polar', providerUserId: runner.polarUser });
+
+    expect(await revokeErasedConnection(db, runner.connectionId, job!.payload, setup)).toBe(
+      'revoked'
+    );
+    expect(polar.revoke).toHaveBeenCalledWith({
+      providerUserId: runner.polarUser,
+      tokens: { accessToken: 't' }
+    });
+    expect((await revokeJob(runner.connectionId))?.payload).toEqual({ provider: 'polar' });
+    await db.query(`DELETE FROM outbox_events WHERE aggregate_id = $1`, [runner.connectionId]);
+  });
+
+  it('tries again later while the brand is down or the worker isn’t set up for it', async () => {
+    const runner = await connectedRunner();
+    await queueBrandRevokes(db, runner.accountId);
+    const job = await revokeJob(runner.connectionId);
+    await expect(
+      revokeErasedConnection(db, runner.connectionId, job!.payload, undefined)
+    ).rejects.toThrow(/isn't set up/);
+    polar.revoke.mockRejectedValueOnce(new ProviderHttpError(503));
+    await expect(
+      revokeErasedConnection(db, runner.connectionId, job!.payload, setup)
+    ).rejects.toBeInstanceOf(ProviderHttpError);
+    // Nothing blanked yet: the next try still has what it needs.
+    expect((await revokeJob(runner.connectionId))?.payload).toHaveProperty('tokens');
+    await db.query(`DELETE FROM outbox_events WHERE aggregate_id = $1`, [runner.connectionId]);
   });
 });

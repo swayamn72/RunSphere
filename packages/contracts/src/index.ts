@@ -514,6 +514,19 @@ export const AccountExportResponseSchema = Type.Object(
             },
             Strict
           )
+        ),
+        /** Watch accounts connected for runs (ADR-0020); never their logins. */
+        watchAccounts: Type.Optional(
+          Type.Array(
+            Type.Object(
+              {
+                brand: Type.String(),
+                connectedAt: ExportTimeSchema,
+                lastRunAddedAt: NullableExportTime
+              },
+              Strict
+            )
+          )
         )
       },
       Strict

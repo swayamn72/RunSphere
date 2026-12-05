@@ -12,6 +12,8 @@ import {
   pruneProcessedOutbox,
   purgeExpiredRawTraces,
   retryDelays,
+  longRetryTopics,
+  longRetryAttempts,
   runWorkerCycle,
   startWorker,
   type MaintenanceJob
@@ -354,7 +356,9 @@ describe('processNextDelivery', () => {
         'database temporarily unavailable',
         5,
         retryDelays,
-        1
+        1,
+        longRetryTopics,
+        longRetryAttempts
       ]);
       await expect(processNextDelivery(db, deliver)).resolves.toBe(false);
       await expect(processNextDelivery(db, deliver)).resolves.toBe(true);

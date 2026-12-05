@@ -9,7 +9,11 @@ import { createLogger, type Logger } from '@runsphere/observability';
 import { processActivity } from '@runsphere/api/activity';
 import { syncAchievementsForActivity } from '@runsphere/api/achievements';
 import { completeQuestsForActivity } from '@runsphere/api/quests';
-import { WEARABLE_IMPORT_TOPIC } from '@runsphere/api/wearables';
+import {
+  WEARABLE_IMPORT_TOPIC,
+  WEARABLE_REVOKE_TOPIC,
+  queueBrandRevokes
+} from '@runsphere/api/wearables';
 import {
   CHALLENGE_FINISHED_TOPIC,
   cancelExpiredChallengeInvites,
@@ -51,6 +55,18 @@ const pollMilliseconds = 5_000;
  */
 export const retryDelays = ['1 minute', '5 minutes', '15 minutes', '60 minutes'] as const;
 
+/**
+ * Watch-brand jobs (ADR-0020 5b) get about a day of tries, hourly after the
+ * fourth. A brand announces a run once and is already answered, so a job
+ * given up after 80 minutes of a brand outage loses the runner's run, or
+ * leaves an erased account's access unrevoked (Polar's agreement, 3.3).
+ */
+export const longRetryTopics = ['wearable.import', 'wearable.revoke'] as const;
+export const longRetryAttempts = 30;
+/** The SQL for a job's try budget, by its topic column; params `$long` and `$longAttempts`. */
+const attemptBudget = (column: string, max: string, long: string, longAttempts: string) =>
+  `CASE WHEN ${column} = ANY(${long}::text[]) THEN ${longAttempts}::int ELSE ${max}::int END`;
+
 /** Added to every queue's claim, so a failed job is not taken again before its wait is over. */
 const dueNow = 'AND (event.next_attempt_at IS NULL OR event.next_attempt_at <= now())';
 
@@ -84,14 +100,22 @@ const recordFailedTry = (
   db.query(
     `WITH failed AS (
        UPDATE outbox_events SET claimed_at = NULL, last_error = $2,
-         failed_at = CASE WHEN attempts >= $3 THEN now() END,
-         next_attempt_at = CASE WHEN attempts >= $3 THEN NULL
+         failed_at = CASE WHEN attempts >= ${attemptBudget('topic', '$3', '$6', '$7')} THEN now() END,
+         next_attempt_at = CASE WHEN attempts >= ${attemptBudget('topic', '$3', '$6', '$7')} THEN NULL
            ELSE now() + ($4::text[])[least(attempts, cardinality($4::text[]))]::interval END
        WHERE id = $1 AND attempts = $5 AND processed_at IS NULL AND failed_at IS NULL
        RETURNING topic, aggregate_id, failed_at
      ), ${rejectRunsOfFailedChecks}
      SELECT (SELECT count(*) FROM failed)::int AS updated`,
-    [job.id, safeWorkerError(error), maxAttempts, retryDelays, job.attempts]
+    [
+      job.id,
+      safeWorkerError(error),
+      maxAttempts,
+      retryDelays,
+      job.attempts,
+      longRetryTopics,
+      longRetryAttempts
+    ]
   );
 export interface WorkerStartupResult {
   service: 'worker';
@@ -324,6 +348,9 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
            WHERE account_id = $1 AND role = 'owner' AND left_at IS NULL)`,
       [account.id]
     );
+    // Watch brands are told the runner is gone, by a job that can wait out a
+    // brand's outage; the connections themselves go with the account below.
+    await queueBrandRevokes(client, account.id);
     await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
     await client.query('DELETE FROM accounts WHERE id = $1', [account.id]);
   });
@@ -566,6 +593,8 @@ const deliveryTopics = [
   CAMPAIGN_TOPIC,
   // Runs a watch brand said are new (ADR-0020 5b), fetched and stored.
   WEARABLE_IMPORT_TOPIC,
+  // Watch brands told an erased account is gone.
+  WEARABLE_REVOKE_TOPIC,
   ...activityFollowUpJobs.keys()
 ] as const;
 
@@ -615,13 +644,21 @@ export const processNextDelivery = async (
   }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
-       WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $2
+       WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL
+       AND event.attempts < ${attemptBudget('event.topic', '$2', '$5', '$6')}
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $3::interval)
        AND ($4::uuid IS NULL OR event.aggregate_id = $4::uuid)
        ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
      RETURNING id, topic, aggregate_id, payload, attempts`,
-    [deliveryTopics, maxAttempts, `${staleClaimSeconds} seconds`, aggregateId ?? null]
+    [
+      deliveryTopics,
+      maxAttempts,
+      `${staleClaimSeconds} seconds`,
+      aggregateId ?? null,
+      longRetryTopics,
+      longRetryAttempts
+    ]
   );
   const claimed = event.rows[0];
   if (!claimed) return false;
