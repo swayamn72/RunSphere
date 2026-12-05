@@ -5,6 +5,7 @@ import {
   RUN_METRICS_VERSION,
   VALIDATION_EARTH_RADIUS_METRES,
   computeRunMetrics,
+  runHeartRate,
   type RunMetricsPoint
 } from './run-metrics.js';
 
@@ -259,5 +260,33 @@ describe('computeRunMetrics', () => {
       recordedAt: Date.parse(point.recordedAt as string)
     }));
     expect(computeRunMetrics(points).movingSeconds).toBe(300);
+  });
+});
+
+describe('heart rate (ADR-0020, metrics version 3)', () => {
+  const at = (second: number, heartRateBpm?: number): RunMetricsPoint => ({
+    latitude: BASE_LAT + second * 0.00003,
+    longitude: BASE_LNG,
+    recordedAt: second * 1_000,
+    ...(heartRateBpm === undefined ? {} : { heartRateBpm })
+  });
+
+  it('averages and tops the readings in range, ignoring sensor noise', () => {
+    expect(runHeartRate([at(0, 140), at(10, 150), at(20, 161), at(30, 0), at(40, 400)])).toEqual({
+      averageBpm: 150,
+      maxBpm: 161
+    });
+  });
+
+  it('is null for a run without a watch or band', () => {
+    expect(runHeartRate([at(0), at(10)])).toBeNull();
+    expect(computeRunMetrics([at(0), at(10), at(20)]).heartRate).toBeNull();
+  });
+
+  it('is part of the run’s metrics, under the new version', () => {
+    const metrics = computeRunMetrics([at(0, 120), at(10, 130), at(20, 140)]);
+    expect(metrics.heartRate).toEqual({ averageBpm: 130, maxBpm: 140 });
+    expect(metrics.metricsVersion).toBe(RUN_METRICS_VERSION);
+    expect(RUN_METRICS_VERSION).toBe(3);
   });
 });

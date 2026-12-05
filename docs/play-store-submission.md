@@ -122,10 +122,9 @@ Check each against the form's current wording before pasting; Play changes it.
 - **`READ_HEART_RATE`:** "TURFR shows the user their own heart rate during imported runs. It is
   shown only to that user and never affects scores, rankings or rewards, and is never shared with
   other users."
-  **Not true yet:** as of 2026-12-06 the app stores heart rate with each run but no screen shows
-  it. Before submitting, either add the runner's own heart rate to the run page, or stop asking
-  for `READ_HEART_RATE` (manifest, `app.config.ts`, `health-connect.native.ts`). Play rejects a
-  declared health permission with no visible use.
+  Shown as "Avg heart rate" and "Max heart rate" on the runner's own run page (2026-12-06,
+  run metrics version 3; `run-detail-layout-model.ts`). Play rejects a declared health
+  permission with no visible use, so keep it there.
 - **Writes:** none. TURFR doesn't write to Health Connect.
 - **When access is asked:** only after the user taps Connect Health Connect in Profile → Settings →
   Watches and devices; never at first launch.
@@ -136,8 +135,8 @@ Check each against the form's current wording before pasting; Play changes it.
   (owner's to-do: the policy still shows a draft banner).
 - **Video (about a minute), shot list:** Settings → Watches and devices → the screen's text on
   what is read → Connect Health Connect → Android's sheet listing Exercise and Heart rate → Allow
-  → Get new runs → a run arrives with "From Health Connect" → open it (its heart rate, once the
-  run page shows it) → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
+  → Get new runs → a run arrives with "From Health Connect" → open it (Avg and Max heart rate
+  on the run page) → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
   Permissions → Health Connect → the "why" link opens "Why TURFR asks for Health Connect" with
   the privacy notice link.
 

@@ -19,6 +19,8 @@ export interface TracePoint {
   altitudeMeters?: number;
   /** First point after a pause: the step into it doesn't count. */
   afterPause?: boolean;
+  /** From a watch or band (ADR-0020); the runner's own, in their metrics only. */
+  heartRateBpm?: number;
 }
 interface ZoneProvenance {
   id: string;

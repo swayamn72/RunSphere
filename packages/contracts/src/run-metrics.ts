@@ -69,7 +69,24 @@ export const ActivityMetricsSchema = Type.Object(
     bestEfforts: Type.Array(RunBestEffortSchema, { maxItems: 6 }),
     elevation: Type.Union([RunElevationSchema, Type.Null()]),
     paceSeries: Type.Array(SeriesPointSchema, { maxItems: 200 }),
-    elevationSeries: Type.Array(SeriesPointSchema, { maxItems: 200 })
+    elevationSeries: Type.Array(SeriesPointSchema, { maxItems: 200 }),
+    /**
+     * The runner's own heart rate, from a watch or band (ADR-0020; metrics
+     * version 3). Missing on rows written before it; null without readings.
+     * Only ever sent to the run's owner.
+     */
+    heartRate: Type.Optional(
+      Type.Union([
+        Type.Object(
+          {
+            averageBpm: Type.Integer({ minimum: 25, maximum: 250 }),
+            maxBpm: Type.Integer({ minimum: 25, maximum: 250 })
+          },
+          Strict
+        ),
+        Type.Null()
+      ])
+    )
   },
   Strict
 );
