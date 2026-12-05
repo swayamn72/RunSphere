@@ -125,9 +125,11 @@ const config: ExpoConfig = {
       'android.permission.USE_FINGERPRINT',
       'android.permission.VIBRATE',
       // Health Connect (ADR-0020): runs and heart rate a watch synced, read
-      // only after the runner connects it.
+      // only after the runner connects it; in the background only if they
+      // also allow that, in the same sheet.
       'android.permission.health.READ_EXERCISE',
-      'android.permission.health.READ_HEART_RATE'
+      'android.permission.health.READ_HEART_RATE',
+      'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND'
     ],
     // Absent when no Firebase config has been placed in the checkout; see
     // `resolveGoogleServicesFile` above and `apps/mobile/DEVELOPMENT.md`.

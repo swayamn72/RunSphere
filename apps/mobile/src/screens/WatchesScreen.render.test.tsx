@@ -59,8 +59,8 @@ const memoryStore = (): SyncStore => {
 
 const source = (overrides: Partial<HealthConnectSource> = {}): HealthConnectSource => ({
   availability: vi.fn(async () => 'available' as const),
-  requestAccess: vi.fn(async () => ({ exercise: true, heartRate: true })),
-  grantedAccess: vi.fn(async () => ({ exercise: true, heartRate: true })),
+  requestAccess: vi.fn(async () => ({ exercise: true, heartRate: true, background: false })),
+  grantedAccess: vi.fn(async () => ({ exercise: true, heartRate: true, background: false })),
   runningSessions: vi.fn(async () => [
     {
       id: 'a',
@@ -151,7 +151,7 @@ describe('Watches and devices (ADR-0020 4c)', () => {
 
   it('says nothing was connected when Android gets a no', async () => {
     const health = source({
-      requestAccess: vi.fn(async () => ({ exercise: false, heartRate: false }))
+      requestAccess: vi.fn(async () => ({ exercise: false, heartRate: false, background: false }))
     });
     const renderer = await mount(health);
     await press(renderer, 'Primary', 'Connect Health Connect');

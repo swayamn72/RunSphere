@@ -236,8 +236,9 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
   manifest, minSdk 26; checked on an emulator). ✅ 4c sync and "Watches and devices" screen
   (checked on an emulator with no runs in Health Connect; a real watch run still to see on a
   phone). 🟡 4d: ✅ keep-or-delete runs on disconnect (`DELETE /v1/activity-sources/:source/runs`,
-  2026-12-05), ✅ "why TURFR asks" screen for Health Connect (2026-12-06); left: background
-  sync, band heart rate, Play declaration.
+  2026-12-05), ✅ "why TURFR asks" screen for Health Connect, ✅ heart rate on the run page,
+  ✅ background sync (2026-12-06); left: band heart rate, Play declaration. ✅ Wahoo and token
+  refresh (2026-12-06); Suunto, Garmin and COROS wait on partner access.
 - 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
   connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,
   FIT import job, migration 072, `polar:webhook` script, 2026-12-05; needs an AccessLink client to try

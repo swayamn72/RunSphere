@@ -7,6 +7,7 @@ import {
   requestExerciseRoute,
   requestPermission,
   revokeAllPermissions,
+  type BackgroundAccessPermission,
   type Permission
 } from 'react-native-health-connect';
 import {
@@ -31,12 +32,18 @@ import {
  * and gets nothing, since the library is Android only.
  */
 
-const PERMISSIONS: Permission[] = [
+/**
+ * Asked in one sheet. Background access shows as its own switch (Android 14
+ * and up, or a recent Health Connect app); where it doesn't exist it simply
+ * isn't granted, and runs come in when the app opens instead.
+ */
+const PERMISSIONS: (Permission | BackgroundAccessPermission)[] = [
   { accessType: 'read', recordType: 'ExerciseSession' },
-  { accessType: 'read', recordType: 'HeartRate' }
+  { accessType: 'read', recordType: 'HeartRate' },
+  { accessType: 'read', recordType: 'BackgroundAccessPermission' }
 ];
 
-const NO_ACCESS: HealthConnectAccess = { exercise: false, heartRate: false };
+const NO_ACCESS: HealthConnectAccess = { exercise: false, heartRate: false, background: false };
 
 let ready: Promise<boolean> | undefined;
 /** The client must be set up once before any other call. */

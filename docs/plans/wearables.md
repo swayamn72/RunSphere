@@ -125,9 +125,16 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
     Only the owner's detail route serves metrics; never add it to a shared picture. The worker's
     metrics backfill recomputes runs still holding raw points (last 30 days) under version 3.
     This is the visible use Play's review of `READ_HEART_RATE` needs.
-  - **4d, still open:** background sync (its own permission), band heart rate on phone runs,
-    Play's Health Connect declaration (`docs/play-store-submission.md`: no Play upload from
-    this branch until then).
+  - **4d, background sync (built 2026-12-06, not yet seen on a phone):** the Health Connect
+    sheet also asks `BackgroundAccessPermission` (`READ_HEALTH_DATA_IN_BACKGROUND`, declared
+    in the manifest, `app.config.ts` and the permission check). The existing 15-minute
+    background task in `App.tsx` calls `syncHealthConnectInBackground`, which runs only for
+    an account connected on this phone with that permission granted (reading without it
+    throws) and never asks about routes. Where Android has no such switch, runs still come
+    in when the app opens. Phone check: allow background access, close TURFR, finish a watch
+    run, and see it arrive within about 15 minutes (Android may delay background work).
+  - **4d, still open:** band heart rate on phone runs, and Play's Health Connect declaration
+    (`docs/play-store-submission.md`: no Play upload from this branch until then).
 - **Next:** a phone check with a **new dev build** (`android:assemble:debug`; set `ANDROID_HOME`
   because `local.properties` isn't committed; on Windows build from a short path, since deep
   worktree paths break the native C++ steps). Check:

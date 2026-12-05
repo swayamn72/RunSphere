@@ -98,7 +98,8 @@ Answer: the app offers **Activity and fitness** features (records runs: distance
 does not use Health Connect and doesn't read heart rate, body measurements or medical data.
 
 **Not true of `feat/wearables` (ADR-0020).** From step 4b that branch declares
-`android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the manifest, whatever the app's
+`android.permission.health.READ_EXERCISE`, `READ_HEART_RATE` and (from 4d)
+`READ_HEALTH_DATA_IN_BACKGROUND` in the manifest, whatever the app's
 `WEARABLES_ENABLED` flag says, and needs Android 8.0 or newer. **Don't upload a build from that
 branch** until all of these are done:
 
@@ -125,6 +126,10 @@ Check each against the form's current wording before pasting; Play changes it.
   Shown as "Avg heart rate" and "Max heart rate" on the runner's own run page (2026-12-06,
   run metrics version 3; `run-detail-layout-model.ts`). Play rejects a declared health
   permission with no visible use, so keep it there.
+- **`READ_HEALTH_DATA_IN_BACKGROUND`:** "Every 15 minutes or so, while TURFR is closed, TURFR
+  checks for new running sessions so a watch run appears without the user opening the app. It
+  reads the same data as above, only for a user who connected Health Connect and turned on
+  background access, and asks nothing in the background." Show the switch in the video.
 - **Writes:** none. TURFR doesn't write to Health Connect.
 - **When access is asked:** only after the user taps Connect Health Connect in Profile → Settings →
   Watches and devices; never at first launch.
