@@ -70,14 +70,20 @@ export function RunnerProfileSheet({
     };
   }, [api, username]);
 
+  /**
+   * Shows "Requested" at once and lets the server catch up (tip 10 in
+   * docs/plans/motion-and-feel.md). A failure puts the Add button back.
+   */
   const add = async () => {
     if (!profile) return;
+    const before = profile;
     setBusy(true);
+    setProfile(markRequested([profile], profile.id)[0]);
+    setNotice('Request sent.');
     try {
       await api.sendFriendRequest({ username: profile.username });
-      setProfile(markRequested([profile], profile.id)[0]);
-      setNotice('Request sent.');
     } catch (error) {
+      setProfile((current) => (current?.id === before.id ? before : current));
       setNotice(addFailureMessage(error));
     }
     setBusy(false);

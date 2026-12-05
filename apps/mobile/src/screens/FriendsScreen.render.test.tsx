@@ -151,6 +151,40 @@ describe('Friends screen', () => {
     expect(api.listFriends).toHaveBeenCalledTimes(2);
   });
 
+  it('moves the runner into friends before the server replies, without reloading the screen', async () => {
+    let reply!: () => void;
+    const api = stubApi({
+      requests: [request('r1', profile(RAVI, 'Ravi'))],
+      respond: () => new Promise<void>((resolve) => (reply = resolve))
+    });
+    const renderer = await render(api);
+    const accept = byLabel(renderer, (label) => label.startsWith('Accept'))[0]!;
+
+    await act(async () => void (accept.props as { onPress: () => void }).onPress());
+
+    expect(text(renderer)).not.toContain('Requests for you');
+    expect(byLabel(renderer, (label) => label === 'Ravi. Friend.')).toHaveLength(1);
+    await act(async () => reply());
+    expect(text(renderer)).not.toContain('Loading friends.');
+  });
+
+  it('puts the request back and says so when answering fails', async () => {
+    const api = stubApi({
+      requests: [request('r1', profile(RAVI, 'Ravi'))],
+      respond: async () => {
+        throw new Error('offline');
+      }
+    });
+    const renderer = await render(api);
+    const accept = byLabel(renderer, (label) => label.startsWith('Accept'))[0]!;
+
+    await act(async () => (accept.props as { onPress: () => void }).onPress());
+
+    expect(text(renderer)).toContain('Requests for you');
+    expect(byLabel(renderer, (label) => label === 'Ravi. Friend.')).toHaveLength(0);
+    expect(text(renderer)).toContain('That request could not be answered. Nothing changed.');
+  });
+
   it('shows one Friends heading and offers adding runners by username or invite link', async () => {
     const renderer = await render(stubApi());
     expect(
