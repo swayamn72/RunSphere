@@ -19,7 +19,8 @@ vi.mock('react-native', async () => {
     ScrollView: native('ScrollView'),
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {} },
     Text: native('Text'),
-    View: native('View')
+    View: native('View'),
+    useWindowDimensions: () => ({ width: 400, height: 800 })
   };
 });
 vi.mock('../theme/theme', () => themeMock());
@@ -53,6 +54,32 @@ describe('BottomSheet', () => {
       (close.props as { onPress: () => void }).onPress();
     });
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('stays mounted to animate out, then leaves once the sheet has gone', async () => {
+    const modal = (renderer: ReturnType<typeof create>) =>
+      renderer.root.find((node) => (node.type as unknown) === 'Modal').props as {
+        visible: boolean;
+      };
+    const sheet = (visible: boolean) => (
+      <BottomSheet visible={visible} title="Fair Play" onClose={() => undefined}>
+        <React.Fragment>Body</React.Fragment>
+      </BottomSheet>
+    );
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(sheet(false));
+    });
+    expect(modal(renderer).visible).toBe(false);
+    await act(async () => {
+      renderer.update(sheet(true));
+    });
+    expect(modal(renderer).visible).toBe(true);
+    // The test animation finishes at once, so the Modal unmounts on close.
+    await act(async () => {
+      renderer.update(sheet(false));
+    });
+    expect(modal(renderer).visible).toBe(false);
   });
 });
 

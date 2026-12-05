@@ -77,6 +77,7 @@ vi.mock('react-native-reanimated', async () => {
       output[0]! + ((value - input[0]!) / (input[1]! - input[0]!)) * (output[1]! - output[0]!),
     Extrapolation: { CLAMP: 'clamp' },
     Easing: {
+      in: (fn: unknown) => fn,
       out: (fn: unknown) => fn,
       inOut: (fn: unknown) => fn,
       cubic: (t: number) => t,

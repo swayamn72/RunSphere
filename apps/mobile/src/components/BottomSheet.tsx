@@ -1,8 +1,17 @@
 import type React from 'react';
-import { useMemo } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { radius, space, type SemanticTokens } from '@runsphere/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming
+} from 'react-native-reanimated';
+import { radius, space, springs, type SemanticTokens } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
+import { sheetMotion } from './motion';
 import { Text } from './Text';
 
 /**
@@ -10,6 +19,11 @@ import { Text } from './Text';
  * a title, a scrolling body and actions pinned underneath, over a scrim that
  * closes it. Screens use this instead of drawing their own modal card, so every
  * sheet drags, reads and closes the same way (component plan 4.9).
+ *
+ * The scrim fades in place while the sheet slides up over it (stage the focus,
+ * docs/plans/motion-and-feel.md). `Modal`'s own "slide" moved the scrim up with
+ * the sheet, so the Modal doesn't animate and stays mounted until the sheet has
+ * left.
  */
 export function BottomSheet({
   visible,
@@ -25,18 +39,57 @@ export function BottomSheet({
   /** Buttons kept in view under the body, primary first. */
   actions?: React.ReactNode;
 }) {
-  const { tokens } = useAppTheme();
+  const { tokens, reduceMotion } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const { height } = useWindowDimensions();
+  const timing = sheetMotion(reduceMotion);
+  // Mounted outlives `visible` by the length of the closing animation.
+  const [mounted, setMounted] = useState(visible);
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    if (visible) setMounted(true);
+  }, [visible]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (visible) {
+      progress.value = timing.slides
+        ? withSpring(1, springs.settle)
+        : withTiming(1, { duration: timing.openMs });
+      return;
+    }
+    progress.value = withTiming(
+      0,
+      { duration: timing.closeMs, easing: Easing.in(Easing.cubic) },
+      (finished) => {
+        if (finished) runOnJS(setMounted)(false);
+      }
+    );
+  }, [visible, mounted, progress, timing.slides, timing.openMs, timing.closeMs]);
+
+  const scrimStyle = useAnimatedStyle(() => ({
+    // The scrim reaches full strength in openMs even while the spring settles.
+    opacity: Math.min(1, progress.value * 1.25)
+  }));
+  const sheetStyle = useAnimatedStyle(() =>
+    timing.slides
+      ? { transform: [{ translateY: (1 - progress.value) * height }] }
+      : { opacity: progress.value }
+  );
+
   return (
-    <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
-      <View style={styles.root}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          onPress={onClose}
-          style={styles.scrim}
-        />
-        <View accessibilityViewIsModal style={styles.sheet}>
+    <Modal transparent animationType="none" visible={mounted} onRequestClose={onClose}>
+      <View style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
+        <Animated.View style={[StyleSheet.absoluteFill, scrimStyle]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            onPress={onClose}
+            style={styles.scrim}
+          />
+        </Animated.View>
+        <Animated.View accessibilityViewIsModal style={[styles.sheet, sheetStyle]}>
           <View style={styles.handle} />
           <Text accessibilityRole="header" style={styles.title}>
             {title}
@@ -45,7 +98,7 @@ export function BottomSheet({
             {children}
           </ScrollView>
           {actions ? <View style={styles.actions}>{actions}</View> : null}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

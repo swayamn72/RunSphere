@@ -454,6 +454,18 @@ export const elevation = {
 /** Durations in ms. Honour reduce-motion before using them. */
 export const motion = { fast: 120, base: 200, slow: 320 } as const;
 
+/**
+ * Spring presets (Reanimated `withSpring` configs), so screens share one feel
+ * instead of tuning numbers each time (docs/plans/motion-and-feel.md).
+ * `settle` moves things into place and never overshoots: use it for layout,
+ * sheets and anything with an edge. `pop` overshoots a little and is only for
+ * a short confirm pulse, never for layout.
+ */
+export const springs = {
+  settle: { damping: 26, stiffness: 260, mass: 1, overshootClamping: true },
+  pop: { damping: 12, stiffness: 320, mass: 0.6 }
+} as const;
+
 /** Web layout. */
 export const breakpoints = { sm: 640, md: 768, lg: 1024, xl: 1280 } as const;
 export const layout = { contentMaxWidth: 1200, sidebarWidth: 240 } as const;
