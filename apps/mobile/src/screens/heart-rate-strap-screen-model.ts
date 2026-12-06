@@ -7,12 +7,12 @@ import type { StrapLinkStatus, StrapSearchReadiness } from '../heart-rate-strap-
  */
 export const STRAP_GROUP_TITLE = 'Heart rate strap';
 export const STRAP_INTRO =
-  'Wear a chest strap or armband on phone runs and see your heart rate on the run page. Put it on so it wakes up, then tap Add.';
+  'Wear a chest strap, an armband or a watch that shares heart rate on phone runs, and see your heart rate on the run page. Put it on (on a watch, turn on heart rate sharing), then tap Add.';
 export const ADD_STRAP_LABEL = 'Add heart rate strap';
 export const LOOKING_LABEL = 'Looking for straps…';
-export const PICK_STRAP = 'Tap your strap to add it.';
+export const PICK_STRAP = 'Tap yours to add it.';
 export const NO_STRAP_FOUND =
-  'No strap found. Put it on, keep it close to your phone and try again.';
+  'Nothing found. Put your strap on or turn on heart rate sharing on your watch, keep it close to your phone and try again.';
 export const REMOVE_STRAP_LABEL = 'Remove strap';
 export const STRAP_REMOVED = 'Strap removed.';
 export const STRAP_FAILED = 'Couldn’t add your strap. Try again in a moment.';

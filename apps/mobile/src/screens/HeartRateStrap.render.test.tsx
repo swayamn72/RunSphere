@@ -104,7 +104,7 @@ describe('Heart rate strap in Watches and devices (ADR-0020 6b)', () => {
     await press(renderer, 'Primary', 'Add heart rate strap');
     expect(strap.requestAccess).toHaveBeenCalledTimes(1);
     expect(settingLabels(renderer)).toEqual(['Polar H10', 'TICKR']);
-    expect(texts(renderer)).toContain('Tap your strap to add it.');
+    expect(texts(renderer)).toContain('Tap yours to add it.');
     await press(renderer, 'Setting', 'Polar H10');
     expect(stop).toHaveBeenCalled();
     expect(texts(renderer)).toContain('Polar H10 added. It joins your next run.');
@@ -118,7 +118,7 @@ describe('Heart rate strap in Watches and devices (ADR-0020 6b)', () => {
     await press(renderer, 'Primary', 'Add heart rate strap');
     await act(async () => finish());
     expect(texts(renderer)).toContain(
-      'No strap found. Put it on, keep it close to your phone and try again.'
+      'Nothing found. Put your strap on or turn on heart rate sharing on your watch, keep it close to your phone and try again.'
     );
   });
 
