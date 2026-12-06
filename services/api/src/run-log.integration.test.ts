@@ -207,6 +207,38 @@ describePostgis('run log (M9 9.13)', () => {
     expect(page2.data.map((item) => item.id)).toEqual([ids[0]]);
   });
 
+  it('opens on a shorter page when asked, then carries on 20 at a time', async () => {
+    const me = await runner();
+    const base = Date.UTC(2026, 10, 1, 0, 30);
+    const ids: string[] = [];
+    for (let day = 0; day < 8; day += 1)
+      ids.push(await run(me.id, { createdAt: new Date(base + day * 86_400_000) }));
+    const newestFirst = [...ids].reverse();
+
+    const short = await app.inject({
+      method: 'GET',
+      url: '/v1/runs?limit=5',
+      headers: { authorization: `Bearer ${me.token}` }
+    });
+    expect(short.statusCode).toBe(200);
+    const page1 = short.json() as RunLogResponse;
+    expect(page1.data.map((item) => item.id)).toEqual(newestFirst.slice(0, 5));
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    const page2 = (await log(me.token, page1.nextCursor!)).json() as RunLogResponse;
+    expect(page2.data.map((item) => item.id)).toEqual(newestFirst.slice(5));
+    expect(page2.nextCursor).toBeNull();
+
+    for (const limit of ['0', '21', 'five']) {
+      const refused = await app.inject({
+        method: 'GET',
+        url: `/v1/runs?limit=${limit}`,
+        headers: { authorization: `Bearer ${me.token}` }
+      });
+      expect(refused.statusCode).toBe(400);
+    }
+  });
+
   it('refuses a cursor it did not write', async () => {
     const me = await runner();
     expect((await log(me.token, 'not-a-cursor')).statusCode).toBe(400);

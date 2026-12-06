@@ -82,6 +82,20 @@ describe('mobile API read reuse', () => {
     await client.getNotificationInbox();
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('asks for a short first page of runs, and full pages after it', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [], nextCursor: null }));
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+
+    await client.getRunLog(undefined, 5);
+    await client.getRunLog('next page');
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+      'https://api.runsphere.test/v1/runs?limit=5',
+      'https://api.runsphere.test/v1/runs?cursor=next+page'
+    ]);
+  });
 });
 
 describe('mobile API auth client', () => {

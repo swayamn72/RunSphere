@@ -87,16 +87,11 @@ import { RunModePicker } from './src/screens/RunModePicker';
 import { pickRunMode } from './src/screens/run-mode-model';
 import { landingTab, type Tab } from './src/navigation/types';
 import { initialOnboardingState, onboardingReducer } from './src/onboarding';
-import {
-  ActivityHistory,
-  ActivityPreparation,
-  ActivityRecording,
-  loadActivityHistory
-} from './src/screens/ActivityScreens';
+import { ActivityPreparation, ActivityRecording } from './src/screens/ActivityScreens';
 import { Onboarding } from './src/screens/OnboardingScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { ProfileScreen } from './src/screens/ProductScreens';
-import { createProfileCache, profileResource } from './src/screens/profile-cache';
+import { createProfileCache } from './src/screens/profile-cache';
 import { PlayScreen } from './src/screens/PlayScreen';
 import { ExploreScreen } from './src/screens/ExploreScreen';
 import { RoutePreviewScreen } from './src/screens/RoutePreviewScreen';
@@ -216,15 +211,18 @@ function RunSphereApp() {
     () => (accountId ? createProfileCache(apiClient) : undefined),
     [accountId]
   );
-  const historyCache = useMemo(
-    () =>
-      accountId
-        ? profileResource<Awaited<ReturnType<typeof loadActivityHistory>>>(() =>
-            loadActivityHistory(accountId, activitySync)
-          )
-        : undefined,
-    [accountId]
-  );
+  // Opening Profile retries any run that hasn't uploaded yet, as the old
+  // "Your runs" list did, so a run that failed offline doesn't wait for the
+  // next background sync. One upload per run is kept by `activitySync` (B58).
+  useEffect(() => {
+    if (activeTab !== 'Profile' || !accountId) return;
+    void activitySync
+      .syncPending(accountId)
+      .then((results) => {
+        if (results.length) profileCache?.runs.invalidate();
+      })
+      .catch(() => undefined);
+  }, [activeTab, accountId, profileCache]);
   /**
    * The Map tab stays mounted, hidden, once it has been opened, so coming back
    * doesn't rebuild the map and refetch everything. Released on sign-out and
@@ -569,7 +567,6 @@ function RunSphereApp() {
   };
   const exitActivity = () => {
     const origin = routeOrigin(activityRoute);
-    if (recording && !recording.serverOnly) historyCache?.invalidate();
     dispatchActivityRoute({ type: 'exit' });
     setRecording(undefined);
     setRouteGuide(undefined);
@@ -637,19 +634,7 @@ function RunSphereApp() {
           setRecording(session);
         }}
         onExit={exitActivity}
-        onDeleted={(deleted) => {
-          const cached = historyCache?.peek();
-          if (cached) {
-            historyCache?.write({
-              items: cached.items.filter((item) => item.id !== deleted.id),
-              details: Object.fromEntries(
-                Object.entries(cached.details).filter(([id]) => id !== deleted.remoteId)
-              )
-            });
-          }
-          historyCache?.invalidate();
-          profileCache?.runs.invalidate();
-        }}
+        onDeleted={() => profileCache?.runs.invalidate()}
         sync={activitySync}
       />
     ) : (activityRoute.screen === 'choose' ||
@@ -776,12 +761,6 @@ function RunSphereApp() {
           accountId={accountId}
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
-          history={
-            accountId &&
-            historyCache && (
-              <ActivityHistory accountId={accountId} cache={historyCache} onOpen={setRecording} />
-            )
-          }
           onReplayTour={() => setTour({ index: 0 })}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges

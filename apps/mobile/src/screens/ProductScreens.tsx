@@ -178,7 +178,6 @@ export function ProfileScreen({
   onLogoutComplete,
   onReplayTour,
   onNavigate,
-  history,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
@@ -189,9 +188,6 @@ export function ProfileScreen({
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
   onNavigate?: (target: NotificationTarget) => void;
-  /** The level and XP chip, shown on the overview only (component plan §4.1). */
-  /** The on-this-phone activity list, shown under the overview only, not under every sub-screen. */
-  history?: React.ReactNode;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -548,7 +544,6 @@ export function ProfileScreen({
             }
           : {})}
       />
-      {history}
     </>
   );
 }

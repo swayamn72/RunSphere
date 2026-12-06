@@ -614,6 +614,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   challenges. Scoring uses those dates for its Kolkata window, and Play uses the Kolkata date
   for the countdown. Confirm the countdown on a device around Kolkata midnight.
 
+### B70 — Profile listed every counted run twice, and runs past 100 dropped off (S3, fixed 2026-12-06, needs an app build)
+
+- Under the paged Runs log (M9 9.15), Profile still showed the older "Your runs" list. It read
+  every run on the phone plus `GET /v1/activities`, which stops at 100. Each counted run
+  appeared in both lists, and a run older than the newest 100 that wasn't on this phone
+  appeared in neither.
+- "Your runs" is gone. Profile shows the Runs log, which opens on the latest 5
+  (`GET /v1/runs?limit=5`) and loads 20 more per "Show more". Opening Profile still retries
+  runs that haven't uploaded. A run that is unsent or not counted now shows only on its
+  result screen after the run, not on Profile.
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.

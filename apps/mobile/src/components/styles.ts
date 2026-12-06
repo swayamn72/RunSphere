@@ -722,17 +722,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       padding: 14
     },
     privateNote: { color: t.text.secondary, fontSize: 12, lineHeight: 18, marginTop: 10 },
-    historyRow: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginBottom: space.sm,
-      padding: 14
-    },
-    history: { marginTop: 22 },
     contactRow: {
       alignItems: 'center',
       borderBottomColor: t.border.subtle,

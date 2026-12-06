@@ -859,7 +859,11 @@ export const RunLogItemSchema = Type.Object(
   Strict
 );
 export const RunLogQuerySchema = Type.Object(
-  { cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) },
+  {
+    cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    /** A shorter page, such as your profile's first few runs; 20 without it. */
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RUN_LOG_PAGE_SIZE }))
+  },
   { ...Strict, $id: 'RunLogQuery' }
 );
 export const RunLogResponseSchema = Type.Object(

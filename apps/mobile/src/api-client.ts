@@ -590,11 +590,13 @@ export class MobileApiClient {
   async acceptLegalPolicy(policyVersion: string): Promise<LegalConsentStatus> {
     return this.request('/v1/legal/consent', { method: 'POST', body: { policyVersion } });
   }
-  /** Your counted runs, newest first, 20 a page (M9 9.13). */
-  async getRunLog(cursor?: string): Promise<RunLogResponse> {
-    return this.request(`/v1/runs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, {
-      method: 'GET'
-    });
+  /** Your counted runs, newest first, 20 a page unless `limit` asks for fewer (M9 9.13). */
+  async getRunLog(cursor?: string, limit?: number): Promise<RunLogResponse> {
+    const query = new URLSearchParams();
+    if (cursor) query.set('cursor', cursor);
+    if (limit !== undefined) query.set('limit', String(limit));
+    const search = query.toString();
+    return this.request(`/v1/runs${search ? `?${search}` : ''}`, { method: 'GET' });
   }
   /** A runner's runs, as their settings let you see them (M9 9.14). */
   async getRunnerRuns(username: string, cursor?: string): Promise<ProfileRunsResponse> {

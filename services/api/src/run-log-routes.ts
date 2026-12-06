@@ -155,7 +155,8 @@ export const runLogPage = async (
   database: Pick<Database, 'query'>,
   accountId: string,
   cursor: Cursor | undefined,
-  view: RunLogView
+  view: RunLogView,
+  size: number = RUN_LOG_PAGE_SIZE
 ): Promise<{ data: RunLogItem[]; nextCursor: string | null }> => {
   const rows = await database.query<RunLogRow>(
     `SELECT submission.id, submission.created_at,
@@ -192,14 +193,14 @@ export const runLogPage = async (
        AND ($2::timestamptz IS NULL OR (submission.created_at, submission.id) < ($2::timestamptz, $3::uuid))
      ORDER BY submission.created_at DESC, submission.id DESC
      LIMIT $4`,
-    [accountId, cursor?.createdAt ?? null, cursor?.id ?? null, RUN_LOG_PAGE_SIZE + 1]
+    [accountId, cursor?.createdAt ?? null, cursor?.id ?? null, size + 1]
   );
-  const page = rows.rows.slice(0, RUN_LOG_PAGE_SIZE);
+  const page = rows.rows.slice(0, size);
   const last = page[page.length - 1];
   return {
     data: page.map((row) => itemFrom(row, view)),
     nextCursor:
-      rows.rows.length > RUN_LOG_PAGE_SIZE && last
+      rows.rows.length > size && last
         ? encodeCursor({ createdAt: last.cursor_at, id: last.id })
         : null
   };
@@ -214,7 +215,7 @@ export const registerRunLogRoutes = ({
   database?: Database | undefined;
   authSecret: string;
 }): void => {
-  routes.get<{ Querystring: { cursor?: string } }>(
+  routes.get<{ Querystring: { cursor?: string; limit?: number } }>(
     '/v1/runs',
     {
       schema: {
@@ -235,7 +236,7 @@ export const registerRunLogRoutes = ({
       const cursor = request.query.cursor ? decodeCursor(request.query.cursor) : undefined;
       if (request.query.cursor && !cursor)
         return reply.code(400).send({ message: 'That page link has expired. Reload your runs.' });
-      return runLogPage(database, accountId, cursor, OWNER_VIEW);
+      return runLogPage(database, accountId, cursor, OWNER_VIEW, request.query.limit);
     }
   );
 
@@ -244,7 +245,7 @@ export const registerRunLogRoutes = ({
    * (ADR-0015). A runner you can't see, blocked either way or missing, reads
    * as not found, the same as their profile does.
    */
-  routes.get<{ Params: { username: string }; Querystring: { cursor?: string } }>(
+  routes.get<{ Params: { username: string }; Querystring: { cursor?: string; limit?: number } }>(
     '/v1/profiles/by-username/:username/runs',
     {
       schema: {
@@ -281,7 +282,10 @@ export const registerRunLogRoutes = ({
       if (!row || !canSeeProfile(row)) return reply.code(404).send({ message: 'Runner not found' });
       const view = runLogViewFor(row.relationship, row);
       if (view === 'hidden') return { visible: false, data: [], nextCursor: null };
-      return { visible: true, ...(await runLogPage(database, row.id, cursor, view)) };
+      return {
+        visible: true,
+        ...(await runLogPage(database, row.id, cursor, view, request.query.limit))
+      };
     }
   );
 };

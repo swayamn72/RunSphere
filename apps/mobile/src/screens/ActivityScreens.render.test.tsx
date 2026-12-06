@@ -121,14 +121,8 @@ vi.mock('../maps/MapSurface', async () => {
   };
 });
 
-const {
-  ActivityDetail,
-  ActivityHistory,
-  ActivityPreparation,
-  ActivityRecording,
-  loadActivityHistory,
-  reseedActivityDetailSession
-} = await import('./ActivityScreens.js');
+const { ActivityDetail, ActivityPreparation, ActivityRecording, reseedActivityDetailSession } =
+  await import('./ActivityScreens.js');
 
 const session: ActivitySession = {
   id: 'local-1',
@@ -198,23 +192,6 @@ describe('activity render lifecycle regressions', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('shows local run history while the remote refresh is still pending', async () => {
-    mocks.recorder.list.mockResolvedValueOnce([session]);
-    const load = vi.fn(() => new Promise<never>(() => undefined));
-    let renderer!: ReactTestRenderer;
-    await act(async () => {
-      renderer = create(
-        <ActivityHistory
-          accountId={session.accountId}
-          cache={{ peek: () => undefined, load, invalidate: vi.fn() }}
-          onOpen={vi.fn()}
-        />
-      );
-    });
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(text(renderer)).toContain('0.10');
   });
 
   it('finishes recording without changing hook order', async () => {
@@ -309,31 +286,6 @@ describe('activity render lifecycle regressions', () => {
       finish!.props.onLongPress();
     });
     expect(stored.state).toBe('completed-local');
-  });
-
-  it('merges runs across devices with one list request and keeps pending local uploads', async () => {
-    const pending = { ...session, id: 'pending', state: 'queued' as const };
-    const uploaded = { ...session, remoteId: 'uploaded' };
-    mocks.recorder.list.mockResolvedValueOnce([pending, uploaded]);
-    const listRemote = vi.fn(async () => [
-      { id: 'uploaded', status: 'derived' as const },
-      { id: 'other-device', status: 'derived' as const, createdAt: '2026-08-29T06:00:00Z' },
-      { id: 'unfinished', status: 'received' as const }
-    ]);
-    const syncPending = vi.fn(async () => []);
-    const history = await loadActivityHistory(session.accountId, { listRemote, syncPending });
-
-    expect(syncPending).toHaveBeenCalledWith(session.accountId);
-    expect(listRemote).toHaveBeenCalledTimes(1);
-    expect(history.items.map((item) => item.id)).toEqual(['other-device', 'pending', session.id]);
-    expect(history.items[0]).toMatchObject({
-      accountId: session.accountId,
-      serverOnly: true,
-      remoteId: 'other-device',
-      state: 'processed'
-    });
-    expect(history.items[1]).toBe(pending);
-    expect(history.items[2]).toMatchObject({ remoteStatus: 'derived', distanceMeters: 100 });
   });
 
   it('opens a run from another phone using its remote detail', async () => {
