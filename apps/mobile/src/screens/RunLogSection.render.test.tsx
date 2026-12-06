@@ -13,7 +13,12 @@ vi.mock('react-native', async () => {
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { Pressable: native('Pressable'), Text: native('Text'), View: native('View') };
+  return {
+    ActivityIndicator: native('ActivityIndicator'),
+    Pressable: native('Pressable'),
+    Text: native('Text'),
+    View: native('View')
+  };
 });
 vi.mock('react-native-svg', async () => {
   const React = await import('react');
@@ -30,7 +35,7 @@ vi.mock('../theme/theme', () => ({
       action: { primary: 'action' },
       border: { subtle: 'border' },
       status: { success: 'success' },
-      text: { primary: 'text' }
+      text: { primary: 'text', accent: 'accent' }
     }
   })
 }));
@@ -179,6 +184,46 @@ describe('run log section (M9 9.15)', () => {
     expect(load).toHaveBeenLastCalledWith('next');
     expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
     expect(texts(renderer)).not.toContain('See more');
+  });
+
+  it('shows a spinner after See more until the next runs arrive', async () => {
+    let finish!: (page: { data: RunLogItem[]; nextCursor: string | null }) => void;
+    const nextPage = new Promise<{ data: RunLogItem[]; nextCursor: string | null }>((resolve) => {
+      finish = resolve;
+    });
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: ['a', 'b', 'c', 'd', 'e'].map((id) => run(id, '2026-11-17')),
+        nextCursor: 'next'
+      })
+      .mockReturnValueOnce(nextPage);
+    const renderer = await mount(<RunLogSection load={load} owner preview />);
+    const spinners = () =>
+      renderer.root.findAll((node) => (node.type as unknown) === 'ActivityIndicator');
+    expect(spinners()).toHaveLength(0);
+
+    await act(async () => {
+      renderer.root
+        .find(
+          (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('See more')
+        )
+        .props.onPress();
+    });
+    expect(spinners()).toHaveLength(1);
+    const busy = renderer.root.find(
+      (node) =>
+        (node.type as unknown) === 'Pressable' &&
+        node.props.accessibilityLabel === 'Loading more runs'
+    );
+    expect(busy.props.accessibilityState).toEqual({ disabled: true, busy: true });
+
+    await act(async () => {
+      finish({ data: [run('f', '2026-10-01')], nextCursor: null });
+      await nextPage;
+    });
+    expect(spinners()).toHaveLength(0);
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
   });
 
   it('shows only five from a longer first page, and no See more when that is all', async () => {

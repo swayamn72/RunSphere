@@ -1018,6 +1018,12 @@ export const createAppStyles = (t: SemanticTokens) =>
     runCardWhen: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
     runCardStats: { color: t.text.primary, fontSize: 15, fontWeight: '700', marginTop: space.xxs },
     runCardMeta: { color: t.text.secondary, fontSize: 12, marginTop: space.xxs },
+    /** "Show more" on the run log, with a spinner beside it while the next page loads. */
+    runLoadMore: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.xs
+    },
     runWeekTitle: {
       color: t.text.secondary,
       fontSize: 12,
