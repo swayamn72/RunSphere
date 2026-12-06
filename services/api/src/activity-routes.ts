@@ -11,6 +11,7 @@ import {
   ActivityDetailResponseSchema,
   ActivityFinalizeRequestSchema,
   ActivityFinalizeResponseSchema,
+  ActivityListQuerySchema,
   ActivityListResponseSchema,
   ActivityParamsSchema,
   ActivitySyncQuerySchema,
@@ -20,12 +21,14 @@ import {
   type ActivityChunkRequest,
   type ActivityCreateRequest,
   type ActivityFinalizeRequest,
+  type ActivityListQuery,
   type ActivityMetrics,
   type RunMode
 } from '@runsphere/contracts';
 import {
   assessRunVerification,
   claimSeasonFor,
+  seasonMonthFor,
   type RunVerification,
   type RunVerificationMethod
 } from '@runsphere/domain';
@@ -88,6 +91,13 @@ export const claimSeasonEndedFor = (
     valid(row.first_point_at) ?? valid(row.client_started_at) ?? valid(row.created_at);
   return 'refusal' in claimSeasonFor(started, now);
 };
+
+/**
+ * When this Turf season began: midnight on the 1st of this month in Kolkata,
+ * which keeps one offset all year (ADR-0006).
+ */
+export const currentSeasonStart = (now: Date): Date =>
+  new Date(`${seasonMonthFor(now)}-01T00:00:00+05:30`);
 
 /** What a client is told about its own run's mode. Absent for pre-mode runs. */
 export const modeResponse = (row: ActivityRow) => ({
@@ -558,13 +568,15 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
     }
   );
 
-  routes.get(
+  routes.get<{ Querystring: ActivityListQuery }>(
     '/v1/activities',
     {
       schema: {
         headers: ActivityAuthorizationHeadersSchema,
+        querystring: ActivityListQuerySchema,
         response: {
           200: ActivityListResponseSchema,
+          400: ErrorResponseSchema,
           401: ErrorResponseSchema,
           503: ErrorResponseSchema
         }
@@ -574,6 +586,12 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
+      const now = new Date();
+      // Home and the map only look for a run that can still claim, and a run
+      // uploaded before this season began can't (B32). Asking for this season
+      // alone keeps their frequent refreshes small however long the history.
+      const since =
+        request.query.season === 'current' ? currentSeasonStart(now).toISOString() : null;
       const activities = await database.query<
         ActivityRow & { territory_claimed: boolean; first_point_at: string | null }
       >(
@@ -590,10 +608,11 @@ export const registerActivityRoutes = ({ routes, database, authSecret }: Activit
              WHERE chunk.activity_id = activity_submissions.id
              ORDER BY chunk.sequence LIMIT 1
            ) END AS first_point_at
-         FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100`,
-        [accountId]
+         FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL
+           AND ($2::timestamptz IS NULL OR created_at >= $2::timestamptz)
+         ORDER BY created_at DESC LIMIT 100`,
+        [accountId, since]
       );
-      const now = new Date();
       return {
         data: await Promise.all(
           activities.rows.map(async (row) => ({

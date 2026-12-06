@@ -625,6 +625,15 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   runs that haven't uploaded. A run that is unsent or not counted now shows only on its
   result screen after the run, not on Profile.
 
+### B71 — Home and Map loaded up to 100 runs to find one to claim (S3 cost, fixed 2026-12-06, needs an app build)
+
+- Home and Map each read `GET /v1/activities` (the newest 100 runs, with a GPS read per recent
+  finished run) to find the run the Claim button offers. Home repeated it up to 8 times while a
+  run was checked.
+- Only a run uploaded in this Turf season can claim (B32). They now ask for
+  `GET /v1/activities?season=current`, which returns only runs uploaded since midnight on the
+  1st in Kolkata. A server without `season` drops it and returns the newest 100, as before.
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.

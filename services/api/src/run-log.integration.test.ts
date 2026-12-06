@@ -9,6 +9,7 @@ import {
 } from '@runsphere/db';
 import type { ProfileRunsResponse, RunLogResponse } from '@runsphere/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { currentSeasonStart } from './activity-routes.js';
 import { buildApp } from './app.js';
 
 /**
@@ -408,6 +409,50 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect((await profileRuns(stranger, 'no_such_runner_here')).statusCode).toBe(404);
   });
 });
+
+describePostgis(
+  'this season’s runs for the Claim button (GET /v1/activities?season=current)',
+  () => {
+    const list = async (token: string, query = '') =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/activities${query}`,
+        headers: { authorization: `Bearer ${token}` }
+      });
+
+    it('leaves out runs uploaded before this season began, and only those', async () => {
+      const me = await runner();
+      const seasonStart = currentSeasonStart(new Date()).getTime();
+      const thisSeason = await run(me.id, { createdAt: new Date(Date.now() - 60_000) });
+      const lastSeason = await run(me.id, { createdAt: new Date(seasonStart - 3_600_000) });
+      const older = await run(me.id, {
+        createdAt: new Date(seasonStart - 40 * 86_400_000),
+        status: 'rejected'
+      });
+      // The run log reads only distance and time; this list returns the whole summary.
+      await db.query(`UPDATE activity_submissions SET summary = $2::jsonb WHERE account_id = $1`, [
+        me.id,
+        JSON.stringify({
+          distanceMeters: 2_000,
+          durationSeconds: 600,
+          pointCount: 120,
+          rejectedPointCount: 0,
+          rejectedGapCount: 0,
+          privacyTrimmed: false
+        })
+      ]);
+
+      const seasonal = await list(me.token, '?season=current');
+      expect(seasonal.statusCode).toBe(200);
+      expect(seasonal.json().data.map((item: { id: string }) => item.id)).toEqual([thisSeason]);
+
+      const everything = (await list(me.token)).json().data.map((item: { id: string }) => item.id);
+      expect(everything).toEqual([thisSeason, lastSeason, older]);
+
+      expect((await list(me.token, '?season=last')).statusCode).toBe(400);
+    });
+  }
+);
 
 describe('run log integration gate', () => {
   it('is open in CI', () => {

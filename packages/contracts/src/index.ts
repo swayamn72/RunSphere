@@ -805,6 +805,16 @@ export const ActivityDetailResponseSchema = Type.Object(
   },
   { $id: 'ActivityDetailResponse' }
 );
+/**
+ * `season=current` keeps only runs uploaded in this Turf season (the Kolkata
+ * calendar month): the only ones that can still claim. Without it, the newest
+ * 100 runs.
+ */
+export const ActivityListQuerySchema = Type.Object(
+  { season: Type.Optional(Type.Literal('current')) },
+  { ...Strict, $id: 'ActivityListQuery' }
+);
+export type ActivityListQuery = Static<typeof ActivityListQuerySchema>;
 export const ActivityListResponseSchema = Type.Object(
   { data: Type.Array(ActivityStatusResponseSchema, { maxItems: 100 }) },
   { $id: 'ActivityListResponse' }

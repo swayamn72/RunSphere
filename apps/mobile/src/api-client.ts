@@ -542,9 +542,13 @@ export class MobileApiClient {
       { method: 'GET' }
     );
   }
-  async listActivities(): Promise<ActivityStatus[]> {
-    return (await this.request<{ data: ActivityStatus[] }>('/v1/activities', { method: 'GET' }))
-      .data;
+  /**
+   * Your newest runs, with their claim state. `'current'` asks only for this
+   * Turf season's: the only runs that can still claim.
+   */
+  async listActivities(season?: 'current'): Promise<ActivityStatus[]> {
+    const path = season ? `/v1/activities?season=${season}` : '/v1/activities';
+    return (await this.request<{ data: ActivityStatus[] }>(path, { method: 'GET' })).data;
   }
   async deleteActivity(id: string): Promise<void> {
     await this.request(`/v1/activities/${id}`, { method: 'DELETE', empty: true });

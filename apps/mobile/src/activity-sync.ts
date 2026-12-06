@@ -136,7 +136,6 @@ export const createActivitySyncCoordinator = (
   api: MobileApiClient,
   recorder: ActivityRecorder
 ) => ({
-  listRemote: () => api.listActivities(),
   /**
    * Upload one run. A second call while it is uploading shares the first
    * upload instead of starting another: `syncing` is also how a run killed

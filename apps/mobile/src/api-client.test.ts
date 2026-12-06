@@ -83,7 +83,7 @@ describe('mobile API read reuse', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it('asks for a short first page of runs, and full pages after it', async () => {
+  it('asks for a short first page of runs, full pages after it, and this season for claims', async () => {
     const storage = createAuthStorage(new MemorySecureStore());
     await storage.save(session);
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [], nextCursor: null }));
@@ -91,9 +91,11 @@ describe('mobile API read reuse', () => {
 
     await client.getRunLog(undefined, 5);
     await client.getRunLog('next page');
+    await client.listActivities('current');
     expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
       'https://api.runsphere.test/v1/runs?limit=5',
-      'https://api.runsphere.test/v1/runs?cursor=next+page'
+      'https://api.runsphere.test/v1/runs?cursor=next+page',
+      'https://api.runsphere.test/v1/activities?season=current'
     ]);
   });
 });
