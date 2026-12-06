@@ -305,6 +305,20 @@ const migrationChecksum = (
 
 export const createActivityRecorder = (database: RecorderDatabase) => {
   let appendQueue: Promise<unknown> = Promise.resolve();
+  /** The run's points first, so nothing depends on foreign keys being on. */
+  const eraseRun = async (id: string, accountId: string): Promise<void> => {
+    await database.runAsync(
+      `DELETE FROM activity_location_samples WHERE activity_id IN
+         (SELECT id FROM recorded_activities WHERE id = ? AND account_id = ?)`,
+      id,
+      accountId
+    );
+    await database.runAsync(
+      'DELETE FROM recorded_activities WHERE id = ? AND account_id = ?',
+      id,
+      accountId
+    );
+  };
   return {
     async initialize(): Promise<void> {
       const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -417,6 +431,12 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       await database.runAsync(
         "DELETE FROM recorded_activities WHERE state IN ('prepare', 'acquiring')"
       );
+      // Runs discarded by older builds kept their points; erase them now.
+      await database.runAsync(
+        `DELETE FROM activity_location_samples WHERE activity_id IN
+           (SELECT id FROM recorded_activities WHERE state = 'discarded')`
+      );
+      await database.runAsync("DELETE FROM recorded_activities WHERE state = 'discarded'");
     },
     async discardLegacyPreparation(accountId: string): Promise<number> {
       const result = await database.runAsync(
@@ -509,6 +529,13 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         accountId,
         from
       );
+      // A discarded run is gone, points and all. It used to stay as a hidden
+      // row with every GPS point kept in the database; nothing reads a
+      // discarded run, so nothing is lost by erasing it here.
+      if (result.changes === 1 && to === 'discarded') {
+        await eraseRun(id, accountId);
+        return true;
+      }
       if (result.changes === 1 && before) {
         const stopwatch = nextStopwatch(before, to, at, pauseReason);
         await database.runAsync(

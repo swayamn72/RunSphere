@@ -510,6 +510,41 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   challenge list, detail, result and answer ignore any challenge across a standing block.
   PostGIS test: `challenge-blocks.integration.test.ts`.
 
+### B56 — A discarded run kept its GPS points on the phone (S2 privacy, fixed 2026-12-06, needs an app build)
+
+- Discarding set the run's state to `discarded` and hid it, but the row and every location
+  sample stayed in the encrypted database.
+- Fix: discarding erases the run and its points; startup erases runs older builds discarded.
+  Tests on real SQLite in `activity-recorder.sqlite.test.ts`.
+
+### B57 — Opening an invite link mid-run cut the run's route (S2, fixed 2026-12-06, needs an app build)
+
+- The invite sheet replaced the whole app, unmounting the run screen with its location stream
+  and heartbeat while the run stayed live.
+- Fix: an invite opened during a run waits until the run is finished or set aside
+  (`showInviteSheet` in `src/invite-link.ts`).
+
+### B58 — Deleting a run while it uploaded could leave it on the server (S2, fixed 2026-12-06, needs an app build)
+
+- Sync ignored whether its state changes succeeded and accepted a run already `syncing`, so two
+  uploads could overlap; and a delete while the server was still creating the run removed only
+  the phone's copy, and the upload carried on.
+- Fix: one upload per run at a time (shared in-process), an upload stops when it can't move the
+  run to `syncing`, and a delete waits for an upload in flight and then deletes the server run it
+  created.
+
+### B59 — Background sync couldn't open the encrypted run store from a cold start (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- The OS-run task called `syncPending` without the SQLCipher set-up the mounted app does, so it
+  failed whenever the app wasn't already open. It now opens the store first
+  (`src/background-sync.ts`). Still to confirm on a device: kill the app with a queued run and
+  let the background fetch run.
+
+### B60 — A staff token refresh could overwrite a newer session (S3, fixed 2026-12-06)
+
+- An admin refresh that finished after sign-out, or after signing in as someone else, wrote its
+  tokens over the current session. It now only applies to the session it started from.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
