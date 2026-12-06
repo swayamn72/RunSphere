@@ -634,6 +634,21 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   `GET /v1/activities?season=current`, which returns only runs uploaded since midnight on the
   1st in Kolkata. A server without `season` drops it and returns the newest 100, as before.
 
+### B80 — A safety contact invitation never reached the invited runner (S2 safety, fixed 2026-12-07, needs an app build)
+
+- `GET /v1/safety-contacts` lists only the invitations you sent, and inviting sent nothing to
+  the invited runner. The app put "Accept invite" on the sender's own pending rows, which the
+  server always refused. The invited runner had no way to find or accept it, so sharing could
+  never start.
+- `GET /v1/safety-contacts/invitations` lists the invitations addressed to you, matched the way
+  accept matches, by inviter display name and handle, never email. Inviting and accepting each
+  add an inbox notice (`SAFETY_INVITE`, `SAFETY_ACCEPTED`, kind `account`, opens Safety), in the
+  same transaction. Nothing is listed or sent while either runner blocks the other, and the
+  invite answers the same either way. The sender's pending rows read "Waiting for them to
+  accept". Tests in `safety-shares-received.integration.test.ts` and `SafetyInvitations`.
+- Not done: declining (no `declined` status yet). The invite's 403 still tells an inviter that
+  an address has no verified account; the app words it the same for both cases.
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.

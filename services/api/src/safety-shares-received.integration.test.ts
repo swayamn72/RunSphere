@@ -257,3 +257,100 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     expect(stored.rows[0]!.count).toBe(1);
   });
 });
+
+const invitationsFor = async (who: Member) =>
+  (
+    (
+      await app.inject({
+        method: 'GET',
+        url: '/v1/safety-contacts/invitations',
+        headers: as(who)
+      })
+    ).json() as { data: { id: string; inviterUsername: string }[] }
+  ).data;
+
+const inbox = async (who: Member, dedupeKey: string) =>
+  (
+    await db.query<{ body: string; deep_link: string; kind: string }>(
+      'SELECT body, deep_link, kind FROM notification_inbox WHERE account_id = $1 AND dedupe_key = $2',
+      [who.id, dedupeKey]
+    )
+  ).rows;
+
+describePostgis('safety contact invitations reach the invited runner', () => {
+  it('lists and notifies the invitee only, who alone can accept', async () => {
+    const inviter = await member('inviter');
+    const invitee = await member('invitee');
+    const outsider = await member('bystander');
+
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(inviter),
+      payload: { email: invitee.email }
+    });
+    expect(invited.statusCode).toBe(201);
+    const contactId = (invited.json() as { id: string }).id;
+
+    const waiting = await invitationsFor(invitee);
+    expect(waiting.map((entry) => entry.id)).toEqual([contactId]);
+    expect(waiting[0]!.inviterUsername).toMatch(/^inviter_/);
+    expect(JSON.stringify(waiting)).not.toContain(inviter.email);
+    expect(await invitationsFor(inviter)).toEqual([]);
+    expect(await invitationsFor(outsider)).toEqual([]);
+
+    const notice = await inbox(invitee, `safety_invite:${contactId}`);
+    expect(notice).toHaveLength(1);
+    expect(notice[0]!.kind).toBe('account');
+    expect(notice[0]!.deep_link).toBe('runsphere://safety');
+    expect(notice[0]!.body).not.toContain(inviter.email);
+
+    for (const stranger of [inviter, outsider]) {
+      const refused = await app.inject({
+        method: 'POST',
+        url: `/v1/safety-contacts/${contactId}/accept`,
+        headers: as(stranger)
+      });
+      expect(refused.statusCode).toBe(403);
+    }
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(invitee)
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(await invitationsFor(invitee)).toEqual([]);
+    const sent = await app.inject({
+      method: 'GET',
+      url: '/v1/safety-contacts',
+      headers: as(inviter)
+    });
+    expect((sent.json() as { data: { id: string; status: string }[] }).data).toContainEqual(
+      expect.objectContaining({ id: contactId, status: 'accepted' })
+    );
+    expect(await inbox(inviter, `safety_accepted:${contactId}`)).toHaveLength(1);
+  });
+
+  it('neither lists nor announces an invitation across a block, and says so to nobody', async () => {
+    const inviter = await member('blkinviter');
+    const invitee = await member('blkinvitee');
+    await db.query('INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)', [
+      invitee.id,
+      inviter.id
+    ]);
+
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(inviter),
+      payload: { email: invitee.email }
+    });
+    // Same answer as without the block, so the block is not disclosed.
+    expect(invited.statusCode).toBe(201);
+    const contactId = (invited.json() as { id: string }).id;
+
+    expect(await invitationsFor(invitee)).toEqual([]);
+    expect(await inbox(invitee, `safety_invite:${contactId}`)).toEqual([]);
+  });
+});

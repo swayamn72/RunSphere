@@ -11,6 +11,7 @@ import {
   SafetyContactParamsSchema,
   SafetyContactRequestSchema,
   SafetyContactResponseSchema,
+  SafetyInvitationListResponseSchema,
   SafetyShareParamsSchema,
   SafetyShareReceivedListResponseSchema,
   SafetyShareReadResponseSchema,
@@ -25,7 +26,8 @@ import {
   type SafetyShareUpdateRequest,
   type VisibilityRequest
 } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
+import { safetyAccepted, safetyInvite, type NotificationCopy } from '@runsphere/domain';
 import { audit, requireAccount } from './auth-routes.js';
 
 const privacyZoneRadiusMeters = 200;
@@ -40,6 +42,48 @@ export const coarseTile = (latitude: number, longitude: number) => ({
   ),
   y: Math.floor((latitude * 110_574) / safetyShareTileSizeMeters)
 });
+
+/** SQL: neither account blocks the other. `a` and `b` are SQL expressions, never input. */
+const notBlockedSql = (a: string, b: string) => `NOT EXISTS (
+  SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+    AND ((block.blocker_account_id = ${a} AND block.blocked_account_id = ${b})
+      OR (block.blocker_account_id = ${b} AND block.blocked_account_id = ${a})))`;
+
+/**
+ * Tells `recipientId` about a safety invitation or acceptance, named by
+ * `senderId`'s display name (never the email the invitation went to). One
+ * notice per invitation and event. Skipped while either blocks the other; the
+ * caller's answer does not change, so a block is not disclosed.
+ */
+const notifySafety = async (
+  client: Pick<Database, 'query'>,
+  {
+    senderId,
+    recipientId,
+    dedupeKey,
+    render
+  }: {
+    senderId: string;
+    recipientId: string;
+    dedupeKey: string;
+    render: (params: { runnerName: string | undefined }) => NotificationCopy;
+  }
+) => {
+  const sender = await client.query<{ display_name: string | null; blocked: boolean }>(
+    `SELECT profile.display_name, NOT ${notBlockedSql('$1', '$2')} AS blocked
+     FROM accounts sender LEFT JOIN profiles profile ON profile.account_id = sender.id
+     WHERE sender.id = $1`,
+    [senderId, recipientId]
+  );
+  if (!sender.rows[0] || sender.rows[0].blocked) return;
+  const notice = render({ runnerName: sender.rows[0].display_name ?? undefined });
+  await client.query(
+    `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+    [recipientId, notice.kind, notice.title, notice.body, notice.deepLink, dedupeKey]
+  );
+};
 
 export interface SafetyRouteDeps {
   routes: FastifyInstance;
@@ -239,6 +283,62 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
     }
   );
 
+  /**
+   * Invitations addressed to you, waiting for your answer. The list above is
+   * the ones you sent, so before this the invited runner had nowhere to find
+   * one (review finding, 2026-12-06). Matched the way accept matches: the
+   * invitation's address is yours, and both accounts are verified, trusted
+   * and not deleted, so everything listed here can be accepted. Hidden while
+   * either of you blocks the other.
+   */
+  routes.get(
+    '/v1/safety-contacts/invitations',
+    {
+      schema: {
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          200: SafetyInvitationListResponseSchema,
+          401: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const invitations = await database.query<{
+        id: string;
+        display_name: string | null;
+        username: string;
+        created_at: Date;
+      }>(
+        `SELECT invitation.id, profile.display_name, inviter.username, invitation.created_at
+         FROM safety_contacts invitation
+         JOIN accounts invitee ON invitee.id = $1
+         JOIN accounts inviter ON inviter.id = invitation.account_id
+         LEFT JOIN profiles profile ON profile.account_id = inviter.id
+         WHERE invitation.status = 'pending' AND lower(invitation.email) = lower(invitee.email)
+           AND invitee.email_verified_at IS NOT NULL AND invitee.trust_established_at IS NOT NULL
+           AND invitee.deleted_at IS NULL
+           AND inviter.email_verified_at IS NOT NULL AND inviter.trust_established_at IS NOT NULL
+           AND inviter.deleted_at IS NULL
+           AND ${notBlockedSql('$1', 'inviter.id')}
+         ORDER BY invitation.created_at DESC
+         LIMIT 50`,
+        [accountId]
+      );
+      return {
+        data: invitations.rows.map((row) => ({
+          id: row.id,
+          inviterDisplayName: row.display_name ?? row.username,
+          inviterUsername: row.username,
+          invitedAt: row.created_at.toISOString()
+        }))
+      };
+    }
+  );
+
   routes.post<{ Body: SafetyContactRequest }>(
     '/v1/safety-contacts',
     {
@@ -271,20 +371,27 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         return reply
           .code(403)
           .send({ message: 'Verified, trusted accounts are required for safety invitations' });
+      const inviteeId = eligible.rows[0].id;
       try {
-        const contact = await database.query<{ id: string; email: string; status: 'pending' }>(
-          `INSERT INTO safety_contacts (account_id, email) VALUES ($1, $2)
-           RETURNING id, email, status`,
-          [accountId, email]
-        );
-        await audit(
-          database,
-          accountId,
-          'safety_contact.invited',
-          'safety_contact',
-          contact.rows[0]!.id
-        );
-        return reply.code(201).send(contact.rows[0]!);
+        const contact = await withTransaction(database, async (client) => {
+          const inserted = await client.query<{ id: string; email: string; status: 'pending' }>(
+            `INSERT INTO safety_contacts (account_id, email) VALUES ($1, $2)
+             RETURNING id, email, status`,
+            [accountId, email]
+          );
+          const row = inserted.rows[0]!;
+          await audit(client, accountId, 'safety_contact.invited', 'safety_contact', row.id);
+          // Without this the invited runner had no way to learn there was
+          // anything to accept (review finding, 2026-12-06).
+          await notifySafety(client, {
+            senderId: accountId,
+            recipientId: inviteeId,
+            dedupeKey: `safety_invite:${row.id}`,
+            render: safetyInvite
+          });
+          return row;
+        });
+        return reply.code(201).send(contact);
       } catch (error) {
         if ((error as { code?: string }).code === '23505')
           return reply.code(409).send({ message: 'Safety contact already exists' });
@@ -312,32 +419,35 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const accepted = await database.query<{ id: string }>(
-        // The acceptor's account is recorded, and every read of a share
-        // joins on it (migration 067): matching the address on each read let
-        // whoever held it next inherit the contact.
-        `UPDATE safety_contacts safety_contact SET status = 'accepted', accepted_at = now(), updated_at = now(),
-           contact_account_id = contact.id
-         FROM accounts contact, accounts owner
-         WHERE safety_contact.id = $1 AND lower(safety_contact.email) = lower(contact.email)
-           AND contact.id = $2 AND owner.id = safety_contact.account_id
-           AND safety_contact.status = 'pending' AND contact.email_verified_at IS NOT NULL
-           AND contact.trust_established_at IS NOT NULL AND contact.deleted_at IS NULL
-           AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
-           AND owner.deleted_at IS NULL
-         RETURNING safety_contact.id`,
-        [request.params.safetyContactId, accountId]
-      );
-      if (accepted.rows[0]) {
-        await audit(
-          database,
-          accountId,
-          'safety_contact.accepted',
-          'safety_contact',
-          accepted.rows[0].id
+      const accepted = await withTransaction(database, async (client) => {
+        const updated = await client.query<{ id: string; owner_id: string }>(
+          // The acceptor's account is recorded, and every read of a share
+          // joins on it (migration 067): matching the address on each read let
+          // whoever held it next inherit the contact.
+          `UPDATE safety_contacts safety_contact SET status = 'accepted', accepted_at = now(), updated_at = now(),
+             contact_account_id = contact.id
+           FROM accounts contact, accounts owner
+           WHERE safety_contact.id = $1 AND lower(safety_contact.email) = lower(contact.email)
+             AND contact.id = $2 AND owner.id = safety_contact.account_id
+             AND safety_contact.status = 'pending' AND contact.email_verified_at IS NOT NULL
+             AND contact.trust_established_at IS NOT NULL AND contact.deleted_at IS NULL
+             AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
+             AND owner.deleted_at IS NULL
+           RETURNING safety_contact.id, safety_contact.account_id AS owner_id`,
+          [request.params.safetyContactId, accountId]
         );
-        return { status: 'accepted' as const };
-      }
+        const row = updated.rows[0];
+        if (!row) return undefined;
+        await audit(client, accountId, 'safety_contact.accepted', 'safety_contact', row.id);
+        await notifySafety(client, {
+          senderId: accountId,
+          recipientId: row.owner_id,
+          dedupeKey: `safety_accepted:${row.id}`,
+          render: safetyAccepted
+        });
+        return row;
+      });
+      if (accepted) return { status: 'accepted' as const };
       const existing = await database.query<{ id: string }>(
         'SELECT id FROM safety_contacts WHERE id = $1',
         [request.params.safetyContactId]

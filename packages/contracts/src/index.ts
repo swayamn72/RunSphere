@@ -304,6 +304,23 @@ export const SafetyContactListResponseSchema = Type.Object(
   { data: Type.Array(SafetyContactResponseSchema, { maxItems: 50 }) },
   { $id: 'SafetyContactListResponse' }
 );
+/**
+ * An invitation addressed to you: someone asked you to be their safety
+ * contact. Who asked, by name and handle, never their email.
+ */
+export const SafetyInvitationSchema = Type.Object(
+  {
+    id: UuidSchema,
+    inviterDisplayName: Type.String(),
+    inviterUsername: Type.String(),
+    invitedAt: Type.String({ format: 'date-time' })
+  },
+  { $id: 'SafetyInvitation' }
+);
+export const SafetyInvitationListResponseSchema = Type.Object(
+  { data: Type.Array(SafetyInvitationSchema, { maxItems: 50 }) },
+  { $id: 'SafetyInvitationListResponse' }
+);
 export const EmailVerificationCompleteRequestSchema = Type.Object(
   { token: Type.String({ minLength: 32, maxLength: 1024 }) },
   { ...Strict, $id: 'EmailVerificationCompleteRequest' }
@@ -1148,6 +1165,8 @@ export type VisibilityRequest = Static<typeof VisibilityRequestSchema>;
 export type VisibilityResponse = Static<typeof VisibilityResponseSchema>;
 export type SafetyContactRequest = Static<typeof SafetyContactRequestSchema>;
 export type SafetyContactResponse = Static<typeof SafetyContactResponseSchema>;
+export type SafetyInvitation = Static<typeof SafetyInvitationSchema>;
+export type SafetyInvitationListResponse = Static<typeof SafetyInvitationListResponseSchema>;
 export type EmailVerificationCompleteRequest = Static<
   typeof EmailVerificationCompleteRequestSchema
 >;
