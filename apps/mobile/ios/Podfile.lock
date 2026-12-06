@@ -1,4 +1,16 @@
 PODS:
+  - AppAuth (3.0.0):
+    - AppAuth/Core (= 3.0.0)
+    - AppAuth/ExternalUserAgent (= 3.0.0)
+  - AppAuth/Core (3.0.0)
+  - AppAuth/ExternalUserAgent (3.0.0):
+    - AppAuth/Core
+  - AppCheckCore (11.3.2):
+    - GoogleUtilities/Environment (~> 8.0)
+    - GoogleUtilities/UserDefaults (~> 8.0)
+    - PromisesObjC (~> 2.4)
+    - PromisesSwift (~> 2.4)
+    - RecaptchaInterop (~> 101.0)
   - EXApplication (57.0.3):
     - ExpoModulesCore
   - EXConstants (57.0.25):
@@ -180,6 +192,13 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - ExpoAdapterGoogleSignIn (17.0.0):
+    - ExpoModulesCore
+    - GoogleSignIn (= 10.1.0)
+    - GoogleUtilities/Environment
+    - GoogleUtilities/UserDefaults
+    - React-Core
+    - RecaptchaInterop
   - ExpoAsset (57.0.22):
     - ExpoModulesCore
   - ExpoBackgroundFetch (57.0.24):
@@ -193,6 +212,8 @@ PODS:
   - ExpoFileSystem (57.0.7):
     - ExpoModulesCore
   - ExpoFont (57.0.4):
+    - ExpoModulesCore
+  - ExpoHaptics (57.0.3):
     - ExpoModulesCore
   - ExpoKeepAwake (57.0.2):
     - ExpoModulesCore
@@ -253,6 +274,24 @@ PODS:
   - EXUpdatesInterface (57.0.2):
     - ExpoModulesCore
   - FBLazyVector (0.86.3)
+  - GoogleSignIn (10.1.0):
+    - AppAuth (~> 3.0)
+    - AppCheckCore (< 13.0, >= 11.0)
+    - GTMAppAuth (~> 6.0)
+    - GTMSessionFetcher/Core (< 6.0, >= 3.3)
+  - GoogleUtilities/Environment (8.1.5):
+    - GoogleUtilities/Privacy
+  - GoogleUtilities/Logger (8.1.5):
+    - GoogleUtilities/Environment
+    - GoogleUtilities/Privacy
+  - GoogleUtilities/Privacy (8.1.5)
+  - GoogleUtilities/UserDefaults (8.1.5):
+    - GoogleUtilities/Logger
+    - GoogleUtilities/Privacy
+  - GTMAppAuth (6.0.0):
+    - AppAuth/Core (~> 3.0)
+    - GTMSessionFetcher/Core (< 6.0, >= 3.3)
+  - GTMSessionFetcher/Core (5.3.1)
   - hermes-engine (250829098.0.17):
     - hermes-engine/Pre-built (= 250829098.0.17)
   - hermes-engine/Pre-built (250829098.0.17)
@@ -278,6 +317,9 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - PromisesObjC (2.4.1)
+  - PromisesSwift (2.4.1):
+    - PromisesObjC (= 2.4.1)
   - RCTDeprecation (0.86.3)
   - RCTRequired (0.86.3)
   - RCTSwiftUI (0.86.3)
@@ -2189,6 +2231,30 @@ PODS:
     - React-utils (= 0.86.3)
     - ReactNativeDependencies
   - ReactNativeDependencies (0.86.3)
+  - RecaptchaInterop (101.0.0)
+  - RNGoogleSignin (17.0.0):
+    - GoogleSignIn (= 10.1.0)
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
   - RNReanimated (4.5.1):
     - hermes-engine
     - RCTRequired
@@ -2417,6 +2483,7 @@ DEPENDENCIES:
   - "expo-dev-launcher (from `../../../node_modules/.pnpm/expo-dev-launcher@57.0.23_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-na_cc6d6788277abac9e26e3f54d80791af/node_modules/expo-dev-launcher`)"
   - "expo-dev-menu (from `../../../node_modules/.pnpm/expo-dev-menu@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native_dff92c48838135d90409f3e9525474f6/node_modules/expo-dev-menu`)"
   - "expo-dev-menu-interface (from `../../../node_modules/.pnpm/expo-dev-menu-interface@57.0.0_expo@57.0.34/node_modules/expo-dev-menu-interface/ios`)"
+  - "ExpoAdapterGoogleSignIn (from `../../../node_modules/.pnpm/@react-native-google-signin+google-signin@17.0.0_expo@57.0.34_react-native@0.86.3_@babe_12487a77a5a56eda80ecb0735e6eac63/node_modules/@react-native-google-signin/google-signin/expo/ios`)"
   - "ExpoAsset (from `../../../node_modules/.pnpm/expo-asset@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+me_c2434667fe123c903d247b44c6003332/node_modules/expo-asset/ios`)"
   - "ExpoBackgroundFetch (from `../../../node_modules/.pnpm/expo-background-fetch@57.0.24_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@reac_f258056140ac6c10124e34867c4ab009/node_modules/expo-background-fetch/ios`)"
   - "ExpoBlur (from `../../../node_modules/.pnpm/expo-blur@57.0.3_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_45e831299c6de1b294d2cf8b43a4d7cb/node_modules/expo-blur/ios`)"
@@ -2424,6 +2491,7 @@ DEPENDENCIES:
   - "ExpoDomWebView (from `../../../node_modules/.pnpm/@expo+dom-webview@57.0.1_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nat_4c45e62259de827ffb32e835362ab680/node_modules/@expo/dom-webview/ios`)"
   - "ExpoFileSystem (from `../../../node_modules/.pnpm/expo-file-system@57.0.7_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nati_d2f781bcb1ede4984625e899c34b43dd/node_modules/expo-file-system/ios/ExpoFileSystem.podspec`)"
   - "ExpoFont (from `../../../node_modules/.pnpm/expo-font@57.0.4_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_2c5f834af36c8dc75124de80184e7c5f/node_modules/expo-font/ios/ExpoFont.podspec`)"
+  - "ExpoHaptics (from `../../../node_modules/.pnpm/expo-haptics@57.0.3_expo@57.0.34/node_modules/expo-haptics/ios`)"
   - "ExpoKeepAwake (from `../../../node_modules/.pnpm/expo-keep-awake@57.0.2_expo@57.0.34_react@19.2.3/node_modules/expo-keep-awake/ios`)"
   - "ExpoLocalAuthentication (from `../../../node_modules/.pnpm/expo-local-authentication@57.0.3_expo@57.0.34/node_modules/expo-local-authentication/ios`)"
   - "ExpoLocation (from `../../../node_modules/.pnpm/expo-location@57.0.24_expo@57.0.34_typescript@6.0.3/node_modules/expo-location/ios/ExpoLocation.podspec`)"
@@ -2517,11 +2585,24 @@ DEPENDENCIES:
   - ReactCodegen (from `build/generated/ios/ReactCodegen`)
   - "ReactCommon/turbomodule/core (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon`)"
   - "ReactNativeDependencies (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)"
+  - "RNGoogleSignin (from `../../../node_modules/.pnpm/@react-native-google-signin+google-signin@17.0.0_expo@57.0.34_react-native@0.86.3_@babe_12487a77a5a56eda80ecb0735e6eac63/node_modules/@react-native-google-signin/google-signin`)"
   - "RNReanimated (from `../../../node_modules/.pnpm/react-native-reanimated@4.5.1_react-native-worklets@0.10.1_@babel+core@7.29.7_@react-na_16f2b192a59a7148cad807cf1b6b3a54/node_modules/react-native-reanimated`)"
   - "RNSVG (from `../../../node_modules/.pnpm/react-native-svg@15.15.4_react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-con_2104fcc27cb140ca503cd9d24c5afa91/node_modules/react-native-svg`)"
   - "RNWorklets (from `../../../node_modules/.pnpm/react-native-worklets@0.10.1_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babe_e87bab8b92f8d5c77a7c275c51bd2db6/node_modules/react-native-worklets`)"
   - "UMAppLoader (from `../../../node_modules/.pnpm/unimodules-app-loader@57.0.2/node_modules/unimodules-app-loader/ios`)"
   - "Yoga (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/yoga`)"
+
+SPEC REPOS:
+  trunk:
+    - AppAuth
+    - AppCheckCore
+    - GoogleSignIn
+    - GoogleUtilities
+    - GTMAppAuth
+    - GTMSessionFetcher
+    - PromisesObjC
+    - PromisesSwift
+    - RecaptchaInterop
 
 EXTERNAL SOURCES:
   EXApplication:
@@ -2542,6 +2623,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/expo-dev-menu@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native_dff92c48838135d90409f3e9525474f6/node_modules/expo-dev-menu"
   expo-dev-menu-interface:
     :path: "../../../node_modules/.pnpm/expo-dev-menu-interface@57.0.0_expo@57.0.34/node_modules/expo-dev-menu-interface/ios"
+  ExpoAdapterGoogleSignIn:
+    :path: "../../../node_modules/.pnpm/@react-native-google-signin+google-signin@17.0.0_expo@57.0.34_react-native@0.86.3_@babe_12487a77a5a56eda80ecb0735e6eac63/node_modules/@react-native-google-signin/google-signin/expo/ios"
   ExpoAsset:
     :path: "../../../node_modules/.pnpm/expo-asset@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+me_c2434667fe123c903d247b44c6003332/node_modules/expo-asset/ios"
   ExpoBackgroundFetch:
@@ -2556,6 +2639,8 @@ EXTERNAL SOURCES:
     :podspec: "../../../node_modules/.pnpm/expo-file-system@57.0.7_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nati_d2f781bcb1ede4984625e899c34b43dd/node_modules/expo-file-system/ios/ExpoFileSystem.podspec"
   ExpoFont:
     :podspec: "../../../node_modules/.pnpm/expo-font@57.0.4_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_2c5f834af36c8dc75124de80184e7c5f/node_modules/expo-font/ios/ExpoFont.podspec"
+  ExpoHaptics:
+    :path: "../../../node_modules/.pnpm/expo-haptics@57.0.3_expo@57.0.34/node_modules/expo-haptics/ios"
   ExpoKeepAwake:
     :path: "../../../node_modules/.pnpm/expo-keep-awake@57.0.2_expo@57.0.34_react@19.2.3/node_modules/expo-keep-awake/ios"
   ExpoLocalAuthentication:
@@ -2741,6 +2826,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon"
   ReactNativeDependencies:
     :podspec: "../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec"
+  RNGoogleSignin:
+    :path: "../../../node_modules/.pnpm/@react-native-google-signin+google-signin@17.0.0_expo@57.0.34_react-native@0.86.3_@babe_12487a77a5a56eda80ecb0735e6eac63/node_modules/@react-native-google-signin/google-signin"
   RNReanimated:
     :path: "../../../node_modules/.pnpm/react-native-reanimated@4.5.1_react-native-worklets@0.10.1_@babel+core@7.29.7_@react-na_16f2b192a59a7148cad807cf1b6b3a54/node_modules/react-native-reanimated"
   RNSVG:
@@ -2753,6 +2840,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
+  AppAuth: b19b479e4e20f31869ce3fc2302312dc3fce98b8
+  AppCheckCore: be8fce5469f68d7f6a29aa94b25f097409ff7fdc
   EXApplication: a727f05eb8592f0bc764f6ab8d51eacc158652ec
   EXConstants: e59c28e02833575201660b07e9d5b1efd49bfc0f
   EXJSONUtils: a49e3ef80dff762108e5690c7b2f360675dcf7f6
@@ -2762,6 +2851,7 @@ SPEC CHECKSUMS:
   expo-dev-launcher: 87cf3dbcddc05ac44a0c7a3dbb7cf5c086b46d9a
   expo-dev-menu: 2a137ba2a0f2ea1f67ef99259c29068da093a370
   expo-dev-menu-interface: 7a59e803916fbfd1b96c75ff91ea8dddac7e722f
+  ExpoAdapterGoogleSignIn: e5abf01cd2c3a281b8e44a2d93efb6649fcc5e99
   ExpoAsset: 3850e1c49906b04d12a8db94a20e4e501ec3ee37
   ExpoBackgroundFetch: d18fca726b7cd1db00713ef35bb649692514891f
   ExpoBlur: 975b78b65b3c8f475c44bd8f8b53948146b1ff9b
@@ -2769,6 +2859,7 @@ SPEC CHECKSUMS:
   ExpoDomWebView: beaec034e51bd028428b98bb1f2633ab79c6d095
   ExpoFileSystem: 28778f942725170102f7c6cf4dee05a526ddacd0
   ExpoFont: f8198a952ba2ff53c9b393b5269ea435f232cfc3
+  ExpoHaptics: 32efd02d88953d30a5c2ff796c0fce692e7bcd2e
   ExpoKeepAwake: 72af0b3be3615e59bc819d26061ff4e06b155ee0
   ExpoLocalAuthentication: 1e4aef156a3a1f953f8278b8d8309f6118919640
   ExpoLocation: c1ac1a90a7a103d381e4ab1324ccb09b138634bc
@@ -2785,8 +2876,14 @@ SPEC CHECKSUMS:
   ExpoTaskManager: 1a079650f82526ba22a2c58c0b13707009c7ff12
   EXUpdatesInterface: 4c96533f11c8cefe879bd506564cc2d537f56804
   FBLazyVector: 2138c6c2ab66c31bf5754dc18097fbc498a49c7f
+  GoogleSignIn: 6c0681460b202440022a4029ac0cbd71ef72068f
+  GoogleUtilities: 7dc09b3fa9ecb5c2298b952313d14628b61b9da3
+  GTMAppAuth: d5a53b9611d30bb40d92293f72f12c3ac3a08321
+  GTMSessionFetcher: a6d2b2aa203485893d4511ff64642dc811f7c09f
   hermes-engine: f950618e994e43d007f013c66a7666906b11ed29
   MapLibreReactNative: 0204926fdc150552b25f02d8a5e2d8995a4ddccb
+  PromisesObjC: 752c3227f599e3467650e47ea36f433eeb10c273
+  PromisesSwift: 217dea0fd5d2ad65222a109c48698add13cc1c5b
   RCTDeprecation: 96f68ebf33f8762466b01d57d6e873c4f30efb07
   RCTRequired: 166eed8ad6d8440e73e56d09a9090366609823d2
   RCTSwiftUI: e818198d11928a78c2b2afe281d072171dab617f
@@ -2861,6 +2958,8 @@ SPEC CHECKSUMS:
   ReactCodegen: 76d2cb5661af3ff42206717820f8c95ea6af73f1
   ReactCommon: 02f6a489d5eb4ab79d7deba5cd4434e0ba351a07
   ReactNativeDependencies: 6738e602b46fd24aa453cd58267ec3bb8bf29d27
+  RecaptchaInterop: 11e0b637842dfb48308d242afc3f448062325aba
+  RNGoogleSignin: 6b8f290568102a4dc4e0cf774fa1ba94d0583d66
   RNReanimated: 1e0b9add82bb7e393a5ab7cadd9e1505478fd08a
   RNSVG: 3fe8590403ac9f107b4d14591bc6e54da4894e5c
   RNWorklets: 27995f3e7f6a335839c68ee0408e3bd6527529a6
