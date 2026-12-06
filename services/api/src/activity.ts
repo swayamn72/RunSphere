@@ -149,6 +149,17 @@ export const processActivity = async (db: Database, activityId: string): Promise
   withTransaction(db, (client) => deriveActivity(client, activityId));
 
 const deriveActivity = async (db: Queryable, activityId: string): Promise<void> => {
+  const owner = await db.query<{ account_id: string }>(
+    `SELECT account_id FROM activity_submissions
+     WHERE id = $1 AND status = 'validating' AND deleted_at IS NULL`,
+    [activityId]
+  );
+  if (!owner.rows[0]) return;
+  // A concurrent copy must see which run was derived before it checks for
+  // duplicates. Lock the account before taking any submission row locks.
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `activity-derivation:${owner.rows[0].account_id}`
+  ]);
   const activity = await db.query<{ account_id: string; source_checksum: string; source: string }>(
     `SELECT account_id, source_checksum, source FROM activity_submissions
      WHERE id = $1 AND status = $2 AND deleted_at IS NULL

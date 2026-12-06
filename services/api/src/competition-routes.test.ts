@@ -285,12 +285,12 @@ describe('GET /v1/competitions/:competitionId/standings', () => {
         {
           account_id: RAVI,
           active_duration_seconds: 200 * 60,
-          processed_at: new Date('2026-09-08T05:00:00.000Z')
+          scored_at: new Date('2026-09-08T05:00:00.000Z')
         },
         {
           account_id: ME,
           active_duration_seconds: 120 * 60,
-          processed_at: new Date('2026-09-09T05:00:00.000Z')
+          scored_at: new Date('2026-09-09T05:00:00.000Z')
         }
       ]
     });

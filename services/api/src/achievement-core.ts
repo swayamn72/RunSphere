@@ -12,7 +12,7 @@ import {
   allDerivedActivities,
   currentWeek,
   loadActiveProgressionRule,
-  persistedXpExcludingCurrentActivity,
+  persistedXpForAchievements,
   projectedWeekXp
 } from './progression-core.js';
 
@@ -101,7 +101,7 @@ export const syncAchievements = async (
   const lifetime: ScoredActivity[] = await allDerivedActivities(database, accountId);
 
   const { weekStart, periodStart } = currentWeek(now);
-  const persisted = await persistedXpExcludingCurrentActivity(database, accountId, periodStart);
+  const persisted = await persistedXpForAchievements(database, accountId, periodStart);
   const totalXp = persisted + projectedWeekXp(lifetime, activeRule.rule, weekStart);
   const level = xpLevel(totalXp, activeRule.rule.levels).level;
 

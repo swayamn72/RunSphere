@@ -91,7 +91,9 @@ A fresh session should read this block, then the details further down as needed.
     addition). Chunks, finalize, the worker, the 72 h claim window, XP week and duplicates are the
     ones every run uses. The run log now dates and orders a non-phone run by its own first point
     (a file or a back-synced month no longer lands in "This week"). `heartRateBpm` is redacted
-    from logs.
+    from logs. Scoring also uses the recorded date for imported runs. An import
+    can add XP to its original closed week, subject to the weekly rule and daily
+    caps. XP from files counts toward cosmetic level and is excluded from achievement checks.
   - **4b, native module (built):** `react-native-health-connect` pinned at exactly `4.1.3` (4.1.4
     to 5.0.0 all came out within hours on 2026-12-03 after four quiet months; read them before
     moving). Its Expo part registers the permission sheet as the app starts, so `MainActivity` is

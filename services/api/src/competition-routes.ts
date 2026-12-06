@@ -31,6 +31,7 @@ import {
   type ChallengeRule
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
+import { ACTIVITY_SCORING_TIME } from './progression-core.js';
 import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
 import { staffRoles } from './staff-roles.js';
 
@@ -172,10 +173,10 @@ const enrollmentCounts = async (
  */
 const priorActiveWeeks = async (database: Database, accountId: string): Promise<number> => {
   const result = await database.query<{ weeks: string }>(
-    `SELECT count(DISTINCT date_trunc('week', processed_at AT TIME ZONE 'Asia/Kolkata'))::text
+    `SELECT count(DISTINCT date_trunc('week', ${ACTIVITY_SCORING_TIME} AT TIME ZONE 'Asia/Kolkata'))::text
        AS weeks
-     FROM activity_submissions
-     WHERE account_id = $1 AND status = 'derived' AND deleted_at IS NULL`,
+     FROM activity_submissions submission
+     WHERE submission.account_id = $1 AND submission.status = 'derived' AND submission.deleted_at IS NULL`,
     [accountId]
   );
   return Number(result.rows[0]?.weeks ?? 0);
@@ -491,16 +492,16 @@ export const registerCompetitionRoutes = ({
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;
-        processed_at: Date;
+        scored_at: Date;
       }>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3`,
         [visible.map((row) => row.account_id), window.periodStart, window.periodEnd]
       );
       const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
@@ -508,7 +509,7 @@ export const registerCompetitionRoutes = ({
         const bucket = byAccount.get(row.account_id) ?? [];
         bucket.push({
           activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.processed_at
+          endedAt: row.scored_at
         });
         byAccount.set(row.account_id, bucket);
       }

@@ -5,15 +5,18 @@ import {
   defaultDatabaseUrl,
   migrate,
   postgisIntegrationEnabled,
-  withTransaction
+  withTransaction,
+  type Database
 } from '@runsphere/db';
+import { MILLIS_PER_DAY } from '@runsphere/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { chunkHash, DUPLICATE_RUN_MESSAGE, processActivity } from '../activity.js';
 import {
   allDerivedActivities,
   currentWeek,
-  derivedActivitiesInWindow
+  derivedActivitiesInWindow,
+  LATE_IMPORT_PROGRESSION_TOPIC
 } from '../progression-core.js';
 
 /**
@@ -248,22 +251,35 @@ describePostgis('importing runs from files (ADR-0020)', () => {
   it('counts XP in the week a run happened, and keeps files out of achievements', async () => {
     const token = await register();
     const accountId = accountIdOf(token);
-    const lastYear = new Date(Date.now() - 365 * 24 * 60 * 60_000);
-    const old = ((await importFile(token, gpxOf(lastYear))).json() as { id: string }).id;
-    const recent = (
-      (await importFile(token, gpxOf(anHourAgo(), { marker: 'xp' }))).json() as {
-        id: string;
-      }
-    ).id;
-    await processActivity(db, old);
-    await processActivity(db, recent);
-
     const { weekStart, weekEnd } = currentWeek(new Date());
-    const thisWeek = await derivedActivitiesInWindow(db, accountId, weekStart, weekEnd);
-    // The run from an hour ago may fall in last week right after Monday midnight.
-    const recentStartedThisWeek = anHourAgo() >= weekStart;
-    expect(thisWeek).toHaveLength(recentStartedThisWeek ? 1 : 0);
-    expect(await allDerivedActivities(db, accountId)).toHaveLength(0);
+    const oldStart = new Date(weekStart.getTime() - 5_000);
+    const old = ((await importFile(token, gpxOf(oldStart))).json() as { id: string }).id;
+    await processActivity(db, old);
+
+    const lastWeek = currentWeek(new Date(weekStart.getTime() - 7 * MILLIS_PER_DAY));
+    expect(await derivedActivitiesInWindow(db, accountId, lastWeek.weekStart, weekStart)).toEqual([
+      { activeDurationSeconds: 110, endedAt: oldStart }
+    ]);
+    expect(await derivedActivitiesInWindow(db, accountId, weekStart, weekEnd)).toEqual([]);
+    expect(await allDerivedActivities(db, accountId)).toEqual([]);
+    expect(
+      (
+        await db.query(
+          'SELECT 1 FROM outbox_events WHERE aggregate_id = $1 AND topic = $2 AND processed_at IS NULL',
+          [old, LATE_IMPORT_PROGRESSION_TOPIC]
+        )
+      ).rowCount
+    ).toBe(1);
+
+    const headers = { authorization: `Bearer ${token}` };
+    const sync = await app.inject({ method: 'POST', url: '/v1/progression/sync', headers });
+    expect(sync.statusCode).toBe(200);
+    expect(sync.json()).toMatchObject({ finalizedWeeks: 1 });
+    const summary = await app.inject({ method: 'GET', url: '/v1/progression', headers });
+    expect(summary.json()).toMatchObject({
+      totalXp: 21,
+      weeklyConsistency: { activeDays: 0, cappedActiveMinutes: 0 }
+    });
   });
 
   it('keeps one copy of a run recorded on the phone and imported from a file', async () => {
@@ -375,6 +391,7 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
     const row = await runRow(id);
     expect(row).toMatchObject({ status: 'derived', source: 'health_connect' });
     expect(row.run_started_at?.toISOString()).toBe(start.toISOString());
+    expect(await allDerivedActivities(db, accountIdOf(token))).toMatchObject([{ endedAt: start }]);
   });
 
   it('refuses synced runs while the switch is off, and ones incomplete or mixed up', async () => {
@@ -445,6 +462,73 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
       status: 'rejected',
       rejection_reason: 'duplicate'
     });
+  });
+
+  it('derives only one copy when two imports of the same run are processed together', async () => {
+    const token = await register();
+    const start = anHourAgo();
+    const first = await syncedRun(token, start, 'hc-concurrent-first');
+    const second = await syncedRun(token, start, 'hc-concurrent-second');
+    const ids = [first, second].map((response) => (response.json() as { id: string }).id);
+    const participants: number[] = [];
+    const processingDb: Database = {
+      query: (sql, values) => db.query(sql, values),
+      end: () => db.end(),
+      connect: async () => {
+        const connection = await db.connect();
+        try {
+          const identity = await connection.query<{ pid: number }>(
+            'SELECT pg_backend_pid() AS pid'
+          );
+          participants.push(identity.rows[0]!.pid);
+          return connection;
+        } catch (error) {
+          connection.release();
+          throw error;
+        }
+      }
+    };
+    let derivations: Promise<PromiseSettledResult<void>[]> | undefined;
+    try {
+      await withTransaction(db, async (client) => {
+        const blocker = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        // Hold derivation just after the duplicate read. Both jobs start
+        // before either can commit, so a missing account lock keeps two copies.
+        await client.query('LOCK TABLE activity_derivations IN SHARE MODE');
+        derivations = Promise.allSettled(ids.map((id) => processActivity(processingDb, id)));
+        await expect
+          .poll(
+            async () => {
+              const result = await db.query<{ waiters: number }>(
+                `WITH RECURSIVE waiting(pid) AS (
+                   SELECT $1::integer
+                   UNION
+                   SELECT candidate.pid FROM pg_stat_activity candidate
+                   JOIN waiting ON waiting.pid = ANY(pg_blocking_pids(candidate.pid))
+                 )
+                 SELECT count(*)::integer AS waiters FROM waiting WHERE pid = ANY($2::integer[])`,
+                [blocker.rows[0]!.pid, participants]
+              );
+              return result.rows[0]!.waiters;
+            },
+            { timeout: 10_000 }
+          )
+          .toBe(2);
+      });
+    } finally {
+      await derivations;
+    }
+    expect(await derivations).toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'fulfilled', value: undefined }
+    ]);
+    const saved = await Promise.all(ids.map(runRow));
+    expect(saved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'derived' }),
+        expect.objectContaining({ status: 'rejected', rejection_reason: 'duplicate' })
+      ])
+    );
   });
 
   it('refuses a claim from a run that arrived more than 3 days after it ended', async () => {

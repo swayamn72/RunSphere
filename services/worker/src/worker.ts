@@ -8,6 +8,10 @@ import {
 import { createLogger, type Logger } from '@runsphere/observability';
 import { processActivity } from '@runsphere/api/activity';
 import { syncAchievementsForActivity } from '@runsphere/api/achievements';
+import {
+  LATE_IMPORT_PROGRESSION_TOPIC,
+  finalizeProgressionForLateImport
+} from '@runsphere/api/progression';
 import { completeQuestsForActivity } from '@runsphere/api/quests';
 import {
   WEARABLE_IMPORT_TOPIC,
@@ -585,7 +589,15 @@ const activityFollowUpJobs = new Map<
   (db: Database, activityId: string) => Promise<unknown>
 >([
   ['quest.completion_requested', (db, activityId) => completeQuestsForActivity(db, activityId)],
-  ['achievement.sync_requested', (db, activityId) => syncAchievementsForActivity(db, activityId)]
+  ['achievement.sync_requested', (db, activityId) => syncAchievementsForActivity(db, activityId)],
+  [
+    LATE_IMPORT_PROGRESSION_TOPIC,
+    async (db, activityId) => {
+      if ((await finalizeProgressionForLateImport(db, activityId)) !== undefined) {
+        await syncAchievementsForActivity(db, activityId);
+      }
+    }
+  ]
 ]);
 const deliveryTopics = [
   'notification.created',
