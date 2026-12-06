@@ -145,44 +145,65 @@ describe('run log section (M9 9.15)', () => {
     expect(texts(renderer)).toContain('5.00 km · 25:00');
   });
 
-  it('adds a run from a file, says so, and reads your runs again (ADR-0020)', async () => {
-    const load = vi.fn(async () => ({ data: [], nextCursor: null }));
-    const onAddFromFile = vi.fn(async () => ({
-      kind: 'added' as const,
-      id: 'remote-1',
-      message: 'Run added. We’re checking it now; it shows below once it counts.'
-    }));
-    const renderer = await mount(<RunLogSection load={load} owner onAddFromFile={onAddFromFile} />);
-    expect(texts(renderer)).toContain(
-      'Runs from a file count toward your totals but can’t claim ground.'
-    );
-    const add = renderer.root.find(
-      (node) =>
-        (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('Add a run from a file')
+  it('opens your Profile on the latest five as Recent runs, and See more shows the rest', async () => {
+    const days = [
+      '2026-11-17',
+      '2026-11-16',
+      '2026-11-12',
+      '2026-11-10',
+      '2026-11-05',
+      '2026-11-03'
+    ];
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: days.slice(0, 5).map((day, index) => run(`r${index}`, day)),
+        nextCursor: 'next'
+      })
+      .mockResolvedValueOnce({ data: [run('r5', days[5]!)], nextCursor: null });
+    const renderer = await mount(<RunLogSection load={load} owner preview />);
+    const shown = texts(renderer);
+    expect(shown).toContain('Recent runs');
+    expect(shown).not.toContain('Runs');
+    expect(shown.filter((line) => line.endsWith('WEEK') || line.startsWith('WEEK OF'))).toEqual([]);
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(5);
+    expect(shown).not.toContain('Show more');
+    expect(shown).not.toContain('Add a run from a file');
+
+    const seeMore = renderer.root.find(
+      (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('See more')
     );
     await act(async () => {
-      add.props.onPress();
+      seeMore.props.onPress();
     });
-    expect(onAddFromFile).toHaveBeenCalledTimes(1);
-    expect(texts(renderer)).toContain(
-      'Run added. We’re checking it now; it shows below once it counts.'
-    );
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenLastCalledWith('next');
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
+    expect(texts(renderer)).not.toContain('See more');
   });
 
-  it('offers no file import on someone else’s runs or while wearables are held back', async () => {
-    const onAddFromFile = vi.fn();
-    const theirs = await mount(
+  it('shows only five from a longer first page, and no See more when that is all', async () => {
+    const six = await mount(
       <RunLogSection
-        load={async () => ({ visible: true, data: [], nextCursor: null })}
-        owner={false}
-        onAddFromFile={onAddFromFile}
+        load={async () => ({
+          data: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => run(id, '2026-11-17')),
+          nextCursor: null
+        })}
+        owner
+        preview
       />
     );
-    expect(texts(theirs)).not.toContain('Add a run from a file');
-    const heldBack = await mount(
-      <RunLogSection load={async () => ({ data: [], nextCursor: null })} owner />
+    expect(six.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(5);
+    expect(texts(six)).toContain('See more');
+    const five = await mount(
+      <RunLogSection
+        load={async () => ({
+          data: ['a', 'b', 'c', 'd', 'e'].map((id) => run(id, '2026-11-17')),
+          nextCursor: null
+        })}
+        owner
+        preview
+      />
     );
-    expect(texts(heldBack)).not.toContain('Add a run from a file');
+    expect(texts(five)).not.toContain('See more');
   });
 });

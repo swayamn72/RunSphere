@@ -55,7 +55,6 @@ import {
   ProfileStats
 } from './ProfileOverview';
 import { RunLogSection } from './RunLogSection';
-import type { RunFileOutcome } from './run-import-model';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { useOpenRun } from './RunDetailHost';
 import { googleTokens } from '../google-sign-in';
@@ -187,7 +186,6 @@ export function ProfileScreen({
   onSessionExpired,
   onReplayTour,
   onNavigate,
-  onAddFromFile,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
@@ -199,8 +197,6 @@ export function ProfileScreen({
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
   onNavigate?: (target: NotificationTarget) => void;
-  /** Adding a run from a file (ADR-0020), on your Runs. Absent while wearables are held back. */
-  onAddFromFile?: () => Promise<RunFileOutcome>;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -549,15 +545,7 @@ export function ProfileScreen({
         load={loadRunLog}
         initialPage={resources.runs.peek()}
         owner
-        {...(onAddFromFile
-          ? {
-              onAddFromFile: async () => {
-                const outcome = await onAddFromFile();
-                if (outcome.kind === 'added') resources.runs.invalidate();
-                return outcome;
-              }
-            }
-          : {})}
+        preview
         {...(openRun
           ? {
               onOpenRun: (item, origin, measureOrigin, onDeleted) =>

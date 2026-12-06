@@ -112,8 +112,6 @@ import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.nati
 import { WEARABLES_ENABLED } from './src/launch-features';
 import { clearAccountOnPhone } from './src/account-on-phone';
 import { useHealthConnectAutoSync } from './src/health-connect-auto';
-import { pickRunFile } from './src/run-file-picker';
-import { addRunFromFile } from './src/screens/run-import-model';
 import { configureHaptics } from './src/haptics';
 import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
@@ -124,7 +122,6 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
-const addRunFromFileHere = () => addRunFromFile(pickRunFile, apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -797,7 +794,6 @@ function RunSphereApp() {
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
           onSessionExpired={expireSession}
-          {...(WEARABLES_ENABLED ? { onAddFromFile: addRunFromFileHere } : {})}
           onReplayTour={() => setTour({ index: 0 })}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges
