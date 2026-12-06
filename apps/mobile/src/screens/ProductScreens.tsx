@@ -14,7 +14,7 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, AppState, Linking, Pressable, Share, Switch, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, Share, View } from 'react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -800,7 +800,6 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
 function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
-  const [mapPreview, setMapPreview] = useState(true);
   const [zoneName, setZoneName] = useState('Home');
   const [zoneStatus, setZoneStatus] = useState('');
   const [zones, setZones] = useState<readonly PrivacyZoneResponse[]>([]);
@@ -929,18 +928,6 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
             </Text>
           ) : null}
           <PrivacyZoneList zones={zones} onRemove={(zone) => void removeZone(zone)} />
-        </View>
-        <View style={styles.setting}>
-          <View style={styles.flexCopy}>
-            <Text style={styles.rowTitle}>Shareable map preview</Text>
-            <Text style={styles.rowDetail}>Hide if trimming leaves too little route</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Shareable map preview"
-            value={mapPreview}
-            onValueChange={setMapPreview}
-            trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
-          />
         </View>
       </SettingsGroup>
       <SettingsGroup title="Verified safety contact">

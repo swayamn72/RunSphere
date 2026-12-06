@@ -667,6 +667,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - Sharing sends only while a run records (decision 2026-12-07). Walking home after a run sends
   nothing; sending outside a run would need background location permission.
 
+### B82 — Safety showed a "Shareable map preview" switch that did nothing (S3, fixed 2026-12-07, needs an app build)
+
+- The switch lived only in screen state: nothing saved it and nothing read it, so turning it
+  off changed no shared route, and it was back on the next time Safety opened.
+- `docs/safety-and-privacy.md` makes this a rule, not a choice ("If trimming leaves too little
+  route to safely share, the activity has no map preview"), so the switch is gone.
+- **Open:** the rule itself isn't enforced. The server keeps any trimmed route with two or more
+  points, and no threshold for "too little" is written down. Suggested default to decide: no
+  preview when under 300 m of route is left after trimming. Check every reader of
+  `shareable_route` (claims, metrics, run log) before nulling it.
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.
