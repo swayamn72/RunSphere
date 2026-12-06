@@ -667,6 +667,12 @@ Several Profile screens reset the signed-in UI when a session expired without cl
 storage. They now use the same session-expiry cleanup as the other tabs. Mobile lint, typecheck
 and logout-coordinator tests pass. A device check remains.
 
+### B76 — Weak first GPS fixes extended timed quests (S3, fixed 2026-12-06)
+
+The timed-quest clock started after inaccurate points were filtered, giving extra time when the
+first good fix arrived late. It now starts at the run's first recorded point while checkpoint
+matching still uses accurate points. PostGIS coverage exercises an inaccurate first fix.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
