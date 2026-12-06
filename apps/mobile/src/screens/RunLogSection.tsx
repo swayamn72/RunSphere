@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { View as NativeView } from 'react-native';
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { Skeleton } from '../components/Skeleton';
 import { space } from '@runsphere/ui';
@@ -47,6 +47,7 @@ export function RunLogSection({
   ) => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [items, setItems] = useState<RunLogItem[]>(initialPage?.data ?? []);
   const [cursor, setCursor] = useState(initialPage?.nextCursor ?? null);
   const [visible, setVisible] = useState(initialPage?.visible ?? true);
@@ -135,9 +136,18 @@ export function RunLogSection({
           hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           disabled={state === 'more'}
+          accessibilityLabel={state === 'more' ? 'Loading more runs' : 'Show more runs'}
+          accessibilityState={{ disabled: state === 'more', busy: state === 'more' }}
           onPress={() => void fetchPage(cursor)}
         >
-          <Text style={styles.textButton}>{state === 'more' ? 'Loading…' : 'Show more'}</Text>
+          <View style={styles.runLoadMore}>
+            {state === 'more' ? (
+              <ActivityIndicator size="small" color={tokens.text.accent} />
+            ) : null}
+            <Text style={styles.textButton}>
+              {state === 'more' ? 'Loading more runs...' : 'Show more'}
+            </Text>
+          </View>
         </Pressable>
       ) : null}
     </View>

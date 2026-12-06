@@ -23,7 +23,6 @@ import {
   REMOVE_STRAP_LABEL,
   STRAP_FAILED,
   STRAP_GROUP_TITLE,
-  STRAP_INTRO,
   STRAP_REMOVED,
   searchNotice,
   strapAdded
@@ -122,13 +121,21 @@ export function HeartRateStrap({
           </>
         ) : (
           <>
-            <Text style={styles.settingsHint}>{STRAP_INTRO}</Text>
-            <PrimaryButton
-              label={looking ? LOOKING_LABEL : ADD_STRAP_LABEL}
-              accessibilityLabel={ADD_STRAP_LABEL}
-              disabled={looking}
-              onPress={() => void add()}
-            />
+            <View style={styles.connectionRow}>
+              <View style={styles.connectionCopy}>
+                <Text style={styles.connectionDescription}>For live heart rate on phone runs.</Text>
+                <Text style={styles.connectionStatus}>Not connected</Text>
+              </View>
+              <PrimaryButton
+                compact
+                outlined
+                displayLabel={looking ? LOOKING_LABEL : 'Add'}
+                label={looking ? LOOKING_LABEL : ADD_STRAP_LABEL}
+                accessibilityLabel={ADD_STRAP_LABEL}
+                disabled={looking}
+                onPress={() => void add()}
+              />
+            </View>
             {found.length > 0 ? <Text style={styles.settingsHint}>{PICK_STRAP}</Text> : null}
             {found.map((strap) => (
               <Setting key={strap.id} label={strap.name} onPress={() => void pick(strap)} />

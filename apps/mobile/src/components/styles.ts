@@ -513,7 +513,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     accountInput: {
       backgroundColor: t.background.surfaceInset,
-      borderColor: t.border.strong
+      borderColor: t.border.subtle
     },
     accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20, marginTop: space.xs },
     formPanel: {
@@ -555,7 +555,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     passwordRow: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
-      borderColor: t.border.strong,
+      borderColor: t.border.subtle,
       borderRadius: radius.control,
       borderWidth: 1,
       flexDirection: 'row'
@@ -1187,6 +1187,54 @@ export const createAppStyles = (t: SemanticTokens) =>
      * Settings
      * ---------------------------------------------------------------- */
 
+    runLoadMore: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: space.sm
+    },
+    safetyScreenTitle: { color: t.text.primary, fontSize: 24, fontWeight: '600', flexShrink: 1 },
+    safetyBody: { color: t.text.secondary, fontSize: 15, lineHeight: 23, marginBottom: space.xl },
+    safetyRowTitle: { color: t.text.primary, fontSize: 15, fontWeight: '600' },
+    safetySecondary: { color: t.text.secondary, fontSize: 14, lineHeight: 20, marginTop: space.xs },
+    safetyPreview: { paddingHorizontal: 0, marginBottom: space.lg },
+    safetyFieldLabel: {
+      color: t.text.primary,
+      fontSize: 15,
+      fontWeight: '500',
+      marginTop: space.lg,
+      marginBottom: space.sm
+    },
+    connectionButton: {
+      minHeight: 44,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.control,
+      minWidth: 86
+    },
+    connectionButtonOutlined: {
+      backgroundColor: 'transparent',
+      borderWidth: 1,
+      borderColor: t.border.subtle
+    },
+    connectionButtonText: { fontSize: 14 },
+    connectionButtonOutlinedText: { color: t.text.primary },
+    connectionRow: { flexDirection: 'row', alignItems: 'center', padding: space.lg, gap: space.md },
+    connectionCopy: { flex: 1 },
+    connectionDescription: {
+      color: t.text.secondary,
+      fontSize: 12,
+      lineHeight: 17,
+      marginTop: space.xs
+    },
+    connectionStatus: { color: t.text.secondary, fontSize: 12, lineHeight: 17, marginTop: 6 },
+    connectionSection: {
+      color: t.text.secondary,
+      fontSize: 15,
+      fontWeight: '700',
+      marginBottom: space.md,
+      marginTop: space.md
+    },
     settingsGroup: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,

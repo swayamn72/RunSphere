@@ -11,7 +11,16 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, AppState, Linking, Pressable, Share, Switch, View } from 'react-native';
+import {
+  Alert,
+  AppState,
+  BackHandler,
+  Linking,
+  Pressable,
+  Share,
+  Switch,
+  View
+} from 'react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -329,7 +338,7 @@ export function ProfileScreen({
         onSessionExpired={onSessionExpired}
       />
     );
-  if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('profile')} />;
+  if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('settings')} />;
   if (screen === 'change-email')
     return (
       <AccountRecoveryScreen
@@ -801,7 +810,11 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
 function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
+  const [section, setSection] = useState<'overview' | 'zones' | 'contacts' | 'permissions'>(
+    'overview'
+  );
   const [mapPreview, setMapPreview] = useState(true);
+  const [zonesLoaded, setZonesLoaded] = useState(false);
   const [zoneName, setZoneName] = useState('Home');
   const [zoneStatus, setZoneStatus] = useState('');
   const [zones, setZones] = useState<readonly PrivacyZoneResponse[]>([]);
@@ -825,6 +838,8 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   const loadZones = useCallback(async () => {
     try {
       setZones(await api.listPrivacyZones());
+      setZonesLoaded(true);
+      setZoneStatus('');
     } catch (error) {
       setZoneStatus(failureMessage(error, "Couldn't load your zones. Try again."));
     }
@@ -832,6 +847,14 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   useEffect(() => {
     void loadZones();
   }, [loadZones]);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (section === 'overview') onBack();
+      else setSection('overview');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [onBack, section]);
   const removeZone = async (zone: PrivacyZoneResponse) => {
     try {
       await api.deletePrivacyZone(zone.id);
@@ -855,7 +878,8 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         name: zoneName.trim() || 'Saved place',
         center: center.coords
       });
-      setZones((current) => [zone, ...current]);
+      if (zonesLoaded) setZones((current) => [zone, ...current]);
+      else await loadZones();
       setZoneStatus(
         `${zone.name}: fixed ${zone.radiusMeters} m privacy zone saved. Your shared routes skip it.`
       );
@@ -914,17 +938,80 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       Alert.alert("Couldn't stop sharing", failureMessage(error, 'Try again in a moment.'));
     }
   };
+  const title =
+    section === 'overview'
+      ? 'Safety & privacy'
+      : section === 'zones'
+        ? 'Privacy zones'
+        : section === 'contacts'
+          ? 'Safety contacts'
+          : 'Permissions & data';
   return (
     <>
-      <BackHeader label="SETTINGS" onBack={onBack} />
-      <Text style={styles.homeTitle}>Safety & privacy</Text>
-      <Text style={styles.mvpLabel}>MVP · ANDROID V1</Text>
-      <SettingsGroup title="Run privacy">
-        <View style={styles.settingStack}>
-          <Text style={styles.rowTitle}>Fixed-center privacy zone</Text>
-          <Text style={styles.rowDetail}>
-            Every zone has a fixed 200 m radius. Routes you share are trimmed inside it.
+      <BackHeader
+        label={title}
+        onBack={() => (section === 'overview' ? onBack() : setSection('overview'))}
+        prominent
+        compactTitle
+      />
+      {section === 'overview' ? (
+        <>
+          <Text style={styles.safetyBody}>Control your privacy and who you share runs with.</Text>
+          <View style={[styles.setting, styles.safetyPreview]}>
+            <View style={styles.flexCopy}>
+              <Text style={styles.safetyRowTitle}>Shareable map preview</Text>
+              <Text style={styles.safetySecondary}>Hide if trimming leaves too little route</Text>
+            </View>
+            <Switch
+              accessibilityLabel="Shareable map preview"
+              value={mapPreview}
+              onValueChange={setMapPreview}
+              trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
+            />
+          </View>
+          <SettingsGroup title="Privacy & safety">
+            <Setting
+              label="Privacy zones"
+              value={
+                zonesLoaded
+                  ? zones.length
+                    ? `${zones.length} saved`
+                    : 'No zones yet'
+                  : 'Unavailable'
+              }
+              onPress={() => setSection('zones')}
+            />
+            <Setting
+              label="Safety contacts"
+              value={
+                activeShareId
+                  ? 'Sharing active'
+                  : state === 'loading'
+                    ? 'Loading...'
+                    : state === 'offline'
+                      ? 'Unavailable'
+                      : contacts.length
+                        ? `${contacts.length} contacts`
+                        : 'No contacts yet'
+              }
+              onPress={() => setSection('contacts')}
+            />
+            <Setting label="Permissions & data" onPress={() => setSection('permissions')} />
+          </SettingsGroup>
+        </>
+      ) : section === 'zones' ? (
+        <>
+          <Text style={styles.safetyBody}>
+            Routes you share are trimmed within 200 m of each saved zone.
           </Text>
+          {zonesLoaded ? (
+            <PrivacyZoneList zones={zones} onRemove={(zone) => void removeZone(zone)} />
+          ) : zoneStatus ? (
+            <ErrorState copy={zoneStatus} onRetry={loadZones} />
+          ) : (
+            <Text style={styles.privateNote}>Loading privacy zones...</Text>
+          )}
+          <Text style={styles.safetyFieldLabel}>Place name</Text>
           <TextInput
             accessibilityLabel="Privacy zone name"
             value={zoneName}
@@ -933,109 +1020,104 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
             placeholder="Place name"
             placeholderTextColor={tokens.text.secondary}
           />
-          <PrimaryButton label="Save my current center" onPress={() => void saveZone()} />
-          {zoneStatus ? (
+          <PrimaryButton label="Save my current location" onPress={() => void saveZone()} />
+          {zoneStatus && zonesLoaded ? (
             <Text accessibilityLiveRegion="polite" style={styles.privateNote}>
               {zoneStatus}
             </Text>
           ) : null}
-          <PrivacyZoneList zones={zones} onRemove={(zone) => void removeZone(zone)} />
-        </View>
-        <View style={styles.setting}>
-          <View style={styles.flexCopy}>
-            <Text style={styles.rowTitle}>Shareable map preview</Text>
-            <Text style={styles.rowDetail}>Hide if trimming leaves too little route</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Shareable map preview"
-            value={mapPreview}
-            onValueChange={setMapPreview}
-            trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
-          />
-        </View>
-      </SettingsGroup>
-      <SettingsGroup title="Verified safety contact">
-        <SharedWithYou api={api} />
-        <Text style={styles.settingsHint}>
-          Safety invitations require verified, trusted accounts. A contact never receives exact
-          coordinates, exact route, or access to past runs.
-        </Text>
-        <View style={styles.settingStack}>
-          <TextInput
-            accessibilityLabel="Safety contact email"
-            autoCapitalize="none"
-            keyboardType="email-address"
-            value={contactEmail}
-            onChangeText={setContactEmail}
-            style={styles.input}
-            placeholder="contact@example.com"
-            placeholderTextColor={tokens.text.secondary}
-          />
-          <PrimaryButton label="Invite verified contact" onPress={() => void invite()} />
-        </View>
-        {state === 'loading' && <Text style={styles.privateNote}>Loading safety contacts…</Text>}
-        {state === 'offline' && (
-          <ErrorState copy="Safety contacts are unavailable offline." onRetry={loadContacts} />
-        )}
-        {contacts.map((contact) => (
-          <View key={contact.id} style={styles.contactRow}>
-            <View style={styles.flexCopy}>
-              <Text style={styles.rowTitle}>{contact.email}</Text>
-              <Text style={styles.rowDetail}>
-                {contact.status === 'accepted'
-                  ? 'Verified contact accepted'
-                  : 'Invitation pending acceptance'}
-              </Text>
-            </View>
-            {contact.status === 'accepted' ? (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                onPress={() => void startShare(contact)}
-              >
-                <Text style={styles.link}>Start share</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                onPress={() => void acceptContact(contact)}
-              >
-                <Text style={styles.link}>Accept invite</Text>
-              </Pressable>
-            )}
-          </View>
-        ))}
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>⌖</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>Delayed coarse sharing</Text>
-            <Text style={styles.noticeCopy}>
-              {shareStatus}. Locations are always at least 15 minutes delayed and 500 m or coarser.
+        </>
+      ) : section === 'contacts' ? (
+        <>
+          <SettingsGroup title="Verified safety contact">
+            <SharedWithYou api={api} />
+            <Text style={styles.settingsHint}>
+              Safety invitations require verified, trusted accounts. A contact never receives exact
+              coordinates, exact route, or access to past runs.
             </Text>
-          </View>
-        </View>
-        {activeShareId ? (
-          <Pressable
-            hitSlop={TEXT_TAP_SLOP}
-            accessibilityRole="button"
-            accessibilityLabel="Stop sharing"
-            onPress={() => void stopShare()}
-          >
-            <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
-          </Pressable>
-        ) : null}
-      </SettingsGroup>
-      <SettingsGroup title="Permissions & data">
-        <Setting
-          label="Precise location"
-          value="Only while you run"
-          onPress={() => void Linking.openSettings()}
-        />
-      </SettingsGroup>
-      <Text style={styles.safetyFooter}>
-        TURFR is not an emergency service. Contact local services if you are in immediate danger.
-      </Text>
+            <View style={styles.settingStack}>
+              <TextInput
+                accessibilityLabel="Safety contact email"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={contactEmail}
+                onChangeText={setContactEmail}
+                style={styles.input}
+                placeholder="contact@example.com"
+                placeholderTextColor={tokens.text.secondary}
+              />
+              <PrimaryButton label="Invite verified contact" onPress={() => void invite()} />
+            </View>
+            {state === 'loading' && (
+              <Text style={styles.privateNote}>Loading safety contacts…</Text>
+            )}
+            {state === 'offline' && (
+              <ErrorState copy="Safety contacts are unavailable offline." onRetry={loadContacts} />
+            )}
+            {contacts.map((contact) => (
+              <View key={contact.id} style={styles.contactRow}>
+                <View style={styles.flexCopy}>
+                  <Text style={styles.rowTitle}>{contact.email}</Text>
+                  <Text style={styles.rowDetail}>
+                    {contact.status === 'accepted'
+                      ? 'Verified contact accepted'
+                      : 'Invitation pending acceptance'}
+                  </Text>
+                </View>
+                {contact.status === 'accepted' ? (
+                  <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
+                    accessibilityRole="button"
+                    onPress={() => void startShare(contact)}
+                  >
+                    <Text style={styles.link}>Start share</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
+                    accessibilityRole="button"
+                    onPress={() => void acceptContact(contact)}
+                  >
+                    <Text style={styles.link}>Accept invite</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))}
+            <View style={styles.notice}>
+              <Text style={styles.noticeIcon}>⌖</Text>
+              <View style={styles.flexCopy}>
+                <Text style={styles.noticeTitle}>Delayed coarse sharing</Text>
+                <Text style={styles.noticeCopy}>
+                  {shareStatus}. Locations are always at least 15 minutes delayed and 500 m or
+                  coarser.
+                </Text>
+              </View>
+            </View>
+            {activeShareId ? (
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Stop sharing"
+                onPress={() => void stopShare()}
+              >
+                <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
+              </Pressable>
+            ) : null}
+          </SettingsGroup>
+          <Text style={styles.safetyFooter}>
+            TURFR is not an emergency service. Contact local services if you are in immediate
+            danger.
+          </Text>
+        </>
+      ) : (
+        <SettingsGroup title="Permissions & data">
+          <Setting
+            label="Precise location"
+            value="Only while you run"
+            onPress={() => void Linking.openSettings()}
+          />
+        </SettingsGroup>
+      )}
     </>
   );
 }

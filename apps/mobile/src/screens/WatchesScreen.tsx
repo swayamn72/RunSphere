@@ -155,10 +155,13 @@ export function WatchesScreen({
   const unavailable = availability ? availabilityNotice(availability) : undefined;
   return (
     <View>
-      <BackHeader label={WATCHES_TITLE} onBack={onBack} />
-      <Text style={styles.lead}>{WATCHES_INTRO}</Text>
+      <BackHeader label={WATCHES_TITLE} onBack={onBack} prominent />
+      <Text style={styles.settingsHint}>{WATCHES_INTRO}</Text>
       <Text style={styles.settingsHint}>{WATCHES_HEART_RATE}</Text>
       <Text style={styles.settingsHint}>{WATCHES_TURF}</Text>
+      <Text accessibilityRole="header" style={styles.connectionSection}>
+        Watch runs
+      </Text>
       <SettingsGroup title="Health Connect">
         {availability === undefined ? null : unavailable ? (
           <>
@@ -204,7 +207,20 @@ export function WatchesScreen({
             )}
           </>
         ) : (
-          <PrimaryButton label={CONNECT_LABEL} disabled={busy} onPress={() => void connect()} />
+          <View style={styles.connectionRow}>
+            <View style={styles.connectionCopy}>
+              <Text style={styles.connectionDescription}>Imports watch runs and routes.</Text>
+              <Text style={styles.connectionStatus}>Not connected</Text>
+            </View>
+            <PrimaryButton
+              label={CONNECT_LABEL}
+              displayLabel="Connect"
+              compact
+              outlined
+              disabled={busy}
+              onPress={() => void connect()}
+            />
+          </View>
         )}
       </SettingsGroup>
       {lines.map((line) => (
@@ -212,15 +228,20 @@ export function WatchesScreen({
           {line}
         </Text>
       ))}
-      {strap ? (
-        <HeartRateStrap accountId={accountId} source={strap.source} store={strap.store} />
-      ) : null}
       <WatchBrands
         api={api}
         {...(brandReturns ? { brandReturns } : {})}
         {...(openUrl ? { openUrl } : {})}
         {...(onRunsDeleted ? { onRunsDeleted } : {})}
       />
+      {strap ? (
+        <>
+          <Text accessibilityRole="header" style={styles.connectionSection}>
+            Live heart rate
+          </Text>
+          <HeartRateStrap accountId={accountId} source={strap.source} store={strap.store} />
+        </>
+      ) : null}
       <Pressable accessibilityRole="button" hitSlop={TEXT_TAP_SLOP} onPress={onBack}>
         <Text style={styles.textButton}>Done</Text>
       </Pressable>

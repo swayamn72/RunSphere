@@ -9,7 +9,6 @@ import { Text } from '../components/Text';
 import { failureMessage } from '../failure-copy';
 import {
   BRAND_NAMES,
-  BRANDS_INTRO,
   BRANDS_READS,
   BRANDS_TITLE,
   CONNECTING_LABEL,
@@ -132,7 +131,6 @@ export function WatchBrands({
   return (
     <View>
       <SettingsGroup title={BRANDS_TITLE}>
-        <Text style={styles.settingsHint}>{BRANDS_INTRO}</Text>
         <Text style={styles.settingsHint}>{BRANDS_READS}</Text>
         {shown.map((brand) => {
           const { provider } = brand;
@@ -142,12 +140,22 @@ export function WatchBrands({
           if (!brand.connected)
             return (
               <View key={provider}>
-                <PrimaryButton
-                  label={working ?? connectLabel(provider)}
-                  accessibilityLabel={connectLabel(provider)}
-                  disabled={busy !== undefined}
-                  onPress={() => void connect(provider)}
-                />
+                <View style={styles.connectionRow}>
+                  <View style={styles.connectionCopy}>
+                    <Text style={styles.connectionDescription}>
+                      Imports new runs, routes and heart rate.
+                    </Text>
+                    <Text style={styles.connectionStatus}>Not connected</Text>
+                  </View>
+                  <PrimaryButton
+                    label={working ?? connectLabel(provider)}
+                    displayLabel={working ?? 'Connect'}
+                    compact
+                    accessibilityLabel={connectLabel(provider)}
+                    disabled={busy !== undefined}
+                    onPress={() => void connect(provider)}
+                  />
+                </View>
                 {note ? <Text style={styles.settingsHint}>{note}</Text> : null}
               </View>
             );

@@ -67,7 +67,10 @@ export function PrimaryButton({
   disabled = false,
   accessibilityLabel,
   confirmed = false,
-  confirmedLabel = 'Saved'
+  confirmedLabel = 'Saved',
+  compact = false,
+  outlined = false,
+  displayLabel
 }: {
   label: string;
   onPress: () => void;
@@ -84,6 +87,9 @@ export function PrimaryButton({
    */
   confirmed?: boolean;
   confirmedLabel?: string;
+  compact?: boolean;
+  outlined?: boolean;
+  displayLabel?: string;
 }) {
   const styles = useAppStyles();
   const { tokens, reduceMotion } = useAppTheme();
@@ -108,24 +114,33 @@ export function PrimaryButton({
         onPress={onPress}
         style={({ pressed }) => [
           styles.primaryButton,
+          compact && styles.connectionButton,
+          compact && outlined && styles.connectionButtonOutlined,
           (pressed || disabled) && styles.buttonPressed,
           disabled && styles.buttonDisabled
         ]}
       >
-        <View style={styles.primaryArrow} />
+        {!compact && <View style={styles.primaryArrow} />}
         <Text
           accessibilityLiveRegion={confirmed ? 'polite' : 'none'}
-          style={[styles.primaryText, styles.primaryCenteredLabel]}
+          style={[
+            styles.primaryText,
+            styles.primaryCenteredLabel,
+            compact && styles.connectionButtonText,
+            compact && outlined && styles.connectionButtonOutlinedText
+          ]}
         >
-          {confirmed ? confirmedLabel : label}
+          {confirmed ? confirmedLabel : (displayLabel ?? label)}
         </Text>
-        <View style={styles.primaryArrow}>
-          <AnimatedIconSwap
-            name={confirmed ? 'check' : 'arrow-right'}
-            color={tokens.text.onAccent}
-            size={20}
-          />
-        </View>
+        {!compact && (
+          <View style={styles.primaryArrow}>
+            <AnimatedIconSwap
+              name={confirmed ? 'check' : 'arrow-right'}
+              color={tokens.text.onAccent}
+              size={20}
+            />
+          </View>
+        )}
       </Pressable>
     </Animated.View>
   );
@@ -174,11 +189,13 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
 export function BackHeader({
   label,
   onBack,
-  prominent = false
+  prominent = false,
+  compactTitle = false
 }: {
   label: string;
   onBack: () => void;
   prominent?: boolean;
+  compactTitle?: boolean;
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
@@ -193,7 +210,16 @@ export function BackHeader({
       >
         <Chevron direction="back" color={tokens.text.primary} />
       </Pressable>
-      <Text accessibilityRole="header" style={prominent ? styles.screenTitle : styles.stepText}>
+      <Text
+        accessibilityRole="header"
+        style={
+          prominent
+            ? compactTitle
+              ? styles.safetyScreenTitle
+              : styles.screenTitle
+            : styles.stepText
+        }
+      >
         {label}
       </Text>
       {!prominent && <View style={styles.backSpacer} />}

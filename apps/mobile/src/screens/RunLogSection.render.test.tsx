@@ -13,7 +13,12 @@ vi.mock('react-native', async () => {
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { Pressable: native('Pressable'), Text: native('Text'), View: native('View') };
+  return {
+    ActivityIndicator: native('ActivityIndicator'),
+    Pressable: native('Pressable'),
+    Text: native('Text'),
+    View: native('View')
+  };
 });
 vi.mock('react-native-svg', async () => {
   const React = await import('react');
@@ -30,7 +35,7 @@ vi.mock('../theme/theme', () => ({
       action: { primary: 'action' },
       border: { subtle: 'border' },
       status: { success: 'success' },
-      text: { primary: 'text' }
+      text: { primary: 'text', accent: 'accent' }
     }
   })
 }));
@@ -112,6 +117,47 @@ describe('run log section (M9 9.15)', () => {
     });
     // Not laid out in a test renderer, so there is no rectangle to grow from.
     expect(opened).toEqual(['a']);
+  });
+
+  it('shows a spinner and disables the button while more runs load', async () => {
+    let finish!: (page: { data: RunLogItem[]; nextCursor: string | null }) => void;
+    const nextPage = new Promise<{ data: RunLogItem[]; nextCursor: string | null }>((resolve) => {
+      finish = resolve;
+    });
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [run('a', '2026-11-17')], nextCursor: 'next' })
+      .mockReturnValueOnce(nextPage);
+    const renderer = await mount(<RunLogSection load={load} owner />);
+    const button = renderer.root.find(
+      (node) =>
+        (node.type as unknown) === 'Pressable' && node.props.accessibilityLabel === 'Show more runs'
+    );
+    await act(async () => {
+      button.props.onPress();
+    });
+    expect(
+      renderer.root.findAll((node) => (node.type as unknown) === 'ActivityIndicator')
+    ).toHaveLength(1);
+    const loading = renderer.root.find(
+      (node) =>
+        (node.type as unknown) === 'Pressable' &&
+        node.props.accessibilityLabel === 'Loading more runs'
+    );
+    expect(loading.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(
+      texts(renderer).some((line) => line.startsWith('5.00 km') && line.endsWith('25:00'))
+    ).toBe(true);
+    await act(async () => {
+      finish({ data: [run('b', '2026-10-01')], nextCursor: null });
+      await nextPage;
+    });
+    expect(
+      renderer.root.findAll((node) => (node.type as unknown) === 'ActivityIndicator')
+    ).toHaveLength(0);
+    expect(
+      texts(renderer).some((line) => line.startsWith('Thu 1 Oct') && line.endsWith('FREE RUN'))
+    ).toBe(true);
   });
 
   it('says when someone keeps their runs to themselves, and when yours are empty', async () => {

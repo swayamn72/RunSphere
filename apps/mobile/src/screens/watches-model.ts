@@ -6,7 +6,7 @@ import type { ConnectOutcome, SyncSummary } from '../health-connect-sync';
  * `WEARABLES_ENABLED`. The voice guide keeps "sync" off screens, so runs
  * "come in" and the runner "gets new runs".
  */
-export const WATCHES_TITLE = 'Watches and devices';
+export const WATCHES_TITLE = 'Devices & connections';
 export const WATCHES_INTRO =
   'Runs from your watch come in through Health Connect. TURFR reads your runs, their routes and your heart rate. Nothing else.';
 export const WATCHES_HEART_RATE =

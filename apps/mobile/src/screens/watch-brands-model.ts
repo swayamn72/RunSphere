@@ -13,7 +13,7 @@ export const BRAND_NAMES: Record<WearableProviderId, string> = {
   wahoo: 'Wahoo'
 };
 
-export const BRANDS_TITLE = 'Watch accounts';
+export const BRANDS_TITLE = 'Polar account';
 export const BRANDS_INTRO =
   'Sign in to your watch’s own account, and new runs from it come in by themselves.';
 // Said before connecting, as brands' terms ask (Polar's API agreement 3.1.2).
