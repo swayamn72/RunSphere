@@ -105,8 +105,10 @@ import type {
   SafetyContactRequest,
   SafetyContactResponse,
   SafetyShareReadResponse,
+  SafetyShareListResponse,
   SafetyShareRequest,
   SafetyShareResponse,
+  SafetyShareUpdateRequest,
   TerritoryEnrollmentRequest,
   TerritoryClaimActivityResponse,
   TerritoryClaimBounds,
@@ -468,6 +470,20 @@ export class MobileApiClient {
   }
   async startSafetyShare(share: SafetyShareRequest): Promise<SafetyShareResponse> {
     return this.request('/v1/safety-shares', { method: 'POST', body: share });
+  }
+  /** Your own shares still running, so stopping one works after leaving Safety. */
+  async listActiveSafetyShares(): Promise<readonly SafetyShareResponse[]> {
+    return (
+      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', { method: 'GET' })
+    ).data;
+  }
+  /** One position for a share. The server coarsens it to a tile and holds it back 15 minutes. */
+  async sendSafetyShareUpdate(id: string, update: SafetyShareUpdateRequest): Promise<void> {
+    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}/updates`, {
+      method: 'POST',
+      body: update,
+      empty: true
+    });
   }
   async stopSafetyShare(id: string): Promise<void> {
     await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {

@@ -4,6 +4,7 @@ import { PrivacyZoneList } from './PrivacyZoneList';
 import { SharedWithYou } from './SharedWithYou';
 import { SafetyInvitations } from './SafetyInvitations';
 import { inviteFailureMessage, sentInvitationStatus } from './safety-invitations-model';
+import { activeShareLabel, withShare } from './safety-shares-model';
 import { PrivacySettingsScreen } from './PrivacySettingsScreen';
 import { legalLinks } from './legal-model';
 import {
@@ -21,6 +22,7 @@ import type {
   Sanction,
   PrivacyZoneResponse,
   SafetyContactResponse,
+  SafetyShareResponse,
   WeeklyGoalResponse
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
@@ -802,7 +804,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   const [zoneName, setZoneName] = useState('Home');
   const [zoneStatus, setZoneStatus] = useState('');
   const [zones, setZones] = useState<readonly PrivacyZoneResponse[]>([]);
-  const [activeShareId, setActiveShareId] = useState<string>();
+  const [activeShares, setActiveShares] = useState<readonly SafetyShareResponse[]>([]);
   const [contactEmail, setContactEmail] = useState('');
   const [contacts, setContacts] = useState<readonly SafetyContactResponse[]>([]);
   const [state, setState] = useState<RemoteState>('loading');
@@ -819,6 +821,13 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   useEffect(() => {
     void loadContacts();
   }, [loadContacts]);
+  useEffect(() => {
+    // From the server, so a share started earlier can still be stopped here.
+    void api
+      .listActiveSafetyShares()
+      .then(setActiveShares)
+      .catch(() => undefined);
+  }, [api]);
   const loadZones = useCallback(async () => {
     try {
       setZones(await api.listPrivacyZones());
@@ -876,10 +885,8 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         safetyContactId: contact.id,
         durationMinutes: 60
       });
-      setActiveShareId(share.id);
-      setShareStatus(
-        `Active for 60 min · ${share.delayMinutes} min delay · ${share.tileSizeMeters} m tiles`
-      );
+      setActiveShares((current) => withShare(current, share));
+      setShareStatus('Sharing for 60 min. Your runs send updates while it lasts');
     } catch (error) {
       Alert.alert(
         'Share unavailable',
@@ -887,11 +894,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       );
     }
   };
-  const stopShare = async () => {
-    if (!activeShareId) return;
+  const stopShare = async (share: SafetyShareResponse) => {
     try {
-      await api.stopSafetyShare(activeShareId);
-      setActiveShareId(undefined);
+      await api.stopSafetyShare(share.id);
+      setActiveShares((current) => current.filter((item) => item.id !== share.id));
       setShareStatus('Sharing stopped');
     } catch (error) {
       Alert.alert("Couldn't stop sharing", failureMessage(error, 'Try again in a moment.'));
@@ -989,16 +995,21 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
             </Text>
           </View>
         </View>
-        {activeShareId ? (
-          <Pressable
-            hitSlop={TEXT_TAP_SLOP}
-            accessibilityRole="button"
-            accessibilityLabel="Stop sharing"
-            onPress={() => void stopShare()}
-          >
-            <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
-          </Pressable>
-        ) : null}
+        {activeShares.map((share) => (
+          <View key={share.id} style={styles.contactRow}>
+            <Text style={[styles.rowDetail, styles.flexCopy]}>
+              {activeShareLabel(share, contacts)}
+            </Text>
+            <Pressable
+              hitSlop={TEXT_TAP_SLOP}
+              accessibilityRole="button"
+              accessibilityLabel="Stop sharing"
+              onPress={() => void stopShare(share)}
+            >
+              <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
+            </Pressable>
+          </View>
+        ))}
       </SettingsGroup>
       <SettingsGroup title="Permissions & data">
         <Setting

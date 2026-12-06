@@ -93,6 +93,7 @@ import { initialOnboardingState, onboardingReducer } from './src/onboarding';
 import { ActivityPreparation, ActivityRecording } from './src/screens/ActivityScreens';
 import { Onboarding } from './src/screens/OnboardingScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { createSafetyShareSender } from './src/safety-share-sender';
 import { ProfileScreen } from './src/screens/ProductScreens';
 import { createProfileCache } from './src/screens/profile-cache';
 import { PlayScreen } from './src/screens/PlayScreen';
@@ -122,6 +123,7 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
+const safetyShareSender = createSafetyShareSender(apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -642,6 +644,7 @@ function RunSphereApp() {
       <ActivityRecording
         session={recording}
         accountId={accountId}
+        safetyShares={safetyShareSender}
         {...(routeGuide ? { guide: routeGuide } : {})}
         {...(questRun ? { quest: questRun } : {})}
         onOpenMap={(runId) => {

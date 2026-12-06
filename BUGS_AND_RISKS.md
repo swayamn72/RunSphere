@@ -652,6 +652,21 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   is saved as pending and reaches that runner once they join and confirm. Refusals are now
   only about the sender: unconfirmed (403), inviting yourself (400), or 50 contacts (409).
 
+### B81 — A safety share never sent a location, and leaving Safety lost its stop control (S2 safety, fixed 2026-12-07, needs an app build)
+
+- The server took share updates (`POST /v1/safety-shares/:id/updates`), but the app had no way
+  to send one, so a contact saw an active share that never showed where the runner was. The
+  share's id lived only on the Safety screen, so leaving it (or restarting) lost the stop
+  control while the share ran on until it expired.
+- `GET /v1/safety-shares/active` lists your own running shares. Safety loads it on open and
+  shows each with its own Stop. While a run records, `safety-share-sender.ts` sends to those
+  shares from the run's own location stream (no second GPS session): the first usable fix, then
+  one a minute or on entering a new 500 m tile, skipping fixes worse than 200 m. Offline, only
+  the newest waits. A 404 re-reads the list, because the server answers a repeated update the
+  same way.
+- Sharing sends only while a run records (decision 2026-12-07). Walking home after a run sends
+  nothing; sending outside a run would need background location permission.
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.

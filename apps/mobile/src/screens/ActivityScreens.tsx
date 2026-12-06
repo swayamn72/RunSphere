@@ -52,6 +52,7 @@ import {
 import { deviceAuthenticator, verificationDeviceStore } from '../run-verification.native';
 import { type createActivitySyncCoordinator } from '../activity-sync';
 import type { ActivityDetail } from '../api-client';
+import type { SafetyShareSender } from '../safety-share-sender';
 import {
   activityResultPresentation,
   rejectedRunLead,
@@ -492,7 +493,8 @@ export function ActivityRecording({
   onExit,
   onDeleted,
   onOpenMap,
-  sync
+  sync,
+  safetyShares
 }: {
   session: ActivitySession;
   accountId: string;
@@ -518,6 +520,8 @@ export function ActivityRecording({
   /** Opens the Map, where a Turf or Ghost Race run's ground is claimed. */
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
+  /** Sends this run's position to any safety share the runner has running. */
+  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observe'>;
 }) {
   const styles = useAppStyles();
   // The ghost card takes a status colour that changes as the race does, so the
@@ -599,8 +603,12 @@ export function ActivityRecording({
     let subscription: Location.LocationSubscription | undefined;
     let cancelled = false;
     if (recording) {
+      // Which shares are running is read when recording starts or resumes, so a
+      // share started on Safety before the run is picked up.
+      void safetyShares?.refresh();
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
+          safetyShares?.observe(sample);
           await activityRecorder.appendSample(current.id, accountId, {
             ...sample,
             heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null
@@ -622,7 +630,7 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, bpmAt, current.id, recording, refresh]);
+  }, [accountId, bpmAt, current.id, recording, refresh, safetyShares]);
   useEffect(() => {
     if (!recording) return;
     // The clock ticks every second; the heartbeat and reread stay at five.
