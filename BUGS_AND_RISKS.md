@@ -614,7 +614,7 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   challenges. Scoring uses those dates for its Kolkata window, and Play uses the Kolkata date
   for the countdown. Confirm the countdown on a device around Kolkata midnight.
 
-### B70 — Profile listed every counted run twice, and runs past 100 dropped off (S3, fixed 2026-12-06, needs an app build)
+### B78 — Profile listed every counted run twice, and runs past 100 dropped off (S3, fixed 2026-12-06, needs an app build)
 
 - Under the paged Runs log (M9 9.15), Profile still showed the older "Your runs" list. It read
   every run on the phone plus `GET /v1/activities`, which stops at 100. Each counted run
@@ -625,7 +625,7 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   runs that haven't uploaded. A run that is unsent or not counted now shows only on its
   result screen after the run, not on Profile.
 
-### B71 — Home and Map loaded up to 100 runs to find one to claim (S3 cost, fixed 2026-12-06, needs an app build)
+### B79 — Home and Map loaded up to 100 runs to find one to claim (S3 cost, fixed 2026-12-06, needs an app build)
 
 - Home and Map each read `GET /v1/activities` (the newest 100 runs, with a GPS read per recent
   finished run) to find the run the Claim button offers. Home repeated it up to 8 times while a
