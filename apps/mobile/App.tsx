@@ -811,6 +811,7 @@ function RunSphereApp() {
           accountId={accountId}
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
+          onSessionExpired={expireSession}
           history={
             accountId &&
             historyCache && (

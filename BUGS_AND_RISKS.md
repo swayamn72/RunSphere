@@ -661,6 +661,12 @@ phone could then skip registration because the device token had not changed. Log
 the registration before clearing the session. The registration test covers switching accounts;
 delivery still needs a phone check.
 
+### B75 — Profile session expiry left credentials on the phone (S2, fixed 2026-12-06)
+
+Several Profile screens reset the signed-in UI when a session expired without clearing secure
+storage. They now use the same session-expiry cleanup as the other tabs. Mobile lint, typecheck
+and logout-coordinator tests pass. A device check remains.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

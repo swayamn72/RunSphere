@@ -183,6 +183,7 @@ export function ProfileScreen({
   cache,
   accountId,
   onLogoutComplete,
+  onSessionExpired,
   onReplayTour,
   onNavigate,
   history,
@@ -193,6 +194,7 @@ export function ProfileScreen({
   cache?: ProfileCache | undefined;
   accountId: string | undefined;
   onLogoutComplete: () => void;
+  onSessionExpired: () => void;
   /** Starts the guided tour again (M9 9.21, 9.25). */
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
@@ -324,7 +326,7 @@ export function ProfileScreen({
           Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
           onLogoutComplete();
         }}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('profile')} />;
@@ -363,7 +365,7 @@ export function ProfileScreen({
           setScreen('profile');
           onNavigate?.(target);
         }}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   if (screen === 'achievements')
@@ -371,7 +373,7 @@ export function ProfileScreen({
       <AchievementsScreen
         api={api}
         onBack={() => setScreen('profile')}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   // Clubs have no tab in the five-tab bar, but ground can be held for one
@@ -396,7 +398,7 @@ export function ProfileScreen({
     return (
       <>
         <BackHeader label="CLUBS" onBack={() => setScreen('settings')} />
-        <ClubsScreen api={api} accountId={accountId} onSessionExpired={onLogoutComplete} />
+        <ClubsScreen api={api} accountId={accountId} onSessionExpired={onSessionExpired} />
       </>
     );
   const settingsView = (
