@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { coordinateLogout } from './logout-coordinator';
 import {
   createPushRegistrationStore,
   registerForPush,
@@ -32,6 +33,23 @@ const api = () => ({
 });
 
 describe('registerForPush', () => {
+  it('registers the same device for the next account after logout', async () => {
+    const store = memoryStore({ deviceId: 'old-device', token: 'token-1' });
+    const oldApi = api();
+    await coordinateLogout({
+      api: { logout: vi.fn().mockResolvedValue(undefined) },
+      auth: { clear: vi.fn().mockResolvedValue(undefined) },
+      queue: { clear: vi.fn().mockResolvedValue(undefined) },
+      push: { revoke: () => revokePushRegistration({ api: oldApi, store }) }
+    });
+    const nextApi = api();
+    expect(oldApi.revokePushDevice).toHaveBeenCalledWith('old-device');
+    await expect(
+      registerForPush({ api: nextApi, source: source('granted', 'token-1'), store })
+    ).resolves.toBe('registered');
+    expect(nextApi.registerPushDevice).toHaveBeenCalledWith('token-1');
+  });
+
   it('registers a new token and remembers the device it produced', async () => {
     const store = memoryStore();
     const client = api();

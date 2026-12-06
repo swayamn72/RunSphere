@@ -654,6 +654,13 @@ transaction now holds the season row while publishing, and refuses an already cl
 one whose month ended. It also opens the season record if the worker has not done so. PostGIS
 coverage checks that a closed season refuses a claim.
 
+### B74 — Logging out left the phone registered for the previous account (S2 privacy, fixed 2026-12-06)
+
+Settings logout did not revoke or clear the push registration. A second account on the same
+phone could then skip registration because the device token had not changed. Logout now revokes
+the registration before clearing the session. The registration test covers switching accounts;
+delivery still needs a phone check.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

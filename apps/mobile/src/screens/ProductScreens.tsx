@@ -32,6 +32,8 @@ import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
 import { coordinateLogout } from '../logout-coordinator';
+import { revokePushRegistration } from '../push-registration';
+import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
@@ -285,6 +287,7 @@ export function ProfileScreen({
               api,
               auth: authStorage,
               queue: activityQueue,
+              push: { revoke: () => revokePushRegistration({ api, store: pushRegistrationStore }) },
               ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
             })
               .then(onLogoutComplete)
