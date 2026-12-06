@@ -85,6 +85,23 @@ const recorder = (stored: ActivitySession) => ({
   list: vi.fn()
 });
 
+describe('samplesToChunks heart rate (ADR-0020 6b)', () => {
+  it('sends a strap reading only on points that have one', () => {
+    const points = samplesToChunks([
+      { ...samples[0]!, heartRateBpm: 148 },
+      { ...samples[1]!, heartRateBpm: null }
+    ])[0]!.points;
+    expect(points[0]).toMatchObject({ heartRateBpm: 148 });
+    expect(points[1]).not.toHaveProperty('heartRateBpm');
+  });
+  it('leaves a run recorded without a strap byte for byte as before', () => {
+    const fromDatabase = samples.map((sample) => ({ ...sample, heartRateBpm: null }));
+    expect(JSON.stringify(samplesToChunks(fromDatabase, true))).toBe(
+      JSON.stringify(samplesToChunks(samples, true))
+    );
+  });
+});
+
 describe('samplesToChunks altitude (M9 9.9)', () => {
   const withAltitude = [
     { ...samples[0]!, altitude: 12.5 },

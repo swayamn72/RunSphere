@@ -31,6 +31,12 @@ export interface LocationSample {
   longitude: number;
   accuracy: number | null;
   altitude: number | null;
+  /**
+   * From a Bluetooth strap, when one was connected (ADR-0020 plan 6b). Only
+   * points recorded with a strap carry it, so an older run's chunks upload
+   * exactly as before.
+   */
+  heartRateBpm?: number | null;
 }
 
 export type SampleDisposition =
@@ -163,7 +169,9 @@ export const activityRecorderSchema = `
     accuracy REAL,
     altitude REAL,
     disposition TEXT NOT NULL DEFAULT 'usable' CHECK (disposition IN ('usable', 'weak-accuracy', 'gap-anchor', 'resume-anchor', 'impossible-segment')),
-    segment_break INTEGER NOT NULL DEFAULT 0
+    segment_break INTEGER NOT NULL DEFAULT 0,
+    -- A strap's reading for this point (ADR-0020 plan 6b); see LocationSample.heartRateBpm.
+    heart_rate_bpm INTEGER
   );
   CREATE INDEX IF NOT EXISTS activity_samples_by_activity ON activity_location_samples(activity_id, recorded_at);
   CREATE UNIQUE INDEX IF NOT EXISTS unique_activity_sample ON activity_location_samples(activity_id, recorded_at, latitude, longitude);
@@ -303,6 +311,10 @@ const migrationChecksum = (
   return (hash >>> 0).toString(16);
 };
 
+/** The contract's range for `heartRateBpm`; anything else is kept as none. */
+const storedHeartRate = (bpm: number | null | undefined): number | null =>
+  typeof bpm === 'number' && Number.isInteger(bpm) && bpm >= 25 && bpm <= 250 ? bpm : null;
+
 export const createActivityRecorder = (database: RecorderDatabase) => {
   let appendQueue: Promise<unknown> = Promise.resolve();
   return {
@@ -410,6 +422,18 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           );
         if (!activityColumns.some((column) => column.name === 'active_since'))
           await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN active_since TEXT;');
+      }
+      if (current > 0) {
+        // No schema version of its own: version 13 is already taken by
+        // another branch (feat/ios-app), and a metadata check on every start
+        // is cheap and safe to repeat. Points saved before it have none.
+        const sampleColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(activity_location_samples)'
+        );
+        if (!sampleColumns.some((column) => column.name === 'heart_rate_bpm'))
+          await database.execAsync(
+            'ALTER TABLE activity_location_samples ADD COLUMN heart_rate_bpm INTEGER;'
+          );
       }
       await database.execAsync(activityRecorderSchema);
       // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
@@ -611,7 +635,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
               : 'usable';
       const segmentBreak = disposition !== 'usable';
       const inserted = await database.runAsync(
-        'INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break, heart_rate_bpm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         id,
         sample.recordedAt,
         sample.latitude,
@@ -619,7 +643,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         sample.accuracy,
         sample.altitude === null ? null : sample.altitude,
         disposition,
-        segmentBreak ? 1 : 0
+        segmentBreak ? 1 : 0,
+        storedHeartRate(sample.heartRateBpm)
       );
       if (inserted.changes !== 1) return false;
       const contributes = disposition === 'usable';
@@ -650,7 +675,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const session = await this.get(id, accountId);
       if (!session) return [];
       return database.getAllAsync<LocationSample>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, heart_rate_bpm AS heartRateBpm FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
       );
     },

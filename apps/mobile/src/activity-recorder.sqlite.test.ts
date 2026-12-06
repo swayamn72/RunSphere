@@ -195,4 +195,53 @@ describe('a run replayed on a real database', () => {
     );
     expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
   });
+
+  it('keeps a strap reading on each point, and none where there was none (ADR-0020 6b)', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(1), heartRateBpm: 151 });
+    await recorder.appendSample(ID, ACCOUNT, fix(5));
+    // Out of the contract's range, or not a whole number: kept as none.
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(9), heartRateBpm: 400 });
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(13), heartRateBpm: 150.5 });
+    const saved = await recorder.samples(ID, ACCOUNT);
+    expect(saved.map((sample) => sample.heartRateBpm)).toEqual([151, null, null, null]);
+  });
+
+  it('adds the strap column to a schema 12 database without touching its points', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema.replace(
+        /,\s*-- A strap's reading[^\n]*\n\s*heart_rate_bpm INTEGER/,
+        ''
+      )
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at)
+         VALUES (?, ?, 'run', 'queued', ?, ?, 0, 0, 0, ?)`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    sqlite
+      .prepare(
+        `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude)
+         VALUES (?, ?, 10, 20, 8, 10)`
+      )
+      .run(ID, at(1));
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    // A second start finds the column already there.
+    await recorder.initialize();
+    expect((await recorder.samples(ID, ACCOUNT))[0]).toMatchObject({ heartRateBpm: null });
+    expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
+  });
 });

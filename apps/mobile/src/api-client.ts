@@ -170,7 +170,7 @@ export interface ActivityPoint {
   recordedAt: string;
   accuracyMeters?: number;
   altitudeMeters?: number;
-  /** From a watch, on runs synced from Health Connect only (ADR-0020). */
+  /** From a watch or a Bluetooth strap (ADR-0020); only for the runner, never scored. */
   heartRateBpm?: number;
 }
 export interface ActivityChunk {
