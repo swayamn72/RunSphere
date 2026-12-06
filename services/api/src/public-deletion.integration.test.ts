@@ -94,6 +94,19 @@ describePostgis('deleting an account from the public form (B53)', () => {
     expect((await confirm(token)).statusCode).toBe(204);
 
     expect(await accountState(runner.id)).toEqual({ scheduled: true, live_sessions: 0 });
+    const settings = await db.query(
+      `SELECT profile_visibility, searchable, friend_requests_from, runs_visibility
+       FROM privacy_settings WHERE account_id = $1`,
+      [runner.id]
+    );
+    expect(settings.rows).toEqual([
+      {
+        profile_visibility: 'only_me',
+        searchable: false,
+        friend_requests_from: 'nobody',
+        runs_visibility: 'only_me'
+      }
+    ]);
     const audit = await db.query(
       `SELECT 1 FROM privacy_audit_events
        WHERE account_id = $1 AND event_type = 'account_deletion.requested'`,

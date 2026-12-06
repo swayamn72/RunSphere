@@ -281,8 +281,8 @@ interface ClubChallengeRow {
   mode: ClubChallengeMode;
   length_days: number;
   status: ClubChallengeStatus;
-  period_start: Date | string;
-  period_end: Date | string;
+  period_start: string;
+  period_end: string;
   rule_version: number;
   created_at: Date;
 }
@@ -334,8 +334,9 @@ const loadClubChallenge = async (
   challengeId: string
 ): Promise<ClubChallengeRow | undefined> => {
   const result = await database.query<ClubChallengeRow>(
-    `SELECT id, club_id, mode, length_days, status, period_start, period_end, rule_version,
-       created_at
+    `SELECT id, club_id, mode, length_days, status,
+       to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+       to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, rule_version, created_at
      FROM club_challenges WHERE id = $1 AND club_id = $2`,
     [challengeId, clubId]
   );
@@ -371,8 +372,8 @@ const clubChallengeSummary = (
   mode: row.mode,
   lengthDays: row.length_days,
   status: row.status,
-  periodStart: asDateString(row.period_start),
-  periodEnd: asDateString(row.period_end),
+  periodStart: row.period_start,
+  periodEnd: row.period_end,
   participantCount: counts.participantCount,
   joined: counts.joined,
   ruleVersion: row.rule_version,
@@ -1205,8 +1206,9 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
            rule_version, created_by_account_id)
          VALUES ($1, $2, $3, $4::date, $4::date + $3, $5, $6)
          ON CONFLICT (club_id) WHERE status = 'active' DO NOTHING
-         RETURNING id, club_id, mode, length_days, status, period_start, period_end,
-           rule_version, created_at`,
+         RETURNING id, club_id, mode, length_days, status,
+           to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, rule_version, created_at`,
         [
           request.params.clubId,
           request.body.mode,
@@ -1263,8 +1265,10 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
 
       const challenges = await database.query<ClubChallengeRow & ClubChallengeCountRow>(
         `SELECT challenge.id, challenge.club_id, challenge.mode, challenge.length_days,
-           challenge.status, challenge.period_start, challenge.period_end, challenge.rule_version,
-           challenge.created_at,
+           challenge.status,
+           to_char(challenge.period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(challenge.period_end::timestamp, 'YYYY-MM-DD') AS period_end,
+           challenge.rule_version, challenge.created_at,
            count(participant.account_id) FILTER (WHERE participant.left_at IS NULL)::text
              AS participant_count,
            bool_or(participant.account_id = $2 AND participant.left_at IS NULL) AS joined
@@ -1403,8 +1407,9 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const cancelled = await database.query<ClubChallengeRow>(
         `UPDATE club_challenges SET status = 'cancelled'
          WHERE id = $1 AND club_id = $2 AND status = 'active'
-         RETURNING id, club_id, mode, length_days, status, period_start, period_end,
-           rule_version, created_at`,
+         RETURNING id, club_id, mode, length_days, status,
+           to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, rule_version, created_at`,
         [request.params.challengeId, request.params.clubId]
       );
       const row = cancelled.rows[0];
@@ -1550,7 +1555,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
         return response;
       }
 
-      const window = challengeWindow(asDateString(found.period_start), found.length_days);
+      const window = challengeWindow(found.period_start, found.length_days);
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;

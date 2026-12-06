@@ -6,7 +6,7 @@ import {
   postgisIntegrationEnabled,
   requirePostgisInCi
 } from '@runsphere/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
 
@@ -42,14 +42,19 @@ const makeAccount = async (): Promise<string> => {
   return row.rows[0]!.id;
 };
 
-const invite = async (challenger: string, opponent: string): Promise<string> => {
+const invite = async (
+  challenger: string,
+  opponent: string,
+  startsOn: string | null = null
+): Promise<string> => {
   const row = await db.query<{ id: string }>(
     `INSERT INTO challenges (mode, length_days, challenger_account_id, opponent_account_id,
        rule_version, period_start, period_end, invite_expires_at)
-     VALUES ('active_minutes', 3, $1, $2, '1', current_date, current_date + 3,
+     VALUES ('active_minutes', 3, $1, $2, '1', coalesce($3::date, current_date),
+       coalesce($3::date, current_date) + 3,
        now() + interval '2 days')
      RETURNING id`,
-    [challenger, opponent]
+    [challenger, opponent, startsOn]
   );
   return row.rows[0]!.id;
 };
@@ -131,5 +136,47 @@ describePostgis('challenges between blocked runners (B55)', () => {
 describe('the PostGIS gate', () => {
   it('is open in CI', () => {
     expect(() => requirePostgisInCi()).not.toThrow();
+  });
+});
+
+describePostgis('challenge calendar dates', () => {
+  it('returns the stored date through summaries and results in a positive UTC offset', async () => {
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    try {
+      const challenger = await makeAccount();
+      const opponent = await makeAccount();
+      const challengeId = await invite(challenger, opponent, '2026-08-31');
+      await db.query('INSERT INTO challenge_results (challenge_id, rule_version) VALUES ($1, $2)', [
+        challengeId,
+        '1'
+      ]);
+      await db.query(
+        `INSERT INTO challenge_participant_results (challenge_id, account_id, score)
+         VALUES ($1, $2, 0), ($1, $3, 0)`,
+        [challengeId, challenger, opponent]
+      );
+      await db.query("UPDATE challenges SET status = 'finished' WHERE id = $1", [challengeId]);
+
+      const dates = { periodStart: '2026-08-31', periodEnd: '2026-09-03' };
+      const list = await app.inject({
+        method: 'GET',
+        url: '/v1/challenges',
+        headers: as(opponent)
+      });
+      expect(list.statusCode).toBe(200);
+      expect(list.json().data).toContainEqual(
+        expect.objectContaining({ id: challengeId, ...dates })
+      );
+
+      const result = await app.inject({
+        method: 'GET',
+        url: `/v1/challenges/${challengeId}/result`,
+        headers: as(opponent)
+      });
+      expect(result.statusCode).toBe(200);
+      expect(result.json()).toMatchObject(dates);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

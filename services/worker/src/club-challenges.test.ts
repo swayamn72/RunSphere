@@ -195,6 +195,7 @@ describe('the due sweep', () => {
     await processClubChallenges(database.db());
 
     const sweep = database.statements[0]!;
+    expect(sweep.sql).toContain("to_char(challenge.period_start::timestamp, 'YYYY-MM-DD')");
     expect(sweep.sql).toContain("challenge.status = 'active'");
     expect(sweep.sql).toContain('club.archived_at IS NULL');
     expect(sweep.sql).toContain("(now() AT TIME ZONE 'Asia/Kolkata')::date");
@@ -204,6 +205,13 @@ describe('the due sweep', () => {
     const database = fakeDatabase({ due: [challenge()], participants: [{ account_id: ME }] });
 
     await expect(processClubChallenges(database.db())).resolves.toBe(1);
+    const activities = database.statements.find((statement) =>
+      statement.sql.includes('FROM activity_submissions')
+    );
+    expect(activities?.values.slice(1)).toEqual([
+      new Date('2026-08-30T18:30:00.000Z'),
+      new Date('2026-09-06T18:30:00.000Z')
+    ]);
   });
 
   it('counts nothing when a challenge could not be scored', async () => {

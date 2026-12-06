@@ -9,6 +9,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
+import { currentWeek } from './progression-core.js';
 
 /**
  * The friend board against a real PostGIS.
@@ -216,6 +217,40 @@ describePostgis('the friend board on real PostGIS', () => {
     expect(JSON.stringify(body)).not.toMatch(
       /pace|speed|distance|latitude|longitude|route|processedAt/i
     );
+  });
+});
+
+describePostgis('the global board on real PostGIS', () => {
+  it('hides a runner whose opt-in was revoked while their materialized row still exists', async () => {
+    const { periodStart } = currentWeek(new Date());
+    await db.query(
+      "INSERT INTO leaderboard_opt_ins (account_id, scope) VALUES ($1, 'global'), ($2, 'global')",
+      [me, ravi]
+    );
+    await db.query(
+      `INSERT INTO global_board_entries (period_start, account_id, division, score, rank, rule_version)
+       VALUES ($1, $2, $4, 60, 1, 1), ($1, $3, $4, 50, 2, 1)`,
+      [periodStart, me, ravi, `fixture-${me.slice(0, 8)}`]
+    );
+    const entries = async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/v1/boards/global',
+        headers: { authorization: `Bearer ${createAccessToken(me, SECRET)}` }
+      });
+      expect(response.statusCode).toBe(200);
+      return (response.json() as { entries: { profile: { id: string } }[] }).entries.map(
+        ({ profile }) => profile.id
+      );
+    };
+    expect(await entries()).toEqual([me, ravi]);
+
+    await db.query(
+      "UPDATE leaderboard_opt_ins SET revoked_at = now() WHERE account_id = $1 AND scope = 'global'",
+      [ravi]
+    );
+
+    expect(await entries()).toEqual([me]);
   });
 });
 
