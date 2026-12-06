@@ -39,17 +39,24 @@ let session: LoginResponse | undefined;
 let refreshInFlight: Promise<boolean> | undefined;
 
 const rotate = async (): Promise<boolean> => {
-  if (!session) return false;
+  const rotating = session;
+  if (!rotating) return false;
   const response = await fetch(`${apiBaseUrl}/v1/auth/refresh`, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify({ refreshToken: session.refreshToken })
+    body: JSON.stringify({ refreshToken: rotating.refreshToken })
   });
+  // Signed out, or signed in as someone else, while this was in flight: the
+  // answer belongs to a session that is no longer this console's, so it must
+  // neither replace nor clear the current one.
+  if (session !== rotating) return false;
   if (!response.ok) {
     session = undefined;
     return false;
   }
-  session = (await response.json()) as LoginResponse;
+  const next = (await response.json()) as LoginResponse;
+  if (session !== rotating) return false;
+  session = next;
   return true;
 };
 

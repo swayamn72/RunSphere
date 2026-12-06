@@ -30,7 +30,7 @@ interface DueChallengeRow {
   club_id: string;
   mode: ChallengeMode;
   length_days: number;
-  period_start: Date | string;
+  period_start: string;
   rule_version: number;
 }
 
@@ -39,9 +39,6 @@ interface ActivityRow {
   active_duration_seconds: number;
   processed_at: Date;
 }
-
-const asDateString = (value: Date | string): string =>
-  typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
 
 /**
  * The rule version recorded on the challenge, not the newest one. A contest is
@@ -75,7 +72,7 @@ export const finishClubChallenge = async (
   if (!rule) return false;
   if (!rule.modes.includes(challenge.mode)) return false;
 
-  const window = challengeWindow(asDateString(challenge.period_start), challenge.length_days);
+  const window = challengeWindow(challenge.period_start, challenge.length_days);
   const participants = await db.query<{ account_id: string }>(
     `SELECT participant.account_id
      FROM club_challenge_participants participant
@@ -176,7 +173,8 @@ export const finishClubChallenge = async (
 export const processClubChallenges = async (db: Database): Promise<number> => {
   const due = await db.query<DueChallengeRow>(
     `SELECT challenge.id, challenge.club_id, challenge.mode, challenge.length_days,
-       challenge.period_start, challenge.rule_version
+       to_char(challenge.period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+       challenge.rule_version
      FROM club_challenges challenge
      JOIN clubs club ON club.id = challenge.club_id
      WHERE challenge.status = 'active'

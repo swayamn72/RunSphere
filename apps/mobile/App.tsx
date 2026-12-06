@@ -46,7 +46,8 @@ import {
   markRunLocationTaskReady,
   publishRunLocations
 } from './src/location-adapter';
-import { inviteTokenFromUrl } from './src/invite-link';
+import { inviteTokenFromUrl, showInviteSheet } from './src/invite-link';
+import { runBackgroundSync } from './src/background-sync';
 import { brandReturnFromUrl, brandReturns } from './src/brand-sign-in-return';
 import { HealthPermissionsInfo } from './src/screens/HealthPermissionsInfo';
 import { isHealthPermissionsLink } from './src/screens/health-permissions-model';
@@ -138,19 +139,20 @@ const LEGAL_CHECK_WAIT_MS = 2000;
 if (TaskManager && BackgroundFetch) {
   try {
     TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
-      try {
-        const session = await authStorage.read();
-        if (!session) return BackgroundFetch!.BackgroundFetchResult.NoData;
-        const accountId = accountIdFromSession(session);
-        const pending = await activitySync.syncPending(accountId);
-        if (pending.length > 0) {
-          return BackgroundFetch!.BackgroundFetchResult.NewData;
-        }
-        return BackgroundFetch!.BackgroundFetchResult.NoData;
-      } catch (error) {
-        console.error('Background sync failed:', error);
-        return BackgroundFetch!.BackgroundFetchResult.Failed;
-      }
+      const outcome = await runBackgroundSync({
+        readAccountId: async () => {
+          const session = await authStorage.read();
+          return session ? accountIdFromSession(session) : undefined;
+        },
+        openStore: () => activityRecorder.initialize(),
+        syncPending: (accountId) => activitySync.syncPending(accountId),
+        onError: (error) => console.error('Background sync failed:', error)
+      });
+      return outcome === 'new-data'
+        ? BackgroundFetch!.BackgroundFetchResult.NewData
+        : outcome === 'no-data'
+          ? BackgroundFetch!.BackgroundFetchResult.NoData
+          : BackgroundFetch!.BackgroundFetchResult.Failed;
     });
   } catch (error) {
     console.warn('Could not register background sync task:', error);
@@ -511,7 +513,16 @@ function RunSphereApp() {
         </FocusedScrollShell>
       </SafeAreaView>
     );
-  if (onboarding.step === 'complete' && pendingInvite && accountId)
+  if (
+    showInviteSheet({
+      pendingInvite,
+      signedIn: Boolean(accountId),
+      onboardingComplete: onboarding.step === 'complete',
+      recordingRun: Boolean(recording)
+    }) &&
+    accountId &&
+    pendingInvite
+  )
     return (
       <SafeAreaView style={styles.screen}>
         <FocusedScrollShell>

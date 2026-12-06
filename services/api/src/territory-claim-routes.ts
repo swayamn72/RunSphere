@@ -81,6 +81,7 @@ import {
   type RunIntegrityVerdict,
   turfPointsLabel
 } from '@runsphere/domain';
+import { maximumAcceptedAccuracyMeters } from './activity.js';
 import { verifyAccessToken } from './auth.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
 import { settingFor, usernameFor } from './privacy-sql.js';
@@ -523,11 +524,24 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
   const chunk = payload as { points?: unknown };
   if (!Array.isArray(chunk.points)) return [];
   return chunk.points.flatMap((value) => {
-    const raw = value as { latitude?: unknown; longitude?: unknown; recordedAt?: unknown };
+    const raw = value as {
+      latitude?: unknown;
+      longitude?: unknown;
+      recordedAt?: unknown;
+      accuracyMeters?: unknown;
+    };
     if (
       typeof raw.latitude !== 'number' ||
       typeof raw.longitude !== 'number' ||
       typeof raw.recordedAt !== 'string'
+    )
+      return [];
+    // A weak fix (the phone keeps them up to 100 m) is left out, as the run
+    // check leaves it out (B66): one point 80 m off could bend the boundary
+    // or trip the integrity checks into a false refusal.
+    if (
+      typeof raw.accuracyMeters === 'number' &&
+      raw.accuracyMeters > maximumAcceptedAccuracyMeters
     )
       return [];
     const at = new Date(raw.recordedAt);

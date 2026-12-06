@@ -183,6 +183,29 @@ describePostgis('run modes are stored and checked when a run starts (M9)', () =>
     expect(race.json()).toMatchObject({ runMode: 'ghost', ghostClaimId: theirs });
   });
 
+  it('hides the ghost and refuses a race on a still-held claim from a previous season', async () => {
+    const me = await runner();
+    const rival = await runner();
+    const ghostClaimId = await claimWithGhost(rival.id, 120 + Math.random());
+    const trace = () =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/territory/claims/${ghostClaimId}/ghost-trace`,
+        headers: { authorization: `Bearer ${me.token}` }
+      });
+    expect((await trace()).statusCode).toBe(200);
+
+    await db.query(
+      `UPDATE territory_claims
+       SET season_month = to_char((now() AT TIME ZONE 'Asia/Kolkata') - interval '1 month', 'YYYY-MM')
+       WHERE id = $1`,
+      [ghostClaimId]
+    );
+
+    expect((await trace()).statusCode).toBe(404);
+    expect((await start(me.token, { runMode: 'ghost', ghostClaimId })).statusCode).toBe(404);
+  });
+
   it('lets only Turf, Ghost Race and pre-mode runs claim ground (M9 9.4)', async () => {
     const me = await runner();
     const derived = async (mode: string | null) => {

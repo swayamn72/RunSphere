@@ -532,6 +532,24 @@ describePostgis('territory claims on real PostGIS', () => {
       expect(body.claim.speedMps).toBeGreaterThan(0);
     });
 
+    it('claims the usable loop when a weak GPS fix jumps away from the route', async () => {
+      const activity = await runWithLoop(account, 400, 700, 52);
+      await db.query(
+        `UPDATE activity_chunks
+         SET payload = jsonb_set(payload, '{points,16}', (payload #> '{points,16}') ||
+           jsonb_build_object('accuracyMeters', 80, 'latitude', $2::double precision))
+         WHERE activity_id = $1`,
+        [activity, BASE_LAT + 0.05]
+      );
+
+      const response = await claim(account, activity);
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.claimed).toBe(true);
+      expect(body.claim.areaSqm).toBeGreaterThan(145_000);
+      expect(body.claim.areaSqm).toBeLessThan(175_000);
+    });
+
     /** Until another session in this database is waiting on a lock. */
     const waitForLockWaiters = async () => {
       for (let tries = 0; tries < 150; tries += 1) {

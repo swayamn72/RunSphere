@@ -10,6 +10,7 @@ import {
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
+import { hideAccountPendingErasure } from './account-withdrawal.js';
 import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
 import { allowAuthAttempt, audit, requireAccount } from './auth-routes.js';
 import { settingsFrom, type SettingsRow } from './social-identity-routes.js';
@@ -362,6 +363,7 @@ export const registerAccountPrivacyRoutes = ({
            WHERE account_id = $1 AND status = 'active'`,
           [accountId]
         );
+        await hideAccountPendingErasure(client, accountId);
         await client.query(
           `INSERT INTO privacy_audit_events (account_id, actor_account_id, event_type, resource_type, resource_id)
            VALUES ($1, $1, 'account_deletion.requested', 'account', $1)`,

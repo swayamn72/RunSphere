@@ -26,6 +26,7 @@ const activity = (accountId: string, minutes: number, processedAt: string) => ({
 interface Stubs {
   ruleRows?: Record<string, unknown>[];
   optedIn?: { account_id: string }[];
+  stillOptedIn?: { account_id: string }[];
   activities?: Record<string, unknown>[];
   history?: { account_id: string; prior_weeks: string }[];
 }
@@ -36,6 +37,8 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     if (sql.includes("kind = 'global_board'"))
       return { rows: stubs.ruleRows ?? [{ version: 1, definition }] };
     if (sql.includes('FROM leaderboard_opt_ins optin')) return { rows: stubs.optedIn ?? [] };
+    if (sql.includes('FROM leaderboard_opt_ins'))
+      return { rows: stubs.stillOptedIn ?? stubs.optedIn ?? [] };
     if (sql.includes('count(DISTINCT date_trunc')) return { rows: stubs.history ?? [] };
     if (sql.includes('FROM activity_submissions')) return { rows: stubs.activities ?? [] };
     return { rows: [] };
@@ -81,6 +84,34 @@ describe('the published global board rule', () => {
 });
 
 describe('recomputing one week', () => {
+  it('scores from Monday midnight to the next Monday midnight in Kolkata', async () => {
+    const database = fakeDatabase({
+      optedIn: [{ account_id: ME }],
+      activities: [
+        activity(ME, 70, '2026-08-30T18:29:59.999Z'),
+        activity(ME, 30, '2026-08-30T18:30:00.000Z'),
+        activity(ME, 40, '2026-09-06T18:29:59.999Z'),
+        activity(ME, 80, '2026-09-06T18:30:00.000Z')
+      ]
+    });
+
+    await recomputeGlobalBoard(database.db(), '2026-08-31', published);
+
+    const activityLookup = database.statements.find(({ sql }) =>
+      sql.includes('JOIN activity_validation_outputs')
+    );
+    expect(activityLookup?.values).toEqual([
+      [ME],
+      new Date('2026-08-30T18:30:00.000Z'),
+      new Date('2026-09-06T18:30:00.000Z')
+    ]);
+    const historyLookup = database.statements.find(({ sql }) =>
+      sql.includes('count(DISTINCT date_trunc')
+    );
+    expect(historyLookup?.values).toEqual([[ME], new Date('2026-08-30T18:30:00.000Z')]);
+    expect(database.inserts()).toEqual([['2026-08-31', ME, 'newcomer', 70, 1, 1]]);
+  });
+
   it('ranks within a division and shares a rank on a tie', async () => {
     const database = fakeDatabase({
       optedIn: [{ account_id: ME }, { account_id: RAVI }, { account_id: ANA }],
@@ -160,6 +191,27 @@ describe('recomputing one week', () => {
     expect(insert).toBeGreaterThan(remove);
     expect(order).toContain('BEGIN');
     expect(order).toContain('COMMIT');
+  });
+
+  it('leaves out an opt-in that was revoked while scoring', async () => {
+    const database = fakeDatabase({
+      optedIn: [{ account_id: ME }, { account_id: RAVI }],
+      stillOptedIn: [{ account_id: RAVI }],
+      activities: [
+        activity(ME, 25, '2026-08-31T05:00:00.000Z'),
+        activity(RAVI, 60, '2026-08-31T05:00:00.000Z')
+      ]
+    });
+
+    await recomputeGlobalBoard(database.db(), '2026-08-31', published);
+
+    expect(database.inserts()).toEqual([['2026-08-31', RAVI, 'newcomer', 60, 1, 1]]);
+    const queries = database.clientQuery.mock.calls.map(([sql]) => sql);
+    const membershipCheck = queries.findIndex((sql) => sql.includes('FOR SHARE'));
+    expect(membershipCheck).toBeGreaterThan(queries.indexOf('BEGIN'));
+    expect(membershipCheck).toBeLessThan(
+      queries.findIndex((sql) => sql.includes('INSERT INTO global_board_entries'))
+    );
   });
 
   it('clears the week when nobody is opted in any more', async () => {

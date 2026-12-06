@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   createDatabase,
   defaultDatabaseUrl,
@@ -17,6 +18,7 @@ const enabled = postgisIntegrationEnabled();
 const describePostgis = enabled ? describe : describe.skip;
 const db = createDatabase(defaultDatabaseUrl(process.env));
 const app = buildApp({ db, authSecret: 'social-identity-integration-secret' });
+const PASSWORD = 'a-safe-pilot-password';
 
 beforeAll(async () => {
   if (enabled) await migrate(db);
@@ -36,7 +38,7 @@ const signUp = (payload: Record<string, unknown>) =>
     remoteAddress: `203.0.113.${(nextClient += 1) % 250}`,
     payload: {
       email: `id-${randomUUID()}@example.test`,
-      password: 'a-safe-pilot-password',
+      password: PASSWORD,
       policyVersion: 'm2',
       ...payload
     }
@@ -251,6 +253,37 @@ describePostgis('search and profiles respect every runner’s settings (ADR-0014
     expect(await profileStatus(blocker, blocked.username)).toBe(404);
   });
 
+  it('hides a public profile and run log as soon as erasure is requested', async () => {
+    const owner = await runner('erase');
+    const reader = await runner();
+    await settle(owner, {
+      profileVisibility: 'everyone',
+      searchable: true,
+      runsVisibility: 'everyone'
+    });
+    const runLog = () =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/profiles/by-username/${owner.username}/runs`,
+        headers: as(reader)
+      });
+
+    expect(await search(reader, owner.username)).toEqual([owner.username]);
+    expect(await profileStatus(reader, owner.username)).toBe(200);
+    expect((await runLog()).statusCode).toBe(200);
+
+    const deletion = await app.inject({
+      method: 'DELETE',
+      url: '/v1/account',
+      headers: as(owner),
+      payload: { password: PASSWORD }
+    });
+    expect(deletion.statusCode).toBe(202);
+    expect(await search(reader, owner.username)).toEqual([]);
+    expect(await profileStatus(reader, owner.username)).toBe(404);
+    expect((await runLog()).statusCode).toBe(404);
+  });
+
   it('refuses an offensive display name and keeps the old one (App Review 1.2)', async () => {
     const who = await runner('named');
     const rename = (displayName: string) =>
@@ -308,6 +341,106 @@ describePostgis('friend requests by username follow "who can send me requests"',
       ).data.length;
     expect(await pending(open)).toBe(1);
     expect(await pending(closed)).toBe(0);
+  });
+});
+
+describePostgis('friendships respect a block', () => {
+  const pendingRequest = async (sender: Runner, recipient: Runner) =>
+    (
+      await db.query<{ id: string }>(
+        `INSERT INTO friend_requests (requester_account_id, addressee_account_id)
+         VALUES ($1, $2) RETURNING id`,
+        [sender.id, recipient.id]
+      )
+    ).rows[0]!.id;
+
+  const accept = (recipient: Runner, requestId: string) =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/friends/requests/${requestId}/respond`,
+      headers: as(recipient),
+      payload: { accept: true }
+    });
+
+  const friendshipRows = (left: Runner, right: Runner) =>
+    db.query('SELECT 1 FROM friendships WHERE account_id = ANY($1::uuid[])', [[left.id, right.id]]);
+
+  it('refuses a pending request if a block already exists in either direction', async () => {
+    for (const reverse of [false, true]) {
+      const sender = await runner();
+      const recipient = await runner();
+      const request = await pendingRequest(sender, recipient);
+      await db.query(
+        'INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+        [reverse ? recipient.id : sender.id, reverse ? sender.id : recipient.id]
+      );
+
+      expect((await accept(recipient, request)).statusCode).toBe(404);
+      expect((await friendshipRows(sender, recipient)).rows).toEqual([]);
+    }
+  });
+
+  it('keeps an acceptance invisible until the friendship lands and lets a concurrent block remove it', async () => {
+    const sender = await runner();
+    const recipient = await runner();
+    const requestId = await pendingRequest(sender, recipient);
+    const lock = await db.connect();
+    let answer: ReturnType<typeof accept> | undefined;
+    let block: PromiseLike<{ statusCode: number }> | undefined;
+    try {
+      await lock.query('BEGIN');
+      await lock.query('LOCK TABLE friendships IN SHARE MODE');
+      answer = accept(recipient, requestId);
+      let writing = false;
+      for (let attempt = 0; attempt < 150 && !writing; attempt += 1) {
+        const waiters = await db.query<{ waiting: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM pg_locks
+           WHERE relation = 'friendships'::regclass AND mode = 'RowExclusiveLock'
+             AND NOT granted) AS waiting`
+        );
+        writing = waiters.rows[0]!.waiting;
+        if (!writing) await delay(20);
+      }
+      expect(writing).toBe(true);
+      const request = await db.query<{ status: string }>(
+        'SELECT status FROM friend_requests WHERE id = $1',
+        [requestId]
+      );
+      expect(request.rows[0]!.status).toBe('pending');
+      block = app.inject({
+        method: 'POST',
+        url: '/v1/blocks',
+        headers: as(recipient),
+        payload: { accountId: sender.id }
+      });
+    } finally {
+      await lock.query('ROLLBACK');
+      lock.release();
+      await Promise.all([answer, block]);
+    }
+    expect((await answer)?.statusCode).toBe(204);
+    expect((await block)?.statusCode).toBe(200);
+    expect((await friendshipRows(sender, recipient)).rows).toEqual([]);
+  });
+
+  it('hides both directions of a friendship that outlasted a block', async () => {
+    const left = await runner();
+    const right = await runner();
+    await befriend(left, right);
+    const friends = async (who: Runner) =>
+      (await app.inject({ method: 'GET', url: '/v1/friends', headers: as(who) })).json() as {
+        data: { id: string }[];
+      };
+
+    expect((await friends(left)).data.map(({ id }) => id)).toEqual([right.id]);
+    expect((await friends(right)).data.map(({ id }) => id)).toEqual([left.id]);
+
+    await db.query('INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)', [
+      left.id,
+      right.id
+    ]);
+    expect((await friends(left)).data).toEqual([]);
+    expect((await friends(right)).data).toEqual([]);
   });
 });
 

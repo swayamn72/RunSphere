@@ -21,8 +21,8 @@ const challengeRow = (overrides: Record<string, unknown> = {}) => ({
   length_days: 3,
   status: 'invited',
   role: 'challenger',
-  period_start: new Date('2026-08-31T00:00:00Z'),
-  period_end: new Date('2026-09-03T00:00:00Z'),
+  period_start: '2026-08-31',
+  period_end: '2026-09-03',
   rule_version: '1',
   created_at: new Date('2026-08-31T04:00:00Z'),
   opponent_id: FRIEND,
@@ -55,7 +55,7 @@ const fakeDatabase = (stubs: Stubs = {}) => {
       return { rows: stubs.created ?? [{ id: CHALLENGE }] };
     if (sql.includes('FROM challenges challenge'))
       return { rows: stubs.challengeList ?? [challengeRow()] };
-    if (sql.includes('SELECT id, mode, period_start')) return { rows: stubs.resultChallenge ?? [] };
+    if (sql.includes('SELECT id, mode, to_char')) return { rows: stubs.resultChallenge ?? [] };
     if (sql.includes('FROM challenge_results')) return { rows: stubs.storedResult ?? [] };
     if (sql.includes('FROM challenge_participant_results'))
       return { rows: stubs.participants ?? [] };
@@ -400,7 +400,7 @@ describe('GET /v1/challenges/:challengeId/result', () => {
       headers: auth
     });
     expect(response.statusCode).toBe(404);
-    const lookup = db.calls.find((call) => call.sql.includes('SELECT id, mode, period_start'));
+    const lookup = db.calls.find((call) => call.sql.includes('SELECT id, mode, to_char'));
     expect(lookup?.sql).toContain('challenger_account_id = $2 OR opponent_account_id = $2');
   });
 });
