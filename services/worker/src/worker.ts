@@ -215,26 +215,32 @@ export const abandonedUploadRetention = '30 days';
  * `received`. Batched, so a backlog can't hold one long transaction.
  */
 export const expireAbandonedUploads = async (db: Database): Promise<number> => {
-  const expired = await db.query<{ id: string }>(
-    `WITH due AS (
-       SELECT id FROM activity_submissions
+  return withTransaction(db, async (client) => {
+    const due = await client.query<{ id: string }>(
+      `SELECT id FROM activity_submissions
        WHERE status = 'received' AND deleted_at IS NULL AND created_at < now() - $1::interval
-       ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED
-     ), purged AS (
-       DELETE FROM activity_chunks WHERE activity_id IN (SELECT id FROM due)
-     ), raw_objects AS (
-       UPDATE raw_trace_objects SET purged_at = now()
-       WHERE activity_id IN (SELECT id FROM due) AND purged_at IS NULL
-     )
-     UPDATE activity_submissions submission
+       ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED`,
+      [abandonedUploadRetention]
+    );
+    const ids = due.rows.map((row) => row.id);
+    if (!ids.length) return 0;
+    // A new statement takes a fresh snapshot after the submission locks are held.
+    await client.query('DELETE FROM activity_chunks WHERE activity_id = ANY($1::uuid[])', [ids]);
+    await client.query(
+      'UPDATE raw_trace_objects SET purged_at = now() WHERE activity_id = ANY($1::uuid[]) AND purged_at IS NULL',
+      [ids]
+    );
+    const expired = await client.query<{ id: string }>(
+      `UPDATE activity_submissions submission
      SET status = 'rejected', rejection_reason = 'upload_incomplete', processed_at = now(),
        raw_trace_purged_at = coalesce(raw_trace_purged_at, now()),
        validation_errors = '["The upload never finished, so its location points were removed."]'::jsonb
-     WHERE submission.id IN (SELECT id FROM due)
+     WHERE submission.id = ANY($1::uuid[])
      RETURNING submission.id`,
-    [abandonedUploadRetention]
-  );
-  return expired.rows.length;
+      [ids]
+    );
+    return expired.rows.length;
+  });
 };
 
 /**

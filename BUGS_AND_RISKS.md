@@ -639,6 +639,14 @@ longer than promised. The deadline now starts when the submission is created. Mi
 shortens existing deadlines and updates their raw-trace references. PostGIS coverage checks the
 finalization and backfill paths.
 
+### B72 — An unfinished upload could leave raw points after cleanup (S2 privacy, fixed 2026-12-06)
+
+Cleanup selected the run and deleted its chunks in one statement. A chunk committed while that
+statement waited for a run lock could be missed by its snapshot. Cleanup now locks the selected
+runs before deleting chunks in a fresh statement within the same transaction. Migration 079
+removes remnants from runs previously marked purged. PostGIS tests cover an upload holding the
+run lock and the repair of an earlier remnant.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
