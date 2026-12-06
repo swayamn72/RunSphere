@@ -61,7 +61,7 @@ export const NOTIFICATION_KIND_LABEL: Readonly<Record<NotificationKind, string>>
  * but no screen takes one yet, and a button that opens the wrong claim would
  * be worse than a button that opens the map.
  */
-export type NotificationTarget = 'challenges' | 'friends' | 'map' | 'quests' | 'home';
+export type NotificationTarget = 'challenges' | 'friends' | 'map' | 'quests' | 'home' | 'safety';
 
 export const notificationTarget = (entry: InboxEntry): NotificationTarget | undefined => {
   const link = entry.deepLink ?? '';
@@ -69,6 +69,7 @@ export const notificationTarget = (entry: InboxEntry): NotificationTarget | unde
   if (link.startsWith('runsphere://turf')) return 'map';
   if (link.startsWith('runsphere://explore')) return 'quests';
   if (link.startsWith('runsphere://home')) return 'home';
+  if (link.startsWith('runsphere://safety')) return 'safety';
   if (entry.kind === 'friend_request') return 'friends';
   return undefined;
 };
@@ -84,7 +85,10 @@ export const NOTIFICATION_TARGET_TAB: Readonly<Record<NotificationTarget, Tab>> 
   friends: 'Social',
   map: 'Map',
   quests: 'Home',
-  home: 'Home'
+  home: 'Home',
+  // Safety & privacy is a Profile sub-screen; the inbox is on Profile too and
+  // opens it directly (`ProductScreens.tsx`).
+  safety: 'Profile'
 };
 
 /**
@@ -99,7 +103,8 @@ export const NOTIFICATION_TARGET_FOCUS: Readonly<Record<NotificationTarget, Focu
   friends: 'none',
   map: 'none',
   quests: 'quests',
-  home: 'none'
+  home: 'none',
+  safety: 'none'
 };
 
 export const NOTIFICATION_TARGET_LABEL: Readonly<Record<NotificationTarget, string>> = {
@@ -107,7 +112,8 @@ export const NOTIFICATION_TARGET_LABEL: Readonly<Record<NotificationTarget, stri
   friends: 'Open friends',
   map: 'Open the zone map',
   quests: 'Open quests',
-  home: 'Open Home'
+  home: 'Open Home',
+  safety: 'Open Safety'
 };
 
 const MINUTE = 60_000;

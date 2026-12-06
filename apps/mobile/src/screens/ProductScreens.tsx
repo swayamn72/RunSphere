@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { failureMessage } from '../failure-copy';
 import { PrivacyZoneList } from './PrivacyZoneList';
 import { SharedWithYou } from './SharedWithYou';
+import { SafetyInvitations } from './SafetyInvitations';
+import { inviteFailureMessage, sentInvitationStatus } from './safety-invitations-model';
 import { PrivacySettingsScreen } from './PrivacySettingsScreen';
 import { legalLinks } from './legal-model';
 import {
@@ -355,6 +357,11 @@ export function ProfileScreen({
         api={api}
         onBack={() => setScreen('profile')}
         onOpenTarget={(target) => {
+          // Safety & privacy is a screen here on Profile, not another tab.
+          if (target === 'safety') {
+            setScreen('safety');
+            return;
+          }
           setScreen('profile');
           onNavigate?.(target);
         }}
@@ -860,21 +867,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       setContactEmail('');
       setState('ready');
     } catch (error) {
-      Alert.alert(
-        'Invitation unavailable',
-        failureMessage(error, 'Both accounts must be verified and trusted.')
-      );
-    }
-  };
-  const acceptContact = async (contact: SafetyContactResponse) => {
-    try {
-      await api.acceptSafetyContact(contact.id);
-      await loadContacts();
-    } catch (error) {
-      Alert.alert(
-        'Acceptance unavailable',
-        failureMessage(error, 'Open the invitation while signed in to the invited account.')
-      );
+      Alert.alert("Couldn't invite", inviteFailureMessage(error));
     }
   };
   const startShare = async (contact: SafetyContactResponse) => {
@@ -945,6 +938,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </View>
       </SettingsGroup>
       <SettingsGroup title="Verified safety contact">
+        <SafetyInvitations api={api} />
         <SharedWithYou api={api} />
         <Text style={styles.settingsHint}>
           Safety invitations require verified, trusted accounts. A contact never receives exact
@@ -971,12 +965,9 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
           <View key={contact.id} style={styles.contactRow}>
             <View style={styles.flexCopy}>
               <Text style={styles.rowTitle}>{contact.email}</Text>
-              <Text style={styles.rowDetail}>
-                {contact.status === 'accepted'
-                  ? 'Verified contact accepted'
-                  : 'Invitation pending acceptance'}
-              </Text>
+              <Text style={styles.rowDetail}>{sentInvitationStatus(contact)}</Text>
             </View>
+            {/* Accepting is the invited runner's to do (`SafetyInvitations`). */}
             {contact.status === 'accepted' ? (
               <Pressable
                 hitSlop={TEXT_TAP_SLOP}
@@ -985,15 +976,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
               >
                 <Text style={styles.link}>Start share</Text>
               </Pressable>
-            ) : (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                onPress={() => void acceptContact(contact)}
-              >
-                <Text style={styles.link}>Accept invite</Text>
-              </Pressable>
-            )}
+            ) : null}
           </View>
         ))}
         <View style={styles.notice}>

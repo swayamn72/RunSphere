@@ -79,6 +79,8 @@ import type {
   LegalConsentStatus,
   RunLogResponse,
   QuestAcceptResponse,
+  SafetyInvitation,
+  SafetyInvitationListResponse,
   SafetyShareReceived,
   SafetyShareReceivedListResponse,
   UsernameAvailability,
@@ -431,6 +433,14 @@ export class MobileApiClient {
   }
   async requestEmailVerification(): Promise<void> {
     await this.request('/v1/account/email-verification', { method: 'POST', body: {} });
+  }
+  /** Invitations other runners sent you, waiting for your answer. */
+  async listSafetyInvitations(): Promise<readonly SafetyInvitation[]> {
+    return (
+      await this.request<SafetyInvitationListResponse>('/v1/safety-contacts/invitations', {
+        method: 'GET'
+      })
+    ).data;
   }
   async listSafetyContacts(): Promise<readonly SafetyContactResponse[]> {
     return (
