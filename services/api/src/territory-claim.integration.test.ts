@@ -584,6 +584,12 @@ describePostgis('territory claims on real PostGIS', () => {
         pending = claim(account, activity);
         await waitForLockWaiters();
         await side.query('COMMIT');
+      } catch (error) {
+        // Never hand an open transaction back to the pool: its row lock would
+        // stall this file's cleanup and leave its accounts holding ground.
+        await side.query('ROLLBACK');
+        await pending?.catch(() => undefined);
+        throw error;
       } finally {
         side.release();
       }

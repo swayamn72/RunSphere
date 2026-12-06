@@ -141,8 +141,14 @@ describePostgis('refresh token reuse window (M1.2)', () => {
           family
         ]);
         const both = Promise.all([refresh(session.refreshToken), refresh(session.refreshToken)]);
-        await waitForLockWaiters(1);
-        await side.query('COMMIT');
+        try {
+          await waitForLockWaiters(1);
+          await side.query('COMMIT');
+        } catch (error) {
+          await side.query('ROLLBACK');
+          await both.catch(() => undefined);
+          throw error;
+        }
         const answers = await both;
         expect(answers.map((answer) => answer.statusCode)).toEqual([200, 200]);
       } finally {
