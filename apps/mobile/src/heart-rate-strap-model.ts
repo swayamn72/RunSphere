@@ -261,15 +261,15 @@ export type StrapSearchReadiness = 'ready' | 'not-allowed' | 'off' | 'unavailabl
 
 /**
  * Before a search: Android's permission first (only ever from the runner's
- * tap on Add), then whether Bluetooth is on.
+ * tap on Add), since reading Bluetooth's state may itself need it on
+ * Android 12 and later; then whether Bluetooth is there and on.
  */
 export const prepareStrapSearch = async (
   source: Pick<StrapSource, 'requestAccess' | 'bluetooth'>
 ): Promise<StrapSearchReadiness> => {
-  const state = await source.bluetooth();
-  if (state === 'unavailable') return 'unavailable';
   if (!(await source.requestAccess())) return 'not-allowed';
-  return (await source.bluetooth()) === 'on' ? 'ready' : 'off';
+  const state = await source.bluetooth();
+  return state === 'on' ? 'ready' : state;
 };
 
 /** How long a search for straps runs before saying none was found. */

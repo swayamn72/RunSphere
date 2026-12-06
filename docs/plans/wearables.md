@@ -45,7 +45,8 @@ A fresh session should read this block, then the details further down as needed.
      recent work. Full builds fail from `.claude/worktrees/*` (Windows path length).
   2. Phone check with `WEARABLES_ENABLED = true` set locally only: Polar connect + a real
      run; Health Connect run with heart rate; the "why" link from Android settings; file
-     import; Disconnect → Delete.
+     import; Disconnect → Delete; a phone run with a Bluetooth strap (add it in Watches and
+     devices, lock the screen for a stretch, then look for heart rate on the run page).
   3. Rotate the Polar client secret (it was shown in chat), then update `.env` and both
      Railway services.
   4. Privacy policy: cover watch and heart-rate data, drop the draft banner (Polar agreement

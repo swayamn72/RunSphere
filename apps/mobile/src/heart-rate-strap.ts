@@ -4,6 +4,8 @@ import type { StrapSource, StrapStore } from './heart-rate-strap-model';
  * Off everywhere but an Android build (`heart-rate-strap.native.ts`): tests,
  * web and iOS find no strap.
  */
+export const strapSupported = false;
+
 export const heartRateStrap: StrapSource = {
   bluetooth: async () => 'unavailable',
   requestAccess: async () => false,

@@ -74,20 +74,17 @@ describe('Bluetooth heart rate strap (ADR-0020 phase 5)', () => {
     expect(await loadSavedStrap(store, 'a')).toBeUndefined();
   });
 
-  it('asks for access only where Bluetooth exists, then checks it is on', async () => {
-    const source = (states: ('on' | 'off' | 'unavailable')[], allowed = true) => {
-      const queue = [...states];
-      return {
-        bluetooth: vi.fn(async () => queue.shift() ?? 'on'),
-        requestAccess: vi.fn(async () => allowed)
-      };
-    };
-    const none = source(['unavailable']);
-    expect(await prepareStrapSearch(none)).toBe('unavailable');
-    expect(none.requestAccess).not.toHaveBeenCalled();
-    expect(await prepareStrapSearch(source(['on'], false))).toBe('not-allowed');
-    expect(await prepareStrapSearch(source(['off', 'off']))).toBe('off');
-    expect(await prepareStrapSearch(source(['off', 'on']))).toBe('ready');
+  it('asks for access first, then checks Bluetooth is there and on', async () => {
+    const source = (state: 'on' | 'off' | 'unavailable', allowed = true) => ({
+      bluetooth: vi.fn(async () => state),
+      requestAccess: vi.fn(async () => allowed)
+    });
+    const refused = source('on', false);
+    expect(await prepareStrapSearch(refused)).toBe('not-allowed');
+    expect(refused.bluetooth).not.toHaveBeenCalled();
+    expect(await prepareStrapSearch(source('unavailable'))).toBe('unavailable');
+    expect(await prepareStrapSearch(source('off'))).toBe('off');
+    expect(await prepareStrapSearch(source('on'))).toBe('ready');
   });
 });
 

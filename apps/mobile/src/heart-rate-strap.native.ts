@@ -24,6 +24,8 @@ import {
 export const strapStore: StrapStore = SecureStore;
 
 const onAndroid = Platform.OS === 'android';
+/** Straps are Android only for now; elsewhere there is no section to show. */
+export const strapSupported = onAndroid;
 const CONNECT_TIMEOUT_MS = 15_000;
 /** What a strap that doesn't say its name is called in the list. */
 const UNNAMED_STRAP = 'Heart rate strap';
