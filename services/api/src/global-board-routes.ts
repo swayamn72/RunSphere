@@ -145,6 +145,9 @@ export const registerGlobalBoardRoutes = ({
          LEFT JOIN profiles profile ON profile.account_id = entry.account_id
          WHERE entry.period_start = $1::date AND entry.division = $2
            AND ${notSharingSuspended('entry.account_id')}
+           AND EXISTS (SELECT 1 FROM leaderboard_opt_ins optin
+             WHERE optin.account_id = entry.account_id AND optin.scope = 'global'
+               AND optin.revoked_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
              AND ((block.blocker_account_id = $3 AND block.blocked_account_id = entry.account_id)
                OR (block.blocker_account_id = entry.account_id AND block.blocked_account_id = $3)))

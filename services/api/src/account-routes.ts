@@ -26,6 +26,7 @@ import { withTransaction, type Database } from '@runsphere/db';
 import { hashPassword, verifyAccessToken } from './auth.js';
 import { allowAuthAttempt } from './auth-routes.js';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
+import { hideAccountPendingErasure, spendPasswordResetLinks } from './account-withdrawal.js';
 import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
 import { staffRoles } from './staff-roles.js';
 
@@ -176,6 +177,18 @@ export const registerAccountLifecycleRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const tokenHash = createHash('sha256').update(request.body.token).digest('hex');
       const completed = await withTransaction(database, async (client) => {
+        // The account first, then its links: an email change takes the same
+        // lock before spending links, so the two (or two resets) queue up
+        // instead of deadlocking on each other's tokens.
+        const owner = await client.query<{ account_id: string }>(
+          `SELECT account_id FROM password_reset_tokens
+           WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()`,
+          [tokenHash]
+        );
+        if (!owner.rows[0]) return false;
+        await client.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [
+          owner.rows[0].account_id
+        ]);
         const { rows } = await client.query<{ account_id: string }>(
           `UPDATE password_reset_tokens SET consumed_at = now()
            WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
@@ -184,6 +197,7 @@ export const registerAccountLifecycleRoutes = ({
         );
         const accountId = rows[0]?.account_id;
         if (!accountId) return false;
+        await spendPasswordResetLinks(client, accountId);
         await client.query(
           'UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1',
           [accountId, await hashPassword(request.body.newPassword)]
@@ -314,6 +328,9 @@ export const registerAccountLifecycleRoutes = ({
           // Any other request still out there (two sent at once can both be
           // pending) must not move the account again.
           await cancelPendingEmailChanges(client, found.account_id);
+          // Reset links went to the old address, which may no longer be the
+          // runner's (B61).
+          await spendPasswordResetLinks(client, found.account_id);
           return found;
         });
       } catch (error) {
@@ -414,6 +431,7 @@ export const registerAccountLifecycleRoutes = ({
         // The rest of what the signed-in request does (ADR-0012): signed out
         // everywhere, live location sharing stopped, and a record of it.
         await revokeAllSessions(client, found.account_id);
+        await hideAccountPendingErasure(client, found.account_id);
         await client.query(
           `UPDATE safety_share_sessions SET status = 'revoked', revoked_at = now()
            WHERE account_id = $1 AND status = 'active'`,

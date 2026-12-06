@@ -39,7 +39,8 @@ export interface ValidationOutput {
   rejectedGapCount: number;
 }
 
-const maximumAcceptedAccuracyMeters = 50;
+/** Worse than this, a fix is ignored: by run checks here and by Turf claims (B66). */
+export const maximumAcceptedAccuracyMeters = 50;
 const maximumContinuousGapSeconds = 60;
 const maximumMovementMetersPerSecond = 25_000 / 3_600;
 

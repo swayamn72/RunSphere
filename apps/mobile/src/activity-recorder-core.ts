@@ -637,8 +637,12 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
               ? 'gap-anchor'
               : 'usable';
       const segmentBreak = disposition !== 'usable';
+      // The state was read before the awaits above, and a pause or finish can
+      // land in between (B67). Both writes check it again, so a late fix
+      // never joins a paused or finished run.
       const inserted = await database.runAsync(
-        'INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        `INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM recorded_activities WHERE id = ? AND account_id = ? AND state IN ('active', 'resumed'))`,
         id,
         sample.recordedAt,
         sample.latitude,
@@ -646,12 +650,14 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         sample.accuracy,
         sample.altitude === null ? null : sample.altitude,
         disposition,
-        segmentBreak ? 1 : 0
+        segmentBreak ? 1 : 0,
+        id,
+        accountId
       );
       if (inserted.changes !== 1) return false;
       const contributes = disposition === 'usable';
-      await database.runAsync(
-        "UPDATE recorded_activities SET state = CASE WHEN state = 'resumed' THEN 'active' ELSE state END, distance_meters = distance_meters + ?, duration_seconds = duration_seconds + ?, accepted_samples = accepted_samples + ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ?",
+      const counted = await database.runAsync(
+        "UPDATE recorded_activities SET state = CASE WHEN state = 'resumed' THEN 'active' ELSE state END, distance_meters = distance_meters + ?, duration_seconds = duration_seconds + ?, accepted_samples = accepted_samples + ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ? AND state IN ('active', 'resumed')",
         contributes ? segment.distanceMeters : 0,
         contributes ? segment.durationSeconds : 0,
         contributes ? 1 : 0,
@@ -662,6 +668,15 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         id,
         accountId
       );
+      if (counted.changes !== 1) {
+        // Paused or finished between the two writes: take the point back out.
+        await database.runAsync(
+          'DELETE FROM activity_location_samples WHERE activity_id = ? AND recorded_at = ?',
+          id,
+          sample.recordedAt
+        );
+        return false;
+      }
       return true;
     },
     async liveSamples(id: string, accountId: string): Promise<RecordedLocationSample[]> {

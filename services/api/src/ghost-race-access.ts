@@ -63,8 +63,9 @@ export const ghostRaceAccess = async (
      FROM territory_claims claim
      LEFT JOIN profiles profile ON profile.account_id = claim.account_id
      LEFT JOIN territory_claim_ghost_traces ghost ON ghost.claim_id = claim.id
-     WHERE claim.id = $1 AND claim.released_at IS NULL`,
-    [claimId]
+     WHERE claim.id = $1 AND claim.released_at IS NULL
+       AND claim.season_month = $2`,
+    [claimId, seasonMonthFor(new Date())]
   );
   const row = claim.rows[0];
   // One answer for "no such claim" and "no longer held", because which of

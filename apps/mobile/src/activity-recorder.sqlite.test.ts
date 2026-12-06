@@ -244,3 +244,36 @@ describe('discarding a run', () => {
     ).toBe(0);
   });
 });
+
+describe('a GPS fix that lands as the run is paused (B67)', () => {
+  it('is not added to a run paused while it was being written', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(1));
+    await recorder.appendSample(ID, ACCOUNT, fix(6, 8, 15));
+    const before = await recorder.get(ID, ACCOUNT);
+
+    // Started while active; the pause commits before its writes do.
+    const late = recorder.appendSample(ID, ACCOUNT, fix(11, 8, 30));
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(10));
+
+    await expect(late).resolves.toBe(false);
+    expect(await recorder.get(ID, ACCOUNT)).toMatchObject({
+      state: 'paused',
+      distanceMeters: before!.distanceMeters,
+      durationSeconds: before!.durationSeconds
+    });
+    expect(
+      Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n'])
+    ).toBe(2);
+  });
+});
