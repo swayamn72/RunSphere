@@ -1058,6 +1058,29 @@ export const registerTerritoryClaimRoutes = ({
       const { seasonMonth } = season;
 
       return withTransaction(database, async (client) => {
+        // The reset locks this row before taking the final snapshot. A claim
+        // either finishes before that snapshot or sees the closed season.
+        await client.query(
+          `INSERT INTO territory_claim_seasons (season_month, started_at)
+           VALUES ($1, now()) ON CONFLICT (season_month) DO NOTHING`,
+          [seasonMonth]
+        );
+        const seasonRow = await client.query<{ ended_at: Date | null }>(
+          'SELECT ended_at FROM territory_claim_seasons WHERE season_month = $1 FOR SHARE',
+          [seasonMonth]
+        );
+        if (seasonRow.rows[0]?.ended_at || seasonMonthFor(new Date()) !== seasonMonth) {
+          const result: TerritoryClaimResult = {
+            claimed: false,
+            refusal: 'season_ended',
+            message: CLAIM_REFUSAL_MESSAGE.season_ended,
+            carves: [],
+            takenOverCount: 0,
+            carvedAreaSqm: 0,
+            isFirstClaim: false
+          };
+          return result;
+        }
         // One decision per run at a time (B4). Two submissions of the same run
         // both pass the check above; without this the second would find the
         // first's fresh claim, contest its own ground, and answer with a

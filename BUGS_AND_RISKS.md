@@ -647,6 +647,13 @@ runs before deleting chunks in a fresh statement within the same transaction. Mi
 removes remnants from runs previously marked purged. PostGIS tests cover an upload holding the
 run lock and the repair of an earlier remnant.
 
+### B73 — A Turf claim could arrive after its season closed (S2, fixed 2026-12-06)
+
+An in-flight claim could be inserted after the season's final snapshot and archive. The claim
+transaction now holds the season row while publishing, and refuses an already closed season or
+one whose month ended. It also opens the season record if the worker has not done so. PostGIS
+coverage checks that a closed season refuses a claim.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
