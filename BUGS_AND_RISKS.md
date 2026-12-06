@@ -673,6 +673,12 @@ The timed-quest clock started after inaccurate points were filtered, giving extr
 first good fix arrived late. It now starts at the run's first recorded point while checkpoint
 matching still uses accurate points. PostGIS coverage exercises an inaccurate first fix.
 
+### B77 — An unpublished quest could still be started (S3, fixed 2026-12-06)
+
+Starting a quest run checked acceptance but not publication, while completion only checks
+published quests. New starts now require the quest to remain published and available. Existing
+idempotent retries retain their previous behavior. PostGIS coverage checks an unpublished quest.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

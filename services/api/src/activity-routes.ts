@@ -230,6 +230,7 @@ export const runModeRefusal = async (
     const open = await database.query<{ open: boolean }>(
       `SELECT EXISTS (
          SELECT 1 FROM quest_acceptances acceptance
+         JOIN published_quest_versions quest ON quest.id = acceptance.quest_version_id
          WHERE acceptance.account_id = $1 AND acceptance.quest_version_id = $2
            AND acceptance.abandoned_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM quest_completions completion
@@ -238,7 +239,10 @@ export const runModeRefusal = async (
       [accountId, questId]
     );
     if (!open.rows[0]?.open)
-      return { code: 400, message: 'Take this quest on first, then start your run.' };
+      return {
+        code: 400,
+        message: 'Take this quest on first, or choose another if it is no longer available.'
+      };
   }
   if (runMode === 'ghost') {
     if (!ghostClaimId) return { code: 400, message: 'Pick a rival’s ground to race.' };
