@@ -8,6 +8,7 @@ import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
 import { progressionPresentation } from './home-progression-model';
 import { type AchievementMedallion, type ProfileStatCell } from './profile-overview-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The profile overview: identity, weekly figures, and the
@@ -36,16 +37,20 @@ export function ProfileIdentityHead({
   const styles = useAppStyles();
   return (
     <View style={styles.profileHeader}>
-      <View style={[styles.profileHead, styles.flexCopy]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Edit your display name"
-          onPress={onEdit}
-          style={({ pressed }) => [styles.bigAvatar, pressed && styles.buttonPressed]}
-        >
-          <Text style={styles.bigAvatarText}>{initials}</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.profileName}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Edit your display name"
+        onPress={onEdit}
+        style={({ pressed }) => [
+          styles.bigAvatar,
+          styles.profileIdentityAvatar,
+          pressed && styles.buttonPressed
+        ]}
+      >
+        <Text style={styles.bigAvatarText}>{initials}</Text>
+      </Pressable>
+      <View style={styles.profileIdentityCopy}>
+        <Text accessibilityRole="header" style={[styles.profileName, styles.profileIdentityName]}>
           {name}
         </Text>
         {handle ? <Text style={styles.profileHandle}>{`@${handle}`}</Text> : null}
@@ -94,11 +99,13 @@ export function ProfileOverviewSkeleton({ section }: { section: 'identity' | 'ca
       accessibilityLabel="Loading profile"
       accessibilityState={{ busy: true }}
       accessible
-      style={[styles.profileHead, { gap: space.sm }]}
+      style={styles.profileHeader}
     >
-      <Skeleton width={88} height={88} round />
-      <Skeleton width={144} height={24} />
-      <Skeleton width={96} height={14} />
+      <Skeleton width={64} height={64} round />
+      <View style={[styles.profileIdentityCopy, { gap: space.sm }]}>
+        <Skeleton width="75%" height={24} />
+        <Skeleton width="55%" height={14} />
+      </View>
     </View>
   ) : (
     <View style={[styles.profileLevelCard, { gap: space.sm }]}>
@@ -143,6 +150,7 @@ export function AchievementStrip({
           Achievements
         </Text>
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           accessibilityLabel="View all achievements"
           onPress={onViewAll}

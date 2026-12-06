@@ -152,6 +152,25 @@ export const pruneProcessedOutbox = async (db: Database): Promise<number> => {
   return pruned.rows.length;
 };
 
+/**
+ * Delete sessions that ended more than a week ago, expired or revoked. The API
+ * used to do this on every sign-in, which put a table-wide delete on the path
+ * a runner is waiting on. Their refresh tokens go with them (cascade), and a
+ * session that is gone reads as signed out everywhere it is checked. Batched,
+ * like the outbox prune.
+ */
+export const pruneEndedSessions = async (db: Database): Promise<number> => {
+  const pruned = await db.query<{ id: string }>(
+    `DELETE FROM refresh_token_families WHERE id IN (
+       SELECT id FROM refresh_token_families
+       WHERE expires_at < now() - interval '7 days'
+          OR revoked_at < now() - interval '7 days'
+       LIMIT 5000)
+     RETURNING id`
+  );
+  return pruned.rows.length;
+};
+
 /** How long an upload may stay unfinished before its points are removed. */
 export const abandonedUploadRetention = '30 days';
 
@@ -269,7 +288,8 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
     await client.query('DELETE FROM safety_share_sessions WHERE account_id = $1', [account.id]);
     await client.query(
       `DELETE FROM safety_contacts
-         WHERE account_id = $1 OR lower(email) = (SELECT lower(email) FROM accounts WHERE id = $1)`,
+         WHERE account_id = $1 OR contact_account_id = $1
+           OR lower(email) = (SELECT lower(email) FROM accounts WHERE id = $1)`,
       [account.id]
     );
     // Keyed by address rather than account, so nothing cascades to it. The
@@ -341,7 +361,21 @@ export const expireSanctions = async (db: Database): Promise<number> => {
 export interface MaintenanceJob {
   readonly name: string;
   readonly run: (db: Database, now: Date) => Promise<number>;
+  /**
+   * Run at most this often, for a job too costly for every sweep. Unset runs
+   * every sweep. Only the worker loop tracks it; a direct call to
+   * `processMaintenance` without `lastRunAt` runs every job.
+   */
+  readonly everyMs?: number;
 }
+
+/**
+ * The global board is rebuilt from scratch: two weeks of runs for every
+ * opted-in runner, deleted and written again. Every 30 seconds that was most
+ * of the worker's database writes for a board people look at a few times a
+ * day; five minutes behind is still fresh.
+ */
+export const globalBoardIntervalMs = 5 * 60_000;
 
 /**
  * The scheduled jobs, in sweep order. The order still matters and is unchanged:
@@ -375,9 +409,10 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   { name: 'challenge_enqueue', run: (db) => enqueueDueChallenges(db) },
   { name: 'club_relays', run: (db) => processClubRelays(db) },
   { name: 'club_challenges', run: (db) => processClubChallenges(db) },
-  { name: 'global_boards', run: (db) => processGlobalBoards(db) },
+  { name: 'global_boards', run: (db) => processGlobalBoards(db), everyMs: globalBoardIntervalMs },
   { name: 'competitions', run: (db) => processCompetitions(db) },
   { name: 'sanction_expiry', run: (db) => expireSanctions(db) },
+  { name: 'session_prune', run: (db) => pruneEndedSessions(db) },
   {
     // After account deletion, so an erased account is never granted XP (B2).
     name: 'progression_week_close',
@@ -440,10 +475,17 @@ export const processMaintenance = async (
   db: Database,
   now: Date = new Date(),
   logger?: Logger,
-  jobs: readonly MaintenanceJob[] = maintenanceJobs
+  jobs: readonly MaintenanceJob[] = maintenanceJobs,
+  /** When each job last ran (epoch ms), for jobs with `everyMs`. */
+  lastRunAt?: Map<string, number>
 ): Promise<number> => {
   let total = 0;
   for (const job of jobs) {
+    if (job.everyMs !== undefined && lastRunAt) {
+      const last = lastRunAt.get(job.name);
+      if (last !== undefined && now.getTime() - last < job.everyMs) continue;
+      lastRunAt.set(job.name, now.getTime());
+    }
     try {
       total += await job.run(db, now);
     } catch (error) {
@@ -618,6 +660,8 @@ export interface WorkerCycleDeps {
 export interface WorkerCycleState {
   /** Epoch ms of the last maintenance sweep; 0 means "never", so the first cycle runs one. */
   lastMaintenanceAt: number;
+  /** When each job with its own interval last ran. */
+  jobLastRunAt?: Map<string, number>;
 }
 
 /**
@@ -639,7 +683,11 @@ export const runWorkerCycle = async (
   const nextActivity = deps.nextActivity ?? processNextActivity;
   const nextChallenge = deps.nextChallenge ?? processNextChallengeFinish;
   const nextDelivery = deps.nextDelivery ?? processNextDelivery;
-  const maintenance = deps.maintenance ?? processMaintenance;
+  const jobLastRunAt = (state.jobLastRunAt ??= new Map());
+  const maintenance =
+    deps.maintenance ??
+    ((db: Database, at: Date, logger: Logger) =>
+      processMaintenance(db, at, logger, maintenanceJobs, jobLastRunAt));
 
   let processed = 0;
   try {

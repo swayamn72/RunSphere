@@ -1,4 +1,5 @@
 import { seasonCountdown } from './home-progression-model';
+import { weekTitle } from './run-log-model';
 import { radius, space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -689,14 +690,12 @@ export function PlayScreen({
   );
 
   const friendBoardView = (
-    <>
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Friend standings
-        </Text>
-      </View>
+    <View style={styles.friendBoard}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>
+        Friend standings
+      </Text>
       {standingsRemoteState === 'loading' && (
-        <View style={styles.card}>
+        <View style={styles.friendBoardCard}>
           <View style={[styles.skeleton, styles.skeletonLine]} />
           <View style={[styles.skeleton, styles.skeletonLine]} />
           <View style={[styles.skeleton, styles.skeletonLine]} />
@@ -704,10 +703,8 @@ export function PlayScreen({
         </View>
       )}
       {standings && (
-        <View style={styles.card}>
-          <Text style={styles.weekLabel}>
-            Week of {standings.periodStart} · counted active minutes
-          </Text>
+        <View style={styles.friendBoardCard}>
+          <Text style={styles.weekLabel}>{weekTitle(standings.periodStart)} · Active minutes</Text>
           {rows.map((row) => (
             <View
               key={row.accountId}
@@ -721,10 +718,7 @@ export function PlayScreen({
             </View>
           ))}
           {!rows.length && (
-            <Text style={styles.body}>
-              Add a friend and you will both appear here. The board shows one number — counted
-              active minutes this week — and never a route, a pace, or where anybody went.
-            </Text>
+            <Text style={styles.body}>Add a friend to see your weekly standings.</Text>
           )}
         </View>
       )}
@@ -744,7 +738,7 @@ export function PlayScreen({
           onAction={reload}
         />
       )}
-    </>
+    </View>
   );
 
   const globalBoardView = (
@@ -762,8 +756,7 @@ export function PlayScreen({
       )}
       {globalBoard && !globalBoard.participating && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>You are not on the global board</Text>
-          <Text style={styles.body}>{GLOBAL_BOARD_JOIN_CONSEQUENCE}</Text>
+          <Text style={styles.helper}>{GLOBAL_BOARD_JOIN_CONSEQUENCE}</Text>
           <PrimaryButton
             label="Join the global board"
             onPress={() =>
@@ -775,7 +768,7 @@ export function PlayScreen({
       {globalBoard?.participating && (
         <View style={styles.card}>
           <Text style={styles.weekLabel}>
-            Week of {globalBoard.periodStart} · counted active minutes
+            {weekTitle(globalBoard.periodStart)} · Active minutes
             {globalBoard.division ? ` · ${globalDivisionLabel(globalBoard.division)}` : ''}
           </Text>
           {globalRows.map((row) => (
@@ -1053,14 +1046,14 @@ export function PlayScreen({
         </>
       ) : (
         <>
-          <View style={styles.header}>
+          <View style={styles.seasonHeader}>
             <Text accessibilityRole="header" style={styles.title}>
-              Turf Wars
+              Social
             </Text>
+            <Text style={styles.seasonLabel}>{seasonCountdown(new Date())}</Text>
           </View>
-          <Text style={styles.lead}>{seasonCountdown(new Date())}</Text>
 
-          <View accessibilityRole="tablist" style={styles.segmented}>
+          <View accessibilityRole="tablist" style={[styles.segmented, styles.socialSegments]}>
             {SOCIAL_SEGMENTS.map((segment) => (
               <Pressable
                 key={segment.key}
@@ -1094,15 +1087,11 @@ export function PlayScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Manage friends"
                 onPress={() => setScreen('friends')}
-                style={({ pressed }) => [
-                  styles.card,
-                  { alignItems: 'center', flexDirection: 'row', gap: space.md },
-                  pressed && { opacity: 0.7 }
-                ]}
+                style={({ pressed }) => [styles.manageFriends, pressed && { opacity: 0.7 }]}
               >
                 <NavigationIcon name="social" color={tokens.text.secondary} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>Friends and requests</Text>
+                <View style={styles.flexCopy}>
+                  <Text style={styles.manageFriendsLabel}>Manage friends</Text>
                 </View>
                 <Chevron direction="forward" size={18} color={tokens.text.secondary} />
               </Pressable>
@@ -1342,26 +1331,38 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
     liveStatus: { color: t.text.secondary, fontSize: 1, height: 1, opacity: 0, width: 1 },
     header: { justifyContent: 'center', marginBottom: space.xs, minHeight: 64 },
+    seasonHeader: {
+      alignItems: 'baseline',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: space.md,
+      rowGap: space.xs,
+      justifyContent: 'space-between',
+      marginBottom: space.lg
+    },
+    seasonLabel: { color: t.text.secondary, fontSize: 13 },
     /** Two-or-three-way switch inside a recessed track, as on the shared sheet. */
     segmented: {
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.pill,
+      borderRadius: radius.card,
       flexDirection: 'row',
       gap: space.xs,
       marginBottom: 14,
       marginTop: space.xs,
       padding: space.xs
     },
+    socialSegments: { marginTop: 0, marginBottom: space.md },
     segment: {
       alignItems: 'center',
-      borderRadius: radius.pill,
+      borderRadius: radius.control,
       flex: 1,
       justifyContent: 'center',
-      minHeight: 40
+      minHeight: 44,
+      paddingHorizontal: space.xs
     },
-    segmentActive: { backgroundColor: t.action.primary },
+    segmentActive: { backgroundColor: t.action.selected },
     segmentText: { color: t.text.secondary, fontSize: 13, fontWeight: '700' },
-    segmentTextActive: { color: t.text.onAccent },
+    segmentTextActive: { color: t.text.onSelected },
     flexCopy: { flex: 1 },
     eyebrow: { color: t.status.success, fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
     title: {
@@ -1382,6 +1383,26 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     },
     sectionHeader: { marginTop: 26 },
     sectionTitle: { color: t.text.primary, fontSize: 20, fontWeight: '700', lineHeight: 26 },
+    manageFriends: {
+      alignItems: 'center',
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: space.md,
+      minHeight: 56,
+      padding: space.md
+    },
+    manageFriendsLabel: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
+    friendBoard: { gap: space.sm, marginTop: space.lg },
+    friendBoardCard: {
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      padding: space.md
+    },
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
@@ -1469,20 +1490,25 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     chipTextSelected: { color: t.text.onAccent },
     standingRow: {
       alignItems: 'center',
-      backgroundColor: t.background.paper,
-      borderTopColor: t.border.paper,
-      borderTopWidth: 1,
+      backgroundColor: t.background.surfaceInset,
+      borderRadius: radius.control,
       flexDirection: 'row',
       gap: space.md,
+      marginTop: space.xs,
       minHeight: 52,
       paddingHorizontal: space.md,
       paddingVertical: space.sm
     },
     // Your own row is lime-tinted, the same "yours" fill the map uses.
-    standingSelf: { backgroundColor: t.zone.ownedOnPaper, borderRadius: radius.control },
-    rank: { color: t.text.onPaperMuted, fontSize: 14, fontWeight: '700', minWidth: 24 },
-    standingName: { color: t.text.onPaper, flex: 1, fontSize: 15, fontWeight: '700' },
-    standingScore: { color: t.text.onPaper, fontSize: 15, fontWeight: '700' },
+    standingSelf: { backgroundColor: t.zone.ownedFill },
+    rank: { color: t.text.secondary, fontSize: 14, fontWeight: '700', minWidth: 24 },
+    standingName: { color: t.text.primary, flex: 1, fontSize: 15, fontWeight: '700' },
+    standingScore: {
+      color: t.text.primary,
+      fontSize: 15,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums']
+    },
     guide: {
       alignItems: 'center',
       flexDirection: 'row',

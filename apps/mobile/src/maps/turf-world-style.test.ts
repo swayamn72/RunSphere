@@ -10,6 +10,13 @@ const provider = {
   layers: [
     { id: 'background', type: 'background', paint: {} },
     { id: 'water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water', paint: {} },
+    {
+      id: 'landcover_wood',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'landcover',
+      paint: {}
+    },
     { id: 'building', type: 'fill', source: 'openmaptiles', 'source-layer': 'building', paint: {} },
     {
       id: 'highway_minor',
@@ -23,6 +30,14 @@ const provider = {
   ]
 } as unknown as StyleSpecification;
 
+const GREENS = [
+  'turf-green-grass',
+  'turf-green-wood',
+  'turf-green-park',
+  'turf-green-grounds',
+  'turf-green-track'
+];
+
 const ids = (style: StyleSpecification | undefined) => style?.layers.map((layer) => layer.id);
 const paintOf = (style: StyleSpecification | undefined, id: string) =>
   (style?.layers.find((layer) => layer.id === id) as { paint?: Record<string, unknown> })?.paint;
@@ -31,6 +46,7 @@ describe('Turf world style (ADR-0017)', () => {
   it('keeps what a runner needs and drops the rest', () => {
     expect(ids(turfWorldStyle(provider))).toEqual([
       'turf-night-background',
+      ...GREENS,
       'water',
       'highway_minor',
       'turf-buildings-3d',
@@ -72,6 +88,36 @@ describe('Turf world style (ADR-0017)', () => {
       layers: provider.layers.filter((layer) => layer.id !== 'building')
     } as StyleSpecification;
     expect(ids(turfWorldStyle(noBuildings))).not.toContain('turf-buildings-3d');
+  });
+
+  it('paints grass, woods, parks and grounds from the tiles, under the water', () => {
+    for (const [scheme, world] of [
+      ['dark', gameWorld],
+      ['light', gameWorldDay]
+    ] as const) {
+      const style = turfWorldStyle(provider, scheme);
+      expect(paintOf(style, 'turf-green-grass')?.['fill-color']).toBe(world.map.grass);
+      expect(paintOf(style, 'turf-green-wood')?.['fill-color']).toBe(world.map.wood);
+      expect(paintOf(style, 'turf-green-park')?.['fill-color']).toBe(world.map.park);
+      expect(paintOf(style, 'turf-green-grounds')?.['fill-color']).toBe(world.map.pitch);
+      expect(paintOf(style, 'turf-green-track')?.['fill-color']).toBe(world.map.track);
+      expect(style?.light?.color).toBe(world.map.sun);
+    }
+    const style = turfWorldStyle(provider)!;
+    const grass = style.layers.find((layer) => layer.id === 'turf-green-grass') as {
+      source: string;
+      'source-layer': string;
+    };
+    expect(grass.source).toBe('openmaptiles');
+    expect(grass['source-layer']).toBe('landcover');
+    // Opaque, so overlapping parks and grass don't stack into darker patches.
+    expect(paintOf(style, 'turf-green-park')).not.toHaveProperty('fill-opacity');
+  });
+
+  it('keeps the greens when 3D buildings are off', () => {
+    expect(ids(turfWorldStyle(provider, 'dark', { buildings: false }))).toEqual(
+      expect.arrayContaining(GREENS)
+    );
   });
 
   it('gives up on a style it cannot read', () => {

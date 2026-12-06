@@ -85,12 +85,6 @@ export interface SemanticTokens {
   readonly zone: {
     readonly owned: string;
     readonly ownedFill: string;
-    /**
-     * `ownedFill` already laid over paper, opaque. For a row that is yours on a
-     * paper surface: the see-through fill takes on whatever is behind it, which
-     * in dark is a dark card under ink text.
-     */
-    readonly ownedOnPaper: string;
     readonly rival: string;
     readonly rivalFill: string;
     readonly neutral: string;
@@ -178,7 +172,6 @@ export const darkTokens: SemanticTokens = {
   zone: {
     owned: appPalette.accent,
     ownedFill: '#C9F44A2E',
-    ownedOnPaper: '#ECF2D0',
     rival: '#F43F5E',
     rivalFill: '#F43F5E2E',
     neutral: '#F59E0B',
@@ -202,8 +195,7 @@ export const darkTokens: SemanticTokens = {
  * The default appearance (ADR-0016). Primary actions are near-black with paper
  * text; lime marks what is yours or selected and always carries ink. Map-drawn
  * roles (zone, route, checkpoint, map, mascot) are shared with dark; the day
- * basemap has its own palette (`gameWorldDay`, ADR-0017). `ownedOnPaper` is the
- * one zone role that differs, because the paper under it does.
+ * basemap has its own palette (`gameWorldDay`, ADR-0017).
  */
 export const lightTokens: SemanticTokens = {
   background: {
@@ -252,7 +244,7 @@ export const lightTokens: SemanticTokens = {
     azure: '#0B6E99',
     gold: '#8A6400'
   },
-  zone: { ...darkTokens.zone, ownedOnPaper: '#F5FDDE' },
+  zone: darkTokens.zone,
   route: darkTokens.route,
   checkpoint: darkTokens.checkpoint,
   map: darkTokens.map,
@@ -461,6 +453,18 @@ export const elevation = {
 
 /** Durations in ms. Honour reduce-motion before using them. */
 export const motion = { fast: 120, base: 200, slow: 320 } as const;
+
+/**
+ * Spring presets (Reanimated `withSpring` configs), so screens share one feel
+ * instead of tuning numbers each time (docs/plans/motion-and-feel.md).
+ * `settle` moves things into place and never overshoots: use it for layout,
+ * sheets and anything with an edge. `pop` overshoots a little and is only for
+ * a short confirm pulse, never for layout.
+ */
+export const springs = {
+  settle: { damping: 26, stiffness: 260, mass: 1, overshootClamping: true },
+  pop: { damping: 12, stiffness: 320, mass: 0.6 }
+} as const;
 
 /** Web layout. */
 export const breakpoints = { sm: 640, md: 768, lg: 1024, xl: 1280 } as const;

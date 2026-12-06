@@ -94,6 +94,31 @@ export const summarize = (points: TracePoint[], validation = validateTrace(point
     privacyTrimmed: false
   };
 };
+/**
+ * The most points one run may carry: about 16 hours at one a second, well
+ * past any real run. Upload limits allow far more (10,000 chunks of 500), and
+ * validation, privacy trimming and claiming all hold every point in memory at
+ * once, so one oversized upload could stall or crash the worker. A run over
+ * the limit is rejected with a reason before its points are loaded.
+ */
+export const MAX_RUN_POINTS = 60_000;
+
+/**
+ * The most one run's chunks may hold in total, as stored JSON. Sixty thousand
+ * points come to about 12 MiB, so a real run never comes near this; without it
+ * one run could store 10,000 chunks of 1 MiB until the 30-day purge.
+ */
+export const MAX_RUN_UPLOAD_BYTES = 24 * 1_048_576;
+
+export const countPoints = async (db: Queryable, activityId: string): Promise<number> => {
+  const counted = await db.query<{ points: string }>(
+    `SELECT coalesce(sum(jsonb_array_length(payload->'points')), 0)::text AS points
+     FROM activity_chunks WHERE activity_id = $1`,
+    [activityId]
+  );
+  return Number(counted.rows[0]?.points ?? 0);
+};
+
 export const loadPoints = async (db: Queryable, activityId: string): Promise<TracePoint[]> => {
   const chunks = await db.query<{ payload: ActivityChunkRequest }>(
     'SELECT payload FROM activity_chunks WHERE activity_id = $1 ORDER BY sequence',
@@ -123,6 +148,16 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
     [activityId, 'validating']
   );
   if (!activity.rows[0]) return;
+  if ((await countPoints(db, activityId)) > MAX_RUN_POINTS) {
+    await db.query(
+      `UPDATE activity_submissions SET status = 'rejected', processed_at = now(),
+         rejection_reason = 'too_long',
+         validation_errors = '["This run has more location points than one run can carry."]'::jsonb
+       WHERE id = $1 AND status = 'validating'`,
+      [activityId]
+    );
+    return;
+  }
   const points = await loadPoints(db, activityId);
   if (points.length === 0) {
     // Chunks always carry at least one point, so an empty trace means they
@@ -144,7 +179,7 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
   });
   const trim = await db.query<{ kept_indexes: number[]; applied_zones: ZoneProvenance[] }>(
     `WITH input AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS points),
-      numbered AS (SELECT dumped.geom AS point, row_number() OVER () - 1 AS point_index FROM input CROSS JOIN LATERAL ST_DumpPoints(points) AS dumped),
+      numbered AS (SELECT dumped.geom AS point, (dumped.path)[1] - 1 AS point_index FROM input CROSS JOIN LATERAL ST_DumpPoints(points) AS dumped),
       removed AS (
         SELECT numbered.point_index, zone.id, zone.geometry_version
         FROM numbered JOIN privacy_zones zone ON zone.account_id = $2

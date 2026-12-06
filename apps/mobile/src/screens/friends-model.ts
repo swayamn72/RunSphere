@@ -167,3 +167,49 @@ export const friendsStatusMessage = (
  */
 export const BLOCK_CONSEQUENCE_HINT =
   'Blocking removes the friendship, cancels pending requests both ways, and hides you from each other. You can undo it from Blocked accounts.';
+
+/**
+ * Answering a request changes the screen at once and the server catches up
+ * (docs/plans/motion-and-feel.md, tip 10: answer within 400 ms). This is
+ * social state only. XP, claims and awards always wait for the server.
+ */
+export interface FriendLists {
+  readonly friends: readonly Profile[];
+  readonly requests: readonly FriendRequest[];
+}
+
+/** What answering looks like before the server replies. */
+export const answerLocally = (
+  lists: FriendLists,
+  requestId: string,
+  accept: boolean
+): FriendLists => {
+  const request = lists.requests.find((candidate) => candidate.id === requestId);
+  if (!request) return lists;
+  const friend = request.counterpartProfile;
+  return {
+    requests: lists.requests.filter((candidate) => candidate.id !== requestId),
+    friends:
+      accept && !lists.friends.some((existing) => existing.id === friend.id)
+        ? [...lists.friends, friend]
+        : lists.friends
+  };
+};
+
+/**
+ * Puts a failed answer back. It works on the lists as they are now, not a
+ * snapshot, so another answer made in the meantime isn't undone with it.
+ * `addedFriend` is whether answerLocally added the friend (they weren't one).
+ */
+export const undoAnswer = (
+  lists: FriendLists,
+  request: FriendRequest,
+  addedFriend: boolean
+): FriendLists => ({
+  requests: lists.requests.some((candidate) => candidate.id === request.id)
+    ? lists.requests
+    : [...lists.requests, request],
+  friends: addedFriend
+    ? lists.friends.filter((friend) => friend.id !== request.counterpartProfile.id)
+    : lists.friends
+});

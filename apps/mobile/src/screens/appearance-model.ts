@@ -6,9 +6,3 @@ export const APPEARANCE_OPTIONS: readonly { value: ThemePreference; label: strin
   { value: 'dark', label: 'Dark' },
   { value: 'system', label: 'Match phone' }
 ];
-
-/** One line under the choices. Maps and the live run follow the pick too (ADR-0017). */
-export const appearanceHint = (preference: ThemePreference): string =>
-  preference === 'system'
-    ? 'TURFR follows your phone, maps and live run included.'
-    : 'Maps and your live run change with it too.';

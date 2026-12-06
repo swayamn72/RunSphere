@@ -71,7 +71,7 @@ describe('appearance setting', () => {
     expect(setPreference).toHaveBeenCalledWith('system');
   });
 
-  it('is a labelled group, and says what else follows', async () => {
+  it('shows the labelled Appearance control without explanatory copy', async () => {
     preference = 'light';
     const renderer = await mount();
     const group = renderer.root.find(
@@ -83,6 +83,6 @@ describe('appearance setting', () => {
     const texts = renderer.root
       .findAll((node) => (node.type as unknown) === 'Text')
       .map((node) => [node.props.children].flat().join(''));
-    expect(texts.join(' ')).toContain('live run');
+    expect(texts).toEqual(['Light', 'Dark', 'Match phone']);
   });
 });

@@ -6,6 +6,7 @@ import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { useAppTheme } from '../theme/theme';
 import {
   NOTIFICATION_CATEGORY_HINT,
@@ -31,6 +32,7 @@ import {
   type NotificationsRemoteState,
   type NotificationTarget
 } from './notifications-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The notification inbox and its delivery preferences (milestone 2.9).
@@ -150,6 +152,7 @@ export function NotificationsScreen({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const pushSupported = pushSupportedOn(Platform.OS);
+  const { confirmed, confirm } = useConfirm();
   const markedFor = useRef<string | undefined>(undefined);
 
   // Adopt server preferences once, then keep local edits until they are saved.
@@ -178,7 +181,9 @@ export function NotificationsScreen({
   const commit = async () => {
     if (!edited) return;
     setBusy(true);
-    setNotice((await save(edited)) ?? 'Notification settings saved.');
+    const failure = await save(edited);
+    setNotice(failure ?? '');
+    if (!failure) confirm();
     setBusy(false);
   };
 
@@ -190,17 +195,9 @@ export function NotificationsScreen({
 
   return (
     <>
-      <BackHeader label="NOTIFICATIONS" onBack={onBack} />
+      <BackHeader label="Notifications" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {statusMessage}
-      </Text>
-      <Text style={styles.eyebrow}>YOUR INBOX</Text>
-      <Text style={styles.homeTitle}>Notifications</Text>
-      <Text style={styles.lead}>
-        {pushSupported
-          ? 'Everything TURFR sends you arrives here, whether or not a push reaches your phone.'
-          : 'Everything TURFR sends you arrives here.'}{' '}
-        A notification never carries your route, pace, or location.
       </Text>
 
       {notice !== '' && (
@@ -247,6 +244,7 @@ export function NotificationsScreen({
               </View>
               {row.target && (
                 <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
                   accessibilityRole="button"
                   accessibilityLabel={NOTIFICATION_TARGET_LABEL[row.target]}
                   onPress={() => onOpenTarget(row.target!)}
@@ -371,8 +369,9 @@ export function NotificationsScreen({
           <PrimaryButton
             accessibilityLabel="Save notification settings"
             label={busy ? 'Saving…' : 'Save notification settings'}
-            disabled={busy || !dirty}
+            disabled={busy || (!dirty && !confirmed)}
             onPress={() => void commit()}
+            confirmed={confirmed}
           />
         </>
       )}
@@ -392,7 +391,12 @@ export function NotificationsScreen({
                 : 'Your inbox and settings could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={reload}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={reload}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

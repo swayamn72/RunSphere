@@ -182,6 +182,31 @@ describePostgis('run log (M9 9.13)', () => {
     });
   });
 
+  it('skips no run that falls in the same millisecond as the end of a page', async () => {
+    const me = await runner();
+    const base = Date.UTC(2026, 10, 1, 0, 30);
+    const ids: string[] = [];
+    for (let day = 0; day < 21; day += 1)
+      ids.push(await run(me.id, { createdAt: new Date(base + (day + 1) * 86_400_000) }));
+    // The last run on page one and the first on page two, 400 µs apart in one
+    // millisecond. A cursor cut to milliseconds lost the second.
+    await db.query(
+      `UPDATE activity_submissions SET created_at = timestamptz '2026-11-01 00:30:00.000700+00'
+       WHERE id = $1`,
+      [ids[1]]
+    );
+    await db.query(
+      `UPDATE activity_submissions SET created_at = timestamptz '2026-11-01 00:30:00.000300+00'
+       WHERE id = $1`,
+      [ids[0]]
+    );
+
+    const page1 = (await log(me.token)).json() as RunLogResponse;
+    expect(page1.data.at(-1)?.id).toBe(ids[1]);
+    const page2 = (await log(me.token, page1.nextCursor!)).json() as RunLogResponse;
+    expect(page2.data.map((item) => item.id)).toEqual([ids[0]]);
+  });
+
   it('refuses a cursor it did not write', async () => {
     const me = await runner();
     expect((await log(me.token, 'not-a-cursor')).statusCode).toBe(400);

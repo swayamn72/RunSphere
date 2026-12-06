@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Database } from '@runsphere/db';
 import {
+  CAMPAIGN_PAGE_BUDGET_MS,
+  CAMPAIGN_PAGE_SIZE,
   createHttpEmailSender,
   deliverCampaign,
   deliverTransactional,
@@ -44,6 +46,8 @@ interface Stubs {
   consent?: Record<string, unknown>[];
   unsubscribe?: Record<string, unknown>[];
   queuedLeft?: Record<string, unknown>[];
+  /** Whether the per-campaign page lock is free; it is unless a test says not. */
+  lockHeld?: boolean;
 }
 
 const fakeDatabase = (stubs: Stubs = {}) => {
@@ -73,7 +77,19 @@ const fakeDatabase = (stubs: Stubs = {}) => {
   return {
     statements,
     sql: () => statements.map((entry) => entry.sql).join('\n'),
-    db: { query, connect: vi.fn(), end: vi.fn() } as unknown as Database
+    db: {
+      query,
+      connect: vi.fn(async () => ({
+        query: vi.fn(async (sql: string) => {
+          statements.push({ sql, values: undefined });
+          return sql.includes('pg_try_advisory_lock')
+            ? { rows: [{ held: stubs.lockHeld ?? true }] }
+            : { rows: [] };
+        }),
+        release: vi.fn()
+      })),
+      end: vi.fn()
+    } as unknown as Database
   };
 };
 
@@ -213,7 +229,9 @@ describe('what each message says', () => {
     // one points at an app they already have.
     expect(alert.text).not.toContain('http');
     expect(alert.text).toContain('new@example.test');
-    expect(alert.text).toContain('change your password');
+    // And the advice it gives is the one that cancels the move.
+    expect(alert.text).toContain('reset your TURFR password');
+    expect(alert.text).toContain('cancels the move');
   });
 
   it('never carries HTML or a remote image', () => {
@@ -530,5 +548,125 @@ describe('delivering a campaign', () => {
     );
 
     expect(database.sql()).not.toContain("UPDATE email_campaigns SET status = 'sent'");
+  });
+
+  const consenting = (count: number) => ({
+    campaign: campaign(),
+    recipients: Array.from({ length: count }, (_, index) => ({
+      account_id: `acc-${index}`,
+      email: `runner${index}@example.test`
+    })),
+    consent: [{ one: 1 }]
+  });
+
+  it('asks for one small page at a time', async () => {
+    const database = fakeDatabase(consenting(1));
+
+    await deliverCampaign(
+      { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: sender().send },
+      'camp-1'
+    );
+
+    const page = database.statements.find((entry) =>
+      entry.sql.includes('FROM email_campaign_recipients recipient')
+    );
+    expect(page?.values).toEqual(['camp-1', CAMPAIGN_PAGE_SIZE]);
+  });
+
+  it('queues the next page while recipients remain, so nobody past the first page is lost', async () => {
+    const database = fakeDatabase({ ...consenting(1), queuedLeft: [{ one: 1 }] });
+
+    await deliverCampaign(
+      { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: sender().send },
+      'camp-1'
+    );
+
+    const next = database.statements.find((entry) =>
+      entry.sql.includes('INSERT INTO outbox_events')
+    );
+    expect(next?.values).toEqual(['email.campaign', 'camp-1']);
+  });
+
+  it('queues no next page once the campaign is finished', async () => {
+    const database = fakeDatabase({ ...consenting(1), queuedLeft: [] });
+
+    await deliverCampaign(
+      { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: sender().send },
+      'camp-1'
+    );
+
+    expect(database.sql()).not.toContain('INSERT INTO outbox_events');
+  });
+
+  it('stops when its time is up and leaves the rest for the next page', async () => {
+    const database = fakeDatabase({ ...consenting(3), queuedLeft: [{ one: 1 }] });
+    const provider = sender();
+    let now = 0;
+    provider.send.mockImplementation(async (message: EmailMessage) => {
+      provider.sent.push(message);
+      now += CAMPAIGN_PAGE_BUDGET_MS;
+      return 'sent';
+    });
+
+    const outcome = await deliverCampaign(
+      { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider.send },
+      'camp-1',
+      () => now
+    );
+
+    expect(outcome.sent).toBe(1);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    expect(database.sql()).toContain('INSERT INTO outbox_events');
+  });
+
+  it('keeps a recipient queued and retries the page when the provider is unavailable', async () => {
+    const database = fakeDatabase({ ...consenting(2), queuedLeft: [{ one: 1 }] });
+    const provider = sender('failed');
+
+    await expect(
+      deliverCampaign(
+        { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider.send },
+        'camp-1'
+      )
+    ).rejects.toThrow(/provider unavailable/);
+
+    // One try, then the outbox backs off; nobody is written off as failed.
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    expect(database.sql()).not.toContain("status = 'failed'");
+    expect(database.sql()).not.toContain("UPDATE email_campaigns SET status = 'sent'");
+    expect(database.sql()).not.toContain('INSERT INTO outbox_events');
+  });
+
+  it('skips a recipient whose account was deleted, so the campaign can finish', async () => {
+    const database = fakeDatabase({
+      campaign: campaign(),
+      recipients: [{ account_id: 'acc-1', email: 'gone@example.test', account_deleted: true }],
+      consent: [{ one: 1 }]
+    });
+    const provider = sender();
+
+    const outcome = await deliverCampaign(
+      { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider.send },
+      'camp-1'
+    );
+
+    expect(provider.send).not.toHaveBeenCalled();
+    expect(outcome.skipped).toBe(1);
+    expect(JSON.stringify(database.statements.map((entry) => entry.values))).toContain(
+      'account_deleted'
+    );
+  });
+
+  it('leaves a page another worker is already sending alone', async () => {
+    const database = fakeDatabase({ ...consenting(1), lockHeld: false });
+    const provider = sender();
+
+    expect(
+      await deliverCampaign(
+        { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider.send },
+        'camp-1'
+      )
+    ).toEqual({ sent: 0, skipped: 0 });
+    expect(provider.send).not.toHaveBeenCalled();
   });
 });

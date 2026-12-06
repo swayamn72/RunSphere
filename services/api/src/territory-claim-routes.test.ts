@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Database } from '@runsphere/db';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
+import { cachedHeldPolygons } from './territory-claim-routes.js';
 
 /**
  * Enclosure territory claims (milestone 5.1), against a fake database.
@@ -264,6 +265,32 @@ describe('GET /v1/territory/claims', () => {
       stubs = { mapClaims: [claimRow({ account_id: ME, draw_ground: false })] };
       expect((await read()).json().claims).toHaveLength(1);
     });
+  });
+
+  it('leaves hidden ground out in the query, so it cannot use up the 400 places', async () => {
+    await read();
+    const mapQuery = calls.find((call) => call.sql.includes('ST_MakeEnvelope'))?.sql ?? '';
+    expect(mapQuery).toMatch(/claim\.account_id = \$7 OR .*draw_ground/s);
+  });
+
+  it('answers a viewport wider than the app ever asks for with nothing, marked truncated', async () => {
+    stubs = { mapClaims: [claimRow()] };
+    const wide = await app.inject({
+      method: 'GET',
+      url: '/v1/territory/claims?west=60&south=5&east=90&north=35',
+      headers: auth
+    });
+    expect(wide.statusCode).toBe(200);
+    expect(wide.json()).toMatchObject({ claims: [], truncated: true });
+    expect(calls.some((call) => call.sql.includes('ST_MakeEnvelope'))).toBe(false);
+  });
+
+  it('draws the same polygons from the cache when a claim is read again', async () => {
+    const cells = ['8b608b0b619dfff'];
+    const first = cachedHeldPolygons('claim-cache-test', cells);
+    expect(cachedHeldPolygons('claim-cache-test', [...cells])).toBe(first);
+    // A carve changes the cells, which must not be answered from the cache.
+    expect(cachedHeldPolygons('claim-cache-test', [])).toEqual([]);
   });
 
   it('marks the reader own ground', async () => {

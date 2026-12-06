@@ -12,7 +12,7 @@ import {
 import type { RunMetrics } from '@runsphere/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
-import { chunkHash, processActivity } from './activity.js';
+import { chunkHash, MAX_RUN_POINTS, MAX_RUN_UPLOAD_BYTES, processActivity } from './activity.js';
 import { weeklyGoalResponse } from './quest-routes.js';
 
 /**
@@ -187,6 +187,74 @@ describePostgis('activity processing (B8, B9)', () => {
 
     expect(await statusOf(id)).toEqual({ status: 'rejected', rejection_reason: 'no_points' });
     expect(await countRows('activity_metrics', id)).toBe(0);
+  });
+
+  it('rejects a run with more points than one run can carry, without loading them', async () => {
+    const id = await finalizedActivity(await register());
+    // Uploads allow 10,000 chunks of 500 points; inflate this one past the cap.
+    await db.query(
+      `UPDATE activity_chunks SET payload = jsonb_set(payload, '{points}',
+         (SELECT jsonb_agg('{}'::jsonb) FROM generate_series(1, $2::int)))
+       WHERE activity_id = $1`,
+      [id, MAX_RUN_POINTS + 1]
+    );
+
+    await processActivity(db, id);
+
+    expect(await statusOf(id)).toEqual({ status: 'rejected', rejection_reason: 'too_long' });
+    expect(await countRows('activity_derivations', id)).toBe(0);
+  });
+
+  it('settles an upload past the size limit as a rejected run and drops its points', async () => {
+    const token = await register();
+    const headers = { authorization: `Bearer ${token}` };
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/activities',
+      headers: { ...headers, 'idempotency-key': randomUUID() },
+      payload: { movementType: 'run' }
+    });
+    const id = (created.json() as { id: string }).id;
+    const chunk = (sequence: number) => ({
+      sequence,
+      points: [
+        {
+          latitude: 1,
+          longitude: 1,
+          recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, sequence)).toISOString(),
+          accuracyMeters: 5
+        }
+      ]
+    });
+    const put = (body: ReturnType<typeof chunk>) =>
+      app.inject({
+        method: 'PUT',
+        url: `/v1/activities/${id}/chunks`,
+        headers: { ...headers, 'x-chunk-checksum': chunkHash(body) },
+        payload: body
+      });
+    expect((await put(chunk(0))).statusCode).toBe(204);
+    // Stand in for a run that has already stored the limit: each chunk row may
+    // record at most 1 MiB, so fill it with that many full-size rows.
+    await db.query(
+      `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash, encoding,
+         compressed_bytes, uncompressed_bytes)
+       SELECT $1, sequence, '{"points":[]}'::jsonb, repeat('0', 64), 'identity', 1048576, 1048576
+       FROM generate_series(2, 1 + $2::int) AS sequence`,
+      [id, MAX_RUN_UPLOAD_BYTES / 1_048_576]
+    );
+
+    expect((await put(chunk(1))).statusCode).toBe(409);
+    expect(await statusOf(id)).toEqual({ status: 'rejected', rejection_reason: 'too_long' });
+    const left = await db.query('SELECT 1 FROM activity_chunks WHERE activity_id = $1', [id]);
+    expect(left.rows).toHaveLength(0);
+    // The app's next sync reads the run as settled and stops retrying.
+    const sync = await app.inject({
+      method: 'GET',
+      url: `/v1/activities/${id}/sync?expectedChunkCount=2`,
+      headers
+    });
+    expect(sync.json()).toMatchObject({ status: 'rejected', rejectionReason: 'too_long' });
   });
 
   it('stores the metrics of a derived run once, with elevation when points carry altitude (9.9)', async () => {

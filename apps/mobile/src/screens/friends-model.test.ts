@@ -4,6 +4,7 @@ import { ApiFailure } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 import {
   answerableRequests,
+  answerLocally,
   blockFailureNotice,
   blockRows,
   friendListState,
@@ -14,6 +15,7 @@ import {
   INVITE_RECORDED_NOTICE,
   requestRows,
   respondFailureNotice,
+  undoAnswer,
   validateInviteEmail
 } from './friends-model';
 
@@ -172,5 +174,44 @@ describe('status message', () => {
     expect(friendsStatusMessage('offline', '', 0)).toContain('offline');
     expect(friendsStatusMessage('configuration', '', 0)).toContain('Try again later');
     expect(friendsStatusMessage('loading', '', 0)).toBe('Loading friends.');
+  });
+});
+
+describe('answering a request before the server replies', () => {
+  const asha = profile('a', 'Asha');
+  const ravi = profile('r', 'Ravi');
+  const lists = { friends: [ravi], requests: [request('q1', asha), request('q2', ravi)] };
+
+  it('accepting moves the runner from requests to friends', () => {
+    const next = answerLocally(lists, 'q1', true);
+    expect(next.requests.map((r) => r.id)).toEqual(['q2']);
+    expect(next.friends.map((f) => f.id)).toEqual(['r', 'a']);
+  });
+
+  it('declining only removes the request', () => {
+    const next = answerLocally(lists, 'q1', false);
+    expect(next.requests.map((r) => r.id)).toEqual(['q2']);
+    expect(next.friends).toBe(lists.friends);
+  });
+
+  it('never lists a friend twice, and ignores a request that is already gone', () => {
+    expect(answerLocally(lists, 'q2', true).friends.map((f) => f.id)).toEqual(['r']);
+    expect(answerLocally(lists, 'missing', true)).toBe(lists);
+  });
+
+  it('undo puts the request back and removes only a friend it added', () => {
+    const accepted = answerLocally(lists, 'q1', true);
+    const undone = undoAnswer(accepted, request('q1', asha), true);
+    expect(undone.requests.map((r) => r.id)).toEqual(['q2', 'q1']);
+    expect(undone.friends.map((f) => f.id)).toEqual(['r']);
+    // Ravi was already a friend, so a failed accept of q2 must keep him.
+    const kept = undoAnswer(answerLocally(lists, 'q2', true), request('q2', ravi), false);
+    expect(kept.friends.map((f) => f.id)).toEqual(['r']);
+  });
+
+  it('undo keeps an answer made to another request in the meantime', () => {
+    const both = answerLocally(answerLocally(lists, 'q1', true), 'q2', false);
+    const undone = undoAnswer(both, request('q1', asha), true);
+    expect(undone.requests.map((r) => r.id)).toEqual(['q1']);
   });
 });

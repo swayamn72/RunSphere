@@ -4,7 +4,7 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   TerritoryClaim,
   TerritoryClaimActivityResponse,
@@ -55,7 +55,6 @@ vi.mock('react-native', async () => {
 vi.mock('../maps/use-turf-position', () => ({
   useTurfPosition: () => ({ position: location.position(), requestPosition: async () => false })
 }));
-vi.mock('../maps/use-turf-exploration', () => ({ useTurfExploration: () => undefined }));
 vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
     colorScheme: 'light',
@@ -94,6 +93,7 @@ vi.mock('../maps/turf-world-style-cache', () => ({
 }));
 
 const { TurfScreen } = await import('./TurfScreen.js');
+const { forgetSettledClaims } = await import('./territory-claim-model.js');
 
 const claim = (overrides: Partial<TerritoryClaim> = {}): TerritoryClaim => ({
   id: '00000000-0000-4000-8000-0000000000c1',
@@ -227,6 +227,46 @@ const moveMap = async (renderer: ReactTestRenderer, bounds: number[], zoom: numb
 };
 
 describe('the turf map', () => {
+  // A refusal is remembered for the app session; each test is a fresh one.
+  beforeEach(forgetSettledClaims);
+  it('covers the native view until the first map render and shows a fallback on failure', async () => {
+    const renderer = await renderTurf(stubApi({}));
+    const map = renderer.root.findByType('Map' as unknown as React.ElementType);
+    const cover = () =>
+      renderer.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'map-loading-cover'
+      );
+
+    expect(map.props.androidView).toBe('texture');
+    expect(cover()).toHaveLength(1);
+    await act(async () => map.props.onDidFinishRenderingMap());
+    expect(cover()).toHaveLength(0);
+
+    await act(async () => map.props.onDidFailLoadingMap());
+    expect(textOf(renderer)).toContain("The map isn't available");
+    await act(async () => renderer.unmount());
+  });
+
+  it('opens the city view when a regional cluster is tapped', async () => {
+    const centroid = [72.88, 19.07];
+    const renderer = await renderTurf(
+      stubApi({
+        clusters: [
+          { centroid, claimCount: 3, holderCount: 2, totalAreaSqm: 90000, includesSelf: true }
+        ]
+      })
+    );
+    await moveMap(renderer, [72.6, 18.8, 73.1, 19.4], 10);
+    expect(claimSource(renderer)?.props.data.features).toEqual([]);
+    location.setStop.mockClear();
+    await press(renderer, '2 runners hold ground here, including you. 900 Turf points in total.');
+    expect(location.setStop).toHaveBeenCalledExactlyOnceWith({
+      center: centroid,
+      zoom: 14.5,
+      duration: 0
+    });
+  });
+
   it('shows and centers on the first location fix without tapping recenter', async () => {
     location.position.mockReturnValue({ center: [72.9, 19.1], bearing: 10 });
     location.setStop.mockClear();
@@ -301,6 +341,16 @@ describe('the turf map', () => {
     for (const request of requests) expect(request).not.toHaveBeenCalled();
     await press(renderer, 'Open map intel');
     for (const request of requests) expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches the map between 3D and flat 2D, and back', async () => {
+    const renderer = await renderTurf(stubApi({}));
+    location.setStop.mockClear();
+
+    await press(renderer, 'Show the map flat');
+    expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 0, duration: 0 });
+    await press(renderer, 'Show the map in 3D');
+    expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 52, duration: 0 });
   });
 
   it('invites somebody holding nothing to claim some', async () => {

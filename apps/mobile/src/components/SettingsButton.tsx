@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { useAppStyles } from './styles';
 import { NavigationIcon } from './NavigationIcon';
 import { useAppTheme } from '../theme/theme';
+import { slopFor } from './touch';
 
 export function SettingsButton({ onPress }: { onPress: () => void }) {
   const styles = useAppStyles();
@@ -10,7 +11,7 @@ export function SettingsButton({ onPress }: { onPress: () => void }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Settings"
-      hitSlop={2}
+      hitSlop={slopFor(40)}
       onPress={onPress}
     >
       {({ pressed }) => (

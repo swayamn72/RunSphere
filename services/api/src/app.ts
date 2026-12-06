@@ -7,6 +7,7 @@ import { HealthResponseSchema, ReadinessResponseSchema } from '@runsphere/contra
 import type { Database } from '@runsphere/db';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { registerAuthRoutes } from './auth-routes.js';
+import { createGoogleIdTokenVerifier, type GoogleIdTokenVerifier } from './google-id-token.js';
 import { registerSafetyRoutes } from './safety-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerRunLogRoutes } from './run-log-routes.js';
@@ -62,7 +63,11 @@ export interface BuildAppOptions {
   config?: Partial<
     Pick<
       ApiConfig,
-      'allowedOrigins' | 'staffReviewAccountIds' | 'metricsCollectorToken' | 'legalContact'
+      | 'allowedOrigins'
+      | 'staffReviewAccountIds'
+      | 'metricsCollectorToken'
+      | 'legalContact'
+      | 'googleOAuthClientIds'
     >
   >;
   loggerInstance?: FastifyBaseLogger;
@@ -81,6 +86,12 @@ export interface BuildAppOptions {
    * with no account rows. Its own integration test passes `true`.
    */
   sessionChecks?: boolean;
+  /**
+   * Checks Google ID tokens (ADR-0018). Defaults to Google's published keys
+   * and `config.googleOAuthClientIds`; unset ids leave Google sign-in off.
+   * Tests pass a fake.
+   */
+  googleIdTokens?: GoogleIdTokenVerifier;
 }
 
 /**
@@ -118,7 +129,10 @@ export const buildApp = ({
   authSecret = process.env.AUTH_TOKEN_SECRET ?? 'development-secret-not-for-production',
   allowInsecureAuthSecret = process.env.NODE_ENV === 'test',
   rateLimits = process.env.NODE_ENV !== 'test',
-  sessionChecks = process.env.NODE_ENV !== 'test'
+  sessionChecks = process.env.NODE_ENV !== 'test',
+  googleIdTokens = apiConfig?.googleOAuthClientIds?.length
+    ? createGoogleIdTokenVerifier(apiConfig.googleOAuthClientIds)
+    : undefined
 }: BuildAppOptions = {}) => {
   assertAuthSecret(authSecret, allowInsecureAuthSecret);
   const config = configuredApiConfig(apiConfig);
@@ -200,9 +214,9 @@ export const buildApp = ({
         .send(metrics.renderPrometheus('api'));
     });
     registerStaffRoutes({ routes, database, authSecret, config });
-    registerAuthRoutes({ routes, database, authSecret });
+    registerAuthRoutes({ routes, database, authSecret, googleIdTokens });
     registerQuestRoutes({ routes, database, authSecret });
-    registerAccountPrivacyRoutes({ routes, database, authSecret });
+    registerAccountPrivacyRoutes({ routes, database, authSecret, googleIdTokens });
     registerAccountDeletionPages({ routes });
     registerEmailLinkPages({ routes, database });
     registerLegalPages({ routes, contact: config.legalContact });
@@ -213,7 +227,7 @@ export const buildApp = ({
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });
-    registerAccountLifecycleRoutes({ routes, database, authSecret });
+    registerAccountLifecycleRoutes({ routes, database, authSecret, googleIdTokens });
     registerProgressionRoutes({ routes, database, authSecret });
     registerAchievementRoutes({ routes, database, authSecret });
     registerChallengeRoutes({ routes, database, authSecret });

@@ -33,6 +33,7 @@ export interface LocalGeoJsonLayer {
     | 'ghost'
     | 'ghost-head'
     | 'run-glow'
+    | 'runner-location'
     | 'loop-return'
     | 'loop-ready'
     | 'drawn-route'
@@ -123,6 +124,18 @@ export function LocalGeoJsonLayers({
                 'circle-radius': 6,
                 'circle-blur': 0.4,
                 'circle-opacity': layer.visible === false ? 0 : 0.95
+              }}
+            />
+          ) : layer.kind === 'runner-location' ? (
+            <Layer
+              id={`${layer.id}-layer`}
+              type="circle"
+              paint={{
+                'circle-color': world.route.quick,
+                'circle-radius': 8,
+                'circle-stroke-color': world.route.markerRim,
+                'circle-stroke-width': 3,
+                'circle-pitch-alignment': 'viewport'
               }}
             />
           ) : layer.kind === 'route-start' || layer.kind === 'route-finish' ? (

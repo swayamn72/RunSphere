@@ -297,6 +297,7 @@ interface RecordedCall {
   readonly url: string;
   readonly method: string;
   readonly authorization?: string;
+  readonly contentType?: string;
   readonly body?: string;
 }
 
@@ -316,11 +317,14 @@ const recordingClient = async (
   const client = new MobileApiClient(
     'https://api.runsphere.test',
     async (input, init) => {
-      const authorization = new Headers(init?.headers).get('authorization');
+      const headers = new Headers(init?.headers);
+      const authorization = headers.get('authorization');
+      const contentType = headers.get('content-type');
       const call: RecordedCall = {
         url: String(input),
         method: init?.method ?? 'GET',
         ...(authorization ? { authorization } : {}),
+        ...(contentType ? { contentType } : {}),
         ...(typeof init?.body === 'string' ? { body: init.body } : {})
       };
       calls.push(call);
@@ -504,6 +508,26 @@ describe('mobile API body-less POST handling', () => {
     expect(calls.map((call) => [call.method, call.url, call.body])).toEqual([
       ['POST', 'https://api.runsphere.test/v1/account/email-verification', '{}'],
       ['POST', 'https://api.runsphere.test/v1/safety-contacts/contact-1/accept', '{}']
+    ]);
+  });
+
+  // The same rule broke every body-less DELETE (dropping a quest answered 400):
+  // with no body there must be no JSON content-type either.
+  it('sends no JSON content-type on a body-less DELETE, and keeps it with a body', async () => {
+    const { client, calls } = await recordingClient((call) =>
+      call.method === 'DELETE'
+        ? call.url.includes('/v1/blocks/')
+          ? json({ accountId: profile.id, status: 'unblocked' })
+          : new Response(null, { status: 204 })
+        : json({ status: 'accepted' })
+    );
+    await client.dropQuest('quest-1');
+    await client.unblockAccount(profile.id);
+    await client.acceptSafetyContact('contact-1');
+    expect(calls.map((call) => [call.method, call.contentType, call.body])).toEqual([
+      ['DELETE', undefined, undefined],
+      ['DELETE', undefined, undefined],
+      ['POST', 'application/json', '{}']
     ]);
   });
 });

@@ -24,9 +24,14 @@ const camera = vi.hoisted(() => ({ fitBounds: vi.fn() }));
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
-    Camera: React.forwardRef((_, ref) => {
-      React.useImperativeHandle(ref, () => ({ fitBounds: camera.fitBounds }));
-      return null;
+    Camera: React.forwardRef((props: Record<string, unknown>, ref) => {
+      React.useImperativeHandle(ref, () => ({
+        fitBounds: camera.fitBounds,
+        setStop: vi.fn(),
+        jumpTo: vi.fn(),
+        easeTo: vi.fn()
+      }));
+      return React.createElement('Camera' as React.ElementType, props);
     }),
     Map: ({ children, ...props }: Record<string, unknown>) =>
       React.createElement('Map' as React.ElementType, props, children as React.ReactNode)
@@ -77,7 +82,8 @@ describe('map render interaction', () => {
       );
     });
     const controls = renderer.root.findAllByType('Pressable' as React.ElementType);
-    expect(controls).toHaveLength(4);
+    // North, 3D, zoom in, zoom out, recenter: a map that follows you offers 3D.
+    expect(controls).toHaveLength(5);
     for (const control of controls) {
       const style = control.props.style as Array<Record<string, unknown>>;
       const dimensions = style.find((value) => value.height === 48 && value.width === 48);
@@ -169,6 +175,44 @@ describe('map render interaction', () => {
     vi.useRealTimers();
   });
 
+  it('opens a following map tilted in 3D and lets the runner flatten it', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <MapSurface
+          accessibilityLabel="Run map"
+          world={false}
+          initialFollow
+          liveCenter={[72.877, 19.076]}
+        />
+      );
+    });
+    const button = (label: string) =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props.accessibilityLabel === label);
+    expect(button('Show the map flat')).toBeDefined();
+    await act(async () => {
+      button('Show the map flat')!.props.onPress();
+    });
+    expect(button('Show the map in 3D')).toBeDefined();
+    // A remount (the map comes back from the lock screen) opens flat, as chosen.
+    expect(
+      renderer.root.findByType('Camera' as React.ElementType).props.initialViewState.pitch
+    ).toBe(0);
+  });
+
+  it('keeps a map that only shows a route flat, with no 3D button', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<MapSurface accessibilityLabel="Route map" world={false} />);
+    });
+    const labels = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .map((node) => node.props.accessibilityLabel as string);
+    expect(labels.some((label) => label.includes('3D') || label.includes('flat'))).toBe(false);
+  });
+
   it('draws the dark game-world style by default, and the provider style if it cannot load', async () => {
     const provider = {
       version: 8,
@@ -201,6 +245,30 @@ describe('map render interaction', () => {
     expect(renderer.root.findByType('Map' as React.ElementType).props.mapStyle).toBe(
       'https://maps.example/style.json'
     );
+    vi.unstubAllGlobals();
+  });
+
+  it('covers the map in its ground colour until the style has drawn', async () => {
+    // MapLibre clears to white first; in dark mode that flashed before the map.
+    resetTurfWorldStyleCache();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ version: 8, sources: {}, layers: [] }) }))
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<MapSurface accessibilityLabel="Run map" />);
+    });
+    const covers = () =>
+      renderer.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'map-loading-cover'
+      );
+    expect(covers()).toHaveLength(1);
+
+    await act(async () => {
+      renderer.root.findByType('Map' as React.ElementType).props.onDidFinishLoadingStyle();
+    });
+    expect(covers()).toHaveLength(0);
     vi.unstubAllGlobals();
   });
 });

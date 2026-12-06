@@ -226,8 +226,14 @@ export const registerSocialIdentityRoutes = ({
         username: string;
         home_area: string | null;
         has_dob: boolean;
+        has_password: boolean;
+        google_linked: boolean;
       }>(
-        `SELECT username, home_area, age_checked_by_birth_date AS has_dob
+        `SELECT username, home_area, age_checked_by_birth_date AS has_dob,
+           password_hash IS NOT NULL AS has_password,
+           EXISTS (SELECT 1 FROM account_identities identity
+                   WHERE identity.account_id = accounts.id AND identity.provider = 'google')
+             AS google_linked
          FROM accounts WHERE id = $1 AND deleted_at IS NULL`,
         [accountId]
       );
@@ -236,7 +242,9 @@ export const registerSocialIdentityRoutes = ({
       return {
         username: account.username,
         ...(account.home_area ? { homeArea: account.home_area } : {}),
-        hasDateOfBirth: account.has_dob
+        hasDateOfBirth: account.has_dob,
+        hasPassword: account.has_password !== false,
+        googleLinked: account.google_linked === true
       };
     }
   );
@@ -383,13 +391,15 @@ export const registerSocialIdentityRoutes = ({
       const rows = await database.query<ProfileRow>(
         `${PROFILE_SELECT}
            AND target.id <> $1
+           AND COALESCE(settings.searchable, false)
            AND lower(target.username) LIKE $2 ESCAPE '\\'
          ORDER BY (lower(target.username) = $3) DESC, target.username
          LIMIT 60`,
         [accountId, `${escapeLike(query)}%`, query]
       );
-      // Searchable runners whose profile the reader may see. Filtered after
-      // the query so the visibility rule lives in one place (`canSeeProfile`).
+      // Searchable runners whose profile the reader may see. `searchable` is
+      // filtered in SQL so hidden runners don't use up the limit; who may see
+      // whom stays in one place (`canSeeProfile`).
       const data = rows.rows
         .filter((row) => row.searchable && canSeeProfile(row))
         .slice(0, 20)

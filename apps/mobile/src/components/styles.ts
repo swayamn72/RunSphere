@@ -4,14 +4,11 @@ import type { SemanticTokens } from '@runsphere/ui';
 import { radius, space } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 
-/** How far the live run's panel overlaps the bottom of its map. */
-export const LIVE_PANEL_OVERLAP = 28;
-
 export const createAppStyles = (t: SemanticTokens) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: t.background.canvas },
     content: { padding: 18, paddingBottom: 118 },
-    onboardingContent: { padding: 18, paddingBottom: 44 },
+    onboardingContent: { padding: space.xl, paddingBottom: space.xxxl },
     // Fills the screen so the welcome actions can sit at the bottom.
     welcomeContent: { flexGrow: 1, paddingBottom: space.lg },
     flexCopy: { flex: 1 },
@@ -386,6 +383,22 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 56,
       paddingHorizontal: space.xl
     },
+    /** Clips the hold fill to the pill (HoldToConfirmButton). */
+    holdButton: { overflow: 'hidden' },
+    /** Discard sits well clear of Save, so a slip of the thumb lands on neither. */
+    discardLink: { marginTop: space.xxl },
+    /** The fill that grows across a held button; its width is animated. */
+    holdFill: {
+      backgroundColor: t.scrim.subtle,
+      borderRadius: radius.pill,
+      bottom: 0,
+      left: 0,
+      position: 'absolute',
+      top: 0
+    },
+    holdHint: { color: t.text.secondary, fontSize: 13, marginTop: space.xs, textAlign: 'center' },
+    /** Pause on the live run: the control you reach for mid-stride, so bigger than 48. */
+    liveControl: { minHeight: 64 },
     dangerText: { color: t.text.onDanger, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
     secondaryButton: {
       alignItems: 'center',
@@ -398,6 +411,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.xl
     },
     secondaryText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
+    /** A primary button after it has done its job (Add friend → Requested): quiet, same shape. */
+    requestedButton: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderWidth: 1
+    },
     textButton: {
       color: t.action.primary,
       fontSize: 15,
@@ -450,6 +469,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       justifyContent: 'space-between',
       marginBottom: space.lg
     },
+    prominentBackHeader: { gap: space.md, justifyContent: 'flex-start', marginBottom: space.md },
     backButton: {
       alignItems: 'center',
       backgroundColor: t.background.surface,
@@ -478,11 +498,10 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     fieldLabel: {
       color: t.text.secondary,
-      fontSize: 11,
-      fontWeight: '700',
-      letterSpacing: 1.1,
-      marginBottom: 7,
-      marginTop: 10
+      fontSize: 13,
+      fontWeight: '600',
+      marginBottom: space.xs,
+      marginTop: space.md
     },
     input: {
       backgroundColor: t.background.surface,
@@ -492,11 +511,67 @@ export const createAppStyles = (t: SemanticTokens) =>
       color: t.text.primary,
       fontSize: 15,
       minHeight: 52,
-      paddingHorizontal: 15
+      paddingHorizontal: space.lg
     },
-    accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20 },
-    passwordRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-    passwordToggle: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.sm },
+    accountInput: {
+      backgroundColor: t.background.surfaceInset,
+      borderColor: t.border.strong
+    },
+    accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20, marginTop: space.xs },
+    formPanel: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      padding: space.lg
+    },
+    formBrand: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.sm,
+      marginBottom: space.lg
+    },
+    formHeading: {
+      color: t.text.primary,
+      fontSize: 28,
+      fontWeight: '700',
+      letterSpacing: -0.6,
+      marginBottom: space.md
+    },
+    formDivider: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.md,
+      marginBottom: space.lg,
+      marginTop: space.sm
+    },
+    formDividerLine: { backgroundColor: t.border.subtle, flex: 1, height: 1 },
+    formFooter: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 48,
+      marginTop: space.sm
+    },
+    formLinkRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg },
+    formLink: { justifyContent: 'center', minHeight: 48 },
+    passwordRow: {
+      alignItems: 'center',
+      backgroundColor: t.background.surfaceInset,
+      borderColor: t.border.strong,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      flexDirection: 'row'
+    },
+    passwordInput: { backgroundColor: 'transparent', borderWidth: 0, flex: 1 },
+    passwordToggle: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 48,
+      minWidth: 48,
+      paddingHorizontal: space.md
+    },
+    /** A small icon and its label side by side, e.g. Add → Requested. */
+    inlineAction: { alignItems: 'center', flexDirection: 'row', gap: space.xs, minHeight: 44 },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
       alignItems: 'center',
@@ -511,11 +586,28 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     searchGlyph: { color: t.text.secondary, fontSize: 15 },
     searchInput: { color: t.text.primary, flex: 1, fontSize: 14, padding: 0 },
+    legalAgreement: {
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      marginTop: space.xl,
+      paddingTop: space.sm
+    },
+    legalLinks: { marginTop: space.sm },
+    legalLink: {
+      alignItems: 'center',
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: space.sm,
+      minHeight: 44,
+      paddingVertical: space.sm
+    },
+    legalLinkLabel: { color: t.text.accent, flex: 1, fontSize: 14, fontWeight: '600' },
     checkRow: {
       alignItems: 'center',
       flexDirection: 'row',
-      marginTop: space.xl,
-      paddingVertical: 5
+      minHeight: 48,
+      paddingVertical: space.sm
     },
     checkbox: {
       alignItems: 'center',
@@ -597,9 +689,9 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     wordmark: {
       color: t.text.primary,
-      fontSize: 40,
+      fontSize: 20,
       fontWeight: '700',
-      letterSpacing: -1.6
+      letterSpacing: 0.5
     },
 
     /* ---------------------------------------------------------------- *
@@ -651,6 +743,28 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 58,
       paddingHorizontal: 15
     },
+    friendSearch: { gap: space.md, padding: space.lg, paddingTop: space.md },
+    friendSearchField: { backgroundColor: t.background.surfaceInset, borderRadius: radius.control },
+    friendInviteButton: { borderRadius: radius.control, minHeight: 44 },
+    friendRequestActions: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: space.sm,
+      marginTop: space.sm
+    },
+    friendRequestAccept: { borderRadius: radius.control, marginTop: 0, minHeight: 44 },
+    friendRowAction: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.xs },
+    moreButton: { alignItems: 'center', minWidth: 48 },
+    friendEmpty: { color: t.text.secondary, fontSize: 14, padding: space.lg, paddingTop: space.sm },
+    reportReason: {
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm
+    },
+    reportCancel: { padding: space.lg, paddingTop: space.md },
 
     /* ---------------------------------------------------------------- *
      * Leaderboards
@@ -804,8 +918,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       backgroundColor: t.background.canvas,
       borderBottomColor: t.border.subtle,
       borderBottomWidth: 1,
-      paddingBottom: 10,
-      paddingHorizontal: 18,
+      paddingBottom: space.sm,
+      paddingHorizontal: space.lg,
       paddingTop: space.sm
     },
     runDetailGrabber: {
@@ -816,13 +930,23 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: space.sm,
       width: 40
     },
-    runDetailBody: { padding: 18, paddingBottom: 48 },
+    runDetailHeading: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+    runDetailClose: {
+      alignItems: 'center',
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.control,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+      paddingHorizontal: space.md
+    },
+    runDetailBody: { gap: space.md, padding: space.lg, paddingBottom: space.xxxl },
     runDetailRouteArea: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.control,
+      borderRadius: radius.card,
       justifyContent: 'center',
-      marginBottom: 14,
       overflow: 'hidden'
     },
     runDetailThumbnail: {
@@ -840,7 +964,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderColor: t.border.subtle,
       borderRadius: radius.control,
       borderWidth: 1,
-      marginBottom: space.md,
       padding: 14
     },
     runStatGrid: {
@@ -850,7 +973,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderWidth: 1,
       flexDirection: 'row',
       flexWrap: 'wrap',
-      marginBottom: space.md,
       paddingVertical: space.sm
     },
     runStatCell: { alignItems: 'center', paddingVertical: space.sm, width: '33.33%' },
@@ -863,13 +985,30 @@ export const createAppStyles = (t: SemanticTokens) =>
       overflow: 'hidden'
     },
     splitBar: { backgroundColor: t.action.primary, borderRadius: 3, height: 6 },
-    runDeleteArea: { marginTop: 24 },
+    runAnalysisCard: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      padding: space.md
+    },
+    runSectionTitle: { color: t.text.primary, fontSize: 17, fontWeight: '700' },
+    runAnalysisRow: { borderBottomWidth: 0 },
+    runAnalysisDivider: { borderTopColor: t.border.subtle, borderTopWidth: 1 },
+    runDetailActions: { gap: space.sm },
+    runDetailShare: { borderRadius: radius.control, marginTop: 0 },
+    runDetailReplay: { borderRadius: radius.control },
+    runDeleteArea: { borderTopColor: t.border.subtle, borderTopWidth: 1, paddingTop: space.sm },
+    runDeleteAction: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    runDeleteText: { color: t.text.danger, fontSize: 14, fontWeight: '600' },
     chartHeader: {
       alignItems: 'baseline',
       flexDirection: 'row',
-      gap: space.md,
+      flexWrap: 'wrap',
+      columnGap: space.md,
+      rowGap: space.xs,
       justifyContent: 'space-between',
-      marginTop: space.sm
+      marginBottom: space.md
     },
     /** A run in the profile run log (M9 9.15): route line left, numbers right. */
     runCard: {
@@ -937,11 +1076,18 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     profileHeader: {
       alignItems: 'center',
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: 18
+      gap: space.md,
+      marginBottom: space.md,
+      padding: space.lg
     },
-    profileHead: { alignItems: 'center', marginBottom: 18 },
+    profileIdentityCopy: { flex: 1, minWidth: 0 },
+    profileIdentityName: { marginTop: 0 },
+    profileIdentityAvatar: { borderRadius: 32, height: 64, width: 64 },
     profileHandle: {
       color: t.text.secondary,
       fontSize: 14,
@@ -990,6 +1136,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderWidth: 1,
       flexDirection: 'row',
       gap: space.md,
+      marginTop: space.md,
       padding: space.md
     },
     profileStats: {
@@ -1057,6 +1204,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingTop: space.lg
     },
+    appearanceBody: { padding: space.lg, paddingTop: space.md },
+    appearanceTrack: { borderRadius: radius.control, marginBottom: 0 },
+    appearanceOption: { borderRadius: radius.chip, minHeight: 44, paddingHorizontal: space.xs },
+    appearanceLabel: { textAlign: 'center' },
+    appearanceSelected: { backgroundColor: t.action.selected },
+    appearanceSelectedLabel: { color: t.text.onSelected },
     setting: {
       alignItems: 'center',
       borderBottomColor: t.border.subtle,
@@ -1107,29 +1260,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: 10,
       marginTop: 6
     },
-    miniMap: {
-      alignItems: 'center',
-      backgroundColor: t.route.water,
-      borderRadius: radius.card,
-      height: 150,
-      justifyContent: 'center',
-      marginBottom: 18,
-      overflow: 'hidden'
-    },
-    // On the map's water, which is dark in both themes: lime, not the theme's action colour.
-    mapRoute: { color: t.brand.lime, fontSize: 112, transform: [{ rotate: '-20deg' }] },
-    mapShield: {
-      backgroundColor: t.brand.lime,
-      borderRadius: 20,
-      color: t.checkpoint.text,
-      fontSize: 17,
-      fontWeight: '700',
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      position: 'absolute',
-      right: 36,
-      top: 42
-    },
     liveScreen: { flex: 1, marginHorizontal: -18, marginTop: -18, minHeight: 520 },
     /** The run's own title bar, floated over the map while the tab bar is hidden. */
     liveTitleBar: {
@@ -1150,13 +1280,10 @@ export const createAppStyles = (t: SemanticTokens) =>
     liveGpsDot: { borderRadius: 4, height: 8, width: 8 },
     liveGpsText: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
     liveOverlay: {
-      // The panel's rounded top sits over the map by this much; the map keeps
-      // its credit above it (`LIVE_PANEL_OVERLAP`).
       backgroundColor: t.background.surface,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       gap: space.sm,
-      marginTop: -LIVE_PANEL_OVERLAP,
       padding: 18,
       paddingBottom: 26
     },

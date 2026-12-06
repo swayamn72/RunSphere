@@ -41,7 +41,6 @@ const loadBackgroundModules = (): {
 const { BackgroundFetch, TaskManager } = loadBackgroundModules();
 
 import { FocusedFlexShell, FocusedScrollShell, TabScrollShell } from './src/components/ScreenShell';
-import { ScreenProgression } from './src/components/ProgressionBadge';
 import type { LocationObject } from 'expo-location';
 import {
   RUN_LOCATION_TASK,
@@ -113,6 +112,8 @@ import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
 import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
+import { configureHaptics } from './src/haptics';
+import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
 // Guidance memory is resolved through the registry so no screen imports a
 // native secure-storage module.
@@ -124,6 +125,8 @@ const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
+/** How long Home waits for the terms check before opening anyway. */
+const LEGAL_CHECK_WAIT_MS = 2000;
 
 if (TaskManager && BackgroundFetch) {
   try {
@@ -182,6 +185,9 @@ const keepAliveStyles = StyleSheet.create({
 void loadDeviceMapPreferences();
 
 export default function App() {
+  useEffect(() => {
+    void configureHaptics(persistentHapticsPreferenceStore);
+  }, []);
   return (
     <SafeAreaProvider>
       <ThemeProvider store={persistentThemePreferenceStore}>
@@ -405,7 +411,10 @@ function RunSphereApp() {
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
   // text the account agreed to predates runs being visible, otherwise "We
   // updated our terms". Unknown never blocks the app.
-  const [legalPrompt, setLegalPrompt] = useState<LegalPrompt>('none');
+  // `checking` holds Home back until the answer is in, so Home never shows for
+  // a moment before the prompt replaces it. Capped, so a phone with no
+  // signal still opens the app (offline-first).
+  const [legalPrompt, setLegalPrompt] = useState<LegalPrompt | 'checking'>('none');
   const runsPrompt = legalPrompt !== 'none';
   useEffect(() => {
     if (onboarding.step !== 'complete' || !accountId) {
@@ -413,11 +422,16 @@ function RunSphereApp() {
       return;
     }
     let active = true;
+    setLegalPrompt('checking');
+    const giveUp = setTimeout(() => {
+      if (active) setLegalPrompt((current) => (current === 'checking' ? 'none' : current));
+    }, LEGAL_CHECK_WAIT_MS);
     void needsLegalPrompt(apiClient).then((needed) => {
-      if (active) setLegalPrompt(needed);
+      if (active) setLegalPrompt((current) => (current === 'checking' ? needed : current));
     });
     return () => {
       active = false;
+      clearTimeout(giveUp);
     };
   }, [onboarding.step, accountId]);
   // The guided tour (M9 9.25): once per account after sign-up, after "Who
@@ -485,7 +499,20 @@ function RunSphereApp() {
         </FocusedScrollShell>
       </SafeAreaView>
     );
-  if (onboarding.step === 'complete' && accountId && legalPrompt !== 'none' && interruptible)
+  if (onboarding.step === 'complete' && accountId && legalPrompt === 'checking' && interruptible)
+    return (
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
+      />
+    );
+  if (
+    onboarding.step === 'complete' &&
+    accountId &&
+    legalPrompt !== 'none' &&
+    legalPrompt !== 'checking' &&
+    interruptible
+  )
     return (
       <SafeAreaView style={styles.screen}>
         <FocusedScrollShell>
@@ -777,22 +804,7 @@ function RunSphereApp() {
     <ForceTheme>
       <SafeAreaView edges={['top']} style={styles.screen}>
         <RunDetailProvider
-          renderDetail={(props) => (
-            <RunDetailScreen
-              {...props}
-              api={apiClient}
-              status={
-                accountId && (
-                  <ScreenProgression
-                    key={accountId}
-                    api={apiClient}
-                    refreshKey="run-detail"
-                    inHeader
-                  />
-                )
-              }
-            />
-          )}
+          renderDetail={(props) => <RunDetailScreen {...props} api={apiClient} />}
           onOpenChange={setRunOpen}
         >
           {/* What the tour's panels blur on Android (M9 9.23). */}

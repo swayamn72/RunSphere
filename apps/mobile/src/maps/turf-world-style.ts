@@ -1,5 +1,5 @@
 import type { StyleSpecification } from '@maplibre/maplibre-react-native';
-import { gameWorldFor } from '../theme/game-world';
+import { gameWorldFor, type GameWorldPalette } from '../theme/game-world';
 
 export type MapScheme = 'light' | 'dark';
 
@@ -27,20 +27,20 @@ export function turfWorldStyle(
   if (style.version !== 8 || !Array.isArray(style.layers)) return undefined;
   const world = gameWorldFor(scheme);
   const day = scheme === 'light';
-  const ground: StyleLayer[] = [];
+  const water: StyleLayer[] = [];
   const roads: StyleLayer[] = [];
   const labels: StyleLayer[] = [];
+  let tiles: string | undefined;
   let buildingSource: string | undefined;
 
   for (const layer of style.layers) {
     if (!('source-layer' in layer)) continue;
     const source = layer['source-layer'];
+    if ('source' in layer && typeof layer.source === 'string') tiles ??= layer.source;
     if (source === 'building' && 'source' in layer && typeof layer.source === 'string') {
       buildingSource ??= layer.source;
     } else if (layer.type === 'fill' && source === 'water') {
-      ground.push({ ...layer, paint: { 'fill-color': world.map.water } });
-    } else if (layer.type === 'fill' && source === 'park') {
-      ground.push({ ...layer, paint: { 'fill-color': world.map.park, 'fill-opacity': 0.65 } });
+      water.push({ ...layer, paint: { 'fill-color': world.map.water } });
     } else if (
       layer.type === 'line' &&
       source === 'transportation' &&
@@ -54,7 +54,7 @@ export function turfWorldStyle(
           ...layer.paint,
           'line-color': /casing/.test(layer.id) ? world.map.roadCasing : world.map.road,
           // White roads on paper need their full weight to read at all.
-          'line-opacity': day ? 1 : minor ? 0.45 : 0.8
+          'line-opacity': day ? 1 : minor ? 0.6 : 0.9
         }
       });
     } else if (
@@ -74,6 +74,8 @@ export function turfWorldStyle(
   }
 
   if (!roads.some((layer) => layer.type === 'line')) return undefined;
+
+  const greens = tiles ? greenSpace(tiles, world.map) : [];
 
   // Blocks rise out of the ground as you zoom in, rather than popping up at
   // full height, and sit below the labels so names stay on top.
@@ -98,7 +100,9 @@ export function turfWorldStyle(
                 ['coalesce', ['get', 'render_height'], 0]
               ],
               'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-              'fill-extrusion-opacity': day ? 0.85 : 0.75
+              // Solid blocks: see-through ones stacked into murky smudges when tilted.
+              'fill-extrusion-opacity': 0.92,
+              'fill-extrusion-vertical-gradient': true
             }
           }
         ]
@@ -106,16 +110,84 @@ export function turfWorldStyle(
 
   return {
     ...style,
+    // A low sun from the south-west lights the faces of the blocks differently,
+    // so a tilted street reads as 3D rather than as flat brown shapes.
+    light: {
+      anchor: 'map',
+      color: world.map.sun,
+      intensity: day ? 0.4 : 0.45,
+      position: [1.3, 210, 40]
+    },
     layers: [
       {
         id: 'turf-night-background',
         type: 'background',
         paint: { 'background-color': world.map.night }
       },
-      ...ground,
+      ...greens,
+      ...water,
       ...roads,
       ...extrusion,
       ...labels
     ]
   };
+}
+
+/**
+ * Parks, grass, woods and sports grounds, drawn from the tiles themselves.
+ * The provider's light style only paints parks and woods, so maidans, gardens
+ * and playing fields, which the tiles file under landcover grass and landuse,
+ * showed as bare ground. The colours are opaque on purpose: these areas overlap
+ * a lot, and see-through fills stacked into darker blotches where they did.
+ * Greens lean blue of the lime accent so a park never reads as turf you own.
+ */
+function greenSpace(tiles: string, map: GameWorldPalette['map']): StyleLayer[] {
+  const polygons = ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false];
+  const ofClass = (classes: string[]) => [
+    'all',
+    polygons,
+    ['match', ['get', 'class'], classes, true, false]
+  ];
+  return [
+    {
+      id: 'turf-green-grass',
+      type: 'fill',
+      source: tiles,
+      'source-layer': 'landcover',
+      filter: ofClass(['grass']),
+      paint: { 'fill-color': map.grass, 'fill-antialias': false }
+    },
+    {
+      id: 'turf-green-wood',
+      type: 'fill',
+      source: tiles,
+      'source-layer': 'landcover',
+      filter: ofClass(['wood', 'wetland']),
+      paint: { 'fill-color': map.wood, 'fill-antialias': false }
+    },
+    {
+      id: 'turf-green-park',
+      type: 'fill',
+      source: tiles,
+      'source-layer': 'park',
+      filter: polygons,
+      paint: { 'fill-color': map.park, 'fill-antialias': false }
+    },
+    {
+      id: 'turf-green-grounds',
+      type: 'fill',
+      source: tiles,
+      'source-layer': 'landuse',
+      filter: ofClass(['pitch', 'playground', 'cemetery']),
+      paint: { 'fill-color': map.pitch, 'fill-antialias': false }
+    },
+    {
+      id: 'turf-green-track',
+      type: 'fill',
+      source: tiles,
+      'source-layer': 'landuse',
+      filter: ofClass(['track']),
+      paint: { 'fill-color': map.track, 'fill-antialias': false }
+    }
+  ] as StyleLayer[];
 }

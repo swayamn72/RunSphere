@@ -17,6 +17,7 @@ import { Text } from '../components/Text';
 import { PrimaryButton } from '../components/primitives';
 import { useAppTheme } from '../theme/theme';
 import { useGameWorld } from '../theme/use-game-world';
+import { MapLoadingCover, useMapLoadingCover } from '../maps/MapLoadingCover';
 import { resolveMapRenderPlan } from '../maps/map-config';
 import { useMapBuildings } from '../maps/map-preferences';
 import {
@@ -78,12 +79,12 @@ export function TurfStoryScreen({
   onStartRun?: () => void;
 }) {
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
+  // The story covers the whole window, so it keeps its own controls clear of
+  // the status bar, the home indicator and a landscape notch.
+  const insets = useSafeAreaInsets();
   const world = useGameWorld();
   const buildings = useMapBuildings();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
-  // The story covers the whole window, so it keeps its own controls clear of
-  // the status bar and the home indicator.
-  const insets = useSafeAreaInsets();
   const day = colorScheme === 'light';
   const plan = useMemo(() => resolveMapRenderPlan(), []);
   const providerUrl = plan.kind === 'provider' ? plan.provider.styleUrl : undefined;
@@ -116,6 +117,8 @@ export function TurfStoryScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [buildings, colorScheme, providerUrl, styleLoads]
   );
+  const storyMapKey = `story-${typeof mapStyle === 'string' ? 'provider' : colorScheme}-${buildings ? '3d' : 'flat'}`;
+  const storyCover = useMapLoadingCover(storyMapKey);
 
   // Each scene: fly the camera, then play the scene's own animation.
   useEffect(() => {
@@ -165,150 +168,165 @@ export function TurfStoryScreen({
     <View style={styles.root}>
       <View style={StyleSheet.absoluteFill} importantForAccessibility="no-hide-descendants">
         {mapStyle ? (
-          <Map
-            key={`story-${typeof mapStyle === 'string' ? 'provider' : colorScheme}-${buildings ? '3d' : 'flat'}`}
-            style={StyleSheet.absoluteFill}
-            mapStyle={mapStyle}
-            attribution={false}
-            logo={false}
-            compass={false}
-            scaleBar={false}
-            dragPan={false}
-            touchZoom={false}
-            touchRotate={false}
-            touchPitch={false}
-            doubleTapZoom={false}
-            doubleTapHoldZoom={false}
-          >
-            <Camera
-              ref={cameraRef}
-              initialViewState={{
-                center: STORY_SCENES[0]!.camera.center,
-                zoom: STORY_SCENES[0]!.camera.zoom,
-                pitch: STORY_SCENES[0]!.camera.pitch,
-                bearing: STORY_SCENES[0]!.camera.bearing
-              }}
-            />
-            <GeoJSONSource id="story-rivals" data={polygons(frame.rivals)}>
-              <Layer
-                id="story-rivals-fill"
-                type="fill"
-                paint={{
-                  'fill-color': tokens.zone.rival,
-                  'fill-opacity': 0.22 * frame.rivalsOpacity
-                }}
-              />
-              <Layer
-                id="story-rivals-line"
-                type="line"
-                paint={{
-                  'line-color': tokens.zone.rival,
-                  'line-width': 2.5,
-                  'line-opacity': 0.9 * frame.rivalsOpacity
-                }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource
-              id="story-yours"
-              data={polygons(frame.taken ? [...frame.yours, frame.taken] : frame.yours)}
+          <>
+            <Map
+              key={storyMapKey}
+              onDidFinishLoadingStyle={storyCover.markDrawn}
+              style={StyleSheet.absoluteFill}
+              mapStyle={mapStyle}
+              attribution={false}
+              logo={false}
+              compass={false}
+              scaleBar={false}
+              dragPan={false}
+              touchZoom={false}
+              touchRotate={false}
+              touchPitch={false}
+              doubleTapZoom={false}
+              doubleTapHoldZoom={false}
             >
-              <Layer
-                id="story-yours-fill"
-                type="fill"
-                paint={{
-                  'fill-color': tokens.zone.owned,
-                  'fill-opacity': 0.32 * frame.yoursOpacity
+              <Camera
+                ref={cameraRef}
+                initialViewState={{
+                  center: STORY_SCENES[0]!.camera.center,
+                  zoom: STORY_SCENES[0]!.camera.zoom,
+                  pitch: STORY_SCENES[0]!.camera.pitch,
+                  bearing: STORY_SCENES[0]!.camera.bearing
                 }}
               />
-              {day && (
+              <GeoJSONSource id="story-rivals" data={polygons(frame.rivals)}>
                 <Layer
-                  id="story-yours-casing"
-                  type="line"
+                  id="story-rivals-fill"
+                  type="fill"
                   paint={{
-                    'line-color': world.map.casing,
-                    'line-width': 4.5,
-                    'line-opacity': 0.55 * frame.yoursOpacity
+                    'fill-color': tokens.zone.rival,
+                    'fill-opacity': 0.22 * frame.rivalsOpacity
                   }}
                 />
-              )}
-              <Layer
-                id="story-yours-line"
-                type="line"
-                paint={{
-                  'line-color': yoursLine,
-                  'line-width': 2.5,
-                  'line-opacity': frame.yoursOpacity
-                }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource id="story-taken" data={polygons(frame.taken ? [frame.taken] : [])}>
-              <Layer
-                id="story-taken-fill"
-                type="fill"
-                paint={{
-                  'fill-color': tokens.zone.owned,
-                  'fill-opacity': 0.55 * frame.takenOpacity
-                }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource
-              id="story-contested"
-              data={polygons(frame.contested ? [frame.contested] : [])}
-            >
-              <Layer
-                id="story-contested-line"
-                type="line"
-                paint={{
-                  'line-color': tokens.zone.neutral,
-                  'line-width': 4,
-                  'line-dasharray': [1.5, 1.5]
-                }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource id="story-trail" data={line(frame.trail)}>
-              <Layer
-                id="story-trail-line"
-                type="line"
-                layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-                paint={{ 'line-color': trailColour, 'line-width': 5 }}
-              />
-            </GeoJSONSource>
-            <GeoJSONSource id="story-head" data={point(frame.head)}>
-              <Layer
-                id="story-head-dot"
-                type="circle"
-                paint={{
-                  'circle-color': trailColour,
-                  'circle-radius': 7,
-                  'circle-stroke-color': world.route.markerRim,
-                  'circle-stroke-width': 2
-                }}
-              />
-            </GeoJSONSource>
-            {frame.pins.map((pin) => (
-              <Marker key={pin.id} id={`story-pin-${pin.id}`} lngLat={pin.lngLat}>
-                <View style={[styles.pin, pin.kind === 'you' ? styles.pinYou : styles.pinRival]}>
-                  <Text style={pin.kind === 'you' ? styles.pinYouText : styles.pinRivalText}>
-                    {pin.label}
-                  </Text>
-                </View>
-              </Marker>
-            ))}
-          </Map>
+                <Layer
+                  id="story-rivals-line"
+                  type="line"
+                  paint={{
+                    'line-color': tokens.zone.rival,
+                    'line-width': 2.5,
+                    'line-opacity': 0.9 * frame.rivalsOpacity
+                  }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource
+                id="story-yours"
+                data={polygons(frame.taken ? [...frame.yours, frame.taken] : frame.yours)}
+              >
+                <Layer
+                  id="story-yours-fill"
+                  type="fill"
+                  paint={{
+                    'fill-color': tokens.zone.owned,
+                    'fill-opacity': 0.32 * frame.yoursOpacity
+                  }}
+                />
+                {day && (
+                  <Layer
+                    id="story-yours-casing"
+                    type="line"
+                    paint={{
+                      'line-color': world.map.casing,
+                      'line-width': 4.5,
+                      'line-opacity': 0.55 * frame.yoursOpacity
+                    }}
+                  />
+                )}
+                <Layer
+                  id="story-yours-line"
+                  type="line"
+                  paint={{
+                    'line-color': yoursLine,
+                    'line-width': 2.5,
+                    'line-opacity': frame.yoursOpacity
+                  }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource id="story-taken" data={polygons(frame.taken ? [frame.taken] : [])}>
+                <Layer
+                  id="story-taken-fill"
+                  type="fill"
+                  paint={{
+                    'fill-color': tokens.zone.owned,
+                    'fill-opacity': 0.55 * frame.takenOpacity
+                  }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource
+                id="story-contested"
+                data={polygons(frame.contested ? [frame.contested] : [])}
+              >
+                <Layer
+                  id="story-contested-line"
+                  type="line"
+                  paint={{
+                    'line-color': tokens.zone.neutral,
+                    'line-width': 4,
+                    'line-dasharray': [1.5, 1.5]
+                  }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource id="story-trail" data={line(frame.trail)}>
+                <Layer
+                  id="story-trail-line"
+                  type="line"
+                  layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                  paint={{ 'line-color': trailColour, 'line-width': 5 }}
+                />
+              </GeoJSONSource>
+              <GeoJSONSource id="story-head" data={point(frame.head)}>
+                <Layer
+                  id="story-head-dot"
+                  type="circle"
+                  paint={{
+                    'circle-color': trailColour,
+                    'circle-radius': 7,
+                    'circle-stroke-color': world.route.markerRim,
+                    'circle-stroke-width': 2
+                  }}
+                />
+              </GeoJSONSource>
+              {frame.pins.map((pin) => (
+                <Marker key={pin.id} id={`story-pin-${pin.id}`} lngLat={pin.lngLat}>
+                  <View style={[styles.pin, pin.kind === 'you' ? styles.pinYou : styles.pinRival]}>
+                    <Text style={pin.kind === 'you' ? styles.pinYouText : styles.pinRivalText}>
+                      {pin.label}
+                    </Text>
+                  </View>
+                </Marker>
+              ))}
+            </Map>
+            {storyCover.covered && <MapLoadingCover colour={world.map.night} />}
+          </>
         ) : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: world.map.night }]} />
         )}
       </View>
 
-      <View style={[styles.topBar, { paddingTop: insets.top + space.md }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={index === 0 ? 'Close' : 'Back'}
-          onPress={back}
-          style={styles.roundButton}
-        >
-          <Text style={styles.roundButtonText}>‹</Text>
-        </Pressable>
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + space.md,
+            paddingLeft: insets.left + space.lg,
+            paddingRight: insets.right + space.lg
+          }
+        ]}
+      >
+        {index > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={back}
+            style={styles.roundButton}
+          >
+            <Text style={styles.roundButtonText}>‹</Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Skip"
@@ -319,7 +337,13 @@ export function TurfStoryScreen({
         </Pressable>
       </View>
 
-      <View style={styles.card} accessibilityLiveRegion="polite">
+      <View
+        style={[
+          styles.card,
+          { marginLeft: insets.left + space.lg, marginRight: insets.right + space.lg }
+        ]}
+        accessibilityLiveRegion="polite"
+      >
         <View
           style={styles.progress}
           accessible
@@ -340,7 +364,14 @@ export function TurfStoryScreen({
       </View>
 
       <View
-        style={[styles.bottom, { paddingBottom: Math.max(space.xxl, insets.bottom + space.sm) }]}
+        style={[
+          styles.bottom,
+          {
+            paddingBottom: insets.bottom + space.lg,
+            paddingLeft: insets.left + space.lg,
+            paddingRight: insets.right + space.lg
+          }
+        ]}
       >
         {frame.counter ? (
           <View
@@ -367,8 +398,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     root: { backgroundColor: tokens.background.canvas, flex: 1 },
     topBar: {
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      paddingHorizontal: space.lg
+      justifyContent: 'space-between'
     },
     roundButton: {
       alignItems: 'center',
@@ -384,6 +414,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       backgroundColor: tokens.background.paper,
       borderRadius: radius.pill,
       justifyContent: 'center',
+      marginLeft: 'auto',
       minHeight: 48,
       paddingHorizontal: space.lg
     },
@@ -393,7 +424,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       borderColor: tokens.border.paper,
       borderRadius: radius.card,
       borderWidth: 1,
-      marginHorizontal: space.lg,
       marginTop: space.md,
       padding: space.xl
     },
@@ -418,7 +448,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       bottom: 0,
       gap: space.md,
       left: 0,
-      padding: space.lg,
+      paddingTop: space.lg,
       position: 'absolute',
       right: 0
     },

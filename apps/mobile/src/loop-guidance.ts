@@ -55,7 +55,7 @@ export const loopGuidance: Readonly<Record<LoopGuidanceCue, LoopGuidanceCopy>> =
     character: 'rho',
     speaker: 'Rho',
     message:
-      'A new week started. Last week stays in your history; this week begins its own count at zero.',
+      'Your weekly running goals start fresh every Monday. You can still see last week’s runs in your history.',
     maxPerDay: 1,
     dismissalDays: 7
   },

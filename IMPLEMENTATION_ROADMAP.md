@@ -54,7 +54,7 @@ skipped**.
 The Astryx-inspired mobile refresh updates shared navigation, buttons and settings
 cards, along with the Home metrics and Map controls. See the
 [TURFR handoff](docs/plans/turfr-ui-rebrand.md) for the visual changes and device checks.
-✅ Follow-up fixes found on the iOS Simulator (2026-12-01): B58–B62.
+✅ Follow-up fixes found on the iOS Simulator (2026-12-01): B70–B74.
 
 Goal: before anyone outside the team runs with the app (M5 field validation), replace the flat
 dark-green look and the legal/technical copy with a high-contrast, game-like identity that is
@@ -169,6 +169,7 @@ Usernames, discovery and the privacy controls the runner owns. The server enforc
 | M6.4 | ✅ Done earlier (Play screen Enter/Leave the competition): Competition enrollment from mobile (`enrollCompetition`)                                                                                                                                                                                                                                                                                                                                                         | Render test                                                             |
 | M6.5 | ⏸ DEFERRED (ADR-0013, no ML at launch): ML: add auth to `services/ml` (R2), a `/train` endpoint or change the worker to a job runner (B12), Python tests, deployment decision                                                                                                                                                                                                                                                                                               | pytest suite; token-checked endpoints                                   |
 | M6.6 | 🟡 Refresh-token handling done (57fe528, R11); the support area waits on a privacy review: Admin: refresh-token handling or a re-login prompt; support area                                                                                                                                                                                                                                                                                                                 | Admin tests                                                             |
+| M6.8 | 🟡 Done in code 2026-12-01 (ADR-0018, migration 066): Sign in with Google: `POST /v1/auth/google` (sign in, link a verified account, or create one after the 18+ check), Google re-auth for deleting a password-less account, Continue with Google in onboarding. Needs the Google Cloud OAuth clients in `docs/delivery-setup.md` §4                                                                                                                                       | A device signs up, signs in and deletes with Google against staging     |
 
 ## Milestone 8 — Launch compliance (Play Store, DPDP, IT Rules)
 
@@ -216,8 +217,21 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
 
 - 🟡 Maps follow the app theme (ADR-0017): day palette, claim casing, contrast tests. Phone check left (sunlight).
 - 🟡 3D buildings from zoom 15 with a per-device switch in the Turf layers sheet. Phone check left (frame rate).
+- 🟡 Tilted 3D camera on the Map tab and the live run, with a 2D/3D button, a compass that turns
+  with the map, and greener parks, woods and grounds in both themes. The Map's "explored" fog is
+  gone. Checked on the emulator; phone check left (frame rate).
+
+Planned (2026-12-04, not started): tap-to-plan routes
+([`docs/plans/route-builder.md`](docs/plans/route-builder.md)) and wearables
+([`docs/plans/wearables.md`](docs/plans/wearables.md)).
+
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.
+- 🟡 Motion and feel (2026-12-05, [`docs/plans/motion-and-feel.md`](docs/plans/motion-and-feel.md)):
+  sheets fade their scrim and drag to close, save buttons confirm with a pulse, friend actions answer
+  at once, icons crossfade, the run result and Turf claim are revealed, every control is 48 dp,
+  End run needs a hold, Discard asks first, and a Vibration setting with haptics on save, claim and
+  End run. Floating bottom dock. Phone check left (haptics need a new APK).
 
 ## Milestone 7 — Housekeeping (any time, low risk)
 

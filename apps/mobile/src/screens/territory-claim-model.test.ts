@@ -19,10 +19,13 @@ import {
   TURF_LEGEND,
   captureCelebration,
   claimableRunId,
+  forgetSettledClaims,
+  rememberSettledClaim,
   clusterMarkers,
   crewForAvatar,
   activeEvents,
   detailTierFor,
+  spacedClaimAvatars,
   efficiencyLabel,
   eventFeatures,
   eventLine,
@@ -273,8 +276,23 @@ describe('how much detail a zoom level shows', () => {
   it('runs from a globe to a street', () => {
     expect(detailTierFor(2)).toBe('world');
     expect(detailTierFor(8)).toBe('region');
-    expect(detailTierFor(13)).toBe('city');
+    expect(detailTierFor(10.99)).toBe('region');
+    expect(detailTierFor(11)).toBe('city');
+    expect(detailTierFor(14.99)).toBe('city');
+    expect(detailTierFor(15)).toBe('street');
     expect(detailTierFor(17)).toBe('street');
+  });
+
+  it('shows nearby crew avatars separately once there is room at street zoom', () => {
+    const [first] = claimMarkers([claim()]);
+    const [longitude, latitude] = first!.lngLat;
+    const second = {
+      ...first!,
+      claimId: 'nearby',
+      lngLat: [longitude + 0.0005, latitude] as [number, number]
+    };
+    expect([...spacedClaimAvatars([first!, second], 15)]).toEqual([first!.claimId]);
+    expect([...spacedClaimAvatars([first!, second], 17)]).toEqual([first!.claimId, 'nearby']);
   });
 
   it('draws blobs zoomed out and territories zoomed in', () => {
@@ -647,6 +665,72 @@ describe('claimableRunId (B4)', () => {
         { id: 'turf', status: 'derived', runMode: 'turf' }
       ])
     ).toBe('ghost');
+  });
+
+  it('skips a run from a season that has ended (B32)', () => {
+    const now = new Date('2026-12-04T06:00:00Z');
+    expect(
+      claimableRunId(
+        [
+          // 30 November in Mumbai: last season.
+          { id: 'last-season', status: 'derived', createdAt: '2026-11-30T12:00:00Z' },
+          { id: 'older', status: 'derived', createdAt: '2026-11-02T12:00:00Z' }
+        ],
+        undefined,
+        now
+      )
+    ).toBeUndefined();
+    expect(
+      claimableRunId(
+        [
+          // 1 December, 00:30 in Mumbai, though still 30 November in UTC.
+          { id: 'this-season', status: 'derived', createdAt: '2026-11-30T19:00:00Z' },
+          { id: 'last-season', status: 'derived', createdAt: '2026-11-30T12:00:00Z' }
+        ],
+        undefined,
+        now
+      )
+    ).toBe('this-season');
+  });
+
+  it('trusts the server when it says a run’s season has ended', () => {
+    expect(
+      claimableRunId([
+        { id: 'synced-late', status: 'derived', claimSeasonEnded: true },
+        { id: 'older', status: 'derived', claimSeasonEnded: true }
+      ])
+    ).toBeUndefined();
+    expect(
+      claimableRunId([
+        { id: 'today', status: 'derived', claimSeasonEnded: false },
+        { id: 'synced-late', status: 'derived', claimSeasonEnded: true }
+      ])
+    ).toBe('today');
+  });
+
+  it('stops offering a run the server says has already claimed', () => {
+    const runs = [
+      { id: 'refused', status: 'derived' },
+      { id: 'next', status: 'derived' }
+    ];
+    rememberSettledClaim('refused', 'already_claimed');
+    expect(claimableRunId(runs)).toBe('next');
+    expect(claimableRunId(runs, 'refused')).toBeUndefined();
+    forgetSettledClaims();
+    expect(claimableRunId(runs)).toBe('refused');
+  });
+
+  it('offers no older run once one is from an ended season, not one at a time', () => {
+    const runs = [
+      { id: 'newest', status: 'derived' },
+      { id: 'ended', status: 'derived' },
+      { id: 'older', status: 'derived' }
+    ];
+    rememberSettledClaim('ended', 'season_ended');
+    expect(claimableRunId(runs)).toBe('newest');
+    rememberSettledClaim('newest', 'season_ended');
+    expect(claimableRunId(runs)).toBeUndefined();
+    forgetSettledClaims();
   });
 
   it('offers nothing when every derived run has already claimed', () => {

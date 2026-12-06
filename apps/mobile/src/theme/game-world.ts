@@ -9,15 +9,25 @@ import { appPalette } from '@runsphere/ui';
  */
 export const gameWorld = {
   map: {
-    night: '#101010',
-    water: '#22292c',
-    park: '#272d22',
-    roadCasing: '#353535',
-    road: '#686868',
+    night: '#1f2027',
+    water: '#1d3140',
+    /**
+     * Green space, deep and leaning blue-green, well away from the lime accent,
+     * so a maidan never reads as turf you own. Grass and parks share one shade
+     * because the tiles overlap them.
+     */
+    park: '#244432',
+    grass: '#244432',
+    wood: '#1f3c2c',
+    pitch: '#2a4c37',
+    track: '#4a3530',
+    roadCasing: '#30333e',
+    road: '#6c7488',
     label: '#e7e3db',
-    fog: '#0a0a0a',
-    /** 3D buildings: a shade above the ground so blocks read without glare. */
-    building: '#2a2a2a',
+    /** 3D buildings: warm blocks on cool ground, lit from one side. */
+    building: '#5a4a3f',
+    /** The light the 3D buildings are lit by. */
+    sun: '#fff4e0',
     /** Under claim outlines; on night ground the colour itself carries. */
     casing: '#000000'
   },
@@ -101,13 +111,17 @@ export type GameWorldPalette = Palette<typeof gameWorld>;
 export const gameWorldDay: GameWorldPalette = {
   map: {
     night: '#efede6',
-    water: '#bfd6e0',
-    park: '#d5e3c8',
+    water: '#b7d4e2',
+    park: '#bfdcc1',
+    grass: '#bfdcc1',
+    wood: '#acd0b1',
+    pitch: '#c9e4cf',
+    track: '#e6c9b8',
     roadCasing: '#d2cec4',
     road: '#ffffff',
     label: '#2e2c28',
-    fog: '#8a867c',
-    building: '#dedad0',
+    building: '#e4dccd',
+    sun: '#ffffff',
     casing: '#1b1b1b'
   },
   loop: { ready: '#4b6b00', returning: '#a35f00' },

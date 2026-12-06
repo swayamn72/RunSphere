@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APPEARANCE_OPTIONS, appearanceHint } from './appearance-model';
+import { APPEARANCE_OPTIONS } from './appearance-model';
 
 describe('appearance choices', () => {
   it('offers Light, Dark and Match phone, in that order', () => {
@@ -9,13 +9,5 @@ describe('appearance choices', () => {
       'Dark',
       'Match phone'
     ]);
-  });
-
-  it('says maps and the live run follow the pick, and when the phone decides', () => {
-    for (const preference of ['light', 'dark', 'system'] as const) {
-      expect(appearanceHint(preference)).toMatch(/live run/);
-      expect(appearanceHint(preference)).not.toMatch(/stay dark/);
-    }
-    expect(appearanceHint('system')).toMatch(/follows your phone/);
   });
 });

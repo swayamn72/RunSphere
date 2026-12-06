@@ -136,7 +136,7 @@ describe('login timing (R6)', () => {
     ]);
   });
 
-  it('consumes the reset token and revokes the old sessions in one transaction', async () => {
+  it('consumes the reset token, revokes the old sessions and cancels a pending email move, in one transaction', async () => {
     const accountId = '00000000-0000-4000-8000-000000000001';
     const token = 'test-code'.repeat(5);
     const inspect = vi.fn();
@@ -156,6 +156,7 @@ describe('login timing (R6)', () => {
       'UPDATE password_reset_tokens',
       'UPDATE accounts',
       'UPDATE refresh_token_families',
+      'UPDATE email_change_requests',
       'INSERT INTO',
       'COMMIT'
     ]);
@@ -204,5 +205,23 @@ describe('per-account sign-in limit (B31)', () => {
       expect(
         (await attempt(app, 500 + address, { email, password: 'the-right-password' })).statusCode
       ).toBe(200);
+  });
+});
+
+describe('per-account limit survives a flood of made-up identifiers', () => {
+  it('keeps a real account locked while unknown names fill the shared map', async () => {
+    const { ACCOUNT_LOGIN_FAILURE_LIMIT, accountLoginLimited, recordFailedLogin } =
+      await import('./auth-routes.js');
+    const account = 'login-account:00000000-0000-4000-8000-00000000f100';
+    for (let failure = 0; failure < ACCOUNT_LOGIN_FAILURE_LIMIT; failure += 1)
+      recordFailedLogin(account, true);
+    expect(accountLoginLimited(account, true)).toBe(true);
+
+    // More unknown identifiers than the shared map holds: its oldest entries
+    // are evicted, and before the split the account's count went with them.
+    for (let guess = 0; guess < 10_050; guess += 1)
+      recordFailedLogin(`login-account:nobody-${guess}`, false);
+
+    expect(accountLoginLimited(account, true)).toBe(true);
   });
 });

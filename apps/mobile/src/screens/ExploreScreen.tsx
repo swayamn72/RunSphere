@@ -24,6 +24,7 @@ import {
   type QuestOpenFilter,
   type QuestTimeFilter
 } from './explore-model';
+import { slopFor } from '../components/touch';
 
 /**
  * The quest list. A plain list rather than a map with a sheet over it: a quest
@@ -88,6 +89,7 @@ export function ExploreScreen({
           accessibilityRole="button"
           accessibilityLabel="Go back"
           onPress={onBack}
+          hitSlop={slopFor(40)}
           style={[
             styles.backButton,
             { backgroundColor: tokens.background.surface, borderColor: tokens.border.subtle }

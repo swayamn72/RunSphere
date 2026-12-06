@@ -1,7 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { ActivityMetricsSchema } from './run-metrics.js';
 import { PrivacySettingsSchema, UsernameSchema } from './social-identity.js';
-import { EmailSchema } from './common.js';
+import { EmailSchema, GoogleIdTokenSchema } from './common.js';
 
 const UuidSchema = Type.String({ format: 'uuid' });
 const Strict = { additionalProperties: false };
@@ -190,6 +190,26 @@ export const LoginRequestSchema = Type.Union(
     Type.Object({ username: UsernameSchema, password: LoginPasswordSchema }, Strict)
   ],
   { $id: 'LoginRequest' }
+);
+/**
+ * Sign in with Google (ADR-0018). `idToken` is the OpenID Connect ID token the
+ * app's Google sign-in returns; the server checks it against Google's keys and
+ * its own client ids. A first sign-in creates an account and needs the same
+ * 18+ check as `RegisterRequest`: without `dateOfBirth` the answer is 428
+ * `GoogleSignInNeedsDetails`, and the app asks and sends it again.
+ */
+export const GoogleSignInRequestSchema = Type.Object(
+  {
+    idToken: GoogleIdTokenSchema,
+    dateOfBirth: Type.Optional(Type.String({ format: 'date' })),
+    username: Type.Optional(Type.String({ minLength: 3, maxLength: 21 })),
+    homeArea: Type.Optional(Type.String({ minLength: 1, maxLength: 60 }))
+  },
+  { ...Strict, $id: 'GoogleSignInRequest' }
+);
+export const GoogleSignInNeedsDetailsSchema = Type.Object(
+  { status: Type.Literal('needs_details'), message: Type.String() },
+  { $id: 'GoogleSignInNeedsDetails' }
 );
 export const RefreshRequestSchema = Type.Object(
   { refreshToken: Type.String({ minLength: 32, maxLength: 1024 }) },
@@ -395,7 +415,9 @@ export const AccountExportResponseSchema = Type.Object(
             homeArea: Type.Union([Type.String(), Type.Null()]),
             avatar: Type.Unknown(),
             ageCheckedAt: ExportTimeSchema,
-            createdAt: ExportTimeSchema
+            createdAt: ExportTimeSchema,
+            /** When a Google account was linked for signing in (ADR-0018); null if none. */
+            googleSignInLinkedAt: Type.Optional(NullableExportTime)
           },
           Strict
         ),
@@ -502,11 +524,16 @@ export const AccountExportResponseSchema = Type.Object(
 /**
  * In-app account deletion. The current password is required: erasure is
  * irreversible, so a bearer token alone (which may have been lifted from a
- * device) must not be enough to destroy somebody's data. See ADR-0012.
+ * device) must not be enough to destroy somebody's data. See ADR-0012. An
+ * account with no password (signed up with Google) proves itself with a fresh
+ * Google ID token for its linked Google account instead (ADR-0018).
  */
-export const AccountDeletionRequestSchema = Type.Object(
-  { password: Type.String({ minLength: 1, maxLength: 256 }) },
-  { ...Strict, $id: 'AccountDeletionRequest' }
+export const AccountDeletionRequestSchema = Type.Union(
+  [
+    Type.Object({ password: Type.String({ minLength: 1, maxLength: 256 }) }, Strict),
+    Type.Object({ googleIdToken: GoogleIdTokenSchema }, Strict)
+  ],
+  { $id: 'AccountDeletionRequest' }
 );
 export const AccountDeletionResponseSchema = Type.Object(
   { status: Type.Literal('scheduled') },
@@ -744,6 +771,11 @@ export const ActivityStatusResponseSchema = Type.Object(
     missingSequences: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 10000 })),
     /** Whether this run has already made its one territory claim (B4). Set on list reads. */
     territoryClaimed: Type.Optional(Type.Boolean()),
+    /**
+     * Whether the season this run started in has ended, so it can no longer
+     * claim (B32). Set on list reads, from the same start time the claim uses.
+     */
+    claimSeasonEnded: Type.Optional(Type.Boolean()),
     /** The run's mode (M9); absent for runs recorded before modes existed. */
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
@@ -872,6 +904,8 @@ export type WeeklyGoalResponse = Static<typeof WeeklyGoalResponseSchema>;
 export type QuestParams = Static<typeof QuestParamsSchema>;
 export type RegisterRequest = Static<typeof RegisterRequestSchema>;
 export type LoginRequest = Static<typeof LoginRequestSchema>;
+export type GoogleSignInRequest = Static<typeof GoogleSignInRequestSchema>;
+export type GoogleSignInNeedsDetails = Static<typeof GoogleSignInNeedsDetailsSchema>;
 export type RefreshRequest = Static<typeof RefreshRequestSchema>;
 export type PrivacyZoneRequest = Static<typeof PrivacyZoneRequestSchema>;
 export type PrivacyZoneResponse = Static<typeof PrivacyZoneResponseSchema>;

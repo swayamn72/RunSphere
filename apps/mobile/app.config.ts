@@ -147,7 +147,7 @@ const config: ExpoConfig = {
   slug: 'runsphere',
   // Friend invite links open the app: runsphere://invite/<token> (ADR-0014).
   scheme: 'runsphere',
-  version: '0.1.0',
+  version: '0.2.0',
   orientation: 'portrait',
   // Light by default; the runner can pick Dark or Match phone (ADR-0016). The
   // app sets the scheme itself, which needs the platform to allow either.
@@ -157,7 +157,7 @@ const config: ExpoConfig = {
   ...({ newArchEnabled: true } as object),
   android: {
     package: 'com.runsphere.app',
-    versionCode: 2,
+    versionCode: 3,
     allowBackup: false,
     permissions: [
       'android.permission.ACCESS_COARSE_LOCATION',
@@ -291,7 +291,7 @@ const config: ExpoConfig = {
     mapStyleOrigins: process.env.EXPO_PUBLIC_MAP_STYLE_ORIGINS ?? '',
     mapAttribution: process.env.EXPO_PUBLIC_MAP_ATTRIBUTION ?? '',
     eas: {
-      projectId: '164582a7-92e6-4b2b-ab0d-41ab012b45ef'
+      projectId: 'b155e8a2-2310-4031-a31f-7fa5a2516d86'
     }
   }
 };

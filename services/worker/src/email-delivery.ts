@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
+import { CAMPAIGN_TOPIC } from './campaigns.js';
+import { PROVIDER_TIMEOUT_MS } from './push-delivery.js';
 
 /**
  * Email delivery, transactional and campaign (`gameplay.md`, ADR-0010).
@@ -62,7 +64,7 @@ export type EmailSender = (message: EmailMessage) => Promise<EmailSendResult>;
 
 export type FetchLike = (
   input: string,
-  init: { method: string; headers: Record<string, string>; body: string }
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 export interface EmailCredentials {
@@ -115,6 +117,9 @@ export const createHttpEmailSender = (
         authorization: `Bearer ${credentials.apiKey}`,
         'content-type': 'application/json'
       },
+      // The same limit as push (`PROVIDER_TIMEOUT_MS`): a hung provider must
+      // not hold the worker's queues.
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
       body: JSON.stringify({
         from: credentials.from,
         to: message.to,
@@ -250,7 +255,7 @@ export const renderTransactional = (
         // message with a link in it is exactly what a phishing attempt looks
         // like. It points at an app they already have.
         subject: 'Your TURFR email is being changed',
-        text: `Somebody asked to move your TURFR account to ${context.newEmail ?? 'a new address'}.\n\nIf that was you, no action is needed — confirm it from the new address.\n\nIf it was not, open TURFR and change your password now. The move is not complete until the new address is confirmed.`
+        text: `Somebody asked to move your TURFR account to ${context.newEmail ?? 'a new address'}.\n\nIf that was you, no action is needed — confirm it from the new address.\n\nIf it was not, reset your TURFR password now: tap "Forgot password" on the TURFR sign-in screen. That cancels the move and signs you out on every device. The move is not complete until the new address is confirmed.`
       };
     case 'deletion_verify':
       return {
@@ -471,21 +476,82 @@ export const deliverTransactional = async (
 };
 
 /**
- * Deliver one campaign's queued recipients.
+ * How many recipients one delivery call works through, and for how long.
+ *
+ * A campaign used to be one outbox event that sent a page of 100 and was then
+ * marked processed, so everybody past the first hundred stayed queued for
+ * good. Sending everybody in one call is no better: at the provider's 10 s
+ * timeout a page of 100 could hold the worker for over a quarter of an hour,
+ * with runs and account erasure waiting behind it (the drain loop is
+ * sequential), and past the outbox's 300 s stale-claim window another worker
+ * could take the same event and mail the same people again. So each call
+ * sends a small page, stops when its time is up, and queues the next page as
+ * a fresh event behind whatever else is waiting.
+ */
+export const CAMPAIGN_PAGE_SIZE = 25;
+export const CAMPAIGN_PAGE_BUDGET_MS = 60_000;
+
+/**
+ * Deliver one page of a campaign's queued recipients.
  *
  * Every recipient is re-checked at send time, not at queue time: consent can be
  * withdrawn, an address can bounce, and an account can be deleted between the
  * two. `campaigns.ts` resolves the audience when the campaign is scheduled, and
  * this is the second gate that makes that safe.
+ *
+ * Throws when the provider is unavailable (429, 5xx, timeout), leaving that
+ * recipient and everybody after them queued: the outbox then retries this same
+ * event on its backoff, and the provider gets a rest instead of a page of
+ * doomed requests. A recipient is never marked `failed` for a transient error
+ * any more, because `failed` was final and the campaign then counted as sent.
  */
 export const deliverCampaign = async (
   { db, logger, credentials, sender }: EmailDeliveryDeps,
-  campaignId: string
+  campaignId: string,
+  clock: () => number = Date.now
 ): Promise<{ sent: number; skipped: number }> => {
   if (!sender || !credentials) {
     logger.info('email.provider_absent', { campaignId });
     return { sent: 0, skipped: 0 };
   }
+
+  // One page of a campaign at a time. Two events for one campaign can exist
+  // (a worker that died after queueing the next page is retried), and sends
+  // happen outside any transaction, so without this both could pick the same
+  // queued rows. The loser has nothing to do: the holder queues what remains.
+  const lock = await db.connect();
+  const lockKey = `email-campaign:${campaignId}`;
+  try {
+    const held = await lock.query<{ held: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtext($1)) AS held',
+      [lockKey]
+    );
+    if (!held.rows[0]?.held) {
+      logger.info('email.campaign_page_busy', { campaignId });
+      return { sent: 0, skipped: 0 };
+    }
+    try {
+      return await deliverCampaignPage({ db, logger, credentials, sender }, campaignId, clock);
+    } finally {
+      await lock.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]);
+    }
+  } finally {
+    lock.release();
+  }
+};
+
+const deliverCampaignPage = async (
+  {
+    db,
+    logger,
+    credentials,
+    sender
+  }: Required<Pick<EmailDeliveryDeps, 'credentials' | 'sender'>> &
+    Pick<EmailDeliveryDeps, 'db' | 'logger'>,
+  campaignId: string,
+  clock: () => number
+): Promise<{ sent: number; skipped: number }> => {
+  const startedAt = clock();
 
   // Joined on the key *and the version recorded when the campaign was
   // scheduled*, which is the whole reason `027` stores that version: a
@@ -506,28 +572,43 @@ export const deliverCampaign = async (
     return { sent: 0, skipped: 0 };
   }
 
-  const recipients = await db.query<{ account_id: string; email: string }>(
-    `SELECT recipient.account_id, account.email
+  // Deleted accounts are read too, so they can be skipped: left queued they
+  // were never picked up, never finished, and kept the campaign `sending`.
+  const recipients = await db.query<{
+    account_id: string;
+    email: string;
+    account_deleted: boolean;
+  }>(
+    `SELECT recipient.account_id, account.email,
+       account.deleted_at IS NOT NULL AS account_deleted
      FROM email_campaign_recipients recipient
      JOIN accounts account ON account.id = recipient.account_id
      WHERE recipient.campaign_id = $1 AND recipient.status = 'queued'
-       AND account.deleted_at IS NULL
-     ORDER BY recipient.queued_at
-     LIMIT 100`,
-    [campaignId]
+     ORDER BY recipient.queued_at, recipient.account_id
+     LIMIT $2`,
+    [campaignId, CAMPAIGN_PAGE_SIZE]
   );
 
   let sent = 0;
   let skipped = 0;
   for (const recipient of recipients.rows) {
+    // Out of time: stop between sends, never in the middle of one. The rest
+    // go in the next page.
+    if (clock() - startedAt >= CAMPAIGN_PAGE_BUDGET_MS) break;
+
     const skip = async (reason: string): Promise<void> => {
       await db.query(
         `UPDATE email_campaign_recipients SET status = 'skipped', skip_reason = $3
-         WHERE campaign_id = $1 AND account_id = $2`,
+         WHERE campaign_id = $1 AND account_id = $2 AND status = 'queued'`,
         [campaignId, recipient.account_id, reason]
       );
       skipped += 1;
     };
+
+    if (recipient.account_deleted) {
+      await skip('account_deleted');
+      continue;
+    }
 
     // Consent, re-read at send time. A campaign is opt-in and revocable, so
     // the answer that matters is the one now and not the one when it was
@@ -562,7 +643,7 @@ export const deliverCampaign = async (
 
     if (result === 'sent') {
       await db.query(
-        `UPDATE email_campaign_recipients SET status = 'sent', sent_at = now()
+        `UPDATE email_campaign_recipients SET status = 'sent', sent_at = now(), last_error = ''
          WHERE campaign_id = $1 AND account_id = $2`,
         [campaignId, recipient.account_id]
       );
@@ -574,15 +655,18 @@ export const deliverCampaign = async (
       await skip('rejected');
       continue;
     }
+    // Still queued, with the reason on the row for the admin view.
     await db.query(
-      `UPDATE email_campaign_recipients SET status = 'failed', last_error = $3
+      `UPDATE email_campaign_recipients SET last_error = $3
        WHERE campaign_id = $1 AND account_id = $2`,
       [campaignId, recipient.account_id, 'provider unavailable']
     );
+    logger.info('email.campaign_batch', { campaignId, sent, skipped, interrupted: true });
+    throw new Error('campaign email provider unavailable');
   }
 
-  // Finished once nothing is queued. Read rather than inferred from this batch,
-  // because a hundred-recipient page may be one of several.
+  // Finished once nothing is queued. Read rather than inferred from this page,
+  // because a page may be one of several.
   const remaining = await db.query<{ one: number }>(
     `SELECT 1 AS one FROM email_campaign_recipients
      WHERE campaign_id = $1 AND status = 'queued' LIMIT 1`,
@@ -593,6 +677,15 @@ export const deliverCampaign = async (
       `UPDATE email_campaigns SET status = 'sent', completed_at = now()
        WHERE id = $1 AND status = 'sending'`,
       [campaignId]
+    );
+  } else if (sent + skipped > 0) {
+    // The next page, as its own event, so it waits its turn behind runs and
+    // other mail and gets its own attempt budget. Only after progress: a page
+    // that moved nobody must not queue itself forever.
+    await db.query(
+      `INSERT INTO outbox_events (topic, aggregate_id, payload)
+       VALUES ($1, $2::uuid, jsonb_build_object('campaignId', $2::uuid::text, 'continued', true))`,
+      [CAMPAIGN_TOPIC, campaignId]
     );
   }
   logger.info('email.campaign_batch', { campaignId, sent, skipped });

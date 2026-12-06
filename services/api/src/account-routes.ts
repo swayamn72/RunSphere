@@ -24,12 +24,17 @@ import {
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
 import { hashPassword, verifyAccessToken } from './auth.js';
+import { allowAuthAttempt } from './auth-routes.js';
+import type { GoogleIdTokenVerifier } from './google-id-token.js';
+import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
 import { staffRoles } from './staff-roles.js';
 
 export interface AccountLifecycleRouteDeps {
   routes: FastifyInstance;
   database: Database | undefined;
   authSecret: string;
+  /** Checks a fresh Google sign-in standing in for a password (ADR-0018). */
+  googleIdTokens?: GoogleIdTokenVerifier | undefined;
 }
 
 const passwordResetLifetime = '1 hour';
@@ -76,25 +81,35 @@ const revokeAllSessions = async (
   );
 };
 
-// Unauthenticated flows get a small per-IP(+email) limiter so they cannot be
-// used for address enumeration or inbox flooding.
-const unauthenticatedRateLimit = new Map<string, { attempts: number; resetAt: number }>();
-const allowAttempt = (key: string): boolean => {
-  const now = Date.now();
-  const current = unauthenticatedRateLimit.get(key);
-  if (!current || current.resetAt <= now) {
-    unauthenticatedRateLimit.set(key, { attempts: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (current.attempts >= 10) return false;
-  current.attempts += 1;
-  return true;
-};
+/**
+ * A pending move to another address is what a stolen session would use to
+ * take the account over, so anything that proves the owner is back in control
+ * (a password reset, every session revoked) cancels it. Otherwise the link
+ * already sitting in the other inbox would still work afterwards.
+ */
+const cancelPendingEmailChanges = (
+  database: Pick<Database, 'query'>,
+  accountId: string
+): Promise<unknown> =>
+  database.query(
+    `UPDATE email_change_requests SET status = 'cancelled'
+     WHERE account_id = $1 AND status = 'pending'`,
+    [accountId]
+  );
+
+/**
+ * Email changes one account may ask for in a day. Each sends a message to an
+ * address the requester chose, so without a cap any account could use the
+ * app to mail strangers, and complaints about that would put password reset
+ * mail at risk for everyone.
+ */
+export const EMAIL_CHANGES_PER_DAY = 5;
 
 export const registerAccountLifecycleRoutes = ({
   routes,
   database,
-  authSecret
+  authSecret,
+  googleIdTokens
 }: AccountLifecycleRouteDeps): void => {
   routes.post<{ Body: PasswordResetRequest }>(
     '/v1/account/password-reset',
@@ -116,7 +131,7 @@ export const registerAccountLifecycleRoutes = ({
       const identifier = byEmail
         ? body.email.trim().toLowerCase()
         : normalizeUsername(body.username);
-      if (!allowAttempt(`password-reset:${request.ip}:${identifier}`))
+      if (!allowAuthAttempt(`password-reset:${request.ip}:${identifier}`))
         return reply.code(429).send({ message: 'Too many attempts' });
       const account = await database.query<{ id: string }>(
         `INSERT INTO password_reset_tokens (account_id, token_hash, expires_at)
@@ -174,6 +189,7 @@ export const registerAccountLifecycleRoutes = ({
           [accountId, await hashPassword(request.body.newPassword)]
         );
         await revokeAllSessions(client, accountId);
+        await cancelPendingEmailChanges(client, accountId);
         await audit(client, accountId, 'password_reset.completed', 'account', accountId);
         return true;
       });
@@ -193,7 +209,9 @@ export const registerAccountLifecycleRoutes = ({
           202: EmailChangeRequestedResponseSchema,
           400: ErrorResponseSchema,
           401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
           409: ErrorResponseSchema,
+          429: ErrorResponseSchema,
           503: ErrorResponseSchema
         }
       }
@@ -202,6 +220,23 @@ export const registerAccountLifecycleRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
+      // Limits password guessing through this route, as deletion does.
+      if (!allowAuthAttempt(`email-change:${accountId}`))
+        return reply.code(429).send({ message: 'Too many attempts' });
+      const checked = await reauthenticate(database, accountId, request.body, googleIdTokens);
+      if (checked !== 'ok') {
+        const refusal = reauthenticationRefusal(checked);
+        return reply.code(refusal.code).send({ message: refusal.message });
+      }
+      const recent = await database.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM email_change_requests
+         WHERE account_id = $1 AND created_at > now() - interval '1 day'`,
+        [accountId]
+      );
+      if (Number(recent.rows[0]?.count ?? 0) >= EMAIL_CHANGES_PER_DAY)
+        return reply
+          .code(429)
+          .send({ message: 'You have changed your email a few times today. Try again tomorrow.' });
       const newEmail = request.body.newEmail.trim().toLowerCase();
       const account = await database.query<{ email: string }>(
         'SELECT email FROM accounts WHERE id = $1 AND deleted_at IS NULL',
@@ -215,13 +250,18 @@ export const registerAccountLifecycleRoutes = ({
         [newEmail, accountId]
       );
       if (taken.rows[0]) return reply.code(409).send({ message: 'Email unavailable' });
-      const created = await database.query<{ id: string }>(
-        `INSERT INTO email_change_requests (account_id, old_email, new_email, token_hash, expires_at)
-         SELECT $1, email, $2, encode(digest($3, 'sha256'), 'hex'), now() + $4::interval
-         FROM accounts WHERE id = $1 AND deleted_at IS NULL
-         RETURNING id`,
-        [accountId, newEmail, randomBytes(32).toString('base64url'), emailChangeLifetime]
-      );
+      // Only the latest request can complete: an older link still out there
+      // must not move the account to an address its owner has moved on from.
+      const created = await withTransaction(database, async (client) => {
+        await cancelPendingEmailChanges(client, accountId);
+        return client.query<{ id: string }>(
+          `INSERT INTO email_change_requests (account_id, old_email, new_email, token_hash, expires_at)
+           SELECT $1, email, $2, encode(digest($3, 'sha256'), 'hex'), now() + $4::interval
+           FROM accounts WHERE id = $1 AND deleted_at IS NULL
+           RETURNING id`,
+          [accountId, newEmail, randomBytes(32).toString('base64url'), emailChangeLifetime]
+        );
+      });
       await audit(database, accountId, 'email_change.requested', 'account', created.rows[0]!.id, {
         oldEmail: account.rows[0].email,
         newEmail
@@ -246,32 +286,42 @@ export const registerAccountLifecycleRoutes = ({
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      const verified = await database.query<{
-        account_id: string;
-        old_email: string;
-        new_email: string;
-      }>(
-        `UPDATE email_change_requests SET status = 'verified', verified_at = now()
-         WHERE token_hash = encode(digest($1, 'sha256'), 'hex') AND status = 'pending'
-           AND expires_at > now()
-         RETURNING account_id, old_email, new_email`,
-        [request.body.token]
-      );
-      const row = verified.rows[0];
-      if (!row) return reply.code(400).send({ message: 'Invalid or expired email-change token' });
+      // One transaction, so an address taken meanwhile (23505) rolls the
+      // token back to pending instead of spending it on a change that failed.
+      let row: { account_id: string; old_email: string; new_email: string } | undefined;
       try {
-        await database.query(
-          `UPDATE accounts SET email = $2, email_verified_at = now(),
-             email_verification_status = 'verified', updated_at = now()
-           WHERE id = $1`,
-          [row.account_id, row.new_email]
-        );
+        row = await withTransaction(database, async (client) => {
+          const verified = await client.query<{
+            account_id: string;
+            old_email: string;
+            new_email: string;
+          }>(
+            `UPDATE email_change_requests SET status = 'verified', verified_at = now()
+             WHERE token_hash = encode(digest($1, 'sha256'), 'hex') AND status = 'pending'
+               AND expires_at > now()
+             RETURNING account_id, old_email, new_email`,
+            [request.body.token]
+          );
+          const found = verified.rows[0];
+          if (!found) return undefined;
+          await client.query(
+            `UPDATE accounts SET email = $2, email_verified_at = now(),
+               email_verification_status = 'verified', updated_at = now()
+             WHERE id = $1`,
+            [found.account_id, found.new_email]
+          );
+          await revokeAllSessions(client, found.account_id);
+          // Any other request still out there (two sent at once can both be
+          // pending) must not move the account again.
+          await cancelPendingEmailChanges(client, found.account_id);
+          return found;
+        });
       } catch (error) {
         if ((error as { code?: string }).code === '23505')
           return reply.code(409).send({ message: 'Email unavailable' });
         throw error;
       }
-      await revokeAllSessions(database, row.account_id);
+      if (!row) return reply.code(400).send({ message: 'Invalid or expired email-change token' });
       await audit(database, row.account_id, 'email_change.completed', 'account', row.account_id, {
         oldEmail: row.old_email,
         newEmail: row.new_email
@@ -296,7 +346,7 @@ export const registerAccountLifecycleRoutes = ({
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const email = request.body.email.trim().toLowerCase();
-      if (!allowAttempt(`deletion-request:${request.ip}:${email}`))
+      if (!allowAuthAttempt(`deletion-request:${request.ip}:${email}`))
         return reply.code(429).send({ message: 'Too many attempts' });
       const account = await database.query<{ id: string }>(
         'SELECT id FROM accounts WHERE lower(email) = lower($1) AND deleted_at IS NULL',

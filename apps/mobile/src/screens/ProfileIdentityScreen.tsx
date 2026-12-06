@@ -6,6 +6,7 @@ import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { useAppTheme } from '../theme/theme';
 import {
   DISPLAY_NAME_MAX,
@@ -13,6 +14,7 @@ import {
   validateDisplayName,
   type IdentityState
 } from './profile-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * The display name (milestone 2.9).
@@ -40,6 +42,7 @@ export function ProfileIdentityScreen({
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const { confirmed, confirm } = useConfirm();
   const mounted = useRef(true);
 
   const load = useCallback(() => {
@@ -77,7 +80,8 @@ export function ProfileIdentityScreen({
       if (mounted.current) {
         setDraft(profile.displayName);
         setState('ready');
-        setNotice('Display name saved.');
+        setNotice('');
+        confirm();
       }
       onSaved?.(profile);
     } catch (error) {
@@ -97,7 +101,9 @@ export function ProfileIdentityScreen({
         {notice}
       </Text>
       <Text style={styles.eyebrow}>HOW FRIENDS SEE YOU</Text>
-      <Text style={styles.homeTitle}>Display name</Text>
+      <Text accessibilityRole="header" style={styles.formHeading}>
+        Display name
+      </Text>
       <Text style={styles.lead}>
         Friends, challenges, and the friend board show this name. Until you set one, a friend
         request cannot reach you and you will not appear on a board.
@@ -117,7 +123,7 @@ export function ProfileIdentityScreen({
       {(state === 'ready' || state === 'unset') && (
         <SettingsGroup title={state === 'unset' ? 'Choose a name' : 'Your name'}>
           <View style={styles.settingStack}>
-            <Text style={styles.fieldLabel}>DISPLAY NAME</Text>
+            <Text style={styles.fieldLabel}>Display name</Text>
             <TextInput
               accessibilityLabel="Display name"
               autoCapitalize="words"
@@ -133,6 +139,7 @@ export function ProfileIdentityScreen({
               label={busy ? 'Saving…' : 'Save display name'}
               disabled={busy}
               onPress={() => void save()}
+              confirmed={confirmed}
             />
             <Text style={styles.rowDetail}>
               Up to {DISPLAY_NAME_MAX} characters. Your email address is never shown to anyone.
@@ -154,7 +161,12 @@ export function ProfileIdentityScreen({
                 : 'Your display name could not load. Nothing was changed.'}
             </Text>
             {state !== 'configuration' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={load}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={load}
+              >
                 <Text style={styles.textButton}>Try again</Text>
               </Pressable>
             )}

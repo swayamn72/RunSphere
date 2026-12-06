@@ -28,19 +28,20 @@ afterAll(async () => {
 
 let nextClient = 0;
 const signUp = async () => {
+  const email = `session-${randomUUID()}@example.test`;
   const response = await app.inject({
     method: 'POST',
     url: '/v1/auth/register',
     remoteAddress: `198.51.100.${60 + (nextClient += 1)}`,
     payload: {
-      email: `session-${randomUUID()}@example.test`,
+      email,
       password: 'a-safe-pilot-password',
       dateOfBirth: '1992-04-10',
       policyVersion: 'm2'
     }
   });
   expect(response.statusCode).toBe(201);
-  return response.json() as { accessToken: string; refreshToken: string };
+  return { ...(response.json() as { accessToken: string; refreshToken: string }), email };
 };
 
 const identity = (accessToken: string) =>
@@ -80,13 +81,10 @@ describePostgis('access tokens end with their session (R3)', () => {
   });
 
   it('signs out one device without touching another', async () => {
+    // The account's own address: the newest session in the database may be
+    // another test file's when files run side by side.
     const first = await signUp();
-    const email = (
-      await db.query<{ email: string }>(
-        `SELECT email FROM accounts WHERE id = (
-           SELECT account_id FROM refresh_token_families ORDER BY created_at DESC LIMIT 1)`
-      )
-    ).rows[0]!.email;
+    const { email } = first;
     const second = await app.inject({
       method: 'POST',
       url: '/v1/auth/login',

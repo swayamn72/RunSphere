@@ -6,6 +6,7 @@ import type { MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { useAppTheme } from '../theme/theme';
+import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
 import { failureMessage } from '../failure-copy';
 import {
   addFailureMessage,
@@ -67,13 +68,15 @@ export function RunnerSearch({
     return () => clearTimeout(timer);
   }, [api, typed]);
 
+  /** Shows Requested at once and puts Add back if the request fails (tip 10). */
   const add = async (profile: PublicProfile) => {
     setBusy(true);
+    setResults((current) => markRequested(current, profile.id));
+    setNotice(`Request sent to @${profile.username}.`);
     try {
       await api.sendFriendRequest({ username: profile.username });
-      setResults((current) => markRequested(current, profile.id));
-      setNotice(`Request sent to @${profile.username}.`);
     } catch (error) {
+      setResults((current) => current.map((row) => (row.id === profile.id ? profile : row)));
       setNotice(addFailureMessage(error));
     }
     setBusy(false);
@@ -91,23 +94,20 @@ export function RunnerSearch({
   };
 
   return (
-    <View style={styles.settingStack}>
-      <View style={styles.cardRow}>
+    <View style={styles.friendSearch}>
+      <View style={[styles.searchField, styles.friendSearchField]}>
         <NavigationIcon name="search" color={tokens.text.secondary} size={18} />
-        <Text accessibilityRole="header" style={styles.rowTitle}>
-          Find runners
-        </Text>
+        <TextInput
+          accessibilityLabel="Search runners by username"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={setTyped}
+          placeholder="Search by username"
+          placeholderTextColor={tokens.text.secondary}
+          style={styles.searchInput}
+          value={typed}
+        />
       </View>
-      <TextInput
-        accessibilityLabel="Search runners by username"
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChangeText={setTyped}
-        placeholder="@username"
-        placeholderTextColor={tokens.text.secondary}
-        style={styles.input}
-        value={typed}
-      />
       {notice !== '' && (
         <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
           {notice}
@@ -127,14 +127,28 @@ export function RunnerSearch({
               <Text style={styles.rowTitle}>{profile.displayName}</Text>
               <Text style={styles.rowDetail}>{runnerSubtitle(profile)}</Text>
             </Pressable>
-            {action.kind === 'add' ? (
+            {action.kind === 'add' || profile.relationship === 'request_sent' ? (
+              // One element for both states, so the icon can crossfade (tip 3).
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Add @${profile.username} as a friend`}
-                disabled={busy}
+                accessibilityLabel={
+                  action.kind === 'add'
+                    ? `Add @${profile.username} as a friend`
+                    : `Requested @${profile.username}`
+                }
+                accessibilityState={{ disabled: action.kind !== 'add' || busy }}
+                disabled={action.kind !== 'add' || busy}
                 onPress={() => void add(profile)}
+                style={styles.inlineAction}
               >
-                <Text style={styles.link}>{action.label}</Text>
+                <AnimatedIconSwap
+                  name={action.kind === 'add' ? 'user-plus' : 'check'}
+                  color={action.kind === 'add' ? tokens.text.accent : tokens.text.secondary}
+                  size={18}
+                />
+                <Text style={action.kind === 'add' ? styles.link : styles.settingValue}>
+                  {action.label}
+                </Text>
               </Pressable>
             ) : (
               <Text style={styles.settingValue}>{action.label}</Text>
@@ -150,8 +164,13 @@ export function RunnerSearch({
         accessibilityLabel="Share an invite link"
         disabled={busy}
         onPress={() => void shareInvite()}
+        style={({ pressed }) => [
+          styles.secondaryButton,
+          styles.friendInviteButton,
+          pressed && styles.buttonPressed
+        ]}
       >
-        <Text style={styles.textButton}>Invite with a link</Text>
+        <Text style={styles.secondaryText}>Invite with a link</Text>
       </Pressable>
     </View>
   );

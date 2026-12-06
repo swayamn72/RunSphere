@@ -532,6 +532,19 @@ describePostgis('territory claims on real PostGIS', () => {
       expect(body.claim.speedMps).toBeGreaterThan(0);
     });
 
+    /** Until another session in this database is waiting on a lock. */
+    const waitForLockWaiters = async () => {
+      for (let tries = 0; tries < 150; tries += 1) {
+        const waiting = await db.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`
+        );
+        if (Number(waiting.rows[0]!.count) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('the claim never waited on the run');
+    };
+
     // B4: a run claims at most once (migration 048).
     const claimsFrom = async (activityId: string) =>
       Number(
@@ -552,6 +565,37 @@ describePostgis('territory claims on real PostGIS', () => {
       expect(again.statusCode).toBe(200);
       expect(again.json()).toMatchObject({ claimed: false, refusal: 'already_claimed' });
       expect(await claimsFrom(activity)).toBe(1);
+    });
+
+    it('claims nothing for a run deleted while the claim was being worked out', async () => {
+      const activity = await runWithLoop(account, 300, 700, 51);
+      // A delete that has started but not committed: the claim's first read
+      // still sees the run, so only the check inside its transaction can
+      // stop it leaving ground and a ghost for a run that is gone.
+      const side = await db.connect();
+      let pending: ReturnType<typeof claim> | undefined;
+      try {
+        await side.query('BEGIN');
+        await side.query(
+          `UPDATE activity_submissions SET status = 'deleted', deleted_at = now()
+           WHERE id = $1`,
+          [activity]
+        );
+        pending = claim(account, activity);
+        await waitForLockWaiters();
+        await side.query('COMMIT');
+      } catch (error) {
+        // Never hand an open transaction back to the pool: its row lock would
+        // stall this file's cleanup and leave its accounts holding ground.
+        await side.query('ROLLBACK');
+        await pending?.catch(() => undefined);
+        throw error;
+      } finally {
+        side.release();
+      }
+
+      expect((await pending!).statusCode).toBe(404);
+      expect(await claimsFrom(activity)).toBe(0);
     });
 
     it('lets only one of two simultaneous claims from the same run through', async () => {
@@ -602,6 +646,36 @@ describePostgis('territory claims on real PostGIS', () => {
         (entry) => entry.id === activity
       );
       expect(row?.territoryClaimed).toBe(true);
+    });
+
+    it('tells the app which runs started in a season that has ended (B32)', async () => {
+      const current = await runWithLoop(account, 300, 700, 41);
+      const lastSeason = await runWithLoop(account, 300, 700, 42);
+      // Move the second run's points back 40 days: still uploaded today, as a
+      // run recorded offline last month and synced this one would be.
+      const chunk = await db.query<{ payload: { points: { recordedAt: string }[] } }>(
+        'SELECT payload FROM activity_chunks WHERE activity_id = $1',
+        [lastSeason]
+      );
+      const shifted = chunk.rows[0]!.payload.points.map((point) => ({
+        ...point,
+        recordedAt: new Date(Date.parse(point.recordedAt) - 40 * 86_400_000).toISOString()
+      }));
+      await db.query('UPDATE activity_chunks SET payload = $2::jsonb WHERE activity_id = $1', [
+        lastSeason,
+        JSON.stringify({ points: shifted })
+      ]);
+
+      const list = await app.inject({
+        method: 'GET',
+        url: '/v1/activities',
+        headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
+      });
+      const rows = (list.json() as { data: { id: string; claimSeasonEnded?: boolean }[] }).data;
+      expect(rows.find((entry) => entry.id === current)?.claimSeasonEnded).toBe(false);
+      expect(rows.find((entry) => entry.id === lastSeason)?.claimSeasonEnded).toBe(true);
+      // And the claim agrees with the list.
+      expect((await claim(account, lastSeason)).json()).toMatchObject({ refusal: 'season_ended' });
     });
 
     it('hands the ground to a faster rival and records both times', async () => {

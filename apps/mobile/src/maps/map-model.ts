@@ -8,13 +8,27 @@ export interface MapCameraState {
   readonly mode: MapCameraMode;
   readonly zoom: number;
   readonly bearing: number;
+  /** Camera tilt in degrees: 0 looks straight down, TILT_PITCH sees the street in 3D. */
+  readonly pitch: number;
 }
 
-export const initialMapCameraState: MapCameraState = { mode: 'free-pan', zoom: 12, bearing: 0 };
+export const initialMapCameraState: MapCameraState = {
+  mode: 'free-pan',
+  zoom: 12,
+  bearing: 0,
+  pitch: 0
+};
+
+/**
+ * The tilt a 3D run map uses: low enough to see the next few blocks stand up,
+ * high enough that the street ahead isn't lost behind them. Steeper angles
+ * also pulled in far more tiles towards the horizon for little gain.
+ */
+export const TILT_PITCH = 55;
 
 export const applyNativeCameraState = (
   camera: MapCameraState,
-  viewState: Pick<MapCameraState, 'zoom' | 'bearing'>,
+  viewState: Pick<MapCameraState, 'zoom' | 'bearing'> & { readonly pitch?: number },
   userInteraction: boolean
 ): MapCameraState => ({
   mode: userInteraction ? 'free-pan' : camera.mode,
@@ -22,7 +36,21 @@ export const applyNativeCameraState = (
   // opening city view once the style loads, which arrived after following had
   // started and left a whole run drawn as a dot (found on the iOS Simulator).
   zoom: !userInteraction && camera.mode === 'follow' ? camera.zoom : viewState.zoom,
-  bearing: viewState.bearing
+  bearing: viewState.bearing,
+  pitch: viewState.pitch ?? camera.pitch
+});
+
+/** Tilted maps go flat, flat maps tilt to 3D. */
+export const toggleTilt = (camera: MapCameraState): MapCameraState => ({
+  ...camera,
+  pitch: camera.pitch > 0 ? 0 : TILT_PITCH
+});
+
+/** A camera move for the native map, with every angle spelled out so none resets. */
+export const cameraView = (camera: MapCameraState) => ({
+  zoom: camera.zoom,
+  bearing: camera.bearing,
+  pitch: camera.pitch
 });
 
 export const transitionMapLifecycle = (
@@ -56,11 +84,15 @@ export const enterFreePan = (camera: MapCameraState): MapCameraState => ({
  */
 export const FOLLOW_ZOOM = 16;
 
-/** Start following you, closing in to street level if the map is further out. */
-export const startFollowing = (camera: MapCameraState): MapCameraState => ({
+/**
+ * Start following you, closing in to street level if the map is further out.
+ * A map that offers 3D starts tilted, the way the street looks ahead of you.
+ */
+export const startFollowing = (camera: MapCameraState, tilt = false): MapCameraState => ({
   ...camera,
   mode: 'follow',
-  zoom: Math.max(camera.zoom, FOLLOW_ZOOM)
+  zoom: Math.max(camera.zoom, FOLLOW_ZOOM),
+  pitch: tilt ? TILT_PITCH : camera.pitch
 });
 
 export const recenterMap = (camera: MapCameraState): MapCameraState => ({

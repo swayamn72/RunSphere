@@ -26,6 +26,7 @@ vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
     tokens: {
       action: { primary: 'a' },
+      border: { subtle: 'b' },
       status: { success: 's' },
       text: { primary: 't', secondary: 't2' }
     }
@@ -138,17 +139,17 @@ describe('run detail layout (M9 9.19)', () => {
         'Claimed 482 Turf points',
         'Elapsed time',
         'Best km',
-        'SPLITS',
+        'Splits',
         'Km 1 · Best',
-        'PACE',
-        'BEST EFFORTS',
+        'Pace',
+        'Best efforts',
         '1 km',
         'Delete run'
       ])
     );
     expect(shown).not.toContain('Moving time');
     // No elevation recorded: no elevation chart.
-    expect(shown).not.toContain('ELEVATION');
+    expect(shown).not.toContain('Elevation');
   });
 
   it('asks before deleting, deletes, drops it from the list and closes', async () => {
@@ -208,6 +209,6 @@ describe('run detail layout (M9 9.19)', () => {
     const { renderer, api } = await mount(false);
     expect(api.activityStatus).not.toHaveBeenCalled();
     expect(texts(renderer)).not.toContain('Delete run');
-    expect(texts(renderer)).not.toContain('SPLITS');
+    expect(texts(renderer)).not.toContain('Splits');
   });
 });

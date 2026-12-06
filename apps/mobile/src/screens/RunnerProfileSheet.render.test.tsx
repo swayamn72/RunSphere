@@ -21,6 +21,8 @@ vi.mock('../components/styles', () => ({
 }));
 // The runner's Runs section has its own render test; here it just has to mount.
 vi.mock('./RunLogSection', () => ({ RunLogSection: () => null }));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock')).themeMock());
+vi.mock('../components/AnimatedIconSwap', () => ({ AnimatedIconSwap: () => null }));
 
 const { RunnerProfileSheet, initialsOf } = await import('./RunnerProfileSheet.js');
 

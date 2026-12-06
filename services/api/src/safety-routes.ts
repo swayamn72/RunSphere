@@ -313,7 +313,11 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
       const accepted = await database.query<{ id: string }>(
-        `UPDATE safety_contacts safety_contact SET status = 'accepted', accepted_at = now(), updated_at = now()
+        // The acceptor's account is recorded, and every read of a share
+        // joins on it (migration 067): matching the address on each read let
+        // whoever held it next inherit the contact.
+        `UPDATE safety_contacts safety_contact SET status = 'accepted', accepted_at = now(), updated_at = now(),
+           contact_account_id = contact.id
          FROM accounts contact, accounts owner
          WHERE safety_contact.id = $1 AND lower(safety_contact.email) = lower(contact.email)
            AND contact.id = $2 AND owner.id = safety_contact.account_id
@@ -366,7 +370,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         `SELECT safety_contact.id
          FROM safety_contacts safety_contact
          JOIN accounts owner ON owner.id = safety_contact.account_id
-         JOIN accounts contact ON lower(contact.email) = lower(safety_contact.email)
+         JOIN accounts contact ON contact.id = safety_contact.contact_account_id
          WHERE safety_contact.id = $1 AND safety_contact.account_id = $2 AND safety_contact.status = 'accepted'
            AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
            AND contact.email_verified_at IS NOT NULL AND contact.trust_established_at IS NOT NULL
@@ -484,7 +488,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
            session.expires_at
          FROM safety_share_sessions session
          JOIN safety_contacts contact ON contact.id = session.safety_contact_id
-         JOIN accounts recipient ON lower(recipient.email) = lower(contact.email)
+         JOIN accounts recipient ON recipient.id = contact.contact_account_id
          JOIN accounts sharer ON sharer.id = session.account_id
          LEFT JOIN profiles profile ON profile.account_id = sharer.id
          WHERE recipient.id = $1 AND contact.status = 'accepted'
@@ -531,13 +535,16 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         delay_minutes: number;
         tile_size_meters: number;
       }>(
-        `SELECT session.status, session.delay_minutes, session.tile_size_meters
+        `SELECT CASE WHEN session.status = 'active' AND session.expires_at <= now()
+                  THEN 'expired' ELSE session.status END AS status,
+           session.delay_minutes, session.tile_size_meters
          FROM safety_share_sessions session
          JOIN safety_contacts contact ON contact.id = session.safety_contact_id
-         JOIN accounts recipient ON lower(recipient.email) = lower(contact.email)
+         JOIN accounts recipient ON recipient.id = contact.contact_account_id
+         JOIN accounts sharer ON sharer.id = session.account_id
          WHERE session.id = $1 AND recipient.id = $2 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
-           AND recipient.deleted_at IS NULL`,
+           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL`,
         [request.params.shareId, accountId]
       );
       const session = share.rows[0];

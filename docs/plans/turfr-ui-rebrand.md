@@ -18,7 +18,8 @@ The [Play submission guide](../play-store-submission.md) covers launch assets an
 - Weekly activity pips show a count. The API does not supply per-day activity
   for this meter. Quest rows open details and use a bundled Carter Road-inspired
   illustration. The app has no quest image upload feature.
-- Home has no level or Find a loop card. Route browsing is in the run picker.
+- Home has no level or Find a loop card. Route browsing in the run picker stays
+  hidden until reviewed routes are available (roadmap M6.1).
   A claim-ready run can still open from Home. The Map HUD can show progression.
 - Map and live-run screens keep dark surfaces. Lime identifies primary actions,
   your Turf and active tabs. Preserve the distinct warning, rival and quest
@@ -35,10 +36,20 @@ The [Play submission guide](../play-store-submission.md) covers launch assets an
 
 The Astryx-inspired mobile refresh uses filled selected tabs, common primary
 button and settings card shapes (secondary and destructive buttons share the
-corner radius), and a single divided weekly metrics group on Home. The Turf map groups its available controls in a toolbar (an active one is
-filled lime) and uses crisp
-claim outlines in both themes. The bundled screenshots show the earlier layout.
+corner radius), and a single divided weekly metrics group on Home. The Turf map
+groups its available controls in a toolbar (an active one is filled lime) and
+uses crisp claim outlines in both themes. The bundled screenshots show the earlier layout.
 Map appearance follows the app theme under [ADR-0017](../adr/0017-maps-follow-app-theme.md).
+Below zoom 11, the Map shows territory clusters you can tap to zoom in. At city
+zoom, owner dots sit on the territory outlines. Crew avatars appear from zoom 15
+where there is room. Territory details show seven-day holds, defenses, and revenge
+status when applicable. Recenter restores the opening zoom of 14.5.
+
+The account forms use the TURFR mark and wordmark above the page title. A divider
+separates Google sign-in from password or email registration, and recovery and
+privacy setup use the same form headings and surfaces. Social uses a filled
+selection in its segmented controls, and Profile groups identity and settings in
+one header card.
 
 Use the Android dev client and Metro. Set `EXPO_PUBLIC_HOME_PREVIEW=true` in the
 local mobile environment for labeled sample Home and Turf data in development.

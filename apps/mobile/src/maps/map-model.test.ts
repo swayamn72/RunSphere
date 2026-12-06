@@ -13,7 +13,10 @@ import {
   resetCompass,
   shouldAnimateCamera,
   resolveSheetState,
-  transitionMapLifecycle
+  transitionMapLifecycle,
+  cameraView,
+  toggleTilt,
+  TILT_PITCH
 } from './map-model.js';
 
 describe('map interaction models', () => {
@@ -23,14 +26,15 @@ describe('map interaction models', () => {
     expect(applyNativeCameraState(following, { zoom: 13, bearing: 21 }, true)).toEqual({
       mode: 'free-pan',
       zoom: 13,
-      bearing: 21
+      bearing: 21,
+      pitch: 0
     });
   });
 
   it('synchronizes zoom and bearing from native camera events', () => {
     expect(
       applyNativeCameraState(initialMapCameraState, { zoom: 15.5, bearing: 90 }, false)
-    ).toEqual({ mode: 'free-pan', zoom: 15.5, bearing: 90 });
+    ).toEqual({ mode: 'free-pan', zoom: 15.5, bearing: 90, pitch: 0 });
   });
 
   it('keeps street level when the opening city view is reported after following starts', () => {
@@ -39,7 +43,8 @@ describe('map interaction models', () => {
     expect(applyNativeCameraState(following, { zoom: 11, bearing: 0 }, false)).toEqual({
       mode: 'follow',
       zoom: FOLLOW_ZOOM,
-      bearing: 0
+      bearing: 0,
+      pitch: 0
     });
   });
 
@@ -102,9 +107,28 @@ describe('following you on a run', () => {
     expect(startFollowing(initialMapCameraState)).toEqual({
       mode: 'follow',
       zoom: FOLLOW_ZOOM,
-      bearing: 0
+      bearing: 0,
+      pitch: 0
     });
     expect(startFollowing({ ...initialMapCameraState, zoom: 18 }).zoom).toBe(18);
+  });
+
+  it('starts tilted on a 3D map, and the runner can flatten it and tilt it back', () => {
+    const tilted = startFollowing(initialMapCameraState, true);
+    expect(tilted.pitch).toBe(TILT_PITCH);
+    expect(toggleTilt(tilted).pitch).toBe(0);
+    expect(toggleTilt(toggleTilt(tilted)).pitch).toBe(TILT_PITCH);
+    // A runner who tilted the map by hand gets a flat map from the button.
+    expect(toggleTilt({ ...tilted, pitch: 20 }).pitch).toBe(0);
+  });
+
+  it('keeps the tilt when a camera event carries none, and takes it when one does', () => {
+    const tilted = startFollowing(initialMapCameraState, true);
+    expect(applyNativeCameraState(tilted, { zoom: 16, bearing: 0 }, false).pitch).toBe(TILT_PITCH);
+    expect(applyNativeCameraState(tilted, { zoom: 16, bearing: 0, pitch: 30 }, true).pitch).toBe(
+      30
+    );
+    expect(cameraView(tilted)).toEqual({ zoom: FOLLOW_ZOOM, bearing: 0, pitch: TILT_PITCH });
   });
 });
 

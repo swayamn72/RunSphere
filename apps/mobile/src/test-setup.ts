@@ -36,6 +36,25 @@ vi.mock('react-native-svg', async () => {
   };
 });
 
+// expo-haptics talks to the phone; in Node every call is a resolved no-op that
+// tests can inspect (haptics.test.ts does).
+vi.mock('expo-haptics', () => ({
+  performAndroidHapticsAsync: vi.fn(async () => undefined),
+  notificationAsync: vi.fn(async () => undefined),
+  impactAsync: vi.fn(async () => undefined),
+  AndroidHaptics: { Confirm: 'confirm', Long_Press: 'long-press' },
+  NotificationFeedbackType: { Success: 'success' },
+  ImpactFeedbackStyle: { Heavy: 'Heavy' }
+}));
+
+// Screens only fire-and-forget a haptic; haptics.test.ts checks the real one.
+vi.mock('./haptics', () => ({
+  haptic: vi.fn(),
+  configureHaptics: vi.fn(async () => undefined),
+  setHapticsEnabled: vi.fn(),
+  useHapticsEnabled: () => true
+}));
+
 // Reanimated needs its native module. In Node, shared values are plain boxes,
 // animations jump straight to their end value (calling the completion back),
 // and Animated.View is a host element, so render tests see the final layout.
@@ -43,7 +62,7 @@ vi.mock('react-native-reanimated', async () => {
   const React = await import('react');
   const host =
     (name: string) =>
-    ({ children, entering: _entering, ...props }: Record<string, unknown>) =>
+    ({ children, entering: _entering, exiting: _exiting, ...props }: Record<string, unknown>) =>
       React.createElement(name, props, children as never);
   const finish = (value: unknown, _config?: unknown, done?: (finished: boolean) => void) => {
     done?.(true);
@@ -77,6 +96,7 @@ vi.mock('react-native-reanimated', async () => {
       output[0]! + ((value - input[0]!) / (input[1]! - input[0]!)) * (output[1]! - output[0]!),
     Extrapolation: { CLAMP: 'clamp' },
     Easing: {
+      in: (fn: unknown) => fn,
       out: (fn: unknown) => fn,
       inOut: (fn: unknown) => fn,
       cubic: (t: number) => t,
@@ -85,6 +105,8 @@ vi.mock('react-native-reanimated', async () => {
     },
     FadeInDown: chain,
     FadeIn: chain,
+    LayoutAnimationConfig: ({ children }: { children?: unknown }) =>
+      React.createElement(React.Fragment, null, children as never),
     ReduceMotion: { System: 'system', Always: 'always', Never: 'never' }
   };
 });

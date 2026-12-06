@@ -11,7 +11,7 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, Linking, Pressable, Share, Switch, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, Share, Switch, View } from 'react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -30,6 +30,7 @@ import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../comp
 import { AppearanceSettings } from './AppearanceSettings';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
+import { useConfirm } from '../components/useConfirm';
 import { coordinateLogout } from '../logout-coordinator';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
@@ -49,6 +50,12 @@ import {
 import { RunLogSection } from './RunLogSection';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { useOpenRun } from './RunDetailHost';
+import { googleTokens } from '../google-sign-in';
+import {
+  GOOGLE_DELETE_BUTTON_LABEL,
+  googleTokenProblem,
+  type GoogleTokenSource
+} from '../google-sign-in-model';
 import {
   achievementMedallions,
   FAIR_PLAY_PRIVACY,
@@ -58,10 +65,13 @@ import {
   DELETION_DONE_MESSAGE,
   DELETION_DONE_TITLE,
   DELETION_EXPLANATION,
+  DELETION_GOOGLE_NOTE,
   DELETION_RETENTION_NOTE,
   DELETION_TITLE,
   canSubmitDeletion,
-  deletionFailure
+  deletionFailure,
+  deletionProofFor,
+  type DeletionProof
 } from './account-deletion-model';
 import {
   APPEAL_CONSEQUENCE,
@@ -70,6 +80,8 @@ import {
   sanctionRows,
   validateAppeal
 } from './moderation-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
+import { HapticsSetting } from './HapticsSetting';
 
 type RemoteState = HomeRemoteState;
 
@@ -144,8 +156,15 @@ function useProfileResource<T>(
       if (active) setSettled({ resource });
     };
     void resource.load().then(finish, finish);
+    // Back from another app: reload through the resource's own freshness
+    // window, so a quick switch costs nothing and a long absence refreshes
+    // what is on screen, as Home and the XP badge already do.
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void resource.load().then(finish, finish);
+    });
     return () => {
       active = false;
+      subscription.remove();
     };
   }, [enabled, resource]);
   const value = resource.peek();
@@ -226,7 +245,6 @@ export function ProfileScreen({
   const [appealNotice, setAppealNotice] = useState('');
   const [appealBusy, setAppealBusy] = useState(false);
   const [fairPlayOpen, setFairPlayOpen] = useState(false);
-  const [verificationStatus, setVerificationStatus] = useState('Not verified');
   const sendAppeal = async (sanctionId: string) => {
     const validation = validateAppeal(appealDrafts[sanctionId] ?? '');
     if (!validation.ok) {
@@ -245,16 +263,6 @@ export function ProfileScreen({
     setAppealBusy(false);
   };
 
-  const requestVerification = async () => {
-    try {
-      await api.requestEmailVerification();
-      setVerificationStatus(
-        'Email sent — verify it, then return to enable followers and safety contacts'
-      );
-    } catch (error) {
-      Alert.alert('Verification unavailable', failureMessage(error, 'Try again when connected.'));
-    }
-  };
   const confirmLogout = () =>
     Alert.alert(
       'Log out',
@@ -317,10 +325,7 @@ export function ProfileScreen({
         api={api}
         kind="change-email"
         onBack={() => setScreen('settings')}
-        onDone={() => {
-          setVerificationStatus('Email changed');
-          setScreen('settings');
-        }}
+        onDone={() => setScreen('settings')}
       />
     );
   if (screen === 'privacy')
@@ -373,43 +378,20 @@ export function ProfileScreen({
   const settingsView = (
     <>
       <AppearanceSettings />
+      <HapticsSetting />
       <SettingsGroup title="Account">
         <Setting
           label="Display name"
           value={profile?.displayName ?? 'Not set'}
           onPress={() => setScreen('identity')}
         />
-        <Setting
-          label="Change email"
-          value="Confirm with a link"
-          onPress={() => setScreen('change-email')}
-        />
-        <Setting
-          label="Email verification"
-          value={verificationStatus}
-          onPress={() => void requestVerification()}
-        />
-        <Text style={styles.settingsHint}>
-          Who can see you and your runs is set under Privacy & safety. Exact routes still stay
-          private.
-        </Text>
+        <Setting label="Change email" onPress={() => setScreen('change-email')} />
+        <Setting label="Notifications" onPress={() => setScreen('notifications')} />
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
-        <Setting
-          label="Privacy & visibility"
-          value="Who sees you"
-          onPress={() => setScreen('privacy')}
-        />
-        <Setting
-          label="Safety & privacy"
-          value="Private by default"
-          onPress={() => setScreen('safety')}
-        />
-        <Setting
-          label="Fair Play & Privacy"
-          value="GPS checks and what you share"
-          onPress={() => setFairPlayOpen(true)}
-        />
+        <Setting label="Privacy & visibility" onPress={() => setScreen('privacy')} />
+        <Setting label="Safety & privacy" onPress={() => setScreen('safety')} />
+        <Setting label="Fair Play & Privacy" onPress={() => setFairPlayOpen(true)} />
       </SettingsGroup>
       <BottomSheet
         visible={fairPlayOpen}
@@ -423,31 +405,14 @@ export function ProfileScreen({
           </Text>
         ))}
       </BottomSheet>
-      <SettingsGroup title={CLUBS_ENABLED ? 'Friends and clubs' : 'Friends'}>
-        <Setting
-          label="Notifications"
-          value="Inbox and delivery"
-          onPress={() => setScreen('notifications')}
-        />
-        {CLUBS_ENABLED ? (
-          <Setting label="Clubs" value="Create or join one" onPress={() => setScreen('clubs')} />
-        ) : null}
-        <Text style={styles.settingsHint}>
-          Friends see your display name, and your runs as you choose in Privacy & visibility. Manage
-          friends and requests from the Social tab.
-        </Text>
-      </SettingsGroup>
+      {CLUBS_ENABLED && (
+        <SettingsGroup title="Community">
+          <Setting label="Clubs" onPress={() => setScreen('clubs')} />
+        </SettingsGroup>
+      )}
       <SettingsGroup title="Goals & runs">
-        <Setting
-          label="Weekly progress"
-          value="Set your own pace"
-          onPress={() => setScreen('goals')}
-        />
-        <Setting
-          label="Achievements"
-          value="Cosmetic only"
-          onPress={() => setScreen('achievements')}
-        />
+        <Setting label="Weekly progress" onPress={() => setScreen('goals')} />
+        <Setting label="Achievements" onPress={() => setScreen('achievements')} />
       </SettingsGroup>
       <SettingsGroup title="Your standing">
         {sanctionsLoaded && sanctions.length === 0 && (
@@ -493,34 +458,22 @@ export function ProfileScreen({
           </View>
         ))}
       </SettingsGroup>
-      <SettingsGroup title="Help">
-        {onReplayTour ? (
-          <Setting
-            label="Replay the tour"
-            value="Rho shows you around again"
-            onPress={() => {
-              setScreen('profile');
-              onReplayTour();
-            }}
-          />
-        ) : null}
-      </SettingsGroup>
       <SettingsGroup title="Data and account">
-        <Setting
-          label="Export your data"
-          value="Save or send yourself a copy"
-          onPress={() => void requestExport()}
-        />
-        <Setting label="Log out" value="Clear this phone" onPress={confirmLogout} />
-        <Setting
-          label="Delete account"
-          value="Permanent"
-          destructive
-          onPress={() => setScreen('delete-account')}
-        />
+        <Setting label="Export your data" onPress={() => void requestExport()} />
+        <Setting label="Log out" onPress={confirmLogout} />
+        <Setting label="Delete account" destructive onPress={() => setScreen('delete-account')} />
       </SettingsGroup>
-      {legal.length > 0 && (
-        <SettingsGroup title="Help and legal">
+      {(onReplayTour || supportUrl || legal.length > 0) && (
+        <SettingsGroup title="Help & legal">
+          {onReplayTour && (
+            <Setting
+              label="Replay the tour"
+              onPress={() => {
+                setScreen('profile');
+                onReplayTour();
+              }}
+            />
+          )}
           {supportUrl ? (
             <Setting
               label="Help and support"
@@ -532,7 +485,6 @@ export function ProfileScreen({
             <Setting
               key={link.page}
               label={link.label}
-              value={link.value}
               onPress={() => void Linking.openURL(link.url)}
             />
           ))}
@@ -547,7 +499,7 @@ export function ProfileScreen({
   if (screen === 'settings')
     return (
       <>
-        <BackHeader label="SETTINGS" onBack={() => setScreen('profile')} />
+        <BackHeader label="Settings" onBack={() => setScreen('profile')} prominent />
         {settingsView}
       </>
     );
@@ -618,9 +570,11 @@ function DeleteAccountScreen({
   api,
   onBack,
   onDeleted,
-  onSessionExpired
+  onSessionExpired,
+  google = googleTokens
 }: {
   api: MobileApiClient;
+  google?: GoogleTokenSource;
   onBack: () => void;
   onDeleted: () => Promise<void>;
   onSessionExpired: () => void;
@@ -630,14 +584,38 @@ function DeleteAccountScreen({
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [proof, setProof] = useState<DeletionProof>('password');
+  useEffect(() => {
+    let current = true;
+    void api
+      .getIdentity()
+      .then((identity) => {
+        if (current) setProof(deletionProofFor(identity));
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [api]);
   const submit = async () => {
-    if (!canSubmitDeletion(password, submitting)) return;
+    if (!canSubmitDeletion(password, submitting, proof)) return;
     setSubmitting(true);
     setFailure(undefined);
     try {
-      await api.requestAccountDeletion(password);
+      if (proof === 'google') {
+        const outcome = await google.requestIdToken();
+        if (outcome.kind !== 'token') {
+          setSubmitting(false);
+          const problem = googleTokenProblem(outcome);
+          if (problem) setFailure(problem);
+          return;
+        }
+        await api.requestAccountDeletionWithGoogle(outcome.idToken);
+      } else {
+        await api.requestAccountDeletion(password);
+      }
     } catch (error) {
-      const next = deletionFailure(error);
+      const next = deletionFailure(error, proof);
       setSubmitting(false);
       if (next.sessionExpired) {
         onSessionExpired();
@@ -655,27 +633,39 @@ function DeleteAccountScreen({
       <Text style={styles.homeTitle}>{DELETION_TITLE}</Text>
       <Text style={styles.lead}>{DELETION_EXPLANATION}</Text>
       <Text style={styles.privateNote}>{DELETION_RETENTION_NOTE}</Text>
-      <Text style={styles.fieldLabel}>CURRENT PASSWORD</Text>
-      <TextInput
-        accessibilityLabel="Current password"
-        secureTextEntry
-        autoCapitalize="none"
-        autoComplete="current-password"
-        textContentType="password"
-        value={password}
-        onChangeText={setPassword}
-        style={styles.input}
-        placeholderTextColor={tokens.text.secondary}
-      />
+      {proof === 'google' ? (
+        <Text style={styles.lead}>{DELETION_GOOGLE_NOTE}</Text>
+      ) : (
+        <>
+          <Text style={styles.fieldLabel}>CURRENT PASSWORD</Text>
+          <TextInput
+            accessibilityLabel="Current password"
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="current-password"
+            textContentType="password"
+            value={password}
+            onChangeText={setPassword}
+            style={styles.input}
+            placeholderTextColor={tokens.text.secondary}
+          />
+        </>
+      )}
       {failure && (
         <Text accessibilityRole="alert" style={styles.privateNote}>
           {failure}
         </Text>
       )}
       <PrimaryButton
-        label={submitting ? 'Deleting…' : 'Delete my account permanently'}
+        label={
+          submitting
+            ? 'Deleting…'
+            : proof === 'google'
+              ? GOOGLE_DELETE_BUTTON_LABEL
+              : 'Delete my account permanently'
+        }
         accessibilityLabel="Delete my account permanently"
-        disabled={!canSubmitDeletion(password, submitting)}
+        disabled={!canSubmitDeletion(password, submitting, proof)}
         onPress={() => void submit()}
       />
     </>
@@ -689,6 +679,8 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   const [minutes, setMinutes] = useState('150');
   const [distance, setDistance] = useState('5');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const { confirmed, confirm } = useConfirm();
   useEffect(() => {
     if (!goal) return;
     setMinutes(goal.activeMinutes.goal?.toString() ?? '');
@@ -698,9 +690,10 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
     const activeMinutes = Number(minutes);
     const distanceMeters = Math.round(Number(distance) * 1000);
     if (!activeMinutes && !distanceMeters) {
-      Alert.alert('Add a goal', 'Choose active minutes, distance, or both.');
+      setSaveError('Add active minutes, distance, or both.');
       return;
     }
+    setSaveError('');
     setSaving(true);
     try {
       setGoal(
@@ -710,8 +703,9 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         })
       );
       setState('ready');
+      confirm();
     } catch (error) {
-      Alert.alert('Goal not saved', failureMessage(error, 'Try again when connected.'));
+      setSaveError(failureMessage(error, 'Goal not saved. Try again when connected.'));
     } finally {
       setSaving(false);
     }
@@ -766,10 +760,18 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         placeholderTextColor={tokens.text.secondary}
       />
       <PrimaryButton
+        accessibilityLabel="Save weekly goal"
         label={saving ? 'Saving…' : 'Save weekly goal'}
         disabled={saving}
         onPress={() => void save()}
+        confirmed={confirmed}
+        confirmedLabel="Goal saved"
       />
+      {saveError !== '' && (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {saveError}
+        </Text>
+      )}
     </>
   );
 }
@@ -964,11 +966,19 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
               </Text>
             </View>
             {contact.status === 'accepted' ? (
-              <Pressable accessibilityRole="button" onPress={() => void startShare(contact)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void startShare(contact)}
+              >
                 <Text style={styles.link}>Start share</Text>
               </Pressable>
             ) : (
-              <Pressable accessibilityRole="button" onPress={() => void acceptContact(contact)}>
+              <Pressable
+                hitSlop={TEXT_TAP_SLOP}
+                accessibilityRole="button"
+                onPress={() => void acceptContact(contact)}
+              >
                 <Text style={styles.link}>Accept invite</Text>
               </Pressable>
             )}
@@ -985,6 +995,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </View>
         {activeShareId ? (
           <Pressable
+            hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Stop sharing"
             onPress={() => void stopShare()}
@@ -1016,7 +1027,7 @@ function ErrorState({ copy, onRetry }: { copy: string; onRetry?: () => void }) {
         <Text style={styles.noticeTitle}>Something needs attention</Text>
         <Text style={styles.noticeCopy}>{copy}</Text>
         {onRetry && (
-          <Pressable accessibilityRole="button" onPress={onRetry}>
+          <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onRetry}>
             <Text style={styles.link}>Try again</Text>
           </Pressable>
         )}

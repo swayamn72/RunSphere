@@ -38,16 +38,11 @@ export function HomeHeader({
   const { tokens, styles } = useHome();
   return (
     <View style={styles.header}>
-      <View style={styles.copy}>
+      <View style={styles.headerTop}>
         <View style={styles.wordmark}>
           <TurfrMark color={tokens.brand.lime} />
           <Text style={styles.brand}>TURFR</Text>
         </View>
-        <Text accessibilityRole="header" style={styles.name}>
-          Hi, {greeting.name}
-        </Text>
-      </View>
-      <View style={styles.headerTools}>
         <View style={styles.headerActions}>
           <Pressable
             accessibilityRole="button"
@@ -83,6 +78,9 @@ export function HomeHeader({
           </Pressable>
         </View>
       </View>
+      <Text accessibilityRole="header" style={styles.name}>
+        Hi, {greeting.name}
+      </Text>
     </View>
   );
 }
@@ -136,6 +134,7 @@ export function HomeTurfCard({
             d="M0 18C48 27 89 54 78 83C70 105 43 116 35 140 M0 10C58 19 105 52 91 86C80 111 56 124 48 140 M30 0L26 25 M63 0L45 34 M97 0L63 45 M125 0L76 58 M136 35L81 74 M137 76L74 92 M100 122L63 105 M77 140L46 123"
             fill="none"
             stroke={appPalette.mapLine}
+            opacity={0.66}
             strokeWidth={2}
           />
           {turfCells.map((cell, index) => (
@@ -144,6 +143,7 @@ export function HomeTurfCard({
               d={cell}
               fill="none"
               stroke={index === 15 || index === 20 ? appPalette.accent : appPalette.mapLine}
+              opacity={index === 15 || index === 20 ? 1 : 0.66}
               strokeWidth={index === 15 || index === 20 ? 2 : 1}
             />
           ))}
@@ -170,16 +170,10 @@ export function HomeTurfCard({
   );
 }
 
-export function HomeSectionTitle({
-  children,
-  onPaper = false
-}: {
-  children: ReactNode;
-  onPaper?: boolean;
-}) {
+export function HomeSectionTitle({ children }: { children: ReactNode }) {
   const { styles } = useHome();
   return (
-    <Text accessibilityRole="header" style={[styles.sectionTitle, onPaper && styles.ink]}>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>
       {children}
     </Text>
   );
@@ -215,12 +209,7 @@ export function HomeLinkRow({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        styles.row,
-        questImage && styles.questCard,
-        pressed && styles.pressed
-      ]}
+      style={({ pressed }) => [styles.card, styles.row, pressed && styles.pressed]}
     >
       {questImage ? (
         <Image accessible={false} source={questWaterfront} style={styles.questImage} />
@@ -228,14 +217,10 @@ export function HomeLinkRow({
         <CardIcon name={icon} />
       )}
       <View style={styles.copy}>
-        <Text style={[styles.title, questImage && styles.ink]}>{title}</Text>
+        <Text style={styles.title}>{title}</Text>
         {detail && <Text style={styles.detail}>{detail}</Text>}
       </View>
-      <NavigationIcon
-        name="chevron"
-        color={questImage ? tokens.text.onPaper : tokens.text.primary}
-        size={20}
-      />
+      <NavigationIcon name="chevron" color={tokens.text.secondary} size={20} />
     </Pressable>
   );
 }
@@ -273,13 +258,13 @@ export function DashboardGrid({ tiles }: { tiles: readonly DashboardTile[] }) {
     <View style={styles.grid}>
       {tiles.map((tile, index) => (
         <View key={tile.key} style={[styles.tile, index > 0 && styles.tileDivider]}>
-          <NavigationIcon name={statIcons[tile.key]} color={tokens.text.onPaper} size={23} />
+          <NavigationIcon name={statIcons[tile.key]} color={tokens.text.secondary} size={23} />
           <View style={styles.copy}>
             <Text style={styles.value}>
               {tile.value}
               {tile.suffix && <Text style={styles.unit}> {tile.suffix}</Text>}
             </Text>
-            <Text style={styles.paperDetail}>{tile.label}</Text>
+            <Text style={styles.detail}>{tile.label}</Text>
           </View>
         </View>
       ))}
@@ -304,10 +289,10 @@ export function WeeklyGoalCard({
       style={({ pressed }) => [styles.goal, pressed && styles.pressed]}
     >
       <View style={styles.row}>
-        <NavigationIcon name="locate" color={tokens.text.onPaper} size={24} />
+        <NavigationIcon name="locate" color={tokens.text.secondary} size={24} />
         <View style={styles.copy}>
-          <Text style={[styles.title, styles.ink]}>Weekly goal</Text>
-          <Text style={styles.paperDetail}>{progressLabel}</Text>
+          <Text style={styles.title}>Weekly goal</Text>
+          <Text style={styles.detail}>{progressLabel}</Text>
         </View>
         <Text style={styles.percent}>{metric.progress}%</Text>
       </View>
@@ -326,16 +311,18 @@ export function WeeklyGoalCard({
 const createStyles = (tokens: SemanticTokens) =>
   StyleSheet.create({
     header: {
+      gap: space.sm,
+      marginBottom: space.lg
+    },
+    headerTop: {
       alignItems: 'center',
       flexDirection: 'row',
-      gap: 10,
-      marginBottom: space.lg,
-      minHeight: 56
+      gap: space.md,
+      justifyContent: 'space-between'
     },
     copy: { flex: 1, minWidth: 0 },
-    headerTools: { alignItems: 'flex-end', gap: space.sm, flexShrink: 1 },
-    headerActions: { flexDirection: 'row', gap: 10 },
-    wordmark: { alignItems: 'center', flexDirection: 'row', gap: space.sm, marginBottom: 6 },
+    headerActions: { flexDirection: 'row', gap: space.sm },
+    wordmark: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: space.sm },
     brand: { color: tokens.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: 1 },
     // The Turf card is a night-map illustration in both themes.
     turf: {
@@ -425,19 +412,17 @@ const createStyles = (tokens: SemanticTokens) =>
     row: { alignItems: 'center', flexDirection: 'row', gap: space.md, minHeight: 42 },
     cardIcon: {
       alignItems: 'center',
-      borderRightColor: tokens.border.subtle,
-      borderRightWidth: 1,
+      backgroundColor: tokens.background.surfaceInset,
+      borderRadius: radius.control,
+      height: 40,
       justifyContent: 'center',
-      minHeight: 28,
-      paddingRight: space.md
+      width: 40
     },
     title: { color: tokens.text.primary, fontSize: 15, fontWeight: '700' },
     detail: { color: tokens.text.secondary, fontSize: 14, fontWeight: '500' },
-    ink: { color: tokens.text.onPaper },
-    paperDetail: { color: tokens.text.onPaperMuted, fontSize: 14, fontWeight: '500' },
-    questCard: { backgroundColor: tokens.background.paper, borderColor: tokens.border.paper },
     grid: {
-      borderColor: tokens.border.paper,
+      backgroundColor: tokens.background.surfaceInset,
+      borderColor: tokens.border.subtle,
       borderRadius: radius.control,
       borderWidth: 1,
       flexDirection: 'row',
@@ -451,15 +436,15 @@ const createStyles = (tokens: SemanticTokens) =>
       minHeight: 66,
       padding: space.md
     },
-    tileDivider: { borderLeftColor: tokens.border.paper, borderLeftWidth: 1 },
+    tileDivider: { borderLeftColor: tokens.border.subtle, borderLeftWidth: 1 },
     value: {
-      color: tokens.text.onPaper,
+      color: tokens.text.primary,
       fontSize: 24,
       fontVariant: ['tabular-nums'],
       fontWeight: '700',
       letterSpacing: -0.3
     },
-    unit: { color: tokens.text.onPaperMuted, fontSize: 14, fontWeight: '700' },
+    unit: { color: tokens.text.secondary, fontSize: 14, fontWeight: '700' },
     questImage: { width: '40%', aspectRatio: 1.9, borderRadius: radius.control },
     days: {
       alignItems: 'center',
@@ -469,20 +454,20 @@ const createStyles = (tokens: SemanticTokens) =>
       paddingVertical: space.sm
     },
     daysLabel: {
-      color: tokens.text.onPaper,
+      color: tokens.text.primary,
       fontSize: 14,
       fontVariant: ['tabular-nums'],
       fontWeight: '700'
     },
     pips: { flexDirection: 'row', gap: space.sm },
     goal: {
-      borderTopColor: tokens.border.paper,
+      borderTopColor: tokens.border.subtle,
       borderTopWidth: 1,
       marginTop: space.sm,
       paddingTop: space.md
     },
     pip: {
-      borderColor: tokens.text.onPaperMuted,
+      borderColor: tokens.border.strong,
       borderRadius: radius.pill,
       borderWidth: 1,
       height: 12,
@@ -490,13 +475,13 @@ const createStyles = (tokens: SemanticTokens) =>
     },
     filledPip: { backgroundColor: tokens.brand.lime },
     percent: {
-      color: tokens.text.onPaper,
+      color: tokens.text.primary,
       fontSize: 15,
       fontVariant: ['tabular-nums'],
       fontWeight: '700'
     },
     track: {
-      backgroundColor: tokens.border.paper,
+      backgroundColor: tokens.background.surfaceInset,
       borderRadius: radius.pill,
       height: 8,
       marginTop: space.md,

@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import { Text } from './Text';
 import { PrimaryButton } from './primitives';
 import { useAppStyles } from './styles';
+import { TEXT_TAP_SLOP } from './touch';
 
 /**
  * Shown when the encrypted run data can't be opened. Trying again is always
@@ -49,7 +50,11 @@ export function StorageRecovery({
             Moved to a new phone? Runs that were only on the old one can’t be opened here. Uploaded
             runs stay in your account.
           </Text>
-          <Pressable accessibilityRole="button" onPress={() => setConfirming(true)}>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={TEXT_TAP_SLOP}
+            onPress={() => setConfirming(true)}
+          >
             <Text style={styles.textButton}>Start fresh on this phone</Text>
           </Pressable>
         </>
@@ -63,6 +68,7 @@ export function StorageRecovery({
             accessibilityRole="button"
             accessibilityLabel="Delete and start fresh"
             disabled={busy}
+            hitSlop={TEXT_TAP_SLOP}
             onPress={() => void startFresh()}
           >
             <Text style={[styles.textButton, styles.destructive]}>
@@ -73,6 +79,7 @@ export function StorageRecovery({
             accessibilityRole="button"
             accessibilityLabel="Keep my data"
             disabled={busy}
+            hitSlop={TEXT_TAP_SLOP}
             onPress={() => setConfirming(false)}
           >
             <Text style={styles.textButton}>Keep my data</Text>

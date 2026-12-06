@@ -114,7 +114,12 @@ describePostgis('sign-up with date of birth and username (ADR-0014)', () => {
       url: '/v1/account/identity',
       headers: as(adult)
     });
-    expect(identity.json()).toEqual({ username: adult.username, hasDateOfBirth: true });
+    expect(identity.json()).toEqual({
+      username: adult.username,
+      hasDateOfBirth: true,
+      hasPassword: true,
+      googleLinked: false
+    });
   });
 
   it('checks the date of birth and then keeps only the fact it was given (migration 052)', async () => {

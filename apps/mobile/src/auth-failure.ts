@@ -2,8 +2,12 @@ import { USERNAME_PROBLEM_MESSAGE } from '@runsphere/domain';
 
 type RegistrationField = 'email' | 'password' | 'username' | 'birthDate';
 
+export type AuthOperation = 'register' | 'login' | 'refresh' | 'google';
+
 export type AuthFailureKind =
   | 'account-exists'
+  | 'google-use-password'
+  | 'google-other-account'
   | 'username-taken'
   | 'invalid-credentials'
   | 'invalid-request'
@@ -18,6 +22,8 @@ const messages: Record<AuthFailureKind, string> = {
   'account-exists':
     'An account may already exist for this email. Sign in instead, or use a different email.',
   'username-taken': 'That username is taken. Try another.',
+  'google-use-password': 'You already have an account with this email. Sign in with your password.',
+  'google-other-account': 'This account uses a different Google account. Sign in with that one.',
   'invalid-credentials': 'Check your sign-in details and try again.',
   'invalid-request': 'Check your account details and try again.',
   'rate-limited': 'Too many attempts. Wait a moment and try again.',
@@ -86,9 +92,21 @@ export const classifyTransportFailure = (error: unknown): AuthFailure => {
 
 export const classifyAuthResponse = (
   status: number,
-  operation: 'register' | 'login' | 'refresh',
+  operation: AuthOperation,
   responseDetail?: string
 ): AuthFailure => {
+  // Google sign-in (ADR-0018) refuses a link with 409 for one of two reasons,
+  // told apart by the server's message; the copy shown is this app's own.
+  if (status === 409 && operation === 'google') {
+    if (responseDetail === 'That username is taken. Try another.')
+      return new AuthFailure('username-taken', status);
+    return new AuthFailure(
+      responseDetail?.includes('different Google account')
+        ? 'google-other-account'
+        : 'google-use-password',
+      status
+    );
+  }
   if (status === 409 && operation === 'register') {
     // The registration endpoint sends a distinct message only for usernames.
     const kind =
@@ -102,17 +120,16 @@ export const classifyAuthResponse = (
     return new AuthFailure(
       'invalid-request',
       status,
-      operation === 'register' ? registrationIssue(responseDetail) : undefined
+      operation === 'register' || operation === 'google'
+        ? registrationIssue(responseDetail)
+        : undefined
     );
   if (status === 429) return new AuthFailure('rate-limited', status);
   if (status >= 500) return new AuthFailure('service-unavailable', status);
   return new AuthFailure('unknown', status);
 };
 
-export const reportAuthFailure = (
-  operation: 'register' | 'login' | 'refresh',
-  failure: AuthFailure
-): void => {
+export const reportAuthFailure = (operation: AuthOperation, failure: AuthFailure): void => {
   const isDevelopmentBuild =
     typeof __DEV__ === 'boolean' ? __DEV__ : process.env.NODE_ENV !== 'production';
   if (!isDevelopmentBuild) return;

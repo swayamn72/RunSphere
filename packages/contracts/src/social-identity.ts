@@ -68,7 +68,15 @@ export const IdentityResponseSchema = Type.Object(
     username: Type.String(),
     homeArea: Type.Optional(Type.String()),
     /** Never the date itself: whether one is on file, so the app can ask once. */
-    hasDateOfBirth: Type.Boolean()
+    hasDateOfBirth: Type.Boolean(),
+    /**
+     * False for an account made with Google and no password yet (ADR-0018),
+     * so the deletion screen asks for Google instead. Absent from older
+     * servers, where every account has one.
+     */
+    hasPassword: Type.Optional(Type.Boolean()),
+    /** Whether a Google account is linked for signing in. */
+    googleLinked: Type.Optional(Type.Boolean())
   },
   { $id: 'IdentityResponse' }
 );

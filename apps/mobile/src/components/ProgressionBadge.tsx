@@ -1,53 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import type { ProgressionSummary } from '@runsphere/contracts';
 import { darkTokens, space } from '@runsphere/ui';
-import type { MobileApiClient } from '../api-client';
-import { dashboardPreviewEnabled, previewProgression } from '../screens/dashboard-preview';
 import { progressionPresentation } from '../screens/home-progression-model';
 import { XP_INFO_COPY } from '../screens/profile-overview-model';
 import { gameWorld, type GameWorldPalette } from '../theme/game-world';
-
-export function ScreenProgression({
-  api,
-  refreshKey,
-  inHeader = false
-}: {
-  api: MobileApiClient;
-  refreshKey: string;
-  inHeader?: boolean;
-}) {
-  const [summary, setSummary] = useState<ProgressionSummary>();
-  useEffect(() => {
-    if (dashboardPreviewEnabled) return;
-    let current = 0;
-    const load = async () => {
-      const request = ++current;
-      try {
-        const next = await api.getProgressionSummary();
-        if (request === current) setSummary(next);
-      } catch {
-        if (request === current) setSummary(undefined);
-      }
-    };
-    void load();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void load();
-    });
-    return () => {
-      current += 1;
-      subscription.remove();
-    };
-  }, [api, refreshKey]);
-  const displayed = dashboardPreviewEnabled ? previewProgression : summary;
-  if (!displayed) return null;
-  return (
-    <View style={inHeader ? undefined : styles.screenStatus}>
-      <ProgressionBadge summary={displayed} />
-    </View>
-  );
-}
 
 export function ProgressionBadge({
   summary,
@@ -91,7 +48,6 @@ export function ProgressionBadge({
 }
 
 const styles = StyleSheet.create({
-  screenStatus: { paddingHorizontal: space.xl, paddingTop: 6 },
   badge: {
     alignSelf: 'flex-end',
     backgroundColor: darkTokens.background.surface,

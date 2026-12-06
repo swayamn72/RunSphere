@@ -189,23 +189,7 @@ export const seasonDaysLeft = (now: Date): number => {
   return Math.ceil((nextMonth - local.getTime()) / DAY_MS);
 };
 
-const MONTHS = [
-  'JANUARY',
-  'FEBRUARY',
-  'MARCH',
-  'APRIL',
-  'MAY',
-  'JUNE',
-  'JULY',
-  'AUGUST',
-  'SEPTEMBER',
-  'OCTOBER',
-  'NOVEMBER',
-  'DECEMBER'
-] as const;
-
-/** Turf seasons are calendar months in India (ADR-0006), so the month names them. */
 export const seasonCountdown = (now: Date): string => {
-  const month = MONTHS[new Date(now.getTime() + IST_OFFSET_MS).getUTCMonth()];
-  return `${month} SEASON  RESETS IN ${seasonDaysLeft(now)}D`;
+  const days = seasonDaysLeft(now);
+  return `Season resets in ${days} ${days === 1 ? 'day' : 'days'}`;
 };

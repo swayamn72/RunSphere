@@ -4,6 +4,8 @@ import { Text } from '../components/Text';
 import type { PublicProfile } from '@runsphere/contracts';
 import { ApiFailure, type MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
+import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
+import { useAppTheme } from '../theme/theme';
 import { ReportPanel } from '../components/ReportPanel';
 import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
 import { BLOCK_CONSEQUENCE_HINT, blockFailureNotice } from './friends-model';
@@ -16,6 +18,7 @@ import {
   runnerAction,
   runnerSubtitle
 } from './runner-search-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /** Two initials from a display name, for the avatar circle. */
 export const initialsOf = (name: string): string =>
@@ -61,6 +64,7 @@ export function RunnerProfileSheet({
   onBlocked?: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [profile, setProfile] = useState<PublicProfile>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,14 +88,20 @@ export function RunnerProfileSheet({
     };
   }, [api, username]);
 
+  /**
+   * Shows "Requested" at once and lets the server catch up (tip 10 in
+   * docs/plans/motion-and-feel.md). A failure puts the Add button back.
+   */
   const add = async () => {
     if (!profile) return;
+    const before = profile;
     setBusy(true);
+    setProfile(markRequested([profile], profile.id)[0]);
+    setNotice('Request sent.');
     try {
       await api.sendFriendRequest({ username: profile.username });
-      setProfile(markRequested([profile], profile.id)[0]);
-      setNotice('Request sent.');
     } catch (error) {
+      setProfile((current) => (current?.id === before.id ? before : current));
       setNotice(addFailureMessage(error));
     }
     setBusy(false);
@@ -127,7 +137,12 @@ export function RunnerProfileSheet({
     <View style={styles.recordCard} accessibilityViewIsModal>
       <View style={HEADER_ROW}>
         <Text style={styles.eyebrow}>RUNNER</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close profile" onPress={onClose}>
+        <Pressable
+          hitSlop={TEXT_TAP_SLOP}
+          accessibilityRole="button"
+          accessibilityLabel="Close profile"
+          onPress={onClose}
+        >
           <Text style={styles.textButton}>Close</Text>
         </Pressable>
       </View>
@@ -140,15 +155,28 @@ export function RunnerProfileSheet({
             {profile.displayName}
           </Text>
           <Text style={styles.profileHandle}>{runnerSubtitle(profile)}</Text>
-          {action?.kind === 'add' ? (
+          {action?.kind === 'add' || profile.relationship === 'request_sent' ? (
+            // One button for Add friend and Requested, so the icon crossfades (tip 3).
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Add @${profile.username} as a friend`}
-              disabled={busy}
+              accessibilityLabel={
+                action?.kind === 'add'
+                  ? `Add @${profile.username} as a friend`
+                  : `Requested @${profile.username}`
+              }
+              accessibilityState={{ disabled: action?.kind !== 'add' || busy }}
+              disabled={action?.kind !== 'add' || busy}
               onPress={() => void add()}
-              style={styles.primaryButton}
+              style={[styles.primaryButton, action?.kind !== 'add' && styles.requestedButton]}
             >
-              <Text style={styles.primaryText}>Add friend</Text>
+              <AnimatedIconSwap
+                name={action?.kind === 'add' ? 'user-plus' : 'check'}
+                color={action?.kind === 'add' ? tokens.text.onAccent : tokens.text.secondary}
+                size={18}
+              />
+              <Text style={action?.kind === 'add' ? styles.primaryText : styles.secondaryText}>
+                {action?.kind === 'add' ? 'Add friend' : 'Requested'}
+              </Text>
             </Pressable>
           ) : action ? (
             <Text style={styles.settingValue}>{action.label}</Text>
@@ -166,6 +194,7 @@ export function RunnerProfileSheet({
               />
             ) : (
               <Pressable
+                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Report @${profile.username}`}
                 accessibilityHint={REPORT_CONSEQUENCE_HINT}
@@ -183,6 +212,7 @@ export function RunnerProfileSheet({
                   accessibilityRole="button"
                   accessibilityLabel={`Confirm blocking @${profile.username}`}
                   disabled={busy}
+                  hitSlop={TEXT_TAP_SLOP}
                   onPress={() => void block()}
                 >
                   <Text style={[styles.textButton, styles.destructive]}>
@@ -192,6 +222,7 @@ export function RunnerProfileSheet({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Cancel blocking"
+                  hitSlop={TEXT_TAP_SLOP}
                   onPress={() => setConfirmingBlock(false)}
                 >
                   <Text style={styles.textButton}>Cancel</Text>
@@ -202,6 +233,7 @@ export function RunnerProfileSheet({
                 accessibilityRole="button"
                 accessibilityLabel={`Block @${profile.username}`}
                 accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+                hitSlop={TEXT_TAP_SLOP}
                 onPress={() => setConfirmingBlock(true)}
               >
                 <Text style={[styles.textButton, styles.destructive]}>Block</Text>

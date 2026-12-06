@@ -19,6 +19,7 @@ import {
   initialRunsAudience,
   type PromptApi
 } from './runs-sharing-prompt-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Agreeing to changed legal text: the one-time "Who sees your runs?" step
@@ -115,6 +116,7 @@ export function RunsSharingPrompt({
       <Text style={styles.rowDetail}>{runs ? RUNS_PROMPT_NOTE : UPDATED_PROMPT_NOTE}</Text>
       {legal.map((link) => (
         <Pressable
+          hitSlop={TEXT_TAP_SLOP}
           key={link.page}
           accessibilityRole="link"
           onPress={() => void Linking.openURL(link.url)}
@@ -122,7 +124,7 @@ export function RunsSharingPrompt({
           <Text style={styles.textButton}>{link.label}</Text>
         </Pressable>
       ))}
-      <Pressable accessibilityRole="button" onPress={onSignOut}>
+      <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onSignOut}>
         <Text style={styles.textButton}>Sign out</Text>
       </Pressable>
     </View>

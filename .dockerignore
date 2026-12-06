@@ -19,3 +19,6 @@ docs
 scratch
 services/ml
 **/*.test.ts
+# Dev-only scripts (the demo seeder and the passwords it writes) never ship,
+# and CI's "no TypeScript in the image" check fails on their .ts sources.
+services/*/scripts

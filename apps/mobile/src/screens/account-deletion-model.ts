@@ -22,9 +22,28 @@ export const DELETION_DONE_TITLE = 'Account deleted';
 export const DELETION_DONE_MESSAGE =
   'Your account is being erased and this phone has been cleared.';
 
-/** The button stays disabled until a password has been typed and nothing is in flight. */
-export const canSubmitDeletion = (password: string, submitting: boolean): boolean =>
-  !submitting && password.length > 0;
+/**
+ * How this account proves it is its owner (ADR-0018): its password, or, for an
+ * account made with Google that has none, a fresh Google sign-in.
+ */
+export type DeletionProof = 'password' | 'google';
+
+/** The proof to ask for, from `GET /v1/account/identity`; older servers send nothing. */
+export const deletionProofFor = (identity: { hasPassword?: boolean } | undefined): DeletionProof =>
+  identity?.hasPassword === false ? 'google' : 'password';
+
+export const DELETION_GOOGLE_NOTE =
+  'You signed up with Google, so you’ll confirm with your Google account.';
+
+/**
+ * The button stays disabled until a password has been typed (or, with Google,
+ * at once) and nothing is in flight.
+ */
+export const canSubmitDeletion = (
+  password: string,
+  submitting: boolean,
+  proof: DeletionProof = 'password'
+): boolean => !submitting && (proof === 'google' || password.length > 0);
 
 export type DeletionFailure = {
   readonly message: string;
@@ -32,10 +51,19 @@ export type DeletionFailure = {
   readonly sessionExpired: boolean;
 };
 
-export const deletionFailure = (error: unknown): DeletionFailure => {
+export const deletionFailure = (
+  error: unknown,
+  proof: DeletionProof = 'password'
+): DeletionFailure => {
   // The server answers a wrong password with 403; the session is still fine.
   if (error instanceof ApiFailure && error.status === 403)
-    return { message: 'That password is not right. Try again.', sessionExpired: false };
+    return {
+      message:
+        proof === 'google'
+          ? 'That Google account doesn’t match this one. Pick the one you signed up with.'
+          : 'That password is not right. Try again.',
+      sessionExpired: false
+    };
   if (error instanceof AuthFailure) {
     if (error.kind === 'invalid-credentials')
       return {
