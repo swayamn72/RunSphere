@@ -87,3 +87,190 @@ export const recentReadings = (
   now: number,
   keepMs: number = STRAP_MATCH_MS * 2
 ): StrapReading[] => readings.filter((reading) => now - reading.at <= keepMs);
+
+/** A strap found nearby, or the one the runner picked. `id` is Android's address for it. */
+export interface FoundStrap {
+  readonly id: string;
+  readonly name: string;
+}
+
+export type BluetoothState = 'on' | 'off' | 'unavailable';
+
+/** A search for straps; `done` settles when time is up or `stop` is called. */
+export interface StrapScan {
+  readonly done: Promise<void>;
+  stop(): void;
+}
+
+/**
+ * The Bluetooth side, native on Android (`heart-rate-strap.native.ts`) and a
+ * stub everywhere else. Kept this small so the steps above it are testable
+ * without a phone.
+ */
+export interface StrapSource {
+  bluetooth(): Promise<BluetoothState>;
+  /** Android's "Nearby devices" sheet (location below Android 12); true once allowed. */
+  requestAccess(): Promise<boolean>;
+  /** Looks for straps for `ms`, telling `onFound` once about each. */
+  scan(onFound: (strap: FoundStrap) => void, ms: number): StrapScan;
+  /**
+   * Connects and passes on each reading until `close`, or until the strap
+   * drops, which calls `onLost` once. Rejects if it can't connect.
+   */
+  connect(id: string, onBpm: (bpm: number) => void, onLost: () => void): Promise<{ close(): void }>;
+}
+
+/** Where the picked strap is kept, per account, so the next account on a shared phone has none. */
+export interface StrapStore {
+  getItemAsync(key: string): Promise<string | null>;
+  setItemAsync(key: string, value: string): Promise<void>;
+  deleteItemAsync(key: string): Promise<void>;
+}
+
+const strapKey = (accountId: string) => `turfr.hr-strap.v1.${accountId}`;
+
+export const loadSavedStrap = async (
+  store: StrapStore,
+  accountId: string
+): Promise<FoundStrap | undefined> => {
+  try {
+    const raw = await store.getItemAsync(strapKey(accountId));
+    const value: unknown = raw ? JSON.parse(raw) : undefined;
+    if (
+      value &&
+      typeof value === 'object' &&
+      typeof (value as FoundStrap).id === 'string' &&
+      typeof (value as FoundStrap).name === 'string'
+    )
+      return { id: (value as FoundStrap).id, name: (value as FoundStrap).name };
+  } catch {
+    // A damaged entry reads as no strap; picking one again writes a good one.
+  }
+  return undefined;
+};
+
+export const saveStrap = (store: StrapStore, accountId: string, strap: FoundStrap) =>
+  store.setItemAsync(strapKey(accountId), JSON.stringify({ id: strap.id, name: strap.name }));
+
+export const forgetStrap = (store: StrapStore, accountId: string) =>
+  store.deleteItemAsync(strapKey(accountId));
+
+/** A strap that drops mid-run (out of range, a flat battery) is tried again this often. */
+export const STRAP_RETRY_MS = 10_000;
+/**
+ * Readings kept for matching. Android can hand over GPS points late and in a
+ * batch with the screen locked, so this is longer than the 5 s match itself.
+ */
+export const STRAP_KEEP_MS = 120_000;
+
+export type StrapLinkStatus = 'connecting' | 'live' | 'lost';
+
+export interface StrapLink {
+  /** Heart rate for a GPS point recorded at `at` (epoch ms), if a reading is close enough. */
+  bpmAt(at: number): number | undefined;
+  stop(): void;
+}
+
+/**
+ * The strap during one run: connect, keep recent readings, and when it drops
+ * keep trying until the run stops. Nothing here can stop or slow the run; a
+ * strap that never answers just leaves the points without heart rate.
+ */
+export const startStrapLink = ({
+  source,
+  strapId,
+  onStatus,
+  onBpm,
+  now = Date.now,
+  retryMs = STRAP_RETRY_MS,
+  timers = { setTimeout, clearTimeout }
+}: {
+  source: Pick<StrapSource, 'connect'>;
+  strapId: string;
+  onStatus?: (status: StrapLinkStatus) => void;
+  onBpm?: (bpm: number) => void;
+  now?: () => number;
+  retryMs?: number;
+  timers?: {
+    setTimeout: (run: () => void, ms: number) => unknown;
+    clearTimeout: (handle: never) => void;
+  };
+}): StrapLink => {
+  let readings: StrapReading[] = [];
+  let stopped = false;
+  let attempt = 0;
+  let connection: { close(): void } | undefined;
+  let retry: unknown;
+  let live = false;
+
+  const lost = (which: number) => {
+    if (stopped || which !== attempt) return;
+    // One attempt ends once: a drop and a failed connect can both report it.
+    attempt += 1;
+    connection = undefined;
+    live = false;
+    onStatus?.('lost');
+    retry = timers.setTimeout(() => {
+      retry = undefined;
+      connect();
+    }, retryMs);
+  };
+
+  const connect = () => {
+    if (stopped) return;
+    const which = attempt;
+    onStatus?.('connecting');
+    source
+      .connect(
+        strapId,
+        (bpm) => {
+          if (stopped || which !== attempt) return;
+          const at = now();
+          readings = recentReadings([...readings, { at, bpm }], at, STRAP_KEEP_MS);
+          if (!live) {
+            live = true;
+            onStatus?.('live');
+          }
+          onBpm?.(bpm);
+        },
+        () => lost(which)
+      )
+      .then(
+        (opened) => {
+          if (stopped || which !== attempt) opened.close();
+          else connection = opened;
+        },
+        () => lost(which)
+      );
+  };
+
+  connect();
+  return {
+    bpmAt: (at) => heartRateAt(readings, at),
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      if (retry !== undefined) timers.clearTimeout(retry as never);
+      connection?.close();
+      connection = undefined;
+    }
+  };
+};
+
+export type StrapSearchReadiness = 'ready' | 'not-allowed' | 'off' | 'unavailable';
+
+/**
+ * Before a search: Android's permission first (only ever from the runner's
+ * tap on Add), then whether Bluetooth is on.
+ */
+export const prepareStrapSearch = async (
+  source: Pick<StrapSource, 'requestAccess' | 'bluetooth'>
+): Promise<StrapSearchReadiness> => {
+  const state = await source.bluetooth();
+  if (state === 'unavailable') return 'unavailable';
+  if (!(await source.requestAccess())) return 'not-allowed';
+  return (await source.bluetooth()) === 'on' ? 'ready' : 'off';
+};
+
+/** How long a search for straps runs before saying none was found. */
+export const STRAP_SEARCH_MS = 15_000;
