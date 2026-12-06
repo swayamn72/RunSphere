@@ -39,6 +39,7 @@ import { CLUBS_ENABLED, WEARABLES_ENABLED } from '../launch-features';
 import { healthConnect } from '../health-connect';
 import { healthConnectStore } from '../account-on-phone';
 import { WatchesScreen } from './WatchesScreen';
+import { heartRateStrap, strapStore } from '../heart-rate-strap';
 import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
@@ -380,6 +381,7 @@ export function ProfileScreen({
         accountId={accountId}
         source={healthConnect}
         store={healthConnectStore}
+        strap={{ source: heartRateStrap, store: strapStore }}
         onBack={() => setScreen('settings')}
         onRunsDeleted={() => {
           resources.runs.invalidate();

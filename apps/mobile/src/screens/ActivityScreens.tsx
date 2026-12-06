@@ -113,6 +113,10 @@ import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from '
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
+import { WEARABLES_ENABLED } from '../launch-features';
+import { heartRateStrap, strapStore } from '../heart-rate-strap';
+import { useStrapDuringRun } from '../heart-rate-strap-live';
+import { liveStrapLine } from './heart-rate-strap-screen-model';
 
 export function ActivityPreparation({
   accountId,
@@ -590,13 +594,26 @@ export function ActivityRecording({
   useEffect(() => {
     void refresh();
   }, [current.state, refresh]);
+  // A strap stays connected through a pause; each point takes its latest reading.
+  const strap = useStrapDuringRun({
+    enabled: WEARABLES_ENABLED && !session.serverOnly,
+    active: recording || current.state === 'paused',
+    accountId,
+    source: heartRateStrap,
+    store: strapStore
+  });
+  const strapLine = liveStrapLine(strap.status, strap.bpm);
+  const { bpmAt } = strap;
   useEffect(() => {
     let subscription: Location.LocationSubscription | undefined;
     let cancelled = false;
     if (recording) {
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
-          await activityRecorder.appendSample(current.id, accountId, sample);
+          await activityRecorder.appendSample(current.id, accountId, {
+            ...sample,
+            heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null
+          });
           if (!cancelled) await refresh();
         })
         .then((next) => {
@@ -614,7 +631,7 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, current.id, recording, refresh]);
+  }, [accountId, bpmAt, current.id, recording, refresh]);
   useEffect(() => {
     if (!recording) return;
     // The clock ticks every second; the heartbeat and reread stay at five.
@@ -942,6 +959,8 @@ export function ActivityRecording({
             <Text style={styles.metricCellLabel}>Pace /km</Text>
           </View>
         </View>
+        {/* Not a live region: a reading a second would talk over everything else. */}
+        {strapLine ? <Text style={styles.privateNote}>{strapLine}</Text> : null}
         {panelOpen && cameraMode !== 'follow' ? (
           <Text style={styles.privateNote}>Tap the locate button to follow you again.</Text>
         ) : null}
