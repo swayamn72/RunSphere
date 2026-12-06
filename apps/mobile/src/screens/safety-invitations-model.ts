@@ -34,13 +34,14 @@ export const acceptFailureMessage = (error: unknown): string =>
     : failureMessage(error, "Couldn't accept right now. Try again.");
 
 /**
- * Inviting failed. The 403 covers both "no account with that email" and "not
- * confirmed yet", and the copy covers both the same way, so it says nothing
- * about whether an address has an account.
+ * Inviting failed. Every refusal is about the sender: an address with no
+ * account is invited like any other, so nothing here says whether one exists.
  */
-export const inviteFailureMessage = (error: unknown): string =>
-  error instanceof ApiFailure && error.status === 403
-    ? 'Ask them to join TURFR and confirm their email first.'
-    : error instanceof ApiFailure && error.status === 409
-      ? 'You already invited them.'
-      : failureMessage(error, "Couldn't send the invite. Try again.");
+export const inviteFailureMessage = (error: unknown): string => {
+  if (error instanceof ApiFailure) {
+    if (error.status === 403) return 'Confirm your email first, then invite them.';
+    if (error.status === 400) return 'Invite someone other than yourself.';
+    if (error.status === 409) return "You've invited them already, or you have 50 contacts.";
+  }
+  return failureMessage(error, "Couldn't send the invite. Try again.");
+};

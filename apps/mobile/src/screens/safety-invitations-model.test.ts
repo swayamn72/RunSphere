@@ -37,11 +37,14 @@ describe('safety contact invitations', () => {
     expect(acceptFailureMessage(new ApiFailure(503, 'x'))).toMatch(/Try again/);
   });
 
-  it('asks the sender to have their friend join, without saying whether an account exists', () => {
+  it('explains a refused invite by what the sender can do about it', () => {
     expect(inviteFailureMessage(new ApiFailure(403, 'x'))).toBe(
-      'Ask them to join TURFR and confirm their email first.'
+      'Confirm your email first, then invite them.'
     );
-    expect(inviteFailureMessage(new ApiFailure(409, 'x'))).toBe('You already invited them.');
+    expect(inviteFailureMessage(new ApiFailure(400, 'x'))).toBe(
+      'Invite someone other than yourself.'
+    );
+    expect(inviteFailureMessage(new ApiFailure(409, 'x'))).toMatch(/invited them already/);
     expect(inviteFailureMessage(new Error('Verified, trusted accounts are required'))).not.toMatch(
       /trusted|Verified/
     );

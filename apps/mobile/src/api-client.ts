@@ -452,6 +452,14 @@ export class MobileApiClient {
   async inviteSafetyContact(contact: SafetyContactRequest): Promise<SafetyContactResponse> {
     return this.request('/v1/safety-contacts', { method: 'POST', body: contact });
   }
+  /** Say no to an invitation sent to you. The sender isn't told. */
+  async declineSafetyContact(id: string): Promise<void> {
+    await this.request(`/v1/safety-contacts/${encodeURIComponent(id)}/decline`, {
+      method: 'POST',
+      body: {},
+      empty: true
+    });
+  }
   async acceptSafetyContact(id: string): Promise<void> {
     await this.request(`/v1/safety-contacts/${encodeURIComponent(id)}/accept`, {
       method: 'POST',

@@ -56,7 +56,8 @@ describe('safety invitations for you', () => {
   it('shows nothing when nobody has invited you', async () => {
     const renderer = await render({
       listSafetyInvitations: async () => [],
-      acceptSafetyContact: vi.fn()
+      acceptSafetyContact: vi.fn(),
+      declineSafetyContact: vi.fn()
     });
     expect(renderer.toJSON()).toBeNull();
   });
@@ -65,7 +66,8 @@ describe('safety invitations for you', () => {
     const acceptSafetyContact = vi.fn(async () => undefined);
     const renderer = await render({
       listSafetyInvitations: async () => [invitation],
-      acceptSafetyContact
+      acceptSafetyContact,
+      declineSafetyContact: vi.fn()
     });
     expect(texts(renderer)).toContain('Maya wants you as their safety contact');
 
@@ -80,10 +82,29 @@ describe('safety invitations for you', () => {
       listSafetyInvitations: async () => [invitation],
       acceptSafetyContact: async () => {
         throw new ApiFailure(403, 'Safety contact cannot be accepted');
-      }
+      },
+      declineSafetyContact: vi.fn()
     });
     await act(async () => (acceptButton(renderer)[0]!.props as { onPress: () => void }).onPress());
     expect(texts(renderer)).toContain('This invitation has ended.');
     expect(texts(renderer).join(' ')).not.toMatch(/cannot be accepted/);
+  });
+
+  it('declines an invitation without telling the sender', async () => {
+    const declineSafetyContact = vi.fn(async () => undefined);
+    const renderer = await render({
+      listSafetyInvitations: async () => [invitation],
+      acceptSafetyContact: vi.fn(),
+      declineSafetyContact
+    });
+    const declineButton = renderer.root.find(
+      (candidate) =>
+        (candidate.props as { accessibilityLabel?: string }).accessibilityLabel ===
+        "Decline Maya's invite"
+    );
+    await act(async () => (declineButton.props as { onPress: () => void }).onPress());
+    expect(declineSafetyContact).toHaveBeenCalledWith(invitation.id);
+    expect(texts(renderer)).toContain('Declined. They won’t be told.');
+    expect(acceptButton(renderer)).toHaveLength(0);
   });
 });

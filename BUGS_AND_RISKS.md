@@ -646,8 +646,11 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   same transaction. Nothing is listed or sent while either runner blocks the other, and the
   invite answers the same either way. The sender's pending rows read "Waiting for them to
   accept". Tests in `safety-shares-received.integration.test.ts` and `SafetyInvitations`.
-- Not done: declining (no `declined` status yet). The invite's 403 still tells an inviter that
-  an address has no verified account; the app words it the same for both cases.
+- Follow-up (2026-12-07): the invited runner can **decline** (`POST .../decline`, invitee only,
+  sender not told, the address can't be invited again). Inviting no longer refuses an address
+  with no confirmed runner, which told any confirmed runner which addresses had an account. It
+  is saved as pending and reaches that runner once they join and confirm. Refusals are now
+  only about the sender: unconfirmed (403), inviting yourself (400), or 50 contacts (409).
 
 ### Integration run (2026-12-06, isolated PostGIS database)
 

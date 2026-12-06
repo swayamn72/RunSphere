@@ -15,12 +15,16 @@ import { acceptFailureMessage, invitationRowLabel } from './safety-invitations-m
 export function SafetyInvitations({
   api
 }: {
-  api: Pick<MobileApiClient, 'listSafetyInvitations' | 'acceptSafetyContact'>;
+  api: Pick<
+    MobileApiClient,
+    'listSafetyInvitations' | 'acceptSafetyContact' | 'declineSafetyContact'
+  >;
 }) {
   const styles = useAppStyles();
   const [invitations, setInvitations] = useState<readonly SafetyInvitation[]>([]);
   const [notes, setNotes] = useState<Readonly<Record<string, string>>>({});
-  const [accepted, setAccepted] = useState<readonly string[]>([]);
+  /** Invitations answered here, either way: they keep their note but lose their buttons. */
+  const [answered, setAnswered] = useState<readonly string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -38,11 +42,21 @@ export function SafetyInvitations({
   const accept = async (invitation: SafetyInvitation) => {
     try {
       await api.acceptSafetyContact(invitation.id);
-      setAccepted((current) => [...current, invitation.id]);
+      setAnswered((current) => [...current, invitation.id]);
       setNotes((current) => ({
         ...current,
         [invitation.id]: `You're ${invitation.inviterDisplayName}'s safety contact now.`
       }));
+    } catch (error) {
+      setNotes((current) => ({ ...current, [invitation.id]: acceptFailureMessage(error) }));
+    }
+  };
+
+  const decline = async (invitation: SafetyInvitation) => {
+    try {
+      await api.declineSafetyContact(invitation.id);
+      setAnswered((current) => [...current, invitation.id]);
+      setNotes((current) => ({ ...current, [invitation.id]: 'Declined. They won’t be told.' }));
     } catch (error) {
       setNotes((current) => ({ ...current, [invitation.id]: acceptFailureMessage(error) }));
     }
@@ -59,15 +73,25 @@ export function SafetyInvitations({
           <View key={invitation.id} style={styles.settingStack}>
             <Text style={styles.rowTitle}>{label.title}</Text>
             <Text style={styles.rowDetail}>{label.detail}</Text>
-            {accepted.includes(invitation.id) ? null : (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                accessibilityLabel={`Accept ${invitation.inviterDisplayName}'s invite`}
-                onPress={() => void accept(invitation)}
-              >
-                <Text style={styles.link}>Accept invite</Text>
-              </Pressable>
+            {answered.includes(invitation.id) ? null : (
+              <View style={styles.cardRow}>
+                <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Accept ${invitation.inviterDisplayName}'s invite`}
+                  onPress={() => void accept(invitation)}
+                >
+                  <Text style={styles.link}>Accept invite</Text>
+                </Pressable>
+                <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Decline ${invitation.inviterDisplayName}'s invite`}
+                  onPress={() => void decline(invitation)}
+                >
+                  <Text style={styles.link}>Decline</Text>
+                </Pressable>
+              </View>
             )}
             {note ? (
               <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>

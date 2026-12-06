@@ -941,8 +941,9 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         <SafetyInvitations api={api} />
         <SharedWithYou api={api} />
         <Text style={styles.settingsHint}>
-          Safety invitations require verified, trusted accounts. A contact never receives exact
-          coordinates, exact route, or access to past runs.
+          Invite anyone by email. If they're not on TURFR yet, the invite waits until they join and
+          confirm their email. A contact never receives exact coordinates, exact route, or access to
+          past runs.
         </Text>
         <View style={styles.settingStack}>
           <TextInput

@@ -361,3 +361,98 @@ describePostgis('safety contact invitations reach the invited runner', () => {
     expect(await inbox(invitee, `safety_invite:${contactId}`)).toEqual([]);
   });
 });
+
+const invite = (who: Member, email: string) =>
+  app.inject({
+    method: 'POST',
+    url: '/v1/safety-contacts',
+    headers: as(who),
+    payload: { email }
+  });
+
+describePostgis('who can be invited, and declining', () => {
+  it('answers the same whether or not an address has a confirmed runner', async () => {
+    const inviter = await member('anyinv');
+    const unconfirmed = await member('unconf');
+    await db.query(
+      `UPDATE accounts SET email_verified_at = NULL, trust_established_at = NULL,
+         email_verification_status = 'private_pilot' WHERE id = $1`,
+      [unconfirmed.id]
+    );
+    const nobodyEmail = `nobody-${randomUUID()}@example.test`;
+
+    const toNobody = await invite(inviter, nobodyEmail);
+    const toUnconfirmed = await invite(inviter, unconfirmed.email);
+    expect(toNobody.statusCode).toBe(201);
+    expect(toUnconfirmed.statusCode).toBe(201);
+    const unconfirmedInviteId = (toUnconfirmed.json() as { id: string }).id;
+    // Nobody confirmed to tell yet.
+    expect(await inbox(unconfirmed, `safety_invite:${unconfirmedInviteId}`)).toEqual([]);
+
+    // Once they confirm, the invitation is waiting for them, and they can accept.
+    await db.query(
+      `UPDATE accounts SET email_verified_at = now(), trust_established_at = now(),
+         email_verification_status = 'verified' WHERE id = $1`,
+      [unconfirmed.id]
+    );
+    expect((await invitationsFor(unconfirmed)).map((entry) => entry.id)).toEqual([
+      unconfirmedInviteId
+    ]);
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${unconfirmedInviteId}/accept`,
+      headers: as(unconfirmed)
+    });
+    expect(accepted.statusCode).toBe(200);
+  });
+
+  it('refuses only for reasons about the inviter', async () => {
+    const inviter = await member('selfinv');
+    expect((await invite(inviter, inviter.email.toUpperCase())).statusCode).toBe(400);
+
+    const unconfirmedInviter = await member('uninv');
+    await db.query(
+      `UPDATE accounts SET email_verified_at = NULL, email_verification_status = 'private_pilot'
+       WHERE id = $1`,
+      [unconfirmedInviter.id]
+    );
+    expect((await invite(unconfirmedInviter, `x-${randomUUID()}@example.test`)).statusCode).toBe(
+      403
+    );
+  });
+
+  it('lets only the invited runner decline, quietly, and not be invited again', async () => {
+    const inviter = await member('decinviter');
+    const invitee = await member('decinvitee');
+    const outsider = await member('decoutsider');
+    const contactId = ((await invite(inviter, invitee.email)).json() as { id: string }).id;
+    const decline = (who: Member) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/safety-contacts/${contactId}/decline`,
+        headers: as(who)
+      });
+
+    expect((await decline(outsider)).statusCode).toBe(404);
+    expect((await decline(inviter)).statusCode).toBe(404);
+    expect((await decline(invitee)).statusCode).toBe(204);
+    expect((await decline(invitee)).statusCode).toBe(404);
+
+    expect(await invitationsFor(invitee)).toEqual([]);
+    const sent = await app.inject({
+      method: 'GET',
+      url: '/v1/safety-contacts',
+      headers: as(inviter)
+    });
+    expect((sent.json() as { data: { id: string }[] }).data.map((row) => row.id)).not.toContain(
+      contactId
+    );
+    expect((await invite(inviter, invitee.email)).statusCode).toBe(409);
+    const accept = await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(invitee)
+    });
+    expect(accept.statusCode).toBe(403);
+  });
+});

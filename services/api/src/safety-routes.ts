@@ -33,6 +33,8 @@ import { audit, requireAccount } from './auth-routes.js';
 const privacyZoneRadiusMeters = 200;
 const safetyShareDelayMinutes = 15;
 const safetyShareTileSizeMeters = 500;
+/** Invitations one runner can hold open or accepted at once; the list returns at most 50. */
+const safetyContactLimit = 50;
 
 export const coarseTile = (latitude: number, longitude: number) => ({
   // Equirectangular tiles deliberately avoid H3 and retain no precise source coordinate.
@@ -276,7 +278,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         status: 'pending' | 'accepted';
       }>(
         `SELECT id, email, status FROM safety_contacts
-         WHERE account_id = $1 AND status <> 'revoked' ORDER BY created_at DESC`,
+         WHERE account_id = $1 AND status <> 'revoked' ORDER BY created_at DESC LIMIT 50`,
         [accountId]
       );
       return { data: contacts.rows };
@@ -347,6 +349,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         body: SafetyContactRequestSchema,
         response: {
           201: SafetyContactResponseSchema,
+          400: ErrorResponseSchema,
           401: ErrorResponseSchema,
           403: ErrorResponseSchema,
           409: ErrorResponseSchema,
@@ -359,19 +362,35 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
       const email = request.body.email.trim().toLowerCase();
-      const eligible = await database.query<{ id: string }>(
-        `SELECT contact.id FROM accounts owner CROSS JOIN accounts contact
-         WHERE owner.id = $1 AND lower(contact.email) = lower($2) AND contact.id <> owner.id
-           AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
-           AND contact.email_verified_at IS NOT NULL AND contact.trust_established_at IS NOT NULL
-           AND owner.deleted_at IS NULL AND contact.deleted_at IS NULL`,
+      const owner = await database.query<{ own_email: boolean; contacts: number }>(
+        `SELECT lower(owner.email) = $2 AS own_email,
+           (SELECT count(*)::int FROM safety_contacts
+            WHERE account_id = owner.id AND status <> 'revoked') AS contacts
+         FROM accounts owner
+         WHERE owner.id = $1 AND owner.email_verified_at IS NOT NULL
+           AND owner.trust_established_at IS NOT NULL AND owner.deleted_at IS NULL`,
         [accountId, email]
       );
-      if (!eligible.rows[0])
+      if (!owner.rows[0])
         return reply
           .code(403)
-          .send({ message: 'Verified, trusted accounts are required for safety invitations' });
-      const inviteeId = eligible.rows[0].id;
+          .send({ message: 'Confirm your email before inviting a safety contact' });
+      if (owner.rows[0].own_email)
+        return reply.code(400).send({ message: 'A safety contact must be someone else' });
+      if (owner.rows[0].contacts >= safetyContactLimit)
+        return reply.code(409).send({ message: 'Safety contact limit reached' });
+      // Whether the address belongs to a confirmed runner changes who is told,
+      // never the answer: refusing an address with no account told any
+      // confirmed runner which addresses had one (review, 2026-12-07). An
+      // invitation to an address that joins and confirms later shows up in
+      // its runner's list then, because the list and accept match on email.
+      const invitee = await database.query<{ id: string }>(
+        `SELECT id FROM accounts
+         WHERE lower(email) = $1 AND id <> $2 AND email_verified_at IS NOT NULL
+           AND trust_established_at IS NOT NULL AND deleted_at IS NULL`,
+        [email, accountId]
+      );
+      const inviteeId = invitee.rows[0]?.id;
       try {
         const contact = await withTransaction(database, async (client) => {
           const inserted = await client.query<{ id: string; email: string; status: 'pending' }>(
@@ -383,12 +402,13 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
           await audit(client, accountId, 'safety_contact.invited', 'safety_contact', row.id);
           // Without this the invited runner had no way to learn there was
           // anything to accept (review finding, 2026-12-06).
-          await notifySafety(client, {
-            senderId: accountId,
-            recipientId: inviteeId,
-            dedupeKey: `safety_invite:${row.id}`,
-            render: safetyInvite
-          });
+          if (inviteeId)
+            await notifySafety(client, {
+              senderId: accountId,
+              recipientId: inviteeId,
+              dedupeKey: `safety_invite:${row.id}`,
+              render: safetyInvite
+            });
           return row;
         });
         return reply.code(201).send(contact);
@@ -455,6 +475,52 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       return existing.rows[0]
         ? reply.code(403).send({ message: 'Safety contact cannot be accepted' })
         : reply.code(404).send({ message: 'Safety contact not found' });
+    }
+  );
+
+  /**
+   * The invited runner says no. Only the address the invitation went to can
+   * decline it, and only while it is pending. The sender is not told; their
+   * list stops showing it, and the same address can't be invited again.
+   * Anything else answers 404, so this discloses no invitation.
+   */
+  routes.post<{ Params: { safetyContactId: string } }>(
+    '/v1/safety-contacts/:safetyContactId/decline',
+    {
+      schema: {
+        params: SafetyContactParamsSchema,
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          204: { type: 'null' },
+          401: ErrorResponseSchema,
+          404: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const declined = await withTransaction(database, async (client) => {
+        const updated = await client.query<{ id: string }>(
+          `UPDATE safety_contacts invitation
+           SET status = 'revoked', revoked_at = now(), updated_at = now()
+           FROM accounts invitee
+           WHERE invitation.id = $1 AND invitee.id = $2 AND invitee.deleted_at IS NULL
+             AND lower(invitation.email) = lower(invitee.email)
+             AND invitation.status = 'pending'
+           RETURNING invitation.id`,
+          [request.params.safetyContactId, accountId]
+        );
+        const row = updated.rows[0];
+        if (row)
+          await audit(client, accountId, 'safety_contact.declined', 'safety_contact', row.id);
+        return row;
+      });
+      return declined
+        ? reply.code(204).send()
+        : reply.code(404).send({ message: 'Safety invitation not found' });
     }
   );
 
