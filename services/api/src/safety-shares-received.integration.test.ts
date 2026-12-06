@@ -202,4 +202,58 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     });
     expect(stolen.statusCode).toBe(404);
   });
+
+  it('shares nothing from inside the sharer’s privacy zone (B54)', async () => {
+    const sharer = await member('zonesharer');
+    const contact = await member('zonecontact');
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(sharer),
+      payload: { email: contact.email }
+    });
+    const contactId = (invited.json() as { id: string }).id;
+    await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(contact)
+    });
+    const share = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-shares',
+      headers: as(sharer),
+      payload: { safetyContactId: contactId, durationMinutes: 60 }
+    });
+    const shareId = (share.json() as { id: string }).id;
+    // Synthetic coordinates, nowhere in particular.
+    await db.query(
+      `INSERT INTO privacy_zones (account_id, name, center, radius_meters, geometry)
+       VALUES ($1, 'Home', ST_SetSRID(ST_MakePoint(10, 1), 4326), 200,
+         ST_Buffer(ST_SetSRID(ST_MakePoint(10, 1), 4326)::geography, 200)::geometry)`,
+      [sharer.id]
+    );
+    const update = (latitude: number, longitude: number, observedAt: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/safety-shares/${shareId}/updates`,
+        headers: as(sharer),
+        payload: { latitude, longitude, observedAt }
+      });
+
+    // Inside the zone, and just outside it (within the 200 m reach).
+    expect((await update(1, 10, new Date(Date.now() - 60_000).toISOString())).statusCode).toBe(204);
+    expect((await update(1.0035, 10, new Date(Date.now() - 50_000).toISOString())).statusCode).toBe(
+      204
+    );
+    // Well away from it.
+    expect((await update(1.05, 10, new Date(Date.now() - 40_000).toISOString())).statusCode).toBe(
+      204
+    );
+
+    const stored = await db.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM safety_share_updates WHERE share_session_id = $1',
+      [shareId]
+    );
+    expect(stored.rows[0]!.count).toBe(1);
+  });
 });
