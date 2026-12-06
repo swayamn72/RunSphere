@@ -356,6 +356,11 @@ export const SafetyShareResponseSchema = Type.Object(
   },
   { $id: 'SafetyShareResponse' }
 );
+/** Your own shares still running, so a stop control and the sender survive leaving the screen. */
+export const SafetyShareListResponseSchema = Type.Object(
+  { data: Type.Array(SafetyShareResponseSchema, { maxItems: 50 }) },
+  { $id: 'SafetyShareListResponse' }
+);
 /**
  * Shares other runners are sending you (M3.6). Who and until when, never a
  * location: the delayed, coarse tiles are read per share from its updates.
@@ -1166,6 +1171,7 @@ export type VisibilityResponse = Static<typeof VisibilityResponseSchema>;
 export type SafetyContactRequest = Static<typeof SafetyContactRequestSchema>;
 export type SafetyContactResponse = Static<typeof SafetyContactResponseSchema>;
 export type SafetyInvitation = Static<typeof SafetyInvitationSchema>;
+export type SafetyShareListResponse = Static<typeof SafetyShareListResponseSchema>;
 export type SafetyInvitationListResponse = Static<typeof SafetyInvitationListResponseSchema>;
 export type EmailVerificationCompleteRequest = Static<
   typeof EmailVerificationCompleteRequestSchema

@@ -456,3 +456,41 @@ describePostgis('who can be invited, and declining', () => {
     expect(accept.statusCode).toBe(403);
   });
 });
+
+describePostgis('your own active shares', () => {
+  it('lists a running share for its sharer only, until it is stopped', async () => {
+    const sharer = await member('actsharer');
+    const contact = await member('actcontact');
+    const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
+    await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(contact)
+    });
+    const share = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-shares',
+      headers: as(sharer),
+      payload: { safetyContactId: contactId, durationMinutes: 60 }
+    });
+    const shareId = (share.json() as { id: string }).id;
+    const active = async (who: Member) =>
+      (
+        (
+          await app.inject({ method: 'GET', url: '/v1/safety-shares/active', headers: as(who) })
+        ).json() as { data: { id: string; safetyContactId: string }[] }
+      ).data;
+
+    expect(await active(sharer)).toEqual([
+      expect.objectContaining({ id: shareId, safetyContactId: contactId, status: 'active' })
+    ]);
+    expect(await active(contact)).toEqual([]);
+
+    await app.inject({
+      method: 'DELETE',
+      url: `/v1/safety-shares/${shareId}`,
+      headers: as(sharer)
+    });
+    expect(await active(sharer)).toEqual([]);
+  });
+});

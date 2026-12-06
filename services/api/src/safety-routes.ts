@@ -12,6 +12,7 @@ import {
   SafetyContactRequestSchema,
   SafetyContactResponseSchema,
   SafetyInvitationListResponseSchema,
+  SafetyShareListResponseSchema,
   SafetyShareParamsSchema,
   SafetyShareReceivedListResponseSchema,
   SafetyShareReadResponseSchema,
@@ -646,6 +647,52 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       return saved.rows[0]
         ? reply.code(204).send()
         : reply.code(404).send({ message: 'Active safety share not found' });
+    }
+  );
+
+  /**
+   * Your own shares still running. Before this the app held a share's id only
+   * on the Safety screen, so leaving it lost the stop control while the share
+   * ran on, and nothing during a run knew there was a share to send to
+   * (review, 2026-12-07).
+   */
+  routes.get(
+    '/v1/safety-shares/active',
+    {
+      schema: {
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          200: SafetyShareListResponseSchema,
+          401: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const shares = await database.query<{
+        id: string;
+        safety_contact_id: string;
+        expires_at: Date;
+      }>(
+        `SELECT id, safety_contact_id, expires_at FROM safety_share_sessions
+         WHERE account_id = $1 AND status = 'active' AND expires_at > now()
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [accountId]
+      );
+      return {
+        data: shares.rows.map((row) => ({
+          id: row.id,
+          safetyContactId: row.safety_contact_id,
+          status: 'active' as const,
+          delayMinutes: safetyShareDelayMinutes,
+          tileSizeMeters: safetyShareTileSizeMeters,
+          expiresAt: row.expires_at.toISOString()
+        }))
+      };
     }
   );
 
