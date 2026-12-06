@@ -124,23 +124,53 @@ const createRemote = async (
   }
 };
 
+/**
+ * Uploads in flight in this process, by run. Module-wide rather than per
+ * coordinator, because the app, the history screen and the background task
+ * can each hold one, and two uploads of one run must never overlap.
+ */
+const uploadsInFlight = new Map<string, Promise<SyncResult>>();
+const uploadKey = (session: ActivitySession) => `${session.accountId}:${session.id}`;
+
 export const createActivitySyncCoordinator = (
   api: MobileApiClient,
   recorder: ActivityRecorder
 ) => ({
   listRemote: () => api.listActivities(),
-  async sync(session: ActivitySession): Promise<SyncResult> {
+  /**
+   * Upload one run. A second call while it is uploading shares the first
+   * upload instead of starting another: `syncing` is also how a run killed
+   * mid-upload is found again, so the state alone can't tell the two apart.
+   */
+  sync(session: ActivitySession): Promise<SyncResult> {
+    const key = uploadKey(session);
+    const running = uploadsInFlight.get(key);
+    if (running) return running;
+    const upload = this.upload(session).finally(() => uploadsInFlight.delete(key));
+    uploadsInFlight.set(key, upload);
+    return upload;
+  },
+  async upload(session: ActivitySession): Promise<SyncResult> {
     if (!['queued', 'failed', 'syncing'].includes(session.state)) return { session };
     if (['rejected', 'deleted', 'derived'].includes(session.remoteStatus ?? '')) return { session };
     const now = new Date().toISOString();
+    const current = async () => (await recorder.get(session.id, session.accountId)) ?? session;
     // A failed run goes back in the queue first: the recorder allows
     // failed -> queued -> syncing, not failed -> syncing. Going straight there
     // threw, so a phone with one failed upload could never retry it, and the
     // whole history refresh reported itself offline (found on a phone, M9 9.29).
-    if (session.state === 'failed')
-      await recorder.transition(session.id, session.accountId, 'failed', 'queued', now);
-    if (session.state !== 'syncing')
-      await recorder.transition(session.id, session.accountId, 'queued', 'syncing', now);
+    // Each step must actually happen: if the run was deleted or discarded
+    // since this copy of it was read, nothing is uploaded.
+    if (
+      session.state === 'failed' &&
+      !(await recorder.transition(session.id, session.accountId, 'failed', 'queued', now))
+    )
+      return { session: await current() };
+    if (
+      session.state !== 'syncing' &&
+      !(await recorder.transition(session.id, session.accountId, 'queued', 'syncing', now))
+    )
+      return { session: await current() };
     try {
       const chunks = samplesToChunks(
         await recorder.samples(session.id, session.accountId),
@@ -209,9 +239,18 @@ export const createActivitySyncCoordinator = (
     return synchronizeBounded(pending, (item) => this.sync(item));
   },
   async delete(session: ActivitySession): Promise<void> {
-    if (session.remoteId) {
+    // An upload still running may be creating this run on the server right
+    // now. Deleting only the phone's copy left that upload to finish and the
+    // run to live on there. So wait for it, then use the server id it saved.
+    const running = uploadsInFlight.get(uploadKey(session));
+    if (running) await running.catch(() => undefined);
+    const latest = session.serverOnly
+      ? session
+      : ((await recorder.get(session.id, session.accountId)) ?? session);
+    const remoteId = latest.remoteId ?? session.remoteId;
+    if (remoteId) {
       try {
-        await api.deleteActivity(session.remoteId);
+        await api.deleteActivity(remoteId);
       } catch (error) {
         // The run may already be gone if a previous delete lost its response.
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
