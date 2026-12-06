@@ -484,6 +484,32 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   and refused (404), and a later one waits for the claim and then releases it. The PostGIS test
   holds an uncommitted delete while a claim runs; it fails on the old code.
 
+### B53 — A public deletion link could delete whoever held the address later (S1 privacy, fixed 2026-12-06)
+
+- The public form stored only the email, and confirmation deleted whichever account held that
+  address at confirmation time, so an address that moved to another account in between deleted
+  that account. Confirmation also spent the token before scheduling erasure, as separate writes.
+- Fix (migration 073): the request records its account, and confirmation runs as one
+  transaction that deletes only that account, only while it still holds the address the link went
+  to, and does what the signed-in path does (sessions revoked, safety shares stopped, audit row).
+  A mismatch cancels the request. Requests from before 073 have no account and are refused; they
+  expire within a day. PostGIS test: `public-deletion.integration.test.ts`.
+
+### B54 — Safety-share updates ignored privacy zones (S2 privacy, fixed 2026-12-06)
+
+- `POST /v1/safety-shares/:id/updates` coarsened and stored any location, including from inside
+  a saved zone, against ADR-0002. No app screen sends updates yet, but the route is live.
+- Fix: an update within 200 m of one of the sharer's zones (the claim rule's reach) is dropped
+  with 204; the share carries on. Test in `safety-shares-received.integration.test.ts`.
+
+### B55 — Challenges carried on across a block (S2 safety, fixed 2026-12-06)
+
+- Blocking ended friendships and friend requests but not challenges: a blocked runner could
+  still see one and accept a pending invite, which notified the runner who blocked.
+- Fix: a block cancels open challenges between the two (in the block's transaction), and the
+  challenge list, detail, result and answer ignore any challenge across a standing block.
+  PostGIS test: `challenge-blocks.integration.test.ts`.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

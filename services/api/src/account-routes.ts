@@ -355,9 +355,10 @@ export const registerAccountLifecycleRoutes = ({
       // Generic on purpose: never reveal whether the address exists.
       if (account.rows[0]) {
         await database.query(
-          `INSERT INTO public_deletion_requests (email, verification_token_hash, expires_at)
-           VALUES (lower($1), encode(digest($2, 'sha256'), 'hex'), now() + $3::interval)`,
-          [email, randomBytes(32).toString('base64url'), deletionLifetime]
+          `INSERT INTO public_deletion_requests (email, account_id, verification_token_hash,
+             expires_at)
+           VALUES (lower($1), $2, encode(digest($3, 'sha256'), 'hex'), now() + $4::interval)`,
+          [email, account.rows[0].id, randomBytes(32).toString('base64url'), deletionLifetime]
         );
       }
       return reply.code(202).send({ status: 'requested' });
@@ -379,27 +380,54 @@ export const registerAccountLifecycleRoutes = ({
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      const completed = await database.query<{ email: string }>(
-        `UPDATE public_deletion_requests SET status = 'verified', completed_at = now()
-         WHERE verification_token_hash = encode(digest($1, 'sha256'), 'hex') AND status = 'requested'
-           AND expires_at > now()
-         RETURNING email`,
-        [request.body.token]
-      );
-      const email = completed.rows[0]?.email;
-      if (!email) return reply.code(400).send({ message: 'Invalid or expired deletion token' });
-      const account = await database.query<{ id: string }>(
-        'SELECT id FROM accounts WHERE lower(email) = lower($1) AND deleted_at IS NULL',
-        [email]
-      );
-      if (account.rows[0]) {
-        await database.query(
-          `UPDATE accounts SET deletion_requested_at = coalesce(deletion_requested_at, now()),
-             profile_visibility = 'private', updated_at = now() WHERE id = $1`,
-          [account.rows[0].id]
+      // One transaction (B53). The token used to be spent first and the
+      // deletion scheduled after, so a failure in between used up the link
+      // and deleted nothing. And the account was looked up by address at
+      // this point, so an address that had moved to another account since
+      // the request deleted that one. Now the request carries its account,
+      // which must still hold the address the link was sent to.
+      const scheduled = await withTransaction(database, async (client) => {
+        const spent = await client.query<{ email: string; account_id: string | null }>(
+          `UPDATE public_deletion_requests SET status = 'verified', completed_at = now()
+           WHERE verification_token_hash = encode(digest($1, 'sha256'), 'hex')
+             AND status = 'requested' AND expires_at > now()
+           RETURNING email, account_id`,
+          [request.body.token]
         );
-        await revokeAllSessions(database, account.rows[0].id);
-      }
+        const found = spent.rows[0];
+        if (!found?.account_id) return false;
+        const account = await client.query<{ id: string }>(
+          `UPDATE accounts SET deletion_requested_at = coalesce(deletion_requested_at, now()),
+             profile_visibility = 'private', updated_at = now()
+           WHERE id = $1 AND lower(email) = lower($2) AND deleted_at IS NULL
+           RETURNING id`,
+          [found.account_id, found.email]
+        );
+        if (!account.rows[0]) {
+          await client.query(
+            `UPDATE public_deletion_requests SET status = 'cancelled'
+             WHERE verification_token_hash = encode(digest($1, 'sha256'), 'hex')`,
+            [request.body.token]
+          );
+          return false;
+        }
+        // The rest of what the signed-in request does (ADR-0012): signed out
+        // everywhere, live location sharing stopped, and a record of it.
+        await revokeAllSessions(client, found.account_id);
+        await client.query(
+          `UPDATE safety_share_sessions SET status = 'revoked', revoked_at = now()
+           WHERE account_id = $1 AND status = 'active'`,
+          [found.account_id]
+        );
+        await client.query(
+          `INSERT INTO privacy_audit_events (account_id, actor_account_id, event_type,
+             resource_type, resource_id)
+           VALUES ($1, $1, 'account_deletion.requested', 'account', $1)`,
+          [found.account_id]
+        );
+        return true;
+      });
+      if (!scheduled) return reply.code(400).send({ message: 'Invalid or expired deletion token' });
       return reply.code(204).send();
     }
   );
