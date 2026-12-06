@@ -184,7 +184,9 @@ describe('privacy maintenance', () => {
           calls.push('purge:end');
           return { rows: [{ id: 'activity-id' }] };
         }
-        if (sql.includes('upload_incomplete')) {
+        // Abandoned uploads are picked under a lock first (6dfe8e9); with none
+        // due, the job stops there.
+        if (sql.includes("status = 'received' AND deleted_at IS NULL AND created_at < now()")) {
           calls.push('abandoned-uploads');
           return { rows: [] };
         }
@@ -268,7 +270,19 @@ describe('privacy maintenance', () => {
         return { rows: [] };
       })
     };
-    await expect(processMaintenance(database as never)).resolves.toBe(1);
+    // A job that takes a transaction reads through the same fake; the
+    // transaction's own statements aren't jobs, so they aren't counted.
+    const transactional = {
+      ...database,
+      connect: vi.fn(async () => ({
+        query: (sql: string) =>
+          /^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)
+            ? Promise.resolve({ rows: [] })
+            : database.query(sql),
+        release: vi.fn()
+      }))
+    };
+    await expect(processMaintenance(transactional as never)).resolves.toBe(1);
     // Account erasure must settle before a closed challenge window is queued,
     // so an erased participant is never scored. Relay totals are a recompute
     // and run last, so they already reflect this sweep's departures; club
