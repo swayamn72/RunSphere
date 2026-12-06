@@ -78,12 +78,12 @@ export const verifyAccessClaims = (
 ): { sub: string; sid?: string } | undefined => {
   const [payload, signature] = token.split('.');
   if (!payload || !signature) return undefined;
-  const expected = sign(payload, secret);
-  if (
-    signature.length !== expected.length ||
-    !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
-  )
-    return undefined;
+  // Compared as bytes: a non-ASCII signature can match the expected length in
+  // characters but not in bytes, and `timingSafeEqual` throws on that rather
+  // than answering no (review, 2026-12-07).
+  const given = Buffer.from(signature);
+  const wanted = Buffer.from(sign(payload, secret));
+  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return undefined;
   try {
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as AccessClaims;
     if (typeof claims.sub !== 'string' || !(claims.exp > Math.floor(Date.now() / 1000)))

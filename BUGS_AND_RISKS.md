@@ -691,6 +691,15 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   point check let the home tile through from its far side.
   Tests in `integration.test.ts` and `safety-shares-received.integration.test.ts`.
 
+### B84 — A non-ASCII token signature made sign-in checks throw (S4, fixed 2026-12-07)
+
+- `verifyAccessClaims` checked the signature's length in characters, then `timingSafeEqual`
+  compared bytes. A signature with multi-byte characters of the right length threw a
+  `RangeError` instead of being refused. It now compares byte lengths first.
+  Test in `auth-token.test.ts`.
+- Reviewed with it: the concurrent-refresh fork was already closed by B51 (one transaction under
+  the session lock, tested with two refreshes at once).
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.
