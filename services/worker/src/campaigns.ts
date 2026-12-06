@@ -75,7 +75,7 @@ export const queueCampaign = async (db: Database, campaign: DueCampaignRow): Pro
     // the outbox rather than work. The recipients table is the list.
     await client.query(
       `INSERT INTO outbox_events (topic, aggregate_id, payload)
-       VALUES ($1, $2, jsonb_build_object('campaignId', $2::text, 'recipientCount', $3::int))`,
+       VALUES ($1, $2::uuid, jsonb_build_object('campaignId', $2::uuid::text, 'recipientCount', $3::int))`,
       [CAMPAIGN_TOPIC, campaign.id, matched.rows.length]
     );
     return matched.rows.length;

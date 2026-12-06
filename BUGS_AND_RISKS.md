@@ -449,6 +449,41 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   first point, `claimSeasonFor`). The app offers no run whose season has ended, nor any older
   one, and remembers a refusal for the app session. Older APIs fall back to the upload time.
 
+### B50 — Campaign email never started, stopped after 100 people, and could stall the worker (S2, fixed 2026-12-06)
+
+- `queueCampaign` used one parameter as both a uuid and text, which PostgreSQL refuses, so a
+  scheduled campaign rolled back and stayed `scheduled`. Past that, a campaign was one outbox
+  event that sent a page of 100 and was marked processed, so everybody after the first 100 stayed
+  queued for good; a provider 429/5xx marked a recipient `failed` for good and the campaign still
+  became `sent`; and a page of 100 at the 10 s provider timeout could hold the sequential worker
+  loop (runs, account erasure) for over a quarter of an hour, past the 300 s stale-claim window.
+- Fix: each delivery sends at most 25 people within 60 s and queues the next page as its own
+  event, only after progress. A provider outage leaves the recipient queued and the outbox
+  retries the same event on its backoff. Recipients whose account was deleted are skipped, so a
+  campaign can finish. One page per campaign at a time (advisory lock). PostGIS test:
+  `services/worker/src/campaign-delivery.integration.test.ts`.
+
+### B51 — A refresh replayed at the wrong moment could still fork the session (S2 security, fixed 2026-12-06)
+
+- B48's fix ran the replay path under the session lock, but a first use marked the token spent
+  and issued its successor as two writes outside it. A copy replayed between the two found no
+  successor to replace and issued its own, so the session had two live successors.
+- Fix: `rotateSession` does the whole rotation in one transaction under the session lock: check
+  the token, mark it used or handle the replay, issue the successor, extend the session. A
+  session ended while the request waited is refused. The PostGIS test fires a first use and a
+  replay together behind a held lock and checks one live successor (the original window was too
+  narrow to reproduce on demand).
+
+### B52 — A run deleted while its claim was being worked out kept its ground and ghost (S2 privacy, fixed 2026-12-06)
+
+- The claim route checked the run before its transaction. A delete committing between that check
+  and the claim's insert found no claim to release, so the claim and its Ghost trace stayed live
+  for a run that no longer existed (against B26).
+- Fix: inside the transaction, after the per-run lock and before the ground locks, the claim
+  re-reads the run `FOR SHARE`. Deletion updates that row, so a delete already committed is seen
+  and refused (404), and a later one waits for the claim and then releases it. The PostGIS test
+  holds an uncommitted delete while a claim runs; it fails on the old code.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
