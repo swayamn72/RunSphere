@@ -54,9 +54,9 @@ A fresh session should read this block, then the details further down as needed.
   5. Play's Health Connect declaration and video (draft in `docs/play-store-submission.md`).
   6. Wahoo app request; Garmin Starter access; Suunto partner program; ask testers which
      watches they wear.
-- **Next code step to propose:** Bluetooth strap heart rate once the owner has tried
-  `react-native-ble-plx` in a throwaway branch and it builds; otherwise fix whatever the phone
-  check finds first.
+- **Next code step to propose:** 6b, Bluetooth strap heart rate on phone runs (items 2–4 of
+  "Bluetooth strap heart rate" below). 6a showed `react-native-ble-plx` builds (2026-12-06).
+  Fix whatever the phone check finds first, if it finds anything.
 
 ## Pick up here (handoff, 2026-12-04; 4d keep-or-delete and 5a added 2026-12-05)
 
@@ -184,12 +184,19 @@ A fresh session should read this block, then the details further down as needed.
     (0x2A37: 8/16-bit value, drops "off the skin", ignores energy and RR), decodes the base64
     a Bluetooth library hands over, and matches the latest reading within 5 s to a GPS point.
     Nothing imports it yet. Left, in order:
-    1. **Pick the native library on a machine that can build.** `react-native-ble-plx` 3.5.1
-       (last release February 2026) has no new-architecture `codegenConfig`, and this app is
-       new-architecture only (`newArchEnabled=true`), so it would run through the interop
-       layer: compile it in a throwaway branch with `android:assemble:debug` before it goes
-       near `feat/wearables`. This worktree can't build (Windows path length breaks the C++
-       steps of `react-native-worklets` and `expo-sqlite`); the owner's shorter checkout can.
+    1. **Native library: `react-native-ble-plx` 3.5.1 builds (6a, 2026-12-06).** It is a
+       legacy `NativeModules.BlePlx` module (Java, RxAndroidBle 1.17.2) and runs through the
+       new-architecture interop layer. A full `assembleDebug` (arm64) of `feat/wearables` at
+       `89ce79d` plus the library passed from a short-path worktree, `C:/b/ble` (branch
+       `try/ble-plx`, local only). Short paths avoid the Windows path-length failure; a fresh
+       worktree needs the `.npmrc`, `local.properties` and `pnpm turbo run build
+       --filter=@runsphere/mobile^...` first. The library's manifest merges `BLUETOOTH` and
+       `BLUETOOTH_ADMIN` (max SDK 30), `BLUETOOTH_SCAN` (`neverForLocation`) and
+       `BLUETOOTH_CONNECT`, nothing else new. Still unproven: that the module loads and scans
+       at run time under the interop layer (first thing to check on a phone in 6b). The
+       debug-APK permission check already failed before this (debug-only
+       `CHANGE_WIFI_MULTICAST_STATE`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `READ_APP_BADGE`);
+       6b adds the four Bluetooth permissions to `required`.
     2. A `heart_rate_bpm` column on `activity_location_samples` (a local migration in
        `activity-recorder-core.ts`) and `heartRateBpm` on uploaded phone points; the server
        already keeps it and run metrics already show it.
