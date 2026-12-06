@@ -393,6 +393,22 @@ describe('challenge list render', () => {
     expect(text).not.toMatch(/finished ahead|Tied|\d+ to \d+/);
   });
 
+  it.each([
+    ['2026-09-02T18:29:59.999Z', '1 day left'],
+    ['2026-09-02T18:30:00.000Z', 'Counting the final results']
+  ])('uses the Kolkata date for the countdown at %s', async (instant, expected) => {
+    vi.setSystemTime(new Date(instant));
+    try {
+      const renderer = await renderPlay(
+        stubApi({ challenges: [challenge({ status: 'active', periodEnd: '2026-09-03' })] })
+      );
+      expect(renderedText(renderer)).toContain(expected);
+      await act(() => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports a finished-but-unscored challenge as counting, not as a zero', async () => {
     const renderer = await renderCompleted(
       stubApi({ challenges: [challenge({ status: 'finished' })] })

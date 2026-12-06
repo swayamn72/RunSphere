@@ -484,6 +484,140 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   and refused (404), and a later one waits for the claim and then releases it. The PostGIS test
   holds an uncommitted delete while a claim runs; it fails on the old code.
 
+### B53 — A public deletion link could delete whoever held the address later (S1 privacy, fixed 2026-12-06)
+
+- The public form stored only the email, and confirmation deleted whichever account held that
+  address at confirmation time, so an address that moved to another account in between deleted
+  that account. Confirmation also spent the token before scheduling erasure, as separate writes.
+- Fix (migration 073): the request records its account, and confirmation runs as one
+  transaction that deletes only that account, only while it still holds the address the link went
+  to, and does what the signed-in path does (sessions revoked, safety shares stopped, audit row).
+  A mismatch cancels the request. Requests from before 073 have no account and are refused; they
+  expire within a day. PostGIS test: `public-deletion.integration.test.ts`.
+
+### B54 — Safety-share updates ignored privacy zones (S2 privacy, fixed 2026-12-06)
+
+- `POST /v1/safety-shares/:id/updates` coarsened and stored any location, including from inside
+  a saved zone, against ADR-0002. No app screen sends updates yet, but the route is live.
+- Fix: an update within 200 m of one of the sharer's zones (the claim rule's reach) is dropped
+  with 204; the share carries on. Test in `safety-shares-received.integration.test.ts`.
+
+### B55 — Challenges carried on across a block (S2 safety, fixed 2026-12-06)
+
+- Blocking ended friendships and friend requests but not challenges: a blocked runner could
+  still see one and accept a pending invite, which notified the runner who blocked.
+- Fix: a block cancels open challenges between the two (in the block's transaction), and the
+  challenge list, detail, result and answer ignore any challenge across a standing block.
+  PostGIS test: `challenge-blocks.integration.test.ts`.
+
+### B56 — A discarded run kept its GPS points on the phone (S2 privacy, fixed 2026-12-06, needs an app build)
+
+- Discarding set the run's state to `discarded` and hid it, but the row and every location
+  sample stayed in the encrypted database.
+- Fix: discarding erases the run and its points; startup erases runs older builds discarded.
+  Tests on real SQLite in `activity-recorder.sqlite.test.ts`.
+
+### B57 — Opening an invite link mid-run cut the run's route (S2, fixed 2026-12-06, needs an app build)
+
+- The invite sheet replaced the whole app, unmounting the run screen with its location stream
+  and heartbeat while the run stayed live.
+- Fix: an invite opened during a run waits until the run is finished or set aside
+  (`showInviteSheet` in `src/invite-link.ts`).
+
+### B58 — Deleting a run while it uploaded could leave it on the server (S2, fixed 2026-12-06, needs an app build)
+
+- Sync ignored whether its state changes succeeded and accepted a run already `syncing`, so two
+  uploads could overlap; and a delete while the server was still creating the run removed only
+  the phone's copy, and the upload carried on.
+- Fix: one upload per run at a time (shared in-process), an upload stops when it can't move the
+  run to `syncing`, and a delete waits for an upload in flight and then deletes the server run it
+  created.
+
+### B59 — Background sync couldn't open the encrypted run store from a cold start (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- The OS-run task called `syncPending` without the SQLCipher set-up the mounted app does, so it
+  failed whenever the app wasn't already open. It now opens the store first
+  (`src/background-sync.ts`). Still to confirm on a device: kill the app with a queued run and
+  let the background fetch run.
+
+### B60 — A staff token refresh could overwrite a newer session (S3, fixed 2026-12-06)
+
+- An admin refresh that finished after sign-out, or after signing in as someone else, wrote its
+  tokens over the current session. It now only applies to the session it started from.
+
+### B61 — Old password reset links stayed usable after a reset or email change (S1 security, fixed 2026-12-06)
+
+- A link sent to the old address could still set the account's password after the address
+  changed. A successful reset also left any other issued links usable.
+- Completing a reset or email change spends all the account's outstanding reset links in
+  the same transaction. The account row lock serializes concurrent completions.
+  `email-change.integration.test.ts` covers an old-address link and two competing reset links.
+
+### B62 — Profiles and run logs stayed visible while erasure was queued (S2 privacy, fixed 2026-12-06)
+
+- Requesting erasure updated the account's visibility, but profile search, friend requests
+  and run logs read the separate privacy settings.
+- Both deletion paths set those settings to hide the profile and run log, turn off search and
+  refuse new friend requests. Profile queries also exclude erasure-pending accounts when
+  another runner is looking. The public deletion and social identity PostGIS suites cover
+  the change before the erasure worker runs.
+
+### B63 — The global board week started at 05:30 in Kolkata (S3, fixed 2026-12-06)
+
+- The worker opened the board's week at midnight UTC, counting the first five and a half
+  hours of Kolkata Monday toward the previous week.
+- Scoring and prior-week history now use Monday midnight in Asia/Kolkata (ADR-0006).
+  `global-boards.test.ts` covers both ends of the scoring window.
+
+### B64 — A revoked opt-in could reappear on the global board (S2 privacy, fixed 2026-12-06)
+
+- A worker that had already read the opt-ins could restore a runner's entry after they left.
+- The worker rechecks and locks live opt-ins before writing entries. The API also requires a
+  live opt-in for each displayed runner, so a stale materialized row stays hidden.
+  The worker board and API standings suites cover revocation during scoring and stale rows.
+
+### B65 — A friend request accepted during a block could leave a friendship (S2 safety, fixed 2026-12-06)
+
+- Accepting a request and creating the friendship were separate writes. A simultaneous block
+  could delete the friendship rows before acceptance inserted them.
+- The acceptance and both friendship rows now commit together, and a standing block prevents
+  acceptance. Blocking revokes pending requests before deleting friendships, and the friend
+  list hides blocked accounts in either direction. The social identity PostGIS suite covers
+  the concurrent acceptance and existing rows from before the fix.
+
+### B66 — Weak GPS fixes could distort a Turf claim or make it fail (S2, fixed 2026-12-06)
+
+- Turf used fixes estimated to be more than 50 m off that run validation already ignored.
+- Claims use the same accuracy cutoff before checking the route and calculating the loop.
+  The Turf PostGIS suite claims a usable loop from a run that contains a weak fix off the route.
+
+### B67 — A late GPS fix could be written after pause or finish (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- Pause or finish could land between the recorder's state check and its writes.
+- The recorder checks state on both the point insert and the totals update. If the run stops
+  between those writes, it removes the uncounted point. `activity-recorder.sqlite.test.ts`
+  exercises the pause race. Verify pause and finish with a delayed location update on a device.
+
+### B68 — An old-season claim still offered a Ghost Race before the season sweep (S3, fixed 2026-12-06)
+
+- A claim from an ended season could still look held until the worker archived it.
+- Both the ghost trace endpoint and the race-start check require a held claim in the current
+  Kolkata month. The run modes PostGIS suite checks both paths with a prior-season claim that
+  still has a trace and no release timestamp.
+
+### B69 — Challenge dates could move back a day and shift scoring (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- The API and worker converted PostgreSQL calendar dates through UTC, which could move a
+  challenge boundary to the previous day on a host in Asia/Kolkata. Play also used the UTC
+  date to display how long a challenge had left.
+- The API and worker read the challenge dates as calendar-date strings for friend and club
+  challenges. Scoring uses those dates for its Kolkata window, and Play uses the Kolkata date
+  for the countdown. Confirm the countdown on a device around Kolkata midnight.
+
+### Integration run (2026-12-06, isolated PostGIS database)
+
+The PostGIS run passed 222 API tests and 60 worker tests.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

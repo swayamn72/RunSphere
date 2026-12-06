@@ -245,3 +245,84 @@ describe('a run replayed on a real database', () => {
     expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
   });
 });
+
+describe('discarding a run', () => {
+  const recordShortRun = async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    for (let second = 1; second <= 60; second += 5)
+      await recorder.appendSample(ID, ACCOUNT, fix(second));
+    await recorder.transition(ID, ACCOUNT, 'active', 'finishing', at(61));
+    await recorder.transition(ID, ACCOUNT, 'finishing', 'completed-local', at(62));
+    return { sqlite, recorder };
+  };
+  const pointsLeft = (sqlite: DatabaseSync) =>
+    Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n']);
+
+  it('erases the run and every GPS point it recorded', async () => {
+    const { sqlite, recorder } = await recordShortRun();
+    expect(pointsLeft(sqlite)).toBeGreaterThan(0);
+
+    await expect(
+      recorder.transition(ID, ACCOUNT, 'completed-local', 'discarded', at(70))
+    ).resolves.toBe(true);
+
+    expect(pointsLeft(sqlite)).toBe(0);
+    expect(await recorder.get(ID, ACCOUNT)).toBeUndefined();
+  });
+
+  it('erases the points an older build kept for a discarded run', async () => {
+    const { sqlite, recorder } = await recordShortRun();
+    // How an older build left it: discarded, with its points still there.
+    sqlite.prepare("UPDATE recorded_activities SET state = 'discarded'").run();
+
+    await recorder.initialize();
+
+    expect(pointsLeft(sqlite)).toBe(0);
+    expect(
+      Number(sqlite.prepare('SELECT count(*) AS n FROM recorded_activities').get()!['n'])
+    ).toBe(0);
+  });
+});
+
+describe('a GPS fix that lands as the run is paused (B67)', () => {
+  it('is not added to a run paused while it was being written', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(1));
+    await recorder.appendSample(ID, ACCOUNT, fix(6, 8, 15));
+    const before = await recorder.get(ID, ACCOUNT);
+
+    // Started while active; the pause commits before its writes do.
+    const late = recorder.appendSample(ID, ACCOUNT, fix(11, 8, 30));
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(10));
+
+    await expect(late).resolves.toBe(false);
+    expect(await recorder.get(ID, ACCOUNT)).toMatchObject({
+      state: 'paused',
+      distanceMeters: before!.distanceMeters,
+      durationSeconds: before!.durationSeconds
+    });
+    expect(
+      Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n'])
+    ).toBe(2);
+  });
+});

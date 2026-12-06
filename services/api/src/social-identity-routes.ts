@@ -125,7 +125,8 @@ export const PROFILE_SELECT = `
   FROM accounts target
   LEFT JOIN profiles profile ON profile.account_id = target.id
   LEFT JOIN privacy_settings settings ON settings.account_id = target.id
-  WHERE target.deleted_at IS NULL`;
+  WHERE target.deleted_at IS NULL
+    AND (target.deletion_requested_at IS NULL OR target.id = $1)`;
 
 export interface ProfileRow {
   id: string;

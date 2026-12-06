@@ -219,6 +219,10 @@ describe('scoreChallenge', () => {
   it('reads only server-derived, non-deleted activity inside the window', async () => {
     const db = scoringDatabase();
     await scoreChallenge(db.database(), 'challenge-1');
+    const challengeCall = db.query.mock.calls.find(([sql]) =>
+      sql.includes('FROM challenges WHERE id')
+    );
+    expect(challengeCall?.[0]).toContain("to_char(period_start::timestamp, 'YYYY-MM-DD')");
     const activityCall = db.query.mock.calls.find(([sql]) =>
       String(sql).includes('FROM activity_submissions')
     );

@@ -176,7 +176,19 @@ export const recomputeGlobalBoard = async (
     await client.query('DELETE FROM global_board_entries WHERE period_start = $1::date', [
       periodStart
     ]);
+    // The opt-ins were read before this transaction. One revoked since then
+    // is dropped here, and one being revoked now waits for this commit, after
+    // which the opt-out's own delete removes the row: either way, nobody who
+    // left is written back onto the board.
+    const stillIn = await client.query<{ account_id: string }>(
+      `SELECT account_id FROM leaderboard_opt_ins
+       WHERE scope = 'global' AND revoked_at IS NULL AND account_id = ANY($1::uuid[])
+       FOR SHARE`,
+      [ranked.map((entry) => entry.accountId)]
+    );
+    const live = new Set(stillIn.rows.map((row) => row.account_id));
     for (const entry of ranked) {
+      if (!live.has(entry.accountId)) continue;
       await client.query(
         `INSERT INTO global_board_entries (period_start, account_id, division, score, rank,
            rule_version)

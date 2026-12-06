@@ -1358,10 +1358,14 @@ describe('GET /v1/clubs/:clubId/challenges', () => {
         mode: 'active_days',
         lengthDays: 14,
         status: 'active',
+        periodStart: '2026-08-31',
+        periodEnd: '2026-09-14',
         participantCount: 5,
         joined: true
       })
     ]);
+    expect(db.sql()).toContain("to_char(challenge.period_start::timestamp, 'YYYY-MM-DD')");
+    expect(db.sql()).toContain("to_char(challenge.period_end::timestamp, 'YYYY-MM-DD')");
     // A count, never a list: who else is in it is the standings' business.
     expect(JSON.stringify(response.json())).not.toContain('accountId');
   });

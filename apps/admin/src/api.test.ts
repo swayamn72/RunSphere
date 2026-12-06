@@ -74,4 +74,32 @@ describe('staff session refresh (R11)', () => {
       status: 401
     });
   });
+
+  it('does not bring back a session signed out while its refresh was in flight', async () => {
+    const { state, fetchMock } = fakeServer();
+    let refreshAsked = false;
+    let answerRefresh!: () => void;
+    const held = new Promise<void>((resolve) => (answerRefresh = resolve));
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/auth/refresh')) {
+        refreshAsked = true;
+        await held;
+      }
+      return fetchMock(input, init);
+    });
+    const api = await import('./api');
+    const { accessToken } = await api.signIn('staff@example.test', 'a-long-password');
+
+    state.access = 'expired-elsewhere';
+    const pending = api.getStaffRoles(accessToken);
+    await vi.waitFor(() => expect(refreshAsked).toBe(true));
+    api.clearStaffSession();
+    answerRefresh();
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+
+    // The next caller's own token goes out, not the refreshed one.
+    await expect(api.getStaffRoles('someone-else')).rejects.toMatchObject({ status: 401 });
+    const last = fetchMock.mock.calls.at(-1)!;
+    expect(new Headers(last[1]?.headers).get('authorization')).toBe('Bearer someone-else');
+  });
 });

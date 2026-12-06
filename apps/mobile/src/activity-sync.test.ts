@@ -181,6 +181,67 @@ describe('activity sync coordinator', () => {
     expect(result.session).toMatchObject({ state: 'queued', remoteStatus: 'validating' });
   });
 
+  it('shares one upload between overlapping syncs of the same run', async () => {
+    const stored = { ...session, id: 'local-overlap' };
+    let created!: (value: { id: string; status: string }) => void;
+    const api = {
+      createActivity: vi.fn(() => new Promise((resolve) => (created = resolve))),
+      recoverActivitySync: vi
+        .fn()
+        .mockResolvedValue({ id: 'remote-1', status: 'received', missingSequences: [] }),
+      uploadActivityChunk: vi.fn(),
+      finalizeActivity: vi.fn().mockResolvedValue({ id: 'remote-1', status: 'validating' })
+    };
+    const coordinator = createActivitySyncCoordinator(api as never, recorder(stored) as never);
+
+    const first = coordinator.sync({ ...stored });
+    // A second caller sees the run as `syncing` and must not start again.
+    const second = coordinator.sync({ ...stored, state: 'syncing' });
+    await vi.waitFor(() => expect(api.createActivity).toHaveBeenCalled());
+    created({ id: 'remote-1', status: 'received' });
+
+    expect(await second).toBe(await first);
+    expect(api.createActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads nothing for a run deleted since it was read', async () => {
+    const stale = { ...session, id: 'local-gone' };
+    const local = recorder({ ...stale, state: 'processed' });
+    const api = { createActivity: vi.fn() };
+
+    await createActivitySyncCoordinator(api as never, local as never).sync(stale);
+
+    expect(api.createActivity).not.toHaveBeenCalled();
+    expect(local.samples).not.toHaveBeenCalled();
+  });
+
+  it('waits for an upload in flight, then deletes the run it created on the server', async () => {
+    const stored = { ...session, id: 'local-racing' };
+    let created!: (value: { id: string; status: string }) => void;
+    const api = {
+      createActivity: vi.fn(() => new Promise((resolve) => (created = resolve))),
+      recoverActivitySync: vi
+        .fn()
+        .mockResolvedValue({ id: 'remote-9', status: 'received', missingSequences: [] }),
+      uploadActivityChunk: vi.fn(),
+      finalizeActivity: vi.fn().mockResolvedValue({ id: 'remote-9', status: 'validating' }),
+      deleteActivity: vi.fn(async () => undefined)
+    };
+    const local = { ...recorder(stored), remove: vi.fn(async () => undefined) };
+    const coordinator = createActivitySyncCoordinator(api as never, local as never);
+
+    const uploading = coordinator.sync({ ...stored });
+    await vi.waitFor(() => expect(api.createActivity).toHaveBeenCalled());
+    // Deleted from history while the server is still creating it.
+    const deleting = coordinator.delete({ ...stored });
+    created({ id: 'remote-9', status: 'received' });
+    await uploading;
+    await deleting;
+
+    expect(api.deleteActivity).toHaveBeenCalledWith('remote-9');
+    expect(local.remove).toHaveBeenCalledWith(stored.id, stored.accountId);
+  });
+
   it('sends the verification taken at the start of the run, with the start it belongs to', async () => {
     const verification = {
       method: 'biometric' as const,
@@ -394,7 +455,7 @@ describe('activity sync coordinator', () => {
       .mockRejectedValueOnce(new ApiFailure(404, 'Activity not found'));
     const coordinator = createActivitySyncCoordinator(
       { deleteActivity } as never,
-      { remove } as never
+      { remove, get: vi.fn(async () => uploaded) } as never
     );
 
     await expect(coordinator.delete(uploaded)).rejects.toThrow('Unavailable');

@@ -1,5 +1,6 @@
 import { seasonCountdown } from './home-progression-model';
 import { weekTitle } from './run-log-model';
+import { kolkataDate } from '@runsphere/domain';
 import { radius, space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -76,8 +77,6 @@ import {
 const OFFERED_MODES: readonly ChallengeMode[] = ['active_minutes', 'active_days'];
 const OFFERED_LENGTHS: readonly ChallengeLengthDays[] = [3, 7];
 const MAX_CONCURRENT_RESULTS = 3;
-
-const todayIso = (): string => new Date().toISOString().slice(0, 10);
 
 interface PlayData {
   readonly challenges: readonly ChallengeSummary[];
@@ -489,7 +488,7 @@ export function PlayScreen({
   const [composing, setComposing] = useState(false);
 
   const groups = useMemo(() => groupChallenges(challenges), [challenges]);
-  const today = todayIso();
+  const today = kolkataDate(new Date());
   const available = useMemo(() => invitableFriends(friends, challenges), [friends, challenges]);
   const rows = standings ? standingRows(standings) : [];
   const globalRows = globalBoard ? globalBoardRows(globalBoard) : [];

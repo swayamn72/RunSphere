@@ -440,6 +440,24 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
+      // ADR-0002: privacy zones apply before any location is shared, and a
+      // contact watching tiles appear would otherwise see the tile of home
+      // every time the run starts or ends there (B54). Same reach as a claim
+      // (200 m from the zone). The update is dropped, not refused: the share
+      // carries on, and the contact sees a gap rather than the place.
+      const shareActive = await database.query<{ inside_zone: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM privacy_zones zone
+           WHERE zone.account_id = $2
+             AND ST_DWithin(ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography,
+               zone.geometry::geography, 200)) AS inside_zone
+         FROM safety_share_sessions
+         WHERE id = $1 AND account_id = $2 AND status = 'active' AND expires_at > now()`,
+        [request.params.shareId, accountId, request.body.latitude, request.body.longitude]
+      );
+      if (!shareActive.rows[0])
+        return reply.code(404).send({ message: 'Active safety share not found' });
+      if (shareActive.rows[0].inside_zone) return reply.code(204).send();
       const tile = coarseTile(request.body.latitude, request.body.longitude);
       const saved = await database.query<{ id: string }>(
         `INSERT INTO safety_share_updates (share_session_id, tile_x, tile_y, observed_at, available_at)
