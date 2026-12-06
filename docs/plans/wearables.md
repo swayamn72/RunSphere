@@ -35,9 +35,8 @@ A fresh session should read this block, then the details further down as needed.
 - **Decided against:** Health Connect background sync (Android hides other apps' routes from
   background reads; see 4d below).
 - **Not built, and why:**
-  - Bluetooth strap heart rate: only the parser (`apps/mobile/src/heart-rate-strap-model.ts`).
-    The native library must first be shown to build on the owner's machine; steps below
-    ("Bluetooth strap heart rate").
+  - Bluetooth strap heart rate is built (6b, 2026-12-06) but not yet tried with a real strap;
+    see "Bluetooth strap heart rate" below.
   - Suunto, Garmin, COROS: technical docs need partner access. Build each only from its
     current docs once the owner has access.
 - **Waiting on the owner (nothing here blocks code):**
@@ -54,9 +53,9 @@ A fresh session should read this block, then the details further down as needed.
   5. Play's Health Connect declaration and video (draft in `docs/play-store-submission.md`).
   6. Wahoo app request; Garmin Starter access; Suunto partner program; ask testers which
      watches they wear.
-- **Next code step to propose:** 6b, Bluetooth strap heart rate on phone runs (items 2–4 of
-  "Bluetooth strap heart rate" below). 6a showed `react-native-ble-plx` builds (2026-12-06).
-  Fix whatever the phone check finds first, if it finds anything.
+- **Next code step to propose:** fix whatever the phone check finds (now including a strap run,
+  item 4 of "Bluetooth strap heart rate" below). Then the remaining 4d item, Play's Health
+  Connect declaration, is the owner's; brand clouds wait on partner access.
 
 ## Pick up here (handoff, 2026-12-04; 4d keep-or-delete and 5a added 2026-12-05)
 
@@ -183,7 +182,7 @@ A fresh session should read this block, then the details further down as needed.
     is built: `src/heart-rate-strap-model.ts` reads the standard Heart Rate Measurement
     (0x2A37: 8/16-bit value, drops "off the skin", ignores energy and RR), decodes the base64
     a Bluetooth library hands over, and matches the latest reading within 5 s to a GPS point.
-    Nothing imports it yet. Left, in order:
+    6a and 6b (below) built the rest on 2026-12-06:
     1. **Native library: `react-native-ble-plx` 3.5.1 builds (6a, 2026-12-06).** It is a
        legacy `NativeModules.BlePlx` module (Java, RxAndroidBle 1.17.2) and runs through the
        new-architecture interop layer. A full `assembleDebug` (arm64) of `feat/wearables` at
@@ -198,15 +197,33 @@ A fresh session should read this block, then the details further down as needed.
        debug-APK permission check already failed before this (debug-only
        `CHANGE_WIFI_MULTICAST_STATE`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `READ_APP_BADGE`);
        6b adds the four Bluetooth permissions to `required`.
-    2. A `heart_rate_bpm` column on `activity_location_samples` (a local migration in
-       `activity-recorder-core.ts`) and `heartRateBpm` on uploaded phone points; the server
-       already keeps it and run metrics already show it.
-    3. Manifest: `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, legacy
-       `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at SDK 30; the allowlist, `app.config.ts`,
-       `DEVELOPMENT.md` and the Play permission list. Ask only on "Add heart rate strap".
-    4. Phone check: readings keep arriving with the screen locked (runs record under a
-       `location` foreground service; whether Android 14+ also wants `connectedDevice` is
-       unverified).
+    2. **Built (6b):** a `heart_rate_bpm` column on `activity_location_samples`, added by a
+       metadata check on every start rather than a schema version (version 13 is taken on
+       `feat/ios-app`), and `heartRateBpm` on uploaded points only where a point has one, so
+       no older run's chunks change. The server already kept it and run metrics show it.
+       - "Heart rate strap" in Watches and devices (`screens/HeartRateStrap.tsx`): Add asks for
+         "Nearby devices" (location below Android 12), checks Bluetooth is on, searches 15 s for
+         the Heart Rate service and keeps the strap tapped, per account in SecureStore
+         (`turfr.hr-strap.v1.<accountId>`, cleared with the account). Remove forgets it.
+       - During a run (`heart-rate-strap-live.ts`, `startStrapLink`): connects while recording
+         or paused, keeps two minutes of readings (Android can hand GPS points over late and in
+         a batch), gives each saved point the latest reading within 5 s, and tries again every
+         10 s after a drop. A line under the stats says "Heart rate 152 bpm", "Finding your
+         strap…" or "Strap out of reach. Trying again…". With no strap the run records exactly
+         as before.
+       - Android only: `react-native.config.js` keeps the library out of iOS (no CoreBluetooth,
+         `Podfile.lock` unchanged).
+    3. **Built (6b):** the four Bluetooth permissions are hand-written in the main manifest with
+       the library's flags and required by `verify-android-permissions.mjs`; they are not in
+       `app.config.ts` (it can't carry the flags; `DEVELOPMENT.md` says what to put back after
+       a prebuild). The APK check now accepts the four normal permissions libraries merge in
+       (wake lock, boot completed, Wi-Fi multicast, badge), which had made it fail on every
+       local debug build. A full arm64 `assembleDebug` passes from `C:/b/ble`.
+    4. **Phone check (owner):** add a strap, run with it including a stretch with the screen
+       locked, and check the run page shows heart rate. Unverified: that the library loads and
+       scans under the new-architecture interop layer, and whether Android 14+ keeps readings
+       coming with the screen locked under the `location` foreground service alone (if not,
+       the service may also need the `connectedDevice` type).
   - **4d, still open:** Play's Health Connect declaration (`docs/play-store-submission.md`: no
     Play upload from this branch until then).
   - **Compile check (2026-12-06):** `./gradlew :app:compileDebugKotlin` passes, so the

@@ -238,14 +238,14 @@ Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
   phone). 🟡 4d: ✅ keep-or-delete runs on disconnect (`DELETE /v1/activity-sources/:source/runs`,
   2026-12-05), ✅ "why TURFR asks" screen for Health Connect, ✅ heart rate on the run page
   (2026-12-06); background sync decided against (Android hides other apps' routes in the
-  background; plan); left: band heart rate (pure part built, native library waits on a compile
-  check), Play declaration. ✅ Wahoo and token refresh (2026-12-06); Suunto, Garmin and COROS
+  background; plan); ✅ Bluetooth strap heart rate on phone runs (6a/6b, 2026-12-06;
+  not yet tried with a real strap); left: Play declaration. ✅ Wahoo and token refresh (2026-12-06); Suunto, Garmin and COROS
   wait on partner access.
 - 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
   connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,
   FIT import job, migration 072, `polar:webhook` script, 2026-12-05; needs an AccessLink client to try
   for real). ✅ 5c app: "Watch accounts" in Watches and devices (2026-12-05).
-- Steps 6+: Garmin, other brands, Bluetooth straps.
+- Steps 6+: Garmin and other brands (partner access first).
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.
