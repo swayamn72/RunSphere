@@ -125,8 +125,18 @@ const summaryFrom = (row: ChallengeRow): ChallengeSummary =>
   }) as ChallengeSummary;
 
 /**
+ * True while either of the two accounts blocks the other (B55). A block
+ * cancels what is open between them, but a finished challenge stays, and none
+ * of it should keep showing one runner to the other.
+ */
+const blockedBetween = (first: string, second: string) => `EXISTS (
+    SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+      AND ((block.blocker_account_id = ${first} AND block.blocked_account_id = ${second})
+        OR (block.blocker_account_id = ${second} AND block.blocked_account_id = ${first})))`;
+
+/**
  * Selects one challenge as seen by `$1`, projecting the *other* participant as
- * the opponent whichever side invited.
+ * the opponent whichever side invited. Nothing with a blocked runner shows.
  */
 const CHALLENGE_SELECT = `
   SELECT challenge.id, challenge.mode, challenge.length_days, challenge.status,
@@ -140,7 +150,8 @@ const CHALLENGE_SELECT = `
     ELSE challenge.challenger_account_id END
   LEFT JOIN profiles profile ON profile.account_id = opponent.id
   WHERE (challenge.challenger_account_id = $1 OR challenge.opponent_account_id = $1)
-    AND opponent.deleted_at IS NULL`;
+    AND opponent.deleted_at IS NULL
+    AND NOT ${blockedBetween('$1', 'opponent.id')}`;
 
 export const registerChallengeRoutes = ({
   routes,
@@ -328,9 +339,12 @@ export const registerChallengeRoutes = ({
       // never costs the invitee scoring days.
       const responded = await withTransaction(database, async (client) => {
         const locked = await client.query<{ id: string; challenger_account_id: string }>(
+          // A block since the invite closes it: answering would tell the
+          // runner who blocked (or was blocked) that this one is here.
           `SELECT id, challenger_account_id FROM challenges
            WHERE id = $1 AND opponent_account_id = $2 AND status = 'invited'
              AND invite_expires_at > now()
+             AND NOT ${blockedBetween('$2', 'challenger_account_id')}
            FOR UPDATE`,
           [request.params.challengeId, accountId]
         );
@@ -405,7 +419,8 @@ export const registerChallengeRoutes = ({
         status: ChallengeSummary['status'];
       }>(
         `SELECT id, mode, period_start, period_end, status FROM challenges
-         WHERE id = $1 AND (challenger_account_id = $2 OR opponent_account_id = $2)`,
+         WHERE id = $1 AND (challenger_account_id = $2 OR opponent_account_id = $2)
+           AND NOT ${blockedBetween('challenger_account_id', 'opponent_account_id')}`,
         [request.params.challengeId, accountId]
       );
       const row = challenge.rows[0];

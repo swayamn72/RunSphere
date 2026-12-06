@@ -527,25 +527,38 @@ export const registerGamificationRoutes = ({
       );
       if (!target.rows[0]) return reply.code(404).send({ message: 'Account not found' });
 
-      await database.query(
-        `INSERT INTO blocks (blocker_account_id, blocked_account_id, reason) VALUES ($1, $2, $3)
-         ON CONFLICT (blocker_account_id, blocked_account_id)
-         DO UPDATE SET reason = COALESCE(blocks.reason, EXCLUDED.reason), revoked_at = NULL`,
-        [accountId, targetId, request.body.reason ?? null]
-      );
-      await database.query(
-        `DELETE FROM friendships WHERE (account_id = $1 AND friend_account_id = $2)
-           OR (account_id = $2 AND friend_account_id = $1)`,
-        [accountId, targetId]
-      );
-      await database.query(
-        `UPDATE friend_requests SET status = 'revoked', responded_at = now()
-         WHERE status = 'pending'
-           AND ((requester_account_id = $1 AND addressee_account_id = $2)
-             OR (requester_account_id = $2 AND addressee_account_id = $1))`,
-        [accountId, targetId]
-      );
-      await audit(database, accountId, 'block.created', 'block', targetId);
+      await withTransaction(database, async (client) => {
+        await client.query(
+          `INSERT INTO blocks (blocker_account_id, blocked_account_id, reason) VALUES ($1, $2, $3)
+           ON CONFLICT (blocker_account_id, blocked_account_id)
+           DO UPDATE SET reason = COALESCE(blocks.reason, EXCLUDED.reason), revoked_at = NULL`,
+          [accountId, targetId, request.body.reason ?? null]
+        );
+        await client.query(
+          `DELETE FROM friendships WHERE (account_id = $1 AND friend_account_id = $2)
+             OR (account_id = $2 AND friend_account_id = $1)`,
+          [accountId, targetId]
+        );
+        await client.query(
+          `UPDATE friend_requests SET status = 'revoked', responded_at = now()
+           WHERE status = 'pending'
+             AND ((requester_account_id = $1 AND addressee_account_id = $2)
+               OR (requester_account_id = $2 AND addressee_account_id = $1))`,
+          [accountId, targetId]
+        );
+        // A block ends any contest between the two (B55): an invite could
+        // otherwise still be accepted, notifying the runner who blocked, and
+        // a running one would keep scoring them against each other. Cancelled
+        // rather than finished, so no result or notice comes of it.
+        await client.query(
+          `UPDATE challenges SET status = 'cancelled', responded_at = coalesce(responded_at, now())
+           WHERE status IN ('invited', 'accepted', 'active')
+             AND ((challenger_account_id = $1 AND opponent_account_id = $2)
+               OR (challenger_account_id = $2 AND opponent_account_id = $1))`,
+          [accountId, targetId]
+        );
+        await audit(client, accountId, 'block.created', 'block', targetId);
+      });
       return { accountId: targetId, status: 'blocked' as const };
     }
   );
