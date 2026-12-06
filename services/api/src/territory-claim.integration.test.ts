@@ -532,6 +532,19 @@ describePostgis('territory claims on real PostGIS', () => {
       expect(body.claim.speedMps).toBeGreaterThan(0);
     });
 
+    /** Until another session in this database is waiting on a lock. */
+    const waitForLockWaiters = async () => {
+      for (let tries = 0; tries < 150; tries += 1) {
+        const waiting = await db.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`
+        );
+        if (Number(waiting.rows[0]!.count) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('the claim never waited on the run');
+    };
+
     // B4: a run claims at most once (migration 048).
     const claimsFrom = async (activityId: string) =>
       Number(
@@ -552,6 +565,31 @@ describePostgis('territory claims on real PostGIS', () => {
       expect(again.statusCode).toBe(200);
       expect(again.json()).toMatchObject({ claimed: false, refusal: 'already_claimed' });
       expect(await claimsFrom(activity)).toBe(1);
+    });
+
+    it('claims nothing for a run deleted while the claim was being worked out', async () => {
+      const activity = await runWithLoop(account, 300, 700, 51);
+      // A delete that has started but not committed: the claim's first read
+      // still sees the run, so only the check inside its transaction can
+      // stop it leaving ground and a ghost for a run that is gone.
+      const side = await db.connect();
+      let pending: ReturnType<typeof claim> | undefined;
+      try {
+        await side.query('BEGIN');
+        await side.query(
+          `UPDATE activity_submissions SET status = 'deleted', deleted_at = now()
+           WHERE id = $1`,
+          [activity]
+        );
+        pending = claim(account, activity);
+        await waitForLockWaiters();
+        await side.query('COMMIT');
+      } finally {
+        side.release();
+      }
+
+      expect((await pending!).statusCode).toBe(404);
+      expect(await claimsFrom(activity)).toBe(0);
     });
 
     it('lets only one of two simultaneous claims from the same run through', async () => {

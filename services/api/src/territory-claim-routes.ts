@@ -1028,6 +1028,24 @@ export const registerTerritoryClaimRoutes = ({
         );
         if (claimedMeanwhile.rows[0]) return alreadyClaimed();
 
+        // The run itself, read again and held. Everything above was read
+        // outside this transaction, so a delete could commit in between and
+        // leave a live claim and ghost for a run that no longer exists:
+        // `deleteRun` releases claims that exist when it runs, and this one
+        // did not yet. Deletion updates this row, so the lock orders the two:
+        // a delete already done is seen here (and refused), and one that
+        // comes later waits for this claim and then releases it. Taken before
+        // the ground locks, so the order is run, then tiles, then claims.
+        const stillThere = await client.query<{ id: string }>(
+          `SELECT id FROM activity_submissions
+           WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL
+             AND status = 'derived' AND raw_trace_purged_at IS NULL
+           FOR SHARE`,
+          [request.body.activityId, accountId]
+        );
+        if (!stillThere.rows[0])
+          return reply.code(404).send({ message: 'That run is not available to claim from' });
+
         // The ground itself (B5). The FOR UPDATE below only locks claims that
         // already exist, so two runs on *empty* ground used to both see nothing
         // and both claim the same cells. Locking the coarse tiles under this

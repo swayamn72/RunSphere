@@ -474,6 +474,16 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   replay together behind a held lock and checks one live successor (the original window was too
   narrow to reproduce on demand).
 
+### B52 — A run deleted while its claim was being worked out kept its ground and ghost (S2 privacy, fixed 2026-12-06)
+
+- The claim route checked the run before its transaction. A delete committing between that check
+  and the claim's insert found no claim to release, so the claim and its Ghost trace stayed live
+  for a run that no longer existed (against B26).
+- Fix: inside the transaction, after the per-run lock and before the ground locks, the claim
+  re-reads the run `FOR SHARE`. Deletion updates that row, so a delete already committed is seen
+  and refused (404), and a later one waits for the claim and then releases it. The PostGIS test
+  holds an uncommitted delete while a claim runs; it fails on the old code.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
