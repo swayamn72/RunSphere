@@ -463,6 +463,17 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   campaign can finish. One page per campaign at a time (advisory lock). PostGIS test:
   `services/worker/src/campaign-delivery.integration.test.ts`.
 
+### B51 — A refresh replayed at the wrong moment could still fork the session (S2 security, fixed 2026-12-06)
+
+- B48's fix ran the replay path under the session lock, but a first use marked the token spent
+  and issued its successor as two writes outside it. A copy replayed between the two found no
+  successor to replace and issued its own, so the session had two live successors.
+- Fix: `rotateSession` does the whole rotation in one transaction under the session lock: check
+  the token, mark it used or handle the replay, issue the successor, extend the session. A
+  session ended while the request waited is refused. The PostGIS test fires a first use and a
+  replay together behind a held lock and checks one live successor (the original window was too
+  narrow to reproduce on demand).
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
