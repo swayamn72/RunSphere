@@ -74,6 +74,22 @@ describe('routing an outbox topic', () => {
     expect(log.info).toHaveBeenCalledWith('email.provider_absent', { campaignId: 'campaign-1' });
   });
 
+  it('fails a watch-run import it can’t do, rather than losing the run (ADR-0020 5b)', async () => {
+    // Unlike push and email: a dropped import is a runner's run gone, so it
+    // fails and retries, and a missing setting shows up in `failed_at`.
+    const database = fakeDatabase();
+    const deliver = createDelivery({ db: database.db, logger: logger() });
+
+    await expect(
+      deliver('wearable.import', 'agg-1', {
+        provider: 'polar',
+        connectionId: 'c',
+        accountId: 'a',
+        runId: 'r'
+      })
+    ).rejects.toThrow(/isn't set up for polar/);
+  });
+
   it('still defers a topic nothing carries', async () => {
     const database = fakeDatabase();
     const log = logger();
@@ -97,7 +113,8 @@ describe('reading the configuration', () => {
 
     expect(log.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: false,
-      email: false
+      email: false,
+      wearables: []
     });
   });
 
@@ -117,7 +134,32 @@ describe('reading the configuration', () => {
 
     expect(log.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: true,
-      email: true
+      email: true,
+      wearables: []
+    });
+  });
+
+  it('names the watch brands it can import from, only while wearables are on', () => {
+    const polar = {
+      WEARABLE_TOKEN_KEY: Buffer.alloc(32, 1).toString('base64'),
+      APP_BASE_URL: 'https://runsphere.test',
+      POLAR_CLIENT_ID: 'client',
+      POLAR_CLIENT_SECRET: 'secret'
+    };
+    const off = logger();
+    createConfiguredDelivery(fakeDatabase().db, off, polar);
+    expect(off.info).toHaveBeenCalledWith('worker.delivery_providers', {
+      push: false,
+      email: false,
+      wearables: []
+    });
+
+    const on = logger();
+    createConfiguredDelivery(fakeDatabase().db, on, { ...polar, WEARABLES_ENABLED: 'true' });
+    expect(on.info).toHaveBeenCalledWith('worker.delivery_providers', {
+      push: false,
+      email: false,
+      wearables: ['polar']
     });
   });
 
@@ -134,7 +176,8 @@ describe('reading the configuration', () => {
 
     expect(log.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: false,
-      email: true
+      email: true,
+      wearables: []
     });
   });
 });

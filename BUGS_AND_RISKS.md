@@ -645,6 +645,60 @@ worker 195/195 (including the new account-deletion suite). A mobile test (`api-c
 made independent of an exported `EXPO_PUBLIC_API_BASE_URL`, which had made it fail in shells that
 load `.env`.
 
+### B70 — Erased runners' names remained in Turf records (S2 privacy, fixed 2026-12-06)
+
+The Hall of Fame copied a holder's display name and retained it when the account was erased.
+Account erasure now replaces that name in the same transaction as deletion. Migration 077
+anonymizes records whose account was already erased. The record's area and season remain.
+PostGIS coverage checks both the erasure path and the migration.
+
+### B71 — Finalizing a delayed upload extended raw GPS retention (S2 privacy, fixed 2026-12-06)
+
+Finalizing a run restarted the 30-day retention clock, so points uploaded earlier could be kept
+longer than promised. The deadline now starts when the submission is created. Migration 078
+shortens existing deadlines and updates their raw-trace references. PostGIS coverage checks the
+finalization and backfill paths.
+
+### B72 — An unfinished upload could leave raw points after cleanup (S2 privacy, fixed 2026-12-06)
+
+Cleanup selected the run and deleted its chunks in one statement. A chunk committed while that
+statement waited for a run lock could be missed by its snapshot. Cleanup now locks the selected
+runs before deleting chunks in a fresh statement within the same transaction. Migration 079
+removes remnants from runs previously marked purged. PostGIS tests cover an upload holding the
+run lock and the repair of an earlier remnant.
+
+### B73 — A Turf claim could arrive after its season closed (S2, fixed 2026-12-06)
+
+An in-flight claim could be inserted after the season's final snapshot and archive. The claim
+transaction now holds the season row while publishing, and refuses an already closed season or
+one whose month ended. It also opens the season record if the worker has not done so. PostGIS
+coverage checks that a closed season refuses a claim.
+
+### B74 — Logging out left the phone registered for the previous account (S2 privacy, fixed 2026-12-06)
+
+Settings logout did not revoke or clear the push registration. A second account on the same
+phone could then skip registration because the device token had not changed. Logout now revokes
+the registration before clearing the session. The registration test covers switching accounts;
+delivery still needs a phone check.
+
+### B75 — Profile session expiry left credentials on the phone (S2, fixed 2026-12-06)
+
+Several Profile screens reset the signed-in UI when a session expired without clearing secure
+storage. They now use the same session-expiry cleanup as the other tabs. Mobile lint, typecheck
+and logout-coordinator tests pass. A device check remains.
+
+### B76 — Weak first GPS fixes extended timed quests (S3, fixed 2026-12-06)
+
+The timed-quest clock started after inaccurate points were filtered, giving extra time when the
+first good fix arrived late. It now starts at the run's first recorded point while checkpoint
+matching still uses accurate points. PostGIS coverage exercises an inaccurate first fix.
+
+### B77 — An unpublished quest could still be started (S3, fixed 2026-12-06)
+
+Starting a quest run checked acceptance but not publication, while completion only checks
+published quests. New starts now require the quest to remain published and available. Existing
+idempotent retries retain their previous behavior. PostGIS coverage checks an unpublished quest.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

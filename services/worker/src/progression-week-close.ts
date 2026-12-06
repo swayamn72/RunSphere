@@ -1,6 +1,10 @@
 import type { Database } from '@runsphere/db';
 import { kolkataDate, kolkataDateStart, weeklyPeriodStart } from '@runsphere/domain';
-import { finalizeProgressionWeek, loadActiveProgressionRule } from '@runsphere/api/progression';
+import {
+  ACTIVITY_SCORING_TIME,
+  finalizeProgressionWeek,
+  loadActiveProgressionRule
+} from '@runsphere/api/progression';
 
 /**
  * Persist activity XP for closed Asia/Kolkata weeks (B2).
@@ -15,9 +19,8 @@ import { finalizeProgressionWeek, loadActiveProgressionRule } from '@runsphere/a
  * State-driven and bounded, like the season jobs:
  *
  * - One week per sweep, oldest unfinalized closed week first.
- * - Weeks are finalized in order, so everything up to the newest finalized week
- *   is done and only activity after it is scanned; an idle sweep is two
- *   indexed reads.
+ * - Regular week close scans only activity after the newest finalized week.
+ *   A late import in an older week is handled by its own outbox event.
  * - A week is marked `progression_finalized_at` only after every account that
  *   ran in it has been written. A failure part-way leaves it unmarked and the
  *   next sweep repeats it; grants are idempotent, so nothing doubles.
@@ -27,7 +30,7 @@ export interface ProgressionWeekCloseOutcome {
   accountsFinalized: number;
 }
 
-const KOLKATA_WEEK = `(date_trunc('week', submission.processed_at AT TIME ZONE 'Asia/Kolkata'))::date`;
+const KOLKATA_WEEK = `(date_trunc('week', ${ACTIVITY_SCORING_TIME} AT TIME ZONE 'Asia/Kolkata'))::date`;
 
 export const processProgressionWeekClose = async (
   { db }: { db: Database },
@@ -43,10 +46,9 @@ export const processProgressionWeekClose = async (
      LEFT JOIN weekly_periods period ON period.period_start = ${KOLKATA_WEEK}
      WHERE submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at IS NOT NULL
        AND ${KOLKATA_WEEK} < $1::date
        AND period.progression_finalized_at IS NULL
-       AND submission.processed_at >= coalesce(
+       AND ${ACTIVITY_SCORING_TIME} >= coalesce(
          (SELECT max(period_start) + 7 FROM weekly_periods
           WHERE progression_finalized_at IS NOT NULL)::timestamp AT TIME ZONE 'Asia/Kolkata',
          '-infinity'::timestamptz)
@@ -60,9 +62,9 @@ export const processProgressionWeekClose = async (
   const weekStart = kolkataDateStart(week);
   const weekEnd = new Date(weekStart.getTime() + 7 * 86_400_000);
   const accounts = await db.query<{ account_id: string }>(
-    `SELECT DISTINCT account_id FROM activity_submissions
-     WHERE status = 'derived' AND deleted_at IS NULL
-       AND processed_at >= $1 AND processed_at < $2`,
+    `SELECT DISTINCT account_id FROM activity_submissions submission
+     WHERE submission.status = 'derived' AND submission.deleted_at IS NULL
+       AND ${ACTIVITY_SCORING_TIME} >= $1 AND ${ACTIVITY_SCORING_TIME} < $2`,
     [weekStart, weekEnd]
   );
   for (const account of accounts.rows) {

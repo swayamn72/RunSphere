@@ -65,6 +65,8 @@ import {
   runSpeed,
   seasonMonthFor,
   claimSeasonFor,
+  isRunSource,
+  sourceClaimRefusal,
   type CandidateTerritory,
   type ClaimPoint,
   type ClaimRing,
@@ -361,6 +363,27 @@ const avatarKeyFrom = (cosmetic: unknown): string => {
 export const claimModeRefusal = (mode: RunMode | null): string | undefined => {
   if (mode === 'free') return 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
   if (mode === 'quest') return 'Quest runs don’t claim ground. Start a Turf run to claim a loop.';
+  return undefined;
+};
+
+/**
+ * Why a run can't claim because of where it came from (ADR-0020), or nothing.
+ * A run read from a file never claims; a run synced from a watch or Health
+ * Connect claims only if it reached us within 72 hours of ending.
+ */
+export const claimSourceRefusal = (row: {
+  source: string | null;
+  run_ended_at: Date | string | null;
+  created_at: Date | string;
+}): string | undefined => {
+  const source = isRunSource(row.source) ? row.source : 'phone';
+  const refusal = sourceClaimRefusal(source, {
+    endedAt: row.run_ended_at ? new Date(row.run_ended_at) : undefined,
+    receivedAt: new Date(row.created_at)
+  });
+  if (refusal === 'imported_file') return 'Runs added from a file don’t claim ground.';
+  if (refusal === 'synced_too_late')
+    return 'This run arrived more than 3 days after you finished, so it can’t claim ground.';
   return undefined;
 };
 
@@ -830,8 +853,14 @@ export const registerTerritoryClaimRoutes = ({
       // publishing act and a sharing suspension stops it.
       if (!(await requireSharingAllowed(database, reply, accountId))) return;
 
-      const owned = await database.query<{ id: string; run_mode: RunMode | null }>(
-        `SELECT id, run_mode FROM activity_submissions
+      const owned = await database.query<{
+        id: string;
+        run_mode: RunMode | null;
+        source: string | null;
+        run_ended_at: Date | null;
+        created_at: Date;
+      }>(
+        `SELECT id, run_mode, source, run_ended_at, created_at FROM activity_submissions
          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL
            AND status = 'derived' AND raw_trace_purged_at IS NULL`,
         [request.body.activityId, accountId]
@@ -840,7 +869,7 @@ export const registerTerritoryClaimRoutes = ({
         return reply.code(404).send({ message: 'That run is not available to claim from' });
       // Modes are independent (M9 9.4): only Turf and Ghost Race runs claim
       // ground. Runs from before modes existed (no mode) still can.
-      const refusal = claimModeRefusal(owned.rows[0].run_mode);
+      const refusal = claimSourceRefusal(owned.rows[0]) ?? claimModeRefusal(owned.rows[0].run_mode);
       if (refusal) return reply.code(403).send({ message: refusal });
 
       // A run claims at most once (B4, migration 048). Answered before any
@@ -1029,6 +1058,29 @@ export const registerTerritoryClaimRoutes = ({
       const { seasonMonth } = season;
 
       return withTransaction(database, async (client) => {
+        // The reset locks this row before taking the final snapshot. A claim
+        // either finishes before that snapshot or sees the closed season.
+        await client.query(
+          `INSERT INTO territory_claim_seasons (season_month, started_at)
+           VALUES ($1, now()) ON CONFLICT (season_month) DO NOTHING`,
+          [seasonMonth]
+        );
+        const seasonRow = await client.query<{ ended_at: Date | null }>(
+          'SELECT ended_at FROM territory_claim_seasons WHERE season_month = $1 FOR SHARE',
+          [seasonMonth]
+        );
+        if (seasonRow.rows[0]?.ended_at || seasonMonthFor(new Date()) !== seasonMonth) {
+          const result: TerritoryClaimResult = {
+            claimed: false,
+            refusal: 'season_ended',
+            message: CLAIM_REFUSAL_MESSAGE.season_ended,
+            carves: [],
+            takenOverCount: 0,
+            carvedAreaSqm: 0,
+            isFirstClaim: false
+          };
+          return result;
+        }
         // One decision per run at a time (B4). Two submissions of the same run
         // both pass the check above; without this the second would find the
         // first's fresh claim, contest its own ground, and answer with a

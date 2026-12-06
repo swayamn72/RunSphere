@@ -220,9 +220,32 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
   with the map, and greener parks, woods and grounds in both themes. The Map's "explored" fog is
   gone. Checked on the emulator; phone check left (frame rate).
 
-Planned (2026-12-04, not started): tap-to-plan routes
-([`docs/plans/route-builder.md`](docs/plans/route-builder.md)) and wearables
-([`docs/plans/wearables.md`](docs/plans/wearables.md)).
+Planned (2026-12-04): tap-to-plan routes, not started
+([`docs/plans/route-builder.md`](docs/plans/route-builder.md)).
+
+Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
+[`docs/plans/wearables.md`](docs/plans/wearables.md)):
+
+- ✅ Step 1: ADR-0020.
+- ✅ Step 2: import pipeline, server side (migration 070, source rules, GPX/TCX/FIT readers,
+  `POST /v1/activities/import`, duplicates, claim and XP rules).
+- 🟡 Step 3: app side of file import ("Add a run from a file", source badge, no claim offer for
+  file runs). Phone check left; needs a new dev build.
+- 🟡 Step 4: Health Connect. ✅ 4a server side (synced uploads, re-sync and deleted-run rules,
+  run log dated by the run itself). ✅ 4b native module (`react-native-health-connect` 4.1.3,
+  manifest, minSdk 26; checked on an emulator). ✅ 4c sync and "Watches and devices" screen
+  (checked on an emulator with no runs in Health Connect; a real watch run still to see on a
+  phone). 🟡 4d: ✅ keep-or-delete runs on disconnect (`DELETE /v1/activity-sources/:source/runs`,
+  2026-12-05), ✅ "why TURFR asks" screen for Health Connect, ✅ heart rate on the run page
+  (2026-12-06); background sync decided against (Android hides other apps' routes in the
+  background; plan); ✅ Bluetooth strap heart rate on phone runs (6a/6b, 2026-12-06;
+  not yet tried with a real strap); left: Play declaration. ✅ Wahoo and token refresh (2026-12-06); Suunto, Garmin and COROS
+  wait on partner access.
+- 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
+  connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,
+  FIT import job, migration 072, `polar:webhook` script, 2026-12-05; needs an AccessLink client to try
+  for real). ✅ 5c app: "Watch accounts" in Watches and devices (2026-12-05).
+- Steps 6+: Garmin and other brands (partner access first).
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.

@@ -2,14 +2,38 @@
 
 The committed `android/` directory is the reproducible native path for Android development. It is generated from `app.config.ts` and should be refreshed deliberately with `pnpm prebuild:android` when Expo native settings change.
 
-**`prebuild` clears `android/` before it regenerates it, and it does not preserve hand-edits.** Four deliberate edits live in the committed project and have to be reapplied after every prebuild — `git diff apps/mobile/android` after running it, and put these back:
+**`prebuild` clears `android/` before it regenerates it, and it does not preserve hand-edits.** Six deliberate edits live in the committed project and have to be reapplied after every prebuild — `git diff apps/mobile/android` after running it, and put these back:
 
-| File                                                         | Edit                                               | Why                                                                                                                                                                                                               |
-| ------------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `android/app/build.gradle`                                   | `debuggableVariants = []`                          | Embeds the JS bundle in debug APKs so emulator and device installs do not need a Metro server. Prebuild comments this out.                                                                                        |
-| `android/gradle.properties`                                  | `edgeToEdgeEnabled=false`                          | Keeps the app inset-aware until it adopts `react-native-safe-area-context`. Prebuild sets it to `true`.                                                                                                           |
-| `android/gradle.properties`                                  | `-Dfile.encoding=UTF-8` in `org.gradle.jvmargs`    | Required on Windows under Java 17; see the comment in that file. Prebuild drops it with the rest of the override.                                                                                                 |
-| `android/app/src/{debug,debugOptimized}/AndroidManifest.xml` | `SYSTEM_ALERT_WINDOW` marked `tools:node="remove"` | `blockedPermissions` in `app.config.ts` only reaches the main manifest, so the debug variants would otherwise re-grant it. `verify-android-permissions.mjs` reads the main manifest only and does not catch this. |
+| File                                                          | Edit                                                                                             | Why                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `android/app/build.gradle`                                    | `debuggableVariants = []`                                                                        | Embeds the JS bundle in debug APKs so emulator and device installs do not need a Metro server. Prebuild comments this out.                                                                                                         |
+| `android/gradle.properties`                                   | `edgeToEdgeEnabled=false`                                                                        | Keeps the app inset-aware until it adopts `react-native-safe-area-context`. Prebuild sets it to `true`.                                                                                                                            |
+| `android/gradle.properties`                                   | `-Dfile.encoding=UTF-8` in `org.gradle.jvmargs`                                                  | Required on Windows under Java 17; see the comment in that file. Prebuild drops it with the rest of the override.                                                                                                                  |
+| `android/app/src/{debug,debugOptimized}/AndroidManifest.xml`  | `SYSTEM_ALERT_WINDOW` marked `tools:node="remove"`                                               | `blockedPermissions` in `app.config.ts` only reaches the main manifest, so the debug variants would otherwise re-grant it. `verify-android-permissions.mjs` reads the main manifest only and does not catch this.                  |
+| `android/app/src/main/java/com/runsphere/app/MainActivity.kt` | `asHealthPermissionsLink` in `onCreate` and `onNewIntent` (`feat/wearables`)                     | Turns Health Connect's "why this app asks" intents into `runsphere://health-permissions`, which the app shows as a screen (ADR-0020 4d). Play's Health Connect review needs it. Prebuild regenerates `MainActivity.kt` without it. |
+| `android/app/src/main/AndroidManifest.xml`                    | The four Bluetooth permissions with `neverForLocation` / `maxSdkVersion="30"` (`feat/wearables`) | A heart rate strap (ADR-0020 6b). `app.config.ts`'s permission list can't carry those flags, so prebuild leaves them out and `verify-android-permissions.mjs` fails until they are back.                                           |
+
+Health Connect (ADR-0020, `feat/wearables` only) was added to `android/` by hand and is also
+described in `app.config.ts`, so a prebuild makes the same thing; check it did:
+
+- `android.minSdkVersion=26` in `android/gradle.properties` (the `withHealthConnectMinSdk` plugin).
+  Health Connect needs Android 8.0, so the app no longer installs on Android 7.
+- `android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the main manifest
+  (`android.permissions`), which `verify-android-permissions.mjs` requires.
+- The `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` intent filter on `MainActivity` and the
+  `ViewPermissionUsageActivity` alias (the `react-native-health-connect` plugin). Health Connect
+  opens these when the runner asks why TURFR wants access.
+
+The library is pinned at exactly `4.1.3`: 4.1.4 to 5.0.0 came out within hours of each other on
+2026-12-03, after four quiet months. Read the changes before moving it.
+
+A Bluetooth heart rate strap (ADR-0020 plan 6b, `feat/wearables` only) uses `react-native-ble-plx`,
+pinned at exactly `3.5.1`. It is Android only for now: `react-native.config.js` keeps it out of the
+iOS build. Its four permissions are hand-written in the main manifest with the flags the library
+merges in (`BLUETOOTH_SCAN` `neverForLocation`, `BLUETOOTH_CONNECT`, and `BLUETOOTH` and
+`BLUETOOTH_ADMIN` up to SDK 30). They are deliberately not in `app.config.ts`'s permission list,
+which can't carry those flags, so after a prebuild put the four lines back;
+`verify-android-permissions.mjs` fails until you do.
 
 EAS builds take their API address from EAS, not from git: each profile in `eas.json` names an
 EAS environment (`development`, `preview`, `production`). Set the address once per environment,

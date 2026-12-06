@@ -22,7 +22,8 @@ describe('runLogViewFor (M9 9.14, ADR-0015)', () => {
     expect(runLogViewFor('friend', settings)).toEqual({
       showStartTimes: false,
       showRoute: true,
-      trimEndsMetres: 0
+      trimEndsMetres: 0,
+      showSourceDevice: false
     });
     for (const relationship of ['none', 'request_sent', 'request_received'] as const)
       expect(runLogViewFor(relationship, settings)).toBe('hidden');
@@ -38,7 +39,18 @@ describe('runLogViewFor (M9 9.14, ADR-0015)', () => {
         show_start_times: true,
         trim_start_finish: true
       })
-    ).toEqual({ showStartTimes: true, showRoute: false, trimEndsMetres: TRIM_START_FINISH_METRES });
+    ).toEqual({
+      showStartTimes: true,
+      showRoute: false,
+      trimEndsMetres: TRIM_START_FINISH_METRES,
+      showSourceDevice: false
+    });
+  });
+
+  it('names the watch an imported run came from only to its owner (ADR-0020)', () => {
+    expect(OWNER_VIEW.showSourceDevice).toBe(true);
+    const friend = runLogViewFor('friend', settings);
+    expect(friend !== 'hidden' && friend.showSourceDevice).toBe(false);
   });
 });
 

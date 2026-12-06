@@ -29,8 +29,12 @@ import {
 /**
  * Bump when any definition below changes, so stored rows can be recomputed.
  * 2: distances on the 6,371 km sphere `validateTrace` uses (B39).
+ * 3: heart rate from a watch or band (ADR-0020), when the points carry it.
  */
-export const RUN_METRICS_VERSION = 2;
+export const RUN_METRICS_VERSION = 3;
+
+/** Readings outside this range are sensor noise; the contract's range for `heartRateBpm`. */
+const HEART_RATE_RANGE = { min: 25, max: 250 } as const;
 
 /**
  * The Earth radius `validateTrace` and the phone's recorder measure a run on.
@@ -55,6 +59,8 @@ export interface RunMetricsPoint {
   altitudeMeters?: number | null | undefined;
   /** First point after a pause: the step into it doesn't count. */
   afterPause?: boolean | undefined;
+  /** From a watch or band (ADR-0020); missing on phone-only runs. */
+  heartRateBpm?: number | null | undefined;
 }
 
 export interface RunMetricsRule {
@@ -152,7 +158,36 @@ export interface RunMetrics {
   paceSeries: RunSeries;
   /** Smoothed altitude against distance. Empty without elevation. */
   elevationSeries: RunSeries;
+  /**
+   * The runner's own heart rate over the run, or null without readings. Only
+   * the runner may see it (ADR-0020): if metrics are ever shown to anyone
+   * else, leave this out. It never touches XP, claims or scores.
+   */
+  heartRate: RunHeartRate | null;
 }
+
+export interface RunHeartRate {
+  averageBpm: number;
+  maxBpm: number;
+}
+
+/** Mean and highest of the readings in range; a phone-only run has none. */
+export const runHeartRate = (points: readonly RunMetricsPoint[]): RunHeartRate | null => {
+  const readings = points
+    .map((point) => point.heartRateBpm)
+    .filter(
+      (bpm): bpm is number =>
+        typeof bpm === 'number' &&
+        Number.isFinite(bpm) &&
+        bpm >= HEART_RATE_RANGE.min &&
+        bpm <= HEART_RATE_RANGE.max
+    );
+  if (readings.length === 0) return null;
+  return {
+    averageBpm: Math.round(readings.reduce((sum, bpm) => sum + bpm, 0) / readings.length),
+    maxBpm: Math.round(Math.max(...readings))
+  };
+};
 
 const ROUNDING_METRES = 0.5;
 const round1 = (value: number) => Math.round(value * 10) / 10;
@@ -223,7 +258,10 @@ const lastIndexAtMost = (xs: readonly number[], x: number): number => {
   return low;
 };
 
-const emptyMetrics = (elapsedSeconds: number): RunMetrics => ({
+const emptyMetrics = (
+  elapsedSeconds: number,
+  heartRate: RunHeartRate | null = null
+): RunMetrics => ({
   metricsVersion: RUN_METRICS_VERSION,
   elapsedSeconds: round1(elapsedSeconds),
   activeSeconds: 0,
@@ -236,7 +274,8 @@ const emptyMetrics = (elapsedSeconds: number): RunMetrics => ({
   bestEfforts: [],
   elevation: null,
   paceSeries: [],
-  elevationSeries: []
+  elevationSeries: [],
+  heartRate
 });
 
 export const computeRunMetrics = (
@@ -247,7 +286,7 @@ export const computeRunMetrics = (
   const finiteTimes = times.filter(Number.isFinite);
   const elapsedSeconds =
     finiteTimes.length > 1 ? (Math.max(...finiteTimes) - Math.min(...finiteTimes)) / 1_000 : 0;
-  if (points.length < 2) return emptyMetrics(elapsedSeconds);
+  if (points.length < 2) return emptyMetrics(elapsedSeconds, runHeartRate(points));
 
   const accurate = points.map(
     (point) => (point.accuracyMeters ?? rule.maximumAccuracyMeters) <= rule.maximumAccuracyMeters
@@ -432,7 +471,8 @@ export const computeRunMetrics = (
     bestEfforts,
     elevation,
     paceSeries,
-    elevationSeries
+    elevationSeries,
+    heartRate: runHeartRate(points)
   };
 };
 

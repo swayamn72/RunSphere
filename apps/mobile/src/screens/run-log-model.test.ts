@@ -88,6 +88,17 @@ describe('run log cards (M9 9.15)', () => {
       pace: '—'
     });
   });
+
+  it('marks a run from a file, and names the watch when the log has it (ADR-0020)', () => {
+    expect(runCard(item()).source).toBeNull();
+    const fromFile = runCard(
+      item({ runMode: 'free', result: {}, source: 'file', sourceDevice: 'Forerunner 255' })
+    );
+    expect(fromFile.source).toBe('From a file · Forerunner 255');
+    expect(fromFile.accessibilityLabel).toContain('From a file · Forerunner 255');
+    // Someone else's log never carries the watch.
+    expect(runCard(item({ source: 'file' })).source).toBe('From a file');
+  });
 });
 
 describe('route thumbnail', () => {

@@ -64,16 +64,31 @@ const R8_RELEASE_PROPERTIES = {
   'android.enableShrinkResourcesInReleaseBuilds': 'true'
 };
 
-const withR8InReleaseBuilds: ConfigPlugin = (expoConfig) =>
-  withGradleProperties(expoConfig, (modConfig) => {
-    for (const [key, value] of Object.entries(R8_RELEASE_PROPERTIES)) {
-      modConfig.modResults = modConfig.modResults.filter(
-        (item) => !(item.type === 'property' && item.key === key)
-      );
-      modConfig.modResults.push({ type: 'property', key, value });
-    }
-    return modConfig;
-  });
+/**
+ * Health Connect (ADR-0020 step 4b) needs Android 8.0 (API 26); React
+ * Native's own floor is 24. Raised for the whole app rather than forcing the
+ * library into an API 24 build: its permission hook runs as every launch
+ * starts, so an Android 7 phone could fail to open even with watches off.
+ */
+const HEALTH_CONNECT_PROPERTIES = {
+  'android.minSdkVersion': '26'
+};
+
+const withGradlePropertyValues =
+  (properties: Record<string, string>): ConfigPlugin =>
+  (expoConfig) =>
+    withGradleProperties(expoConfig, (modConfig) => {
+      for (const [key, value] of Object.entries(properties)) {
+        modConfig.modResults = modConfig.modResults.filter(
+          (item) => !(item.type === 'property' && item.key === key)
+        );
+        modConfig.modResults.push({ type: 'property', key, value });
+      }
+      return modConfig;
+    });
+
+const withR8InReleaseBuilds = withGradlePropertyValues(R8_RELEASE_PROPERTIES);
+const withHealthConnectMinSdk = withGradlePropertyValues(HEALTH_CONNECT_PROPERTIES);
 
 const config: ExpoConfig = {
   name: 'TURFR',
@@ -108,7 +123,16 @@ const config: ExpoConfig = {
       // and the app receives a boolean.
       'android.permission.USE_BIOMETRIC',
       'android.permission.USE_FINGERPRINT',
-      'android.permission.VIBRATE'
+      'android.permission.VIBRATE',
+      // Health Connect (ADR-0020): runs and heart rate a watch synced, read
+      // only after the runner connects it.
+      'android.permission.health.READ_EXERCISE',
+      'android.permission.health.READ_HEART_RATE'
+      // The Bluetooth permissions for a heart rate strap (ADR-0020 plan 6b)
+      // aren't listed here: this list can't carry `neverForLocation` or
+      // `maxSdkVersion`, and an entry without them would override the flags
+      // `react-native-ble-plx` merges in. The library's manifest declares them;
+      // the committed main manifest repeats them (apps/mobile/DEVELOPMENT.md).
     ],
     // Absent when no Firebase config has been placed in the checkout; see
     // `resolveGoogleServicesFile` above and `apps/mobile/DEVELOPMENT.md`.
@@ -170,6 +194,9 @@ const config: ExpoConfig = {
     // Info.plist after `expo-location` has written its keys.
     withoutUnusedIosPurposeStrings,
     withR8InReleaseBuilds,
+    withHealthConnectMinSdk,
+    // Adds the "why this app asks" entry points Health Connect opens.
+    'react-native-health-connect',
     'expo-secure-store',
     [
       'expo-local-authentication',

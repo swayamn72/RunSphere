@@ -25,14 +25,17 @@ export const samplesToChunks = (
       sequence: chunks.length,
       points: samples
         .slice(index, index + SYNC_CHUNK_SIZE)
-        .map(({ latitude, longitude, recordedAt, accuracy, altitude }) => ({
+        .map(({ latitude, longitude, recordedAt, accuracy, altitude, heartRateBpm }) => ({
           latitude,
           longitude,
           recordedAt,
           ...(accuracy === null ? {} : { accuracyMeters: accuracy }),
           ...(withAltitude && altitude !== null && altitude >= -1_000 && altitude <= 10_000
             ? { altitudeMeters: altitude }
-            : {})
+            : {}),
+          // Only points recorded with a strap have it, so no older run's
+          // chunks change (ADR-0020 plan 6b).
+          ...(typeof heartRateBpm === 'number' ? { heartRateBpm } : {})
         }))
     });
   return chunks;

@@ -29,7 +29,7 @@ const competition = (overrides: Record<string, unknown> = {}) => ({
 const activity = (accountId: string, minutes: number, processedAt: string) => ({
   account_id: accountId,
   active_duration_seconds: minutes * 60,
-  processed_at: new Date(processedAt)
+  scored_at: new Date(processedAt)
 });
 
 interface Stubs {

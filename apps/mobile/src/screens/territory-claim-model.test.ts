@@ -667,6 +667,22 @@ describe('claimableRunId (B4)', () => {
     ).toBe('ghost');
   });
 
+  it('steps past a run from a file, which can’t claim, to the run behind it (ADR-0020)', () => {
+    expect(
+      claimableRunId([
+        { id: 'from-file', status: 'derived', source: 'file' },
+        { id: 'synced', status: 'derived', source: 'garmin' },
+        { id: 'recorded', status: 'derived' }
+      ])
+    ).toBe('synced');
+    expect(
+      claimableRunId([{ id: 'from-file', status: 'derived', source: 'file' }])
+    ).toBeUndefined();
+    expect(
+      claimableRunId([{ id: 'from-file', status: 'derived', source: 'file' }], 'from-file')
+    ).toBeUndefined();
+  });
+
   it('skips a run from a season that has ended (B32)', () => {
     const now = new Date('2026-12-04T06:00:00Z');
     expect(

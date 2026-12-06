@@ -77,6 +77,12 @@ describePostgis('account export', () => {
       payload: { name: 'Home', center: { latitude: 19.07, longitude: 72.88 } }
     });
     expect(zone.statusCode).toBe(201);
+    // A connected watch account (ADR-0020): listed, its sealed login never.
+    await db.query(
+      `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
+       VALUES ($1, 'polar', $2, $3)`,
+      [runner.id, `polar-${suffix()}`, Buffer.from('sealed-login-bytes')]
+    );
 
     const response = await app.inject({
       method: 'GET',
@@ -93,6 +99,7 @@ describePostgis('account export', () => {
         runs: unknown[];
         friends: { username: string }[];
         agreements: { kind: string; version: string }[];
+        watchAccounts: { brand: string; lastRunAddedAt: string | null }[];
       };
     };
     expect(body.status).toBe('ready');
@@ -104,7 +111,10 @@ describePostgis('account export', () => {
     expect(body.data.agreements).toEqual([
       expect.objectContaining({ kind: 'age_assertion', version: LEGAL_POLICY_VERSION })
     ]);
-    expect(response.body).not.toMatch(/password|argon|token/i);
+    expect(body.data.watchAccounts).toEqual([
+      expect.objectContaining({ brand: 'polar', lastRunAddedAt: null })
+    ]);
+    expect(response.body).not.toMatch(/password|argon|token|sealed-login|polar-/i);
     expect(response.body).not.toContain(friend.id);
   });
 

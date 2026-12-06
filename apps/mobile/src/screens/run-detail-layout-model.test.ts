@@ -84,6 +84,17 @@ describe('run detail layout (M9 9.19)', () => {
     ]);
   });
 
+  it('adds your heart rate when a watch or band recorded it (ADR-0020)', () => {
+    const withHeart = { ...metrics, heartRate: { averageBpm: 152, maxBpm: 171 } };
+    expect(statCells(item, withHeart).slice(-2)).toEqual([
+      { label: 'Avg heart rate', value: '152 bpm' },
+      { label: 'Max heart rate', value: '171 bpm' }
+    ]);
+    expect(
+      statCells(item, { ...metrics, heartRate: null }).some((cell) => cell.label.includes('heart'))
+    ).toBe(false);
+  });
+
   it('draws splits as bars relative to the run’s own quickest km', () => {
     const rows = splitRows(metrics);
     expect(rows.map((row) => [row.label, row.pace, row.climb, row.fastest])).toEqual([

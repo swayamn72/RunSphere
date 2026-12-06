@@ -78,7 +78,11 @@ import {
   type ClubRelayRule
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
-import { currentWeek, loadActiveProgressionRule } from './progression-core.js';
+import {
+  ACTIVITY_SCORING_TIME,
+  currentWeek,
+  loadActiveProgressionRule
+} from './progression-core.js';
 import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
 
 /**
@@ -1021,16 +1025,16 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;
-        processed_at: Date;
+        scored_at: Date;
       }>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3`,
         [visible.map((member) => member.account_id), weekStart, weekEnd]
       );
       const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
@@ -1038,7 +1042,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
         const bucket = byAccount.get(row.account_id) ?? [];
         bucket.push({
           activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.processed_at
+          endedAt: row.scored_at
         });
         byAccount.set(row.account_id, bucket);
       }
@@ -1559,16 +1563,16 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;
-        processed_at: Date;
+        scored_at: Date;
       }>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3`,
         [visible.map((row) => row.account_id), window.periodStart, window.periodEnd]
       );
       const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
@@ -1576,7 +1580,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
         const bucket = byAccount.get(row.account_id) ?? [];
         bucket.push({
           activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.processed_at
+          endedAt: row.scored_at
         });
         byAccount.set(row.account_id, bucket);
       }

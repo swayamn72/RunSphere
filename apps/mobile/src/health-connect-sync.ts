@@ -1,0 +1,285 @@
+import { ApiFailure, type MobileApiClient } from './api-client';
+import {
+  syncedRunChunks,
+  type HealthConnectRoute,
+  type HealthConnectSession,
+  type HealthConnectSource
+} from './health-connect-model';
+
+/**
+ * Sending runs a watch put into Health Connect to TURFR (ADR-0020 step 4c).
+ *
+ * Health Connect's permission belongs to the phone, not the TURFR account, so
+ * whether to sync is this account's own choice, kept on the phone under its
+ * id and cleared when it signs out. Each run goes through the normal upload
+ * (create, chunks, finalize) marked `health_connect`; the server dedupes by
+ * Health Connect's id, so sending one twice never makes two runs.
+ */
+
+export interface HealthConnectState {
+  readonly connected: boolean;
+  /** When the last full sync finished. */
+  readonly lastSyncedAt?: string;
+  /** Health Connect ids already settled (sent, or never sendable), still in the window. */
+  readonly settled: readonly string[];
+}
+
+export interface SyncStore {
+  getItemAsync(key: string): Promise<string | null>;
+  setItemAsync(key: string, value: string): Promise<void>;
+  deleteItemAsync(key: string): Promise<void>;
+}
+
+const stateKey = (accountId: string) => `turfr.health-connect.v1.${accountId}`;
+
+const DISCONNECTED: HealthConnectState = { connected: false, settled: [] };
+
+export const loadHealthConnectState = async (
+  store: SyncStore,
+  accountId: string
+): Promise<HealthConnectState> => {
+  try {
+    const raw = await store.getItemAsync(stateKey(accountId));
+    if (!raw) return DISCONNECTED;
+    const parsed = JSON.parse(raw) as Partial<HealthConnectState>;
+    return {
+      connected: parsed.connected === true,
+      ...(typeof parsed.lastSyncedAt === 'string' ? { lastSyncedAt: parsed.lastSyncedAt } : {}),
+      settled: Array.isArray(parsed.settled)
+        ? parsed.settled.filter((id): id is string => typeof id === 'string')
+        : []
+    };
+  } catch {
+    return DISCONNECTED;
+  }
+};
+
+export const saveHealthConnectState = (
+  store: SyncStore,
+  accountId: string,
+  state: HealthConnectState
+): Promise<void> => store.setItemAsync(stateKey(accountId), JSON.stringify(state));
+
+/** Forgets this account's Health Connect choice on this phone (sign-out, deletion). */
+export const clearHealthConnectState = (store: SyncStore, accountId: string): Promise<void> =>
+  store.deleteItemAsync(stateKey(accountId)).catch(() => undefined);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How far back the first sync reads. Health Connect lets an app read 30 days
+ * before it was first allowed without a separate history permission, and a
+ * claim needs a run that arrives within 3 days anyway.
+ */
+export const FIRST_SYNC_DAYS = 30;
+/** Watch apps can write a run into Health Connect hours late, so each sync looks back this far. */
+export const SYNC_OVERLAP_MS = 3 * DAY_MS;
+
+export const syncWindow = (state: HealthConnectState, now: Date): { from: Date; to: Date } => {
+  const earliest = now.getTime() - FIRST_SYNC_DAYS * DAY_MS;
+  const last = state.lastSyncedAt ? Date.parse(state.lastSyncedAt) : Number.NaN;
+  const from = Number.isNaN(last) ? earliest : Math.max(earliest, last - SYNC_OVERLAP_MS);
+  return { from: new Date(from), to: now };
+};
+
+export interface SyncSummary {
+  /** New runs sent (or a part-sent one finished). */
+  readonly added: number;
+  /** Runs Android wants the runner to allow the route for, one by one. */
+  readonly needRoute: readonly HealthConnectSession[];
+  /** Runs that can't come in: treadmill, no route, or refused. */
+  readonly skipped: number;
+  /**
+   * Why it stopped early, if it did: no connection or signed out (the rest go
+   * next time), or Health Connect access was turned off in Android's settings.
+   */
+  readonly stopped?: 'offline' | 'no-access';
+}
+
+const PERMANENT = new Set([400, 404, 409, 413, 422]);
+
+type SyncApi = Pick<
+  MobileApiClient,
+  'createSyncedActivity' | 'uploadActivityChunk' | 'finalizeActivity'
+>;
+
+/** One run up to the server. True when it's there now, or never can be. */
+const sendRun = async (
+  api: SyncApi,
+  source: HealthConnectSource,
+  session: HealthConnectSession,
+  points: Extract<HealthConnectRoute, { kind: 'route' }>['points'],
+  withHeartRate: boolean
+): Promise<'added' | 'already'> => {
+  const heartRate = withHeartRate
+    ? await source.heartRate(new Date(session.startTime), new Date(session.endTime))
+    : [];
+  const chunks = syncedRunChunks(points, heartRate);
+  const created = await api.createSyncedActivity(
+    {
+      sourceActivityId: session.id,
+      startedAt: new Date(session.startTime).toISOString(),
+      ...(session.device ? { sourceDevice: session.device } : {})
+    },
+    `hc:${session.id}`.slice(0, 128)
+  );
+  // Anything past `received` is already in, or deleted by the runner.
+  if (created.status !== 'received') return 'already';
+  for (const chunk of chunks) await api.uploadActivityChunk(created.id, chunk);
+  await api.finalizeActivity(created.id, chunks);
+  return 'added';
+};
+
+export interface SyncOptions {
+  readonly api: SyncApi;
+  readonly source: HealthConnectSource;
+  readonly store: SyncStore;
+  readonly accountId: string;
+  readonly now?: Date;
+  /** From a tap on "Sync now": Android may ask about a run's route. */
+  readonly askForRoutes?: boolean;
+}
+
+const running = new Map<string, Promise<SyncSummary>>();
+/** Accounts mid-disconnect: no sync starts for them until it ends. */
+const disconnecting = new Set<string>();
+
+/**
+ * Sends this account's new Health Connect runs. One sync at a time per
+ * account: opening the app and tapping "Sync now" share it.
+ */
+export const syncHealthConnect = (options: SyncOptions): Promise<SyncSummary> => {
+  if (disconnecting.has(options.accountId)) return Promise.resolve(NOTHING);
+  const current = running.get(options.accountId);
+  if (current) return current;
+  const sync = runSync(options).finally(() => running.delete(options.accountId));
+  running.set(options.accountId, sync);
+  return sync;
+};
+
+const NOTHING: SyncSummary = { added: 0, needRoute: [], skipped: 0 };
+
+const runSync = async ({
+  api,
+  source,
+  store,
+  accountId,
+  now = new Date(),
+  askForRoutes = false
+}: SyncOptions): Promise<SyncSummary> => {
+  const state = await loadHealthConnectState(store, accountId);
+  if (!state.connected || (await source.availability()) !== 'available') return NOTHING;
+  const access = await source.grantedAccess();
+  if (!access.exercise) return { ...NOTHING, stopped: 'no-access' };
+  const { from, to } = syncWindow(state, now);
+  const sessions = await source.runningSessions(from, to);
+  const settled = new Set(state.settled);
+  const needRoute: HealthConnectSession[] = [];
+  let added = 0;
+  let skipped = 0;
+  let stopped = false;
+  for (const session of sessions) {
+    if (settled.has(session.id)) continue;
+    let route = session.route;
+    if (route.kind === 'ask' && askForRoutes) route = await source.requestRoute(session.id);
+    if (route.kind === 'ask') {
+      needRoute.push(session);
+      continue;
+    }
+    // ADR-0020: a run with no route can't go through the GPS checks yet.
+    if (session.treadmill || route.kind === 'none' || route.points.length < 2) {
+      settled.add(session.id);
+      skipped += 1;
+      continue;
+    }
+    try {
+      if ((await sendRun(api, source, session, route.points, access.heartRate)) === 'added')
+        added += 1;
+      settled.add(session.id);
+    } catch (error) {
+      if (error instanceof ApiFailure && PERMANENT.has(error.status)) {
+        settled.add(session.id);
+        skipped += 1;
+        continue;
+      }
+      stopped = true;
+      break;
+    }
+  }
+  // Keep only ids the next window can still see, so the list stays short.
+  const seen = new Set(sessions.map((session) => session.id));
+  await saveHealthConnectState(store, accountId, {
+    connected: true,
+    ...(stopped
+      ? state.lastSyncedAt
+        ? { lastSyncedAt: state.lastSyncedAt }
+        : {}
+      : { lastSyncedAt: now.toISOString() }),
+    settled: [...settled].filter((id) => seen.has(id))
+  });
+  return { added, needRoute, skipped, ...(stopped ? { stopped: 'offline' as const } : {}) };
+};
+
+export type ConnectOutcome = 'connected' | 'not-allowed' | 'unavailable' | 'needs-update';
+
+/**
+ * Asks Android for access (its own sheet), and on a yes remembers that this
+ * account syncs from Health Connect on this phone. Only from a tap on
+ * "Connect" (ADR-0020 decision 7).
+ */
+export const connectHealthConnect = async ({
+  source,
+  store,
+  accountId
+}: Pick<SyncOptions, 'source' | 'store' | 'accountId'>): Promise<ConnectOutcome> => {
+  const availability = await source.availability();
+  if (availability !== 'available') return availability;
+  const access = await source.requestAccess();
+  if (!access.exercise) return 'not-allowed';
+  await saveHealthConnectState(store, accountId, { connected: true, settled: [] });
+  return 'connected';
+};
+
+/** What happens to the runs Health Connect already added, the runner's choice (ADR-0020 decision 7). */
+export type DisconnectRuns = 'keep' | 'delete';
+
+export interface DisconnectOptions extends Pick<SyncOptions, 'source' | 'store' | 'accountId'> {
+  readonly api: Pick<MobileApiClient, 'deleteRunsFromSource'>;
+  readonly runs: DisconnectRuns;
+}
+
+/**
+ * Stops syncing: hands back Android's permissions and forgets this account's
+ * choice, keeping or deleting the runs already added, as the runner chose.
+ *
+ * Deleting happens first and on the server: if it fails (offline), this
+ * throws and the account stays connected, so the runner can try again rather
+ * than land on "Connect" with runs they wanted gone. A sync already running
+ * is let finish first, and none starts meanwhile, so no run arrives after the
+ * delete and nothing marks the account connected again after the clear.
+ * Answers how many runs were deleted.
+ */
+export const disconnectHealthConnect = async ({
+  api,
+  source,
+  store,
+  accountId,
+  runs
+}: DisconnectOptions): Promise<number> => {
+  disconnecting.add(accountId);
+  try {
+    await running.get(accountId)?.catch(() => undefined);
+    const deleted =
+      runs === 'delete' ? (await api.deleteRunsFromSource('health_connect')).deleted : 0;
+    await source.disconnect().catch(() => undefined);
+    await clearHealthConnectState(store, accountId);
+    return deleted;
+  } finally {
+    disconnecting.delete(accountId);
+  }
+};
+
+/** For tests only. */
+export const resetHealthConnectSync = () => {
+  running.clear();
+  disconnecting.clear();
+};

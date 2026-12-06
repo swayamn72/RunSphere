@@ -24,7 +24,7 @@ import type {
 import type { MobileApiClient } from '../api-client';
 import { clearAccountData } from '../account-cleanup';
 import { activityQueue } from '../activity-queue.native';
-import { activityRecorder } from '../activity-recorder.native';
+import { clearAccountOnPhone } from '../account-on-phone';
 import { authStorage } from '../auth-storage.native';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../components/primitives';
 import { AppearanceSettings } from './AppearanceSettings';
@@ -32,10 +32,17 @@ import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
 import { coordinateLogout } from '../logout-coordinator';
+import { revokePushRegistration } from '../push-registration';
+import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
-import { CLUBS_ENABLED } from '../launch-features';
+import { CLUBS_ENABLED, WEARABLES_ENABLED } from '../launch-features';
+import { healthConnect } from '../health-connect';
+import { healthConnectStore } from '../account-on-phone';
+import { WatchesScreen } from './WatchesScreen';
+import { heartRateStrap, strapStore, strapSupported } from '../heart-rate-strap';
+import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
@@ -48,6 +55,7 @@ import {
   ProfileStats
 } from './ProfileOverview';
 import { RunLogSection } from './RunLogSection';
+import type { RunFileOutcome } from './run-import-model';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { useOpenRun } from './RunDetailHost';
 import { googleTokens } from '../google-sign-in';
@@ -176,18 +184,23 @@ export function ProfileScreen({
   cache,
   accountId,
   onLogoutComplete,
+  onSessionExpired,
   onReplayTour,
   onNavigate,
+  onAddFromFile,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
   cache?: ProfileCache | undefined;
   accountId: string | undefined;
   onLogoutComplete: () => void;
+  onSessionExpired: () => void;
   /** Starts the guided tour again (M9 9.21, 9.25). */
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
   onNavigate?: (target: NotificationTarget) => void;
+  /** Adding a run from a file (ADR-0020), on your Runs. Absent while wearables are held back. */
+  onAddFromFile?: () => Promise<RunFileOutcome>;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -208,6 +221,7 @@ export function ProfileScreen({
     | 'achievements'
     | 'clubs'
     | 'delete-account'
+    | 'watches'
   >(initialScreen);
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
@@ -272,9 +286,8 @@ export function ProfileScreen({
               api,
               auth: authStorage,
               queue: activityQueue,
-              ...(accountId
-                ? { recorder: { clear: () => activityRecorder.clearAccount(accountId) } }
-                : {})
+              push: { revoke: () => revokePushRegistration({ api, store: pushRegistrationStore }) },
+              ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
             })
               .then(onLogoutComplete)
               .catch(() =>
@@ -305,12 +318,12 @@ export function ProfileScreen({
           await clearAccountData(
             activityQueue,
             authStorage,
-            accountId ? { clear: () => activityRecorder.clearAccount(accountId) } : undefined
+            accountId ? { clear: () => clearAccountOnPhone(accountId) } : undefined
           );
           Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
           onLogoutComplete();
         }}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('profile')} />;
@@ -349,7 +362,7 @@ export function ProfileScreen({
           setScreen('profile');
           onNavigate?.(target);
         }}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   if (screen === 'achievements')
@@ -357,17 +370,29 @@ export function ProfileScreen({
       <AchievementsScreen
         api={api}
         onBack={() => setScreen('profile')}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   // Clubs have no tab in the five-tab bar, but ground can be held for one
   // (`TerritoryClaim.club`), so the screen that manages them has to be
   // reachable from somewhere. Settings is that somewhere.
+  if (screen === 'watches' && WEARABLES_ENABLED && accountId)
+    return (
+      <WatchesScreen
+        api={api}
+        accountId={accountId}
+        source={healthConnect}
+        store={healthConnectStore}
+        {...(strapSupported ? { strap: { source: heartRateStrap, store: strapStore } } : {})}
+        onBack={() => setScreen('settings')}
+        onRunsDeleted={() => resources.runs.invalidate()}
+      />
+    );
   if (screen === 'clubs' && CLUBS_ENABLED)
     return (
       <>
         <BackHeader label="CLUBS" onBack={() => setScreen('settings')} />
-        <ClubsScreen api={api} accountId={accountId} onSessionExpired={onLogoutComplete} />
+        <ClubsScreen api={api} accountId={accountId} onSessionExpired={onSessionExpired} />
       </>
     );
   const settingsView = (
@@ -408,6 +433,9 @@ export function ProfileScreen({
       <SettingsGroup title="Goals & runs">
         <Setting label="Weekly progress" onPress={() => setScreen('goals')} />
         <Setting label="Achievements" onPress={() => setScreen('achievements')} />
+        {WEARABLES_ENABLED && accountId && (
+          <Setting label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
+        )}
       </SettingsGroup>
       <SettingsGroup title="Your standing">
         {sanctionsLoaded && sanctions.length === 0 && (
@@ -521,6 +549,15 @@ export function ProfileScreen({
         load={loadRunLog}
         initialPage={resources.runs.peek()}
         owner
+        {...(onAddFromFile
+          ? {
+              onAddFromFile: async () => {
+                const outcome = await onAddFromFile();
+                if (outcome.kind === 'added') resources.runs.invalidate();
+                return outcome;
+              }
+            }
+          : {})}
         {...(openRun
           ? {
               onOpenRun: (item, origin, measureOrigin, onDeleted) =>

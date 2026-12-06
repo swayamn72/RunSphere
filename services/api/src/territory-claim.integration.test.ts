@@ -515,6 +515,31 @@ describePostgis('territory claims on real PostGIS', () => {
         payload: { activityId }
       });
 
+    it('refuses a claim after its season has been closed', async () => {
+      const month = seasonMonthFor(new Date());
+      const activity = await runWithLoop(account, 400, 900, 55);
+      await db.query(
+        `INSERT INTO territory_claim_seasons (season_month, started_at, ended_at)
+         VALUES ($1, now(), now()) ON CONFLICT (season_month)
+         DO UPDATE SET ended_at = now()`,
+        [month]
+      );
+      try {
+        const response = await claim(account, activity);
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({ claimed: false, refusal: 'season_ended' });
+        const saved = await db.query('SELECT id FROM territory_claims WHERE activity_id = $1', [
+          activity
+        ]);
+        expect(saved.rows).toHaveLength(0);
+      } finally {
+        await db.query(
+          'UPDATE territory_claim_seasons SET ended_at = NULL WHERE season_month = $1',
+          [month]
+        );
+      }
+    });
+
     it('turns a real closed loop into held ground', async () => {
       const activity = await runWithLoop(account, 400, 900, 1);
       const response = await claim(account, activity);

@@ -1,10 +1,12 @@
 import { withTransaction, type Database } from '@runsphere/db';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/api/progression';
 import {
   SHARING_SUSPENDED_KINDS,
   cappedWeeklyActiveMinutes,
   competitionRanking,
   divisionFor,
   kolkataDate,
+  kolkataDateStart,
   parseGlobalBoardRule,
   rankedOnGlobalBoard,
   weeklyPeriodStart,
@@ -30,7 +32,7 @@ import {
 interface ActivityRow {
   account_id: string;
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
 
 const WEEK_MILLIS = 7 * 86_400_000;
@@ -66,9 +68,7 @@ export const recomputeGlobalBoard = async (
   periodStart: string,
   published: { version: number; rule: GlobalBoardRule }
 ): Promise<number> => {
-  // Monday 00:00 in Kolkata (ADR-0006). This used to be midnight UTC on that
-  // date, 05:30 in Kolkata, so early-Monday runs fell into the week before.
-  const weekStart = new Date(`${periodStart}T00:00:00.000+05:30`);
+  const weekStart = kolkataDateStart(periodStart);
   const weekEnd = new Date(weekStart.getTime() + WEEK_MILLIS);
 
   // A sharing suspension takes an account off the board it had already
@@ -94,14 +94,14 @@ export const recomputeGlobalBoard = async (
   }
 
   const activities = await db.query<ActivityRow>(
-    `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+    `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
      FROM activity_submissions submission
      JOIN activity_validation_outputs output ON output.activity_id = submission.id
      WHERE submission.account_id = ANY($1::uuid[])
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at >= $2
-       AND submission.processed_at < $3`,
+       AND ${ACTIVITY_SCORING_TIME} >= $2
+       AND ${ACTIVITY_SCORING_TIME} < $3`,
     [accountIds, weekStart, weekEnd]
   );
   const byAccount = new Map<string, ScoredActivity[]>();
@@ -109,7 +109,7 @@ export const recomputeGlobalBoard = async (
     const bucket = byAccount.get(row.account_id) ?? [];
     bucket.push({
       activeDurationSeconds: row.active_duration_seconds,
-      endedAt: row.processed_at
+      endedAt: row.scored_at
     });
     byAccount.set(row.account_id, bucket);
   }
@@ -119,13 +119,13 @@ export const recomputeGlobalBoard = async (
   // or a place.
   const history = await db.query<{ account_id: string; prior_weeks: string }>(
     `SELECT submission.account_id,
-       count(DISTINCT date_trunc('week', submission.processed_at AT TIME ZONE 'Asia/Kolkata'))::text
+       count(DISTINCT date_trunc('week', ${ACTIVITY_SCORING_TIME} AT TIME ZONE 'Asia/Kolkata'))::text
          AS prior_weeks
      FROM activity_submissions submission
      WHERE submission.account_id = ANY($1::uuid[])
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at < $2
+       AND ${ACTIVITY_SCORING_TIME} < $2
      GROUP BY submission.account_id`,
     [accountIds, weekStart]
   );

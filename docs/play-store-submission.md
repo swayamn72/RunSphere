@@ -97,6 +97,49 @@ behalf.
 Answer: the app offers **Activity and fitness** features (records runs: distance, time, route). It
 does not use Health Connect and doesn't read heart rate, body measurements or medical data.
 
+**Not true of `feat/wearables` (ADR-0020).** From step 4b that branch declares
+`android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the manifest, whatever the app's
+`WEARABLES_ENABLED` flag says, and needs Android 8.0 or newer. **Don't upload a build from that
+branch** until all of these are done:
+
+- Play's Health Connect declaration is approved: each permission, why the app needs it, and a
+  short video of the connect flow (the flow is step 4c).
+- The privacy policy covers watch data and heart rate, and is linked from the "why TURFR asks"
+  screen Health Connect opens.
+- The Data safety form above adds heart rate under Health and fitness, and the answer here changes
+  to say the app reads running sessions and heart rate from Health Connect.
+
+#### Draft answers for the Health Connect declaration (`feat/wearables`, 2026-12-06)
+
+Check each against the form's current wording before pasting; Play changes it.
+
+- **What the app does with health data:** fitness tracking. TURFR is a running app; it imports
+  runs the user recorded with a watch or another app so they count like runs recorded in TURFR.
+- **`READ_EXERCISE`:** "TURFR reads the user's running sessions (start, end, distance and, with the
+  user's approval for each run, its route) so runs recorded on a watch or in another app appear in
+  TURFR and count toward the user's progress. Only running sessions are imported; other exercise
+  types are ignored."
+- **`READ_HEART_RATE`:** "TURFR shows the user their own heart rate during imported runs. It is
+  shown only to that user and never affects scores, rankings or rewards, and is never shared with
+  other users."
+  Shown as "Avg heart rate" and "Max heart rate" on the runner's own run page (2026-12-06,
+  run metrics version 3; `run-detail-layout-model.ts`). Play rejects a declared health
+  permission with no visible use, so keep it there.
+- **Writes:** none. TURFR doesn't write to Health Connect.
+- **When access is asked:** only after the user taps Connect Health Connect in Profile → Settings →
+  Watches and devices; never at first launch.
+- **Sharing:** health data is not sold, not used for advertising, not shared with third parties
+  (stored on TURFR's own server host only), and is deleted with the run or the account. The user
+  can disconnect and choose to delete the runs Health Connect added.
+- **Privacy policy:** the policy URL Play has on file, which must describe Health Connect data
+  (owner's to-do: the policy still shows a draft banner).
+- **Video (about a minute), shot list:** Settings → Watches and devices → the screen's text on
+  what is read → Connect Health Connect → Android's sheet listing Exercise and Heart rate → Allow
+  → Get new runs → a run arrives with "From Health Connect" → open it (Avg and Max heart rate
+  on the run page) → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
+  Permissions → Health Connect → the "why" link opens "Why TURFR asks for Health Connect" with
+  the privacy notice link.
+
 ### Foreground service declaration (Android 14+)
 
 - **Type:** `location` (declared by expo-location's `LocationTaskService`; permissions
@@ -130,6 +173,10 @@ Checked on every `pnpm test` by `apps/mobile/src/verify-android-permissions.mjs`
 location, network state, foreground service (+ location), internet, notifications, biometric and
 fingerprint (the OS screen-lock prompt for run verification; the app only receives yes/no), and
 vibrate. Blocked: background location, activity recognition, Wi-Fi state, overlay, external storage.
+On `feat/wearables` only, also Health Connect's exercise and heart rate reads (see the Health apps
+declaration above), and Bluetooth for a heart rate strap: "Nearby devices" (`BLUETOOTH_SCAN`,
+declared `neverForLocation`, and `BLUETOOTH_CONNECT`) on Android 12 and later, `BLUETOOTH` and
+`BLUETOOTH_ADMIN` up to Android 11. Asked only when the runner taps "Add heart rate strap".
 
 Libraries add a few normal, non-prompting permissions to the merged manifest (wake lock, boot
 completed for notifications, Wi-Fi multicast, launcher badges, Play install referrer). They need no

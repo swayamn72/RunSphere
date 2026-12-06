@@ -144,4 +144,45 @@ describe('run log section (M9 9.15)', () => {
     });
     expect(texts(renderer)).toContain('5.00 km · 25:00');
   });
+
+  it('adds a run from a file, says so, and reads your runs again (ADR-0020)', async () => {
+    const load = vi.fn(async () => ({ data: [], nextCursor: null }));
+    const onAddFromFile = vi.fn(async () => ({
+      kind: 'added' as const,
+      id: 'remote-1',
+      message: 'Run added. We’re checking it now; it shows below once it counts.'
+    }));
+    const renderer = await mount(<RunLogSection load={load} owner onAddFromFile={onAddFromFile} />);
+    expect(texts(renderer)).toContain(
+      'Runs from a file count toward your totals but can’t claim ground.'
+    );
+    const add = renderer.root.find(
+      (node) =>
+        (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('Add a run from a file')
+    );
+    await act(async () => {
+      add.props.onPress();
+    });
+    expect(onAddFromFile).toHaveBeenCalledTimes(1);
+    expect(texts(renderer)).toContain(
+      'Run added. We’re checking it now; it shows below once it counts.'
+    );
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers no file import on someone else’s runs or while wearables are held back', async () => {
+    const onAddFromFile = vi.fn();
+    const theirs = await mount(
+      <RunLogSection
+        load={async () => ({ visible: true, data: [], nextCursor: null })}
+        owner={false}
+        onAddFromFile={onAddFromFile}
+      />
+    );
+    expect(texts(theirs)).not.toContain('Add a run from a file');
+    const heldBack = await mount(
+      <RunLogSection load={async () => ({ data: [], nextCursor: null })} owner />
+    );
+    expect(texts(heldBack)).not.toContain('Add a run from a file');
+  });
 });

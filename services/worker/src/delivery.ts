@@ -1,3 +1,11 @@
+import {
+  WEARABLE_IMPORT_TOPIC,
+  configuredWearableSetup,
+  importWearableRun,
+  WEARABLE_REVOKE_TOPIC,
+  revokeErasedConnection,
+  type WearableSetup
+} from '@runsphere/api/wearables';
 import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
 import { CAMPAIGN_TOPIC } from './campaigns.js';
@@ -37,6 +45,8 @@ export interface DeliveryDeps {
   pushSender?: ReturnType<typeof createFcmSender>;
   emailSender?: EmailSender;
   emailCredentials?: EmailCredentials;
+  /** Watch brands' clouds (ADR-0020 5b); undefined when the worker isn't set up for them. */
+  wearables?: WearableSetup | undefined;
 }
 
 export const createDelivery = ({
@@ -44,7 +54,8 @@ export const createDelivery = ({
   logger,
   pushSender,
   emailSender,
-  emailCredentials
+  emailCredentials,
+  wearables
 }: DeliveryDeps): DeliveryHandler => {
   const push = createPushDelivery({ db, logger, ...(pushSender ? { sender: pushSender } : {}) });
   const email = {
@@ -60,6 +71,19 @@ export const createDelivery = ({
       return deliverTransactional(email, aggregateId, payload);
     if (topic === CAMPAIGN_TOPIC) {
       await deliverCampaign(email, aggregateId);
+      return;
+    }
+    // Unlike push and email, an import the worker can't do throws rather
+    // than being dropped: dropping it would lose the runner's run, and the
+    // retries make a missing setting visible in `failed_at`.
+    if (topic === WEARABLE_IMPORT_TOPIC) {
+      const outcome = await importWearableRun(db, payload, wearables);
+      logger.info('wearable.import', { outcome });
+      return;
+    }
+    if (topic === WEARABLE_REVOKE_TOPIC) {
+      const outcome = await revokeErasedConnection(db, aggregateId, payload, wearables);
+      logger.info('wearable.revoke', { outcome });
       return;
     }
     logger.info('delivery.deferred', { topic });
@@ -81,13 +105,17 @@ export const createConfiguredDelivery = (
 ): DeliveryHandler => {
   const fcm = readFcmCredentials(environment);
   const emailCredentials = readEmailCredentials(environment);
+  const wearables =
+    environment.WEARABLES_ENABLED === 'true' ? configuredWearableSetup(environment) : undefined;
   logger.info('worker.delivery_providers', {
     push: fcm !== undefined,
-    email: emailCredentials !== undefined
+    email: emailCredentials !== undefined,
+    wearables: wearables ? [...wearables.providers.keys()] : []
   });
   return createDelivery({
     db,
     logger,
+    wearables,
     ...(fcm ? { pushSender: createFcmSender(fcm) } : {}),
     ...(emailCredentials
       ? { emailCredentials, emailSender: createHttpEmailSender(emailCredentials) }

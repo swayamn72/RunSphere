@@ -6,6 +6,7 @@ import type {
   AchievementStatus,
   AchievementSyncResponse,
   ActivityDetailResponse,
+  ActivityImportResponse,
   ActivityStatusResponse,
   BlockCreateRequest,
   BlockedAccount,
@@ -34,6 +35,14 @@ import type {
   ClubRelayCreateRequest,
   ClubRelayListResponse,
   ClubRelaySummary,
+  ConnectedRunSource,
+  SourceRunsDeleteResponse,
+  WearableConnectResponse,
+  WearableConnectionListResponse,
+  WearableDisconnectResponse,
+  WearableFinishRequest,
+  WearableFinishResponse,
+  WearableProviderId,
   CompetitionEnrollmentRequest,
   CompetitionListResponse,
   CompetitionStandingsResponse,
@@ -161,6 +170,8 @@ export interface ActivityPoint {
   recordedAt: string;
   accuracyMeters?: number;
   altitudeMeters?: number;
+  /** From a watch or a Bluetooth strap (ADR-0020); only for the runner, never scored. */
+  heartRateBpm?: number;
 }
 export interface ActivityChunk {
   sequence: number;
@@ -189,6 +200,8 @@ const boundsQuery = (bounds: TerritoryClaimBounds): string =>
 
 /** How long any request may take to answer before the app treats it as offline. */
 export const REQUEST_TIMEOUT_MS = 25_000;
+/** A run file is up to 10 MiB, which on a slow mobile connection takes well past 25 s. */
+export const RUN_FILE_UPLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * A fetch that gives up after `timeoutMs`. React Native's fetch has no time
@@ -213,9 +226,20 @@ export const withRequestTimeout =
     }
   };
 
+interface ApiRequest {
+  method: string;
+  headers?: Record<string, string>;
+  /** Sent as JSON. */
+  body?: unknown;
+  /** Sent as is, as `application/octet-stream`, with the longer upload time limit. */
+  file?: ArrayBuffer | Uint8Array;
+  empty?: boolean;
+}
+
 export class MobileApiClient {
   private readonly reads = new ApiReadCache();
   private readonly fetcher: typeof fetch;
+  private readonly uploadFetcher: typeof fetch;
 
   constructor(
     private readonly baseUrl = getApiBaseUrl(),
@@ -224,6 +248,10 @@ export class MobileApiClient {
     requestTimeoutMs = REQUEST_TIMEOUT_MS
   ) {
     this.fetcher = withRequestTimeout(fetcher, requestTimeoutMs);
+    this.uploadFetcher = withRequestTimeout(
+      fetcher,
+      Math.max(requestTimeoutMs, RUN_FILE_UPLOAD_TIMEOUT_MS)
+    );
   }
 
   /** Where a legal page lives (M8 C.2), or nothing when the app has no API address. */
@@ -518,6 +546,28 @@ export class MobileApiClient {
       }
     });
   }
+  /**
+   * Start the server-side record of a run synced from Health Connect
+   * (ADR-0020 step 4c). No mode, quest, ghost race or phone check: the server
+   * refuses those on a synced run. The same Health Connect id again gives back
+   * the first copy, or `deleted` if the runner deleted it.
+   */
+  async createSyncedActivity(
+    run: { sourceActivityId: string; startedAt: string; sourceDevice?: string },
+    idempotencyKey: string
+  ): Promise<ActivityStatus> {
+    return this.request('/v1/activities', {
+      method: 'POST',
+      headers: { 'idempotency-key': idempotencyKey },
+      body: {
+        movementType: 'run',
+        source: 'health_connect',
+        sourceActivityId: run.sourceActivityId,
+        startedAt: run.startedAt,
+        ...(run.sourceDevice ? { sourceDevice: run.sourceDevice } : {})
+      }
+    });
+  }
   async uploadActivityChunk(id: string, chunk: ActivityChunk): Promise<void> {
     await this.request(`/v1/activities/${id}/chunks`, {
       method: 'PUT',
@@ -552,6 +602,44 @@ export class MobileApiClient {
   }
   async deleteActivity(id: string): Promise<void> {
     await this.request(`/v1/activities/${id}`, { method: 'DELETE', empty: true });
+  }
+  /**
+   * Adds a run from a GPX, TCX or FIT file (ADR-0020). The body is the file
+   * itself; the server reads it and checks the run like any other. A refusal
+   * is a 422 whose message is written for the runner.
+   */
+  async importActivityFile(file: ArrayBuffer | Uint8Array): Promise<ActivityImportResponse> {
+    return this.request('/v1/activities/import', { method: 'POST', file });
+  }
+  /**
+   * Deletes every run a connected source added, when the runner disconnects
+   * it and chooses to (ADR-0020 decision 7). The server never takes `phone`
+   * or `file` here, so runs recorded or added one by one can't go this way.
+   */
+  async deleteRunsFromSource(source: ConnectedRunSource): Promise<SourceRunsDeleteResponse> {
+    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE' });
+  }
+
+  /** Watch brands the runner can connect, or has (ADR-0020 step 5). */
+  async listWearables(): Promise<WearableConnectionListResponse> {
+    return this.request('/v1/wearables', { method: 'GET' });
+  }
+  /** Starts a brand sign-in: the address to open in the phone's browser. */
+  async connectWearable(provider: WearableProviderId): Promise<WearableConnectResponse> {
+    return this.request(`/v1/wearables/${provider}/connect`, { method: 'POST' });
+  }
+  /** Finishes a sign-in with what the brand sent back to the app. */
+  async finishWearable(
+    provider: WearableProviderId,
+    answer: WearableFinishRequest
+  ): Promise<WearableFinishResponse> {
+    return this.request(`/v1/wearables/${provider}/finish`, { method: 'POST', body: answer });
+  }
+  async disconnectWearable(
+    provider: WearableProviderId,
+    runs: 'keep' | 'delete'
+  ): Promise<WearableDisconnectResponse> {
+    return this.request(`/v1/wearables/${provider}?runs=${runs}`, { method: 'DELETE' });
   }
 
   /**
@@ -1180,7 +1268,7 @@ export class MobileApiClient {
 
   private async request<T>(
     path: string,
-    request: { method: string; headers?: Record<string, string>; body?: unknown; empty?: boolean },
+    request: ApiRequest,
     authenticated = true,
     retried = false
   ): Promise<T> {
@@ -1199,22 +1287,31 @@ export class MobileApiClient {
 
   private async sendRequest<T>(
     path: string,
-    request: { method: string; headers?: Record<string, string>; body?: unknown; empty?: boolean },
+    request: ApiRequest,
     session: AuthSession | undefined,
     retried: boolean
   ): Promise<T> {
     let response: Response;
+    const fetcher = request.file ? this.uploadFetcher : this.fetcher;
     try {
-      response = await this.fetcher(`${this.baseUrl}${path}`, {
+      response = await fetcher(`${this.baseUrl}${path}`, {
         method: request.method,
         headers: {
           ...(session ? { authorization: `Bearer ${session.accessToken}` } : {}),
           // Only with a body: Fastify answers 400 FST_ERR_CTP_EMPTY_JSON_BODY to
           // an empty body labelled JSON, which broke every body-less DELETE.
-          ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(request.file
+            ? { 'content-type': 'application/octet-stream' }
+            : request.body === undefined
+              ? {}
+              : { 'content-type': 'application/json' }),
           ...request.headers
         },
-        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) })
+        ...(request.file
+          ? { body: request.file }
+          : request.body === undefined
+            ? {}
+            : { body: JSON.stringify(request.body) })
       });
     } catch (error) {
       throw classifyTransportFailure(error);

@@ -1,4 +1,5 @@
 import { withTransaction, type Database } from '@runsphere/db';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/api/progression';
 import {
   challengeModeScore,
   challengeWindow,
@@ -37,7 +38,7 @@ interface DueChallengeRow {
 interface ActivityRow {
   account_id: string;
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
 
 /**
@@ -87,15 +88,15 @@ export const finishClubChallenge = async (
   const accountIds = participants.rows.map((row) => row.account_id);
   const activities = accountIds.length
     ? await db.query<ActivityRow>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3
-         ORDER BY submission.account_id, submission.processed_at`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3
+         ORDER BY submission.account_id, scored_at`,
         [accountIds, window.periodStart, window.periodEnd]
       )
     : { rows: [] as ActivityRow[] };
@@ -105,7 +106,7 @@ export const finishClubChallenge = async (
     const bucket = byAccount.get(row.account_id) ?? [];
     bucket.push({
       activeDurationSeconds: row.active_duration_seconds,
-      endedAt: row.processed_at
+      endedAt: row.scored_at
     });
     byAccount.set(row.account_id, bucket);
   }

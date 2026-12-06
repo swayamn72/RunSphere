@@ -1,4 +1,5 @@
 import { withTransaction, type Database } from '@runsphere/db';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/api/progression';
 import {
   CHALLENGE_SCORE_UNIT,
   challengeDrawn,
@@ -36,7 +37,7 @@ interface DueChallengeRow {
 
 interface ActivityRow {
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
 
 /**
@@ -96,20 +97,20 @@ const derivedActivities = async (
   periodEnd: Date
 ): Promise<ScoredActivity[]> => {
   const result = await db.query<ActivityRow>(
-    `SELECT output.active_duration_seconds, submission.processed_at
+    `SELECT output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
      FROM activity_submissions submission
      JOIN activity_validation_outputs output ON output.activity_id = submission.id
      WHERE submission.account_id = $1
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at >= $2
-       AND submission.processed_at < $3
-     ORDER BY submission.processed_at`,
+       AND ${ACTIVITY_SCORING_TIME} >= $2
+       AND ${ACTIVITY_SCORING_TIME} < $3
+     ORDER BY scored_at`,
     [accountId, periodStart, periodEnd]
   );
   return result.rows.map((row) => ({
     activeDurationSeconds: row.active_duration_seconds,
-    endedAt: row.processed_at
+    endedAt: row.scored_at
   }));
 };
 

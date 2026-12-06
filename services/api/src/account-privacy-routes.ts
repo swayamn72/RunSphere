@@ -46,7 +46,8 @@ const exportSections = async (
     reports,
     notifications,
     devices,
-    agreements
+    agreements,
+    watchAccounts
   ] = await Promise.all([
     database.query<SettingsRow>('SELECT * FROM privacy_settings WHERE account_id = $1', [
       accountId
@@ -150,6 +151,11 @@ const exportSections = async (
       `SELECT consent_type, granted, policy_version, recorded_at FROM consent_history
        WHERE account_id = $1 ORDER BY recorded_at, id`,
       [accountId]
+    ),
+    database.query<{ provider: string; connected_at: Date; last_synced_at: Date | null }>(
+      `SELECT provider, connected_at, last_synced_at FROM wearable_connections
+       WHERE account_id = $1 ORDER BY connected_at`,
+      [accountId]
     )
   ]);
   const choices = notifications.rows[0];
@@ -219,6 +225,11 @@ const exportSections = async (
       agreed: row.granted,
       version: row.policy_version,
       recordedAt: iso(row.recorded_at)
+    })),
+    watchAccounts: watchAccounts.rows.map((row) => ({
+      brand: row.provider,
+      connectedAt: iso(row.connected_at),
+      lastRunAddedAt: isoOrNull(row.last_synced_at)
     }))
   };
 };

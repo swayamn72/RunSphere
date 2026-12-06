@@ -162,6 +162,12 @@ describePostgis('run modes are stored and checked when a run starts (M9)', () =>
     const run = await start(me.token, { runMode: 'quest', questId });
     expect(run.statusCode).toBe(201);
     expect(run.json()).toMatchObject({ runMode: 'quest', questId });
+    await db.query('UPDATE quest_versions SET unpublished_at = now() WHERE id = $1', [questId]);
+    const unpublished = await start(me.token, { runMode: 'quest', questId });
+    expect(unpublished.statusCode).toBe(400);
+    expect(unpublished.json()).toMatchObject({
+      message: expect.stringContaining('no longer available')
+    });
   });
 
   it('starts a Ghost Race only on a rival claim the ghost-trace rules allow', async () => {

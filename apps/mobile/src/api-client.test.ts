@@ -672,3 +672,92 @@ describe('mobile API request time limit', () => {
     await expect(client.listFriends()).resolves.toEqual([]);
   });
 });
+
+describe('adding a run from a file (ADR-0020)', () => {
+  const imported = () =>
+    Response.json(
+      {
+        id: '00000000-0000-4000-8000-000000000001',
+        status: 'validating',
+        imported: true,
+        source: 'file'
+      },
+      { status: 201 }
+    );
+
+  it('sends the file as raw bytes, signed in, and drops cached run reads after', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/v1/activities/import') ? imported() : Response.json({ data: [] })
+    );
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+    await client.listActivities();
+    const bytes = new Uint8Array([60, 103, 112, 120]).buffer;
+
+    await expect(client.importActivityFile(bytes)).resolves.toMatchObject({ imported: true });
+
+    const [url, init] = fetcher.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.runsphere.test/v1/activities/import');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(bytes);
+    expect(init.headers).toMatchObject({
+      authorization: 'Bearer access-token',
+      'content-type': 'application/octet-stream'
+    });
+    // The run list is read again, so the new run shows.
+    await client.listActivities();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives a file upload longer than the usual time limit', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(imported()), 60_000);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new TypeError('Network request failed'));
+          });
+        })
+    );
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+    const upload = client.importActivityFile(new ArrayBuffer(4));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(upload).resolves.toMatchObject({ imported: true });
+  });
+});
+
+describe('a run synced from Health Connect (ADR-0020 4c)', () => {
+  it('starts it marked as synced, with its own id, start and key', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn(async () =>
+      Response.json(
+        { id: '00000000-0000-4000-8000-000000000002', status: 'received' },
+        { status: 201 }
+      )
+    );
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+    await client.createSyncedActivity(
+      { sourceActivityId: 'hc-1', startedAt: '2026-12-01T00:30:00.000Z', sourceDevice: 'Watch' },
+      'hc:hc-1'
+    );
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.runsphere.test/v1/activities');
+    expect(init.headers).toMatchObject({ 'idempotency-key': 'hc:hc-1' });
+    expect(JSON.parse(String(init.body))).toEqual({
+      movementType: 'run',
+      source: 'health_connect',
+      sourceActivityId: 'hc-1',
+      startedAt: '2026-12-01T00:30:00.000Z',
+      sourceDevice: 'Watch'
+    });
+  });
+});

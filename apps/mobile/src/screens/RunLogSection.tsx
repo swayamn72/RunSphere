@@ -10,6 +10,7 @@ import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
 import { runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
+import { ADD_RUN_FROM_FILE, RUN_FILE_NOTE, type RunFileOutcome } from './run-import-model';
 import type { Rect } from './run-detail-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
@@ -29,11 +30,17 @@ export function RunLogSection({
   load,
   initialPage,
   owner,
-  onOpenRun
+  onOpenRun,
+  onAddFromFile
 }: {
   load: (cursor?: string) => Promise<RunLogPage>;
   initialPage?: RunLogPage | undefined;
   owner: boolean;
+  /**
+   * Adding a run from a file (ADR-0020), on your own Runs only. Absent while
+   * wearables are held back.
+   */
+  onAddFromFile?: () => Promise<RunFileOutcome>;
   /**
    * Opens the run's detail (9.16), with where the card is on screen so the
    * detail can grow out of it (9.17). Without it, cards aren't tappable.
@@ -87,6 +94,22 @@ export function RunLogSection({
   const weeks = useMemo(() => runWeeks(items), [items]);
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<Exclude<RunFileOutcome, { kind: 'canceled' }>>();
+  const addFromFile = async () => {
+    if (!onAddFromFile || adding) return;
+    setAdding(true);
+    setAdded(undefined);
+    try {
+      const outcome = await onAddFromFile();
+      if (outcome.kind === 'canceled') return;
+      setAdded(outcome);
+      if (outcome.kind === 'added') await fetchPage();
+    } finally {
+      setAdding(false);
+    }
+  };
+
   return (
     <View accessibilityLabel="Runs">
       <View style={styles.sectionHeader}>
@@ -94,6 +117,31 @@ export function RunLogSection({
           Runs
         </Text>
       </View>
+      {owner && onAddFromFile ? (
+        <View>
+          <Pressable
+            hitSlop={TEXT_TAP_SLOP}
+            accessibilityRole="button"
+            accessibilityState={{ busy: adding, disabled: adding }}
+            disabled={adding}
+            onPress={() => void addFromFile()}
+          >
+            <Text style={styles.link}>{adding ? 'Adding your run…' : ADD_RUN_FROM_FILE}</Text>
+          </Pressable>
+          <Text style={styles.rowDetail}>{RUN_FILE_NOTE}</Text>
+        </View>
+      ) : null}
+      {added ? (
+        <View
+          style={[styles.notice, ...(added.kind === 'failed' ? [styles.warningNotice] : [])]}
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={styles.noticeIcon}>{added.kind === 'failed' ? '!' : '✓'}</Text>
+          <View style={styles.flexCopy}>
+            <Text style={styles.noticeCopy}>{added.message}</Text>
+          </View>
+        </View>
+      ) : null}
       {state === 'loading' && items.length === 0 ? <RunCardSkeleton /> : null}
       {state === 'failed' ? (
         <Pressable
@@ -218,6 +266,7 @@ function RunLogCard({
         <Text style={styles.runCardMeta}>
           {card.result ? `${card.pace} · ${card.result}` : card.pace}
         </Text>
+        {card.source ? <Text style={styles.runCardMeta}>{card.source}</Text> : null}
       </View>
     </>
   );

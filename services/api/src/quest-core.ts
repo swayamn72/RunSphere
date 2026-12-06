@@ -165,10 +165,11 @@ export const questsCompletedCount = async (
  */
 export const withinTimeLimit = <T extends { at: Date }>(
   points: readonly T[],
-  limitMinutes: number | null
+  limitMinutes: number | null,
+  runStart?: Date
 ): T[] => {
   if (!limitMinutes || points.length === 0) return [...points];
-  const deadline = points[0]!.at.getTime() + limitMinutes * 60_000;
+  const deadline = (runStart ?? points[0]!.at).getTime() + limitMinutes * 60_000;
   return points.filter((point) => point.at.getTime() <= deadline);
 };
 
@@ -224,9 +225,10 @@ export const completeQuestsForActivity = async (
     'SELECT payload FROM activity_chunks WHERE activity_id = $1 ORDER BY sequence',
     [activityId]
   );
-  const points = chunks.rows
-    .flatMap((row) => tracePoints(row.payload))
-    .filter((point) => (point.accuracyMeters ?? 0) <= QUEST_RULE.maximumAccuracyMeters);
+  const rawPoints = chunks.rows.flatMap((row) => tracePoints(row.payload));
+  const points = rawPoints.filter(
+    (point) => (point.accuracyMeters ?? 0) <= QUEST_RULE.maximumAccuracyMeters
+  );
   if (points.length < 2) return [];
   // A run the integrity check doesn't pass can't complete anything; it is
   // never punished for it, it simply doesn't count.
@@ -236,7 +238,8 @@ export const completeQuestsForActivity = async (
   for (const quest of open.rows) {
     const after = withinTimeLimit(
       points.filter((point) => point.at >= quest.accepted_at),
-      quest.time_limit_minutes
+      quest.time_limit_minutes,
+      rawPoints[0]?.at
     );
     if (after.length < 2) continue;
     const trace = JSON.stringify({

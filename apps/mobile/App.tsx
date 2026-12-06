@@ -48,6 +48,9 @@ import {
 } from './src/location-adapter';
 import { inviteTokenFromUrl, showInviteSheet } from './src/invite-link';
 import { runBackgroundSync } from './src/background-sync';
+import { brandReturnFromUrl, brandReturns } from './src/brand-sign-in-return';
+import { HealthPermissionsInfo } from './src/screens/HealthPermissionsInfo';
+import { isHealthPermissionsLink } from './src/screens/health-permissions-model';
 import { InviteAcceptSheet } from './src/screens/InviteAcceptSheet';
 import { RunsSharingPrompt } from './src/screens/RunsSharingPrompt';
 import { RunDetailProvider } from './src/screens/RunDetailHost';
@@ -106,6 +109,11 @@ import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
 import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
+import { WEARABLES_ENABLED } from './src/launch-features';
+import { clearAccountOnPhone } from './src/account-on-phone';
+import { useHealthConnectAutoSync } from './src/health-connect-auto';
+import { pickRunFile } from './src/run-file-picker';
+import { addRunFromFile } from './src/screens/run-import-model';
 import { configureHaptics } from './src/haptics';
 import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
@@ -116,6 +124,7 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
+const addRunFromFileHere = () => addRunFromFile(pickRunFile, apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -223,6 +232,14 @@ function RunSphereApp() {
       })
       .catch(() => undefined);
   }, [activeTab, accountId, profileCache]);
+  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(), [profileCache]);
+  // New watch runs on app open, for an account that connected Health Connect (ADR-0020 4c).
+  useHealthConnectAutoSync({
+    enabled: WEARABLES_ENABLED && onboarding.step === 'complete',
+    accountId,
+    api: apiClient,
+    onAdded: refreshRuns
+  });
   /**
    * The Map tab stays mounted, hidden, once it has been opened, so coming back
    * doesn't rebuild the map and refetch everything. Released on sign-out and
@@ -289,10 +306,16 @@ function RunSphereApp() {
    * is signed in, so a link opened before sign-up still works afterwards.
    */
   const [pendingInvite, setPendingInvite] = useState<string>();
+  const [healthPermissionsShown, setHealthPermissionsShown] = useState(false);
   useEffect(() => {
     const take = (url: string | null) => {
       const token = inviteTokenFromUrl(url);
       if (token) setPendingInvite(token);
+      // A watch-brand sign-in coming back (ADR-0020 5c): "Watches and devices" finishes it.
+      const brand = WEARABLES_ENABLED ? brandReturnFromUrl(url) : undefined;
+      if (brand) brandReturns.put(brand);
+      // Health Connect asking why TURFR wants access (ADR-0020 4d; MainActivity).
+      if (WEARABLES_ENABLED && isHealthPermissionsLink(url)) setHealthPermissionsShown(true);
     };
     void Linking.getInitialURL()
       .then(take)
@@ -398,7 +421,7 @@ function RunSphereApp() {
       push: {
         revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
       },
-      ...(accountId ? { recorder: { clear: () => activityRecorder.clearAccount(accountId) } } : {})
+      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
     }).then(finishSession);
   }, [accountId, finishSession]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
@@ -474,6 +497,18 @@ function RunSphereApp() {
           </Text>
           <PrimaryButton label="Try again" onPress={retryStorage} />
         </View>
+      </SafeAreaView>
+    );
+  // Before sign-in matters: Health Connect may open this for someone signed out.
+  if (healthPermissionsShown)
+    return (
+      <SafeAreaView style={styles.screen}>
+        <FocusedScrollShell>
+          <HealthPermissionsInfo
+            privacyUrl={apiClient.legalPageUrl('privacy')}
+            onClose={() => setHealthPermissionsShown(false)}
+          />
+        </FocusedScrollShell>
       </SafeAreaView>
     );
   if (
@@ -761,6 +796,8 @@ function RunSphereApp() {
           accountId={accountId}
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
+          onSessionExpired={expireSession}
+          {...(WEARABLES_ENABLED ? { onAddFromFile: addRunFromFileHere } : {})}
           onReplayTour={() => setTour({ index: 0 })}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges

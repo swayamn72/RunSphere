@@ -315,6 +315,21 @@ describePostgis('quest lifecycle (M6.3)', () => {
     );
     expect(await completeQuestsForActivity(db, inTime)).toEqual([roomy.questId]);
 
+    const weakStart = await accept();
+    await db.query('UPDATE quest_versions SET time_limit_minutes = 3 WHERE id = $1', [
+      weakStart.questId
+    ]);
+    const start = Date.now() + 60_000;
+    const delayed = await run(weakStart.me.id, AREA_LNG - 0.0002, ROUTE_TO + 0.0001, start);
+    await db.query(
+      `UPDATE activity_chunks SET payload = jsonb_set(payload, '{points}',
+         jsonb_build_array((payload->'points'->0) || jsonb_build_object(
+           'accuracyMeters', 80, 'recordedAt', $2::text)) || (payload->'points'))
+       WHERE activity_id = $1 AND sequence = 0`,
+      [delayed, new Date(start - 5 * 60_000).toISOString()]
+    );
+    expect(await completeQuestsForActivity(db, delayed)).toEqual([]);
+
     const listed = await app.inject({ method: 'GET', url: `/v1/quests/${roomy.questId}` });
     expect(listed.json()).toMatchObject({ timeLimitMinutes: 3 });
   });
