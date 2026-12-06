@@ -87,6 +87,13 @@ const required = new Set([
   // are separate permissions, not declared yet.
   'android.permission.health.READ_EXERCISE',
   'android.permission.health.READ_HEART_RATE',
+  // A Bluetooth heart rate strap on phone runs (ADR-0020 plan 6b), asked only
+  // when the runner adds one. BLUETOOTH_SCAN is declared neverForLocation;
+  // BLUETOOTH and BLUETOOTH_ADMIN stop at Android 11 (maxSdkVersion 30).
+  'android.permission.BLUETOOTH',
+  'android.permission.BLUETOOTH_ADMIN',
+  'android.permission.BLUETOOTH_CONNECT',
+  'android.permission.BLUETOOTH_SCAN',
   'android.permission.INTERNET',
   // Android 13+ runtime grant, added by the expo-notifications plugin and
   // requested in context after sign-in.
@@ -104,6 +111,20 @@ const required = new Set([
   'android.permission.USE_BIOMETRIC',
   'android.permission.USE_FINGERPRINT',
   'android.permission.VIBRATE'
+]);
+
+/**
+ * Normal, never-prompting permissions libraries merge into the APK
+ * (`docs/play-store-submission.md` section 4): wake lock and boot completed for
+ * notifications and background tasks, Wi-Fi multicast for the dev server
+ * search, the launcher badge. Accepted in the APK only; the source manifest
+ * still has to match `required` exactly.
+ */
+const mergedByLibraries = new Set([
+  'android.permission.CHANGE_WIFI_MULTICAST_STATE',
+  'android.permission.READ_APP_BADGE',
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+  'android.permission.WAKE_LOCK'
 ]);
 
 const verifyPermissions = (permissions, source, exact) => {
@@ -157,7 +178,8 @@ if (!aapt) {
 const { stdout } = await execFile(aapt, ['dump', 'permissions', fileURLToPath(apkUrl)]);
 const apkPermissions = [...stdout.matchAll(/uses-permission: name='([^']+)'/g)]
   .map((match) => match[1])
-  .filter((permission) => permission.startsWith('android.permission.'));
+  .filter((permission) => permission.startsWith('android.permission.'))
+  .filter((permission) => !mergedByLibraries.has(permission));
 verifyPermissions(apkPermissions, 'Debug APK', true);
 globalThis.console.log(
   `Verified debug APK excludes blocked permissions: ${[...blocked].join(', ')}`

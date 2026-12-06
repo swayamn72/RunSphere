@@ -26,6 +26,14 @@ described in `app.config.ts`, so a prebuild makes the same thing; check it did:
 The library is pinned at exactly `4.1.3`: 4.1.4 to 5.0.0 came out within hours of each other on
 2026-12-03, after four quiet months. Read the changes before moving it.
 
+A Bluetooth heart rate strap (ADR-0020 plan 6b, `feat/wearables` only) uses `react-native-ble-plx`,
+pinned at exactly `3.5.1`. It is Android only for now: `react-native.config.js` keeps it out of the
+iOS build. Its four permissions are hand-written in the main manifest with the flags the library
+merges in (`BLUETOOTH_SCAN` `neverForLocation`, `BLUETOOTH_CONNECT`, and `BLUETOOTH` and
+`BLUETOOTH_ADMIN` up to SDK 30). They are deliberately not in `app.config.ts`'s permission list,
+which can't carry those flags, so after a prebuild put the four lines back;
+`verify-android-permissions.mjs` fails until you do.
+
 EAS builds take their API address from EAS, not from git: each profile in `eas.json` names an
 EAS environment (`development`, `preview`, `production`). Set the address once per environment,
 using HTTPS for `preview` and `production` (the app refuses plain HTTP outside local

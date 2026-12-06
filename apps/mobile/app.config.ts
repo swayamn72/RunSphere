@@ -128,6 +128,11 @@ const config: ExpoConfig = {
       // only after the runner connects it.
       'android.permission.health.READ_EXERCISE',
       'android.permission.health.READ_HEART_RATE'
+      // The Bluetooth permissions for a heart rate strap (ADR-0020 plan 6b)
+      // aren't listed here: this list can't carry `neverForLocation` or
+      // `maxSdkVersion`, and an entry without them would override the flags
+      // `react-native-ble-plx` merges in. The library's manifest declares them;
+      // the committed main manifest repeats them (apps/mobile/DEVELOPMENT.md).
     ],
     // Absent when no Firebase config has been placed in the checkout; see
     // `resolveGoogleServicesFile` above and `apps/mobile/DEVELOPMENT.md`.

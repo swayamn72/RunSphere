@@ -8,6 +8,11 @@
   <!-- Health Connect (ADR-0020 step 4b): runs and heart rate a watch synced, read only after the runner connects it. -->
   <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
   <uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
+  <!-- Heart rate strap (ADR-0020 plan 6b), asked only from "Add heart rate strap". The same four react-native-ble-plx merges in, with the same flags: "Nearby devices" on Android 12+, never used to find where the runner is; the old pair only below 12. -->
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:targetApi="s"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
   <uses-permission android:name="android.permission.INTERNET"/>

@@ -174,7 +174,9 @@ location, network state, foreground service (+ location), internet, notification
 fingerprint (the OS screen-lock prompt for run verification; the app only receives yes/no), and
 vibrate. Blocked: background location, activity recognition, Wi-Fi state, overlay, external storage.
 On `feat/wearables` only, also Health Connect's exercise and heart rate reads (see the Health apps
-declaration above).
+declaration above), and Bluetooth for a heart rate strap: "Nearby devices" (`BLUETOOTH_SCAN`,
+declared `neverForLocation`, and `BLUETOOTH_CONNECT`) on Android 12 and later, `BLUETOOTH` and
+`BLUETOOTH_ADMIN` up to Android 11. Asked only when the runner taps "Add heart rate strap".
 
 Libraries add a few normal, non-prompting permissions to the merged manifest (wake lock, boot
 completed for notifications, Wi-Fi multicast, launcher badges, Play install referrer). They need no
