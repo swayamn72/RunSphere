@@ -189,8 +189,9 @@ A fresh session should read this block, then the details further down as needed.
        new-architecture interop layer. A full `assembleDebug` (arm64) of `feat/wearables` at
        `89ce79d` plus the library passed from a short-path worktree, `C:/b/ble` (branch
        `try/ble-plx`, local only). Short paths avoid the Windows path-length failure; a fresh
-       worktree needs the `.npmrc`, `local.properties` and `pnpm turbo run build
---filter=@runsphere/mobile^...` first. The library's manifest merges `BLUETOOTH` and
+       worktree needs the `.npmrc`, `local.properties` and a build of the app's workspace
+       packages first (`pnpm turbo run build --filter=@runsphere/mobile^...`). The library's
+       manifest merges `BLUETOOTH` and
        `BLUETOOTH_ADMIN` (max SDK 30), `BLUETOOTH_SCAN` (`neverForLocation`) and
        `BLUETOOTH_CONNECT`, nothing else new. Still unproven: that the module loads and scans
        at run time under the interop layer (first thing to check on a phone in 6b). The
