@@ -399,6 +399,7 @@ function RunSphereApp() {
 
   const finishSession = useCallback(() => {
     apiClient.clearReadCache();
+    safetyShareSender.clear();
     setActiveTab(landingTab);
     setProfileEntry('profile');
     setSelectedQuest(undefined);

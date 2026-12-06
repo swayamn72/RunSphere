@@ -30,6 +30,8 @@ export interface SafetyShareSender {
   refresh(): Promise<void>;
   /** A new fix from the recording run. Never throws; sending happens in the background. */
   observe(sample: SampleForShare): void;
+  /** Forget every share, on sign-out; the next run reads the list again. */
+  clear(): void;
   /** Resolves once nothing is being sent. For tests. */
   settled(): Promise<void>;
 }
@@ -116,6 +118,9 @@ export const createSafetyShareSender = (
         share.pending = sample;
         flush(share);
       }
+    },
+    clear() {
+      shares = new Map();
     },
     async settled() {
       await refreshing;

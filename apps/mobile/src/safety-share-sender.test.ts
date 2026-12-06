@@ -89,6 +89,15 @@ describe('safety share sender', () => {
     expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
   });
 
+  it('forgets every share on sign-out', async () => {
+    const { api, sender } = setup([share('s1')]);
+    await sender.refresh();
+    sender.clear();
+    sender.observe(fix(0));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+  });
+
   it('keeps the last list when it cannot reach the server', async () => {
     const { api, sender } = setup([share('s1')]);
     await sender.refresh();
