@@ -291,6 +291,13 @@ describePostgis('safety contact invitations reach the invited runner', () => {
     });
     expect(invited.statusCode).toBe(201);
     const contactId = (invited.json() as { id: string }).id;
+    const again = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(inviter),
+      payload: { email: invitee.email }
+    });
+    expect(again.statusCode).toBe(409);
 
     const waiting = await invitationsFor(invitee);
     expect(waiting.map((entry) => entry.id)).toEqual([contactId]);
