@@ -632,6 +632,13 @@ Account erasure now replaces that name in the same transaction as deletion. Migr
 anonymizes records whose account was already erased. The record's area and season remain.
 PostGIS coverage checks both the erasure path and the migration.
 
+### B71 — Finalizing a delayed upload extended raw GPS retention (S2 privacy, fixed 2026-12-06)
+
+Finalizing a run restarted the 30-day retention clock, so points uploaded earlier could be kept
+longer than promised. The deadline now starts when the submission is created. Migration 078
+shortens existing deadlines and updates their raw-trace references. PostGIS coverage checks the
+finalization and backfill paths.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

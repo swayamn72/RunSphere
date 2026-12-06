@@ -665,7 +665,7 @@ export const registerActivityRoutes = ({
           `UPDATE activity_submissions
            SET status = 'validating', finalized_at = now(), source_checksum = $2, finalized_checksum = $3,
              expected_chunk_count = $4, validation_errors = '[]'::jsonb, raw_trace_checksum = $2,
-             raw_trace_retention_until = now() + $5::interval
+             raw_trace_retention_until = created_at + $5::interval
            WHERE id = $1 RETURNING id, status, summary, rejection_reason, validation_errors, expected_chunk_count`,
           [
             request.params.activityId,

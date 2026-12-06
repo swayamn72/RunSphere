@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { activityFinalizeChecksumInput } from '@runsphere/contracts';
 import {
   createDatabase,
@@ -121,6 +122,10 @@ describePostgis('M1 PostGIS activity flow', () => {
         })
       ).statusCode
     ).toBe(204);
+    await db.query(
+      "UPDATE activity_submissions SET created_at = now() - interval '2 days' WHERE id = $1",
+      [id]
+    );
     expect(
       (
         await app.inject({
@@ -131,6 +136,37 @@ describePostgis('M1 PostGIS activity flow', () => {
         })
       ).statusCode
     ).toBe(202);
+    const retention = await db.query<{ correct: boolean }>(
+      `SELECT raw_trace_retention_until = created_at + interval '30 days' AS correct
+       FROM activity_submissions WHERE id = $1`,
+      [id]
+    );
+    expect(retention.rows[0]?.correct).toBe(true);
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "UPDATE activity_submissions SET raw_trace_retention_until = now() + interval '30 days' WHERE id = $1",
+        [id]
+      );
+      const migration = await readFile(
+        new URL(
+          '../../../infra/postgres/migrations/078_limit_raw_trace_retention.sql',
+          import.meta.url
+        ),
+        'utf8'
+      );
+      await client.query(migration);
+      const corrected = await client.query<{ correct: boolean }>(
+        `SELECT raw_trace_retention_until = created_at + interval '30 days' AS correct
+         FROM activity_submissions WHERE id = $1`,
+        [id]
+      );
+      expect(corrected.rows[0]?.correct).toBe(true);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
     expect(
       (await db.query('SELECT id FROM outbox_events WHERE aggregate_id = $1', [id])).rows
     ).toHaveLength(1);
