@@ -449,6 +449,20 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   first point, `claimSeasonFor`). The app offers no run whose season has ended, nor any older
   one, and remembers a refusal for the app session. Older APIs fall back to the upload time.
 
+### B50 — Campaign email never started, stopped after 100 people, and could stall the worker (S2, fixed 2026-12-06)
+
+- `queueCampaign` used one parameter as both a uuid and text, which PostgreSQL refuses, so a
+  scheduled campaign rolled back and stayed `scheduled`. Past that, a campaign was one outbox
+  event that sent a page of 100 and was marked processed, so everybody after the first 100 stayed
+  queued for good; a provider 429/5xx marked a recipient `failed` for good and the campaign still
+  became `sent`; and a page of 100 at the 10 s provider timeout could hold the sequential worker
+  loop (runs, account erasure) for over a quarter of an hour, past the 300 s stale-claim window.
+- Fix: each delivery sends at most 25 people within 60 s and queues the next page as its own
+  event, only after progress. A provider outage leaves the recipient queued and the outbox
+  retries the same event on its backoff. Recipients whose account was deleted are skipped, so a
+  campaign can finish. One page per campaign at a time (advisory lock). PostGIS test:
+  `services/worker/src/campaign-delivery.integration.test.ts`.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,
