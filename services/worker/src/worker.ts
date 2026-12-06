@@ -341,6 +341,10 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
       [account.id]
     );
     await client.query('DELETE FROM privacy_zones WHERE account_id = $1', [account.id]);
+    await client.query(
+      "UPDATE territory_claim_hall_of_fame SET display_name = 'Deleted runner' WHERE account_id = $1",
+      [account.id]
+    );
     // A club whose owner is erased would otherwise be left with members and
     // nobody able to appoint an admin or archive it, because the membership
     // row cascades away with the account. Archiving ends access for everyone

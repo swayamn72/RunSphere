@@ -625,6 +625,13 @@ worker 195/195 (including the new account-deletion suite). A mobile test (`api-c
 made independent of an exported `EXPO_PUBLIC_API_BASE_URL`, which had made it fail in shells that
 load `.env`.
 
+### B70 — Erased runners' names remained in Turf records (S2 privacy, fixed 2026-12-06)
+
+The Hall of Fame copied a holder's display name and retained it when the account was erased.
+Account erasure now replaces that name in the same transaction as deletion. Migration 077
+anonymizes records whose account was already erased. The record's area and season remain.
+PostGIS coverage checks both the erasure path and the migration.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
