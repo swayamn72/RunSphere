@@ -678,6 +678,19 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   preview when under 300 m of route is left after trimming. Check every reader of
   `shareable_route` (claims, metrics, run log) before nulling it.
 
+### B83 — Privacy zones reached about 400 m, not the 200 m the app states (S3 privacy, fixed 2026-12-07)
+
+- `privacy_zones.geometry` is already the 200 m circle, and trimming, claims and safety updates
+  each measured another 200 m out from it. Runs were trimmed, and claims refused, up to about
+  400 m from a zone's centre.
+- Trimming and claims now measure from `center` within `radius_meters`: the circle the app
+  describes. New runs record `algorithm_version` `m2-canonical-v2`; runs derived before stay
+  trimmed at the wider reach (more private, so not re-derived).
+- Safety updates (B54) were not narrowed. What a contact sees is the 500 m tile, so an update
+  is now dropped when its tile touches a zone, wherever in the tile the point was. The old
+  point check let the home tile through from its far side.
+  Tests in `integration.test.ts` and `safety-shares-received.integration.test.ts`.
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.

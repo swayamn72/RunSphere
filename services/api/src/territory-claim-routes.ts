@@ -1030,15 +1030,16 @@ export const registerTerritoryClaimRoutes = ({
       // partly published — removing a segment would not leave a closed ring —
       // so a loop through a protected area is refused rather than trimmed.
       // Only the claimant's own zones apply: a zone protects its owner's route
-      // from publication, and this is their route.
+      // from publication, and this is their route. The zone is the 200 m
+      // circle round its centre, the same reach trimming uses (`activity.ts`).
       const intrudes = await database.query<{ zone_id: string }>(
         `SELECT zone.id AS zone_id
          FROM privacy_zones zone
          WHERE zone.account_id = $1
            AND ST_DWithin(
              ST_SetSRID(ST_GeomFromGeoJSON($2), 4326)::geography,
-             zone.geometry::geography,
-             200)
+             zone.center::geography,
+             zone.radius_meters)
          LIMIT 1`,
         [accountId, boundaryJson]
       );

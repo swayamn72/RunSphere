@@ -37,6 +37,24 @@ const safetyShareTileSizeMeters = 500;
 /** Invitations one runner can hold open or accepted at once; the list returns at most 50. */
 const safetyContactLimit = 50;
 
+/**
+ * The tile `coarseTile` puts a point in, as a lon/lat box. Columns are scaled
+ * by the point's own latitude, as in `coarseTile`, so the box is the one the
+ * contact is shown.
+ */
+export const coarseTileBounds = (latitude: number, longitude: number) => {
+  const { x, y } = coarseTile(latitude, longitude);
+  const scale = Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
+  const lngPerTile = safetyShareTileSizeMeters / (111_320 * scale);
+  const latPerTile = safetyShareTileSizeMeters / 110_574;
+  return {
+    west: x * lngPerTile,
+    south: y * latPerTile,
+    east: (x + 1) * lngPerTile,
+    north: (y + 1) * latPerTile
+  };
+};
+
 export const coarseTile = (latitude: number, longitude: number) => ({
   // Equirectangular tiles deliberately avoid H3 and retain no precise source coordinate.
   x: Math.floor(
@@ -619,18 +637,22 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!accountId) return;
       // ADR-0002: privacy zones apply before any location is shared, and a
       // contact watching tiles appear would otherwise see the tile of home
-      // every time the run starts or ends there (B54). Same reach as a claim
-      // (200 m from the zone). The update is dropped, not refused: the share
-      // carries on, and the contact sees a gap rather than the place.
+      // every time the run starts or ends there (B54). What the contact sees
+      // is the 500 m tile, so the tile is what is checked: an update is
+      // dropped when its tile touches a zone's 200 m circle, wherever in the
+      // tile the point was. Measuring from the point instead let the home
+      // tile through from its far side (review, 2026-12-07). Dropped, not
+      // refused: the share carries on, and the contact sees a gap.
+      const bounds = coarseTileBounds(request.body.latitude, request.body.longitude);
       const shareActive = await database.query<{ inside_zone: boolean }>(
         `SELECT EXISTS (
            SELECT 1 FROM privacy_zones zone
            WHERE zone.account_id = $2
-             AND ST_DWithin(ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography,
-               zone.geometry::geography, 200)) AS inside_zone
+             AND ST_DWithin(ST_MakeEnvelope($3, $4, $5, $6, 4326)::geography,
+               zone.center::geography, zone.radius_meters)) AS inside_zone
          FROM safety_share_sessions
          WHERE id = $1 AND account_id = $2 AND status = 'active' AND expires_at > now()`,
-        [request.params.shareId, accountId, request.body.latitude, request.body.longitude]
+        [request.params.shareId, accountId, bounds.west, bounds.south, bounds.east, bounds.north]
       );
       if (!shareActive.rows[0])
         return reply.code(404).send({ message: 'Active safety share not found' });

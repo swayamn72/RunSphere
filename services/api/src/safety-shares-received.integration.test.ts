@@ -249,6 +249,11 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     expect((await update(1.05, 10, new Date(Date.now() - 40_000).toISOString())).statusCode).toBe(
       204
     );
+    // ~420 m out, past any point-based reach, but in a tile that touches the
+    // zone: the contact would still be shown the home tile, so it is dropped.
+    expect((await update(1.0038, 10, new Date(Date.now() - 30_000).toISOString())).statusCode).toBe(
+      204
+    );
 
     const stored = await db.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM safety_share_updates WHERE share_session_id = $1',

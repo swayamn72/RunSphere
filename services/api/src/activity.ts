@@ -210,13 +210,17 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
     type: 'MultiPoint',
     coordinates: points.map((point) => [point.longitude, point.latitude])
   });
+  // A zone is the circle of `radius_meters` (200 m) round its centre, as the
+  // app tells the runner. Measuring 200 m out from `geometry`, which is that
+  // circle already, trimmed to about 400 m (review, 2026-12-07; v2). Runs
+  // derived before stay trimmed at the wider reach.
   const trim = await db.query<{ kept_indexes: number[]; applied_zones: ZoneProvenance[] }>(
     `WITH input AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS points),
       numbered AS (SELECT dumped.geom AS point, (dumped.path)[1] - 1 AS point_index FROM input CROSS JOIN LATERAL ST_DumpPoints(points) AS dumped),
       removed AS (
         SELECT numbered.point_index, zone.id, zone.geometry_version
         FROM numbered JOIN privacy_zones zone ON zone.account_id = $2
-        WHERE ST_DWithin(numbered.point::geography, zone.geometry::geography, 200)
+        WHERE ST_DWithin(numbered.point::geography, zone.center::geography, zone.radius_meters)
       )
       SELECT coalesce(array_agg(numbered.point_index ORDER BY numbered.point_index) FILTER (WHERE removed.point_index IS NULL), ARRAY[]::integer[]) AS kept_indexes,
         coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', removed.id, 'geometryVersion', removed.geometry_version)) FILTER (WHERE removed.id IS NOT NULL), '[]'::jsonb) AS applied_zones
@@ -256,7 +260,7 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
   await db.query(
     `INSERT INTO activity_derivations (activity_id, shareable_route, source_checksum, route_checksum, policy_version, algorithm_version, applied_zone_ids, applied_zones, removed_point_count, outcome)
      SELECT $1, CASE WHEN $2::jsonb IS NULL THEN NULL ELSE ST_SetSRID(ST_GeomFromGeoJSON($2), 4326) END,
-       $3, $4, 'm2-privacy-200m', 'm2-canonical-v1', $5::uuid[], $6::jsonb, $7, $8
+       $3, $4, 'm2-privacy-200m', 'm2-canonical-v2', $5::uuid[], $6::jsonb, $7, $8
      WHERE EXISTS (SELECT 1 FROM activity_submissions WHERE id = $1 AND status = 'validating' AND deleted_at IS NULL)
      ON CONFLICT (activity_id) DO NOTHING`,
     [
