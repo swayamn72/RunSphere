@@ -4,7 +4,8 @@ import {
   defaultDatabaseUrl,
   migrate,
   postgisIntegrationEnabled,
-  requirePostgisInCi
+  requirePostgisInCi,
+  withTransaction
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CAMPAIGN_TOPIC, queueCampaign } from './campaigns.js';
@@ -70,6 +71,7 @@ afterAll(async () => {
   }
   if (accounts.length > 0) {
     await db.query('DELETE FROM email_unsubscribe_tokens WHERE account_id = ANY($1)', [accounts]);
+    await db.query('DELETE FROM email_unsubscribe_links WHERE account_id = ANY($1)', [accounts]);
     await db.query('DELETE FROM accounts WHERE id = ANY($1)', [accounts]);
   }
   await db.query('DELETE FROM email_templates WHERE key = $1', [templateKey]);
@@ -179,6 +181,40 @@ describePostgis('campaign delivery on real PostGIS', () => {
       [campaignId]
     );
     expect(campaign.rows[0]!.status).toBe('sending');
+  });
+
+  it('stops sending an already loaded page after cancellation commits', async () => {
+    const campaignId = await queuedCampaign(accounts.slice(0, 3));
+    const send = vi.fn(async (): Promise<EmailSendResult> => {
+      await withTransaction(db, async (client) => {
+        await client.query(
+          `UPDATE email_campaigns SET status = 'cancelled', cancelled_at = now() WHERE id = $1`,
+          [campaignId]
+        );
+        await client.query(
+          `UPDATE email_campaign_recipients SET status = 'skipped', skip_reason = 'campaign_cancelled'
+           WHERE campaign_id = $1 AND status = 'queued'`,
+          [campaignId]
+        );
+      });
+      return 'sent';
+    });
+    const deliver = createDelivery({
+      db,
+      logger,
+      emailCredentials: credentials,
+      emailSender: send
+    });
+
+    expect(await processNextDelivery(db, deliver, campaignId)).toBe(true);
+    expect(await processNextDelivery(db, deliver, campaignId)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await statuses(campaignId)).toEqual({ sent: 1, skipped: 2 });
+    const campaign = await db.query<{ status: string }>(
+      'SELECT status FROM email_campaigns WHERE id = $1',
+      [campaignId]
+    );
+    expect(campaign.rows[0]!.status).toBe('cancelled');
   });
 });
 

@@ -72,7 +72,7 @@ const requireAccount = (
 };
 
 const staffAudit = (
-  database: Database,
+  database: Pick<Database, 'query'>,
   accountId: string,
   action: string
 ): Promise<{ rows: unknown[] }> =>
@@ -165,9 +165,18 @@ export const unsubscribeByToken = async (
   token: string
 ): Promise<UnsubscribeResponse> => {
   const tokenHash = createHash('sha256').update(token).digest('hex');
+  // A link minted for one email (`080`) or an account's older single token
+  // (`027`): both keep working.
   const matched = await database.query<{ account_id: string }>(
-    `UPDATE email_unsubscribe_tokens SET last_used_at = now()
-     WHERE token_hash = $1 RETURNING account_id`,
+    `WITH per_email AS (
+       UPDATE email_unsubscribe_links SET last_used_at = now()
+       WHERE token_hash = $1 RETURNING account_id
+     ), per_account AS (
+       UPDATE email_unsubscribe_tokens SET last_used_at = now()
+       WHERE token_hash = $1 RETURNING account_id
+     )
+     SELECT account_id FROM per_email UNION ALL SELECT account_id FROM per_account
+     LIMIT 1`,
     [tokenHash]
   );
   const accountId = matched.rows[0]?.account_id;
@@ -466,24 +475,25 @@ export const registerCampaignRoutes = ({
           .code(409)
           .send({ message: 'That campaign has already been sent and cannot be recalled' });
 
-      const cancelled = await database.query<CampaignRow>(
-        `UPDATE email_campaigns SET status = 'cancelled', cancelled_at = now()
-         WHERE id = $1 AND status <> 'sent' AND status <> 'cancelled'
-         RETURNING id, template_key, template_version, audience, status, send_cap, scheduled_for,
-           created_at, '0' AS queued_count, '0' AS sent_count, '0' AS skipped_count`,
-        [request.params.campaignId]
-      );
-      const row = cancelled.rows[0];
+      const row = await withTransaction(database, async (client) => {
+        const cancelled = await client.query<CampaignRow>(
+          `UPDATE email_campaigns SET status = 'cancelled', cancelled_at = now()
+           WHERE id = $1 AND status <> 'sent' AND status <> 'cancelled'
+           RETURNING id, template_key, template_version, audience, status, send_cap, scheduled_for,
+             created_at, '0' AS queued_count, '0' AS sent_count, '0' AS skipped_count`,
+          [request.params.campaignId]
+        );
+        if (!cancelled.rows[0]) return;
+        await client.query(
+          `UPDATE email_campaign_recipients SET status = 'skipped', skip_reason = 'campaign_cancelled'
+           WHERE campaign_id = $1 AND status = 'queued'`,
+          [request.params.campaignId]
+        );
+        await staffAudit(client, accountId, 'campaign.cancelled');
+        return cancelled.rows[0];
+      });
       if (!row)
         return reply.code(409).send({ message: 'That campaign can no longer be cancelled' });
-      // Anything still queued is dropped rather than left to a later sweep: a
-      // cancelled campaign must not keep sending.
-      await database.query(
-        `UPDATE email_campaign_recipients SET status = 'skipped', skip_reason = 'campaign_cancelled'
-         WHERE campaign_id = $1 AND status = 'queued'`,
-        [request.params.campaignId]
-      );
-      await staffAudit(database, accountId, 'campaign.cancelled');
       return summaryFrom(row);
     }
   );

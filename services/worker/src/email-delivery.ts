@@ -59,7 +59,7 @@ export interface EmailMessage {
  * never be written to again, the second is transient and retries under the
  * outbox attempt budget.
  */
-export type EmailSendResult = 'sent' | 'suppressed' | 'failed';
+export type EmailSendResult = 'sent' | 'rejected' | 'failed';
 export type EmailSender = (message: EmailMessage) => Promise<EmailSendResult>;
 
 export type FetchLike = (
@@ -101,9 +101,16 @@ export const readEmailCredentials = (
  * function**, which is the whole reason the seam exists: the rest of this file
  * knows nothing about who carries the mail.
  *
- * A 4xx other than 429 is treated as permanent — a malformed address or a
- * blocked recipient will fail identically on every retry, and burning the
- * attempt budget on it delays every other message in the queue.
+ * Only a 422 refuses this one message for good (`rejected`): it is how these
+ * providers turn down a malformed or blocked recipient, and a retry would fail
+ * the same way. Any other 4xx (a bad key, an unverified sending domain, a
+ * malformed request) is about this deployment, not the recipient, so it is
+ * `failed` and retried under the outbox attempt budget.
+ *
+ * Neither suppresses the address. The provider's bounce webhook
+ * (`email-webhook-routes.ts`) reports dead addresses. Suppressing on a send
+ * error used to mark every recipient bounced while the key was wrong, password
+ * resets included, and fixing the key didn't undo it.
  */
 export const createHttpEmailSender = (
   credentials: EmailCredentials,
@@ -139,8 +146,8 @@ export const createHttpEmailSender = (
       })
     });
     if (response.ok) return 'sent';
-    if (response.status === 429 || response.status >= 500) return 'failed';
-    return 'suppressed';
+    if (response.status === 422) return 'rejected';
+    return 'failed';
   };
 };
 
@@ -187,32 +194,35 @@ const hashToken = (secret: string): string =>
   createHash('sha256').update(secret, 'utf8').digest('hex');
 
 /**
- * The unsubscribe link for an account, minting the token if it has none.
+ * A new unsubscribe link for one email (`080`).
  *
- * One stable token per account, so every campaign carries the same link and it
- * keeps working after the campaign is over (`027`). Minted here because the
- * table stores only the hash and nothing else in the product can produce the
- * plaintext.
+ * Only the hash is stored, so a link can never be rebuilt later. The old
+ * one-token-per-account table (`027`) therefore gave a link only to the first
+ * email; every later campaign, and a retry of a failed first send, went out
+ * without one. Each send now mints its own, and every link ever sent keeps
+ * working: the API checks both tables.
  */
 export const unsubscribeUrlFor = async (
   db: Database,
   accountId: string,
-  appBaseUrl: string
-): Promise<string | undefined> => {
+  appBaseUrl: string,
+  campaignId?: string
+): Promise<string> => {
   const secret = token();
-  const stored = await db.query<{ minted: boolean }>(
-    `INSERT INTO email_unsubscribe_tokens (account_id, token_hash)
-     VALUES ($1, $2)
-     ON CONFLICT (account_id) DO NOTHING
-     RETURNING true AS minted`,
-    [accountId, hashToken(secret)]
+  await db.query(
+    `INSERT INTO email_unsubscribe_links (token_hash, account_id, campaign_id)
+     VALUES ($1, $2, $3)`,
+    [hashToken(secret), accountId, campaignId ?? null]
   );
-  // Already had one, and its plaintext is unrecoverable by design. Rotating it
-  // would break links in mail already sent, so this send goes without the
-  // one-click header and the in-body link the app renders instead.
-  if (!stored.rows[0]) return undefined;
   return `${appBaseUrl.replace(/\/$/, '')}/unsubscribe?token=${secret}`;
 };
+
+/**
+ * The campaign body with its unsubscribe link at the foot, for mail clients
+ * that don't show the one-click header.
+ */
+export const withUnsubscribeFooter = (body: string, unsubscribeUrl: string): string =>
+  `${body.trimEnd()}\n\nDon't want these emails? Unsubscribe here:\n${unsubscribeUrl}`;
 
 /**
  * The words each transactional message says.
@@ -462,8 +472,7 @@ export const deliverTransactional = async (
     text: rendered.text
   });
 
-  if (result === 'suppressed') {
-    await suppress(db, prepared.to, 'bounce');
+  if (result === 'rejected') {
     await record(db, aggregateId, kind, 'rejected');
     logger.info('email.rejected', { kind });
     return;
@@ -632,35 +641,47 @@ const deliverCampaignPage = async (
     const unsubscribeUrl = await unsubscribeUrlFor(
       db,
       recipient.account_id,
-      credentials.appBaseUrl
+      credentials.appBaseUrl,
+      campaignId
     );
+    // Cancellation can commit while this page is sending. Check again just
+    // before handing each message to the provider.
+    const sendable = await db.query<{ one: number }>(
+      `SELECT 1 AS one FROM email_campaigns WHERE id = $1 AND status = 'sending'`,
+      [campaignId]
+    );
+    if (!sendable.rows[0]) break;
+
     const result = await sender({
       to: recipient.email,
       subject: copy.subject,
-      text: copy.body,
-      ...(unsubscribeUrl ? { unsubscribeUrl } : {})
+      text: withUnsubscribeFooter(copy.body, unsubscribeUrl),
+      unsubscribeUrl
     });
 
     if (result === 'sent') {
+      // An overlapping cancellation can mark this in-flight message skipped.
+      // Record the provider's acceptance and clear the provisional reason.
       await db.query(
-        `UPDATE email_campaign_recipients SET status = 'sent', sent_at = now(), last_error = ''
+        `UPDATE email_campaign_recipients
+         SET status = 'sent', sent_at = now(), skip_reason = '', last_error = ''
          WHERE campaign_id = $1 AND account_id = $2`,
         [campaignId, recipient.account_id]
       );
       sent += 1;
       continue;
     }
-    if (result === 'suppressed') {
-      await suppress(db, recipient.email, 'bounce');
+    if (result === 'rejected') {
       await skip('rejected');
       continue;
     }
     // Still queued, with the reason on the row for the admin view.
-    await db.query(
+    const retry = await db.query<{ one: number }>(
       `UPDATE email_campaign_recipients SET last_error = $3
-       WHERE campaign_id = $1 AND account_id = $2`,
+       WHERE campaign_id = $1 AND account_id = $2 AND status = 'queued' RETURNING 1 AS one`,
       [campaignId, recipient.account_id, 'provider unavailable']
     );
+    if (!retry.rows[0]) break;
     logger.info('email.campaign_batch', { campaignId, sent, skipped, interrupted: true });
     throw new Error('campaign email provider unavailable');
   }
@@ -684,7 +705,8 @@ const deliverCampaignPage = async (
     // that moved nobody must not queue itself forever.
     await db.query(
       `INSERT INTO outbox_events (topic, aggregate_id, payload)
-       VALUES ($1, $2::uuid, jsonb_build_object('campaignId', $2::uuid::text, 'continued', true))`,
+       SELECT $1, id, jsonb_build_object('campaignId', id::text, 'continued', true)
+       FROM email_campaigns WHERE id = $2 AND status = 'sending'`,
       [CAMPAIGN_TOPIC, campaignId]
     );
   }

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { ErrorResponseSchema } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 
 /**
  * The email provider's bounce and complaint webhook (`gameplay.md`: "provider
@@ -144,32 +144,37 @@ export const registerEmailWebhookRoutes = ({
 
         const { id, type, email, permanent } = request.body;
 
-        // Recorded first, and by the provider's own event id, so a redelivery is
-        // not counted twice. The address is hashed here — the suppression list
-        // below needs it in the clear to be checked against, this audit row does
-        // not.
-        const accepted = await database.query<{ id: string }>(
-          `INSERT INTO email_provider_events (provider_event_id, event_type, email_hash)
-           VALUES ($1, $2, encode(digest(lower($3), 'sha256'), 'hex'))
-           ON CONFLICT (provider_event_id) DO NOTHING
-           RETURNING id`,
-          [id, type, email]
-        );
-        if (!accepted.rows[0]) return reply.code(204).send();
-
-        // A complaint always suppresses: somebody pressed "this is spam", and
-        // continuing to write to them is both rude and ruinous for the domain.
-        // A bounce suppresses only when the provider calls it permanent — a full
-        // mailbox or a temporary outage is not a dead address, and suppressing on
-        // one would lock somebody out of their own password reset.
-        if (type === 'complaint' || (type === 'bounce' && permanent === true)) {
-          await database.query(
-            `INSERT INTO email_suppressions (email, reason) VALUES (lower($1), $2)
-             ON CONFLICT (email) DO UPDATE SET reason = EXCLUDED.reason,
-               suppressed_at = now(), unsuppressed_at = NULL`,
-            [email, type === 'complaint' ? 'complaint' : 'bounce']
+        // The event row and the suppression commit together. The event id is
+        // what turns a redelivery into a no-op, so if it could commit alone, a
+        // failed suppression write would answer the provider's retry with 204
+        // and the bounce or complaint would be lost for good.
+        await withTransaction(database, async (client) => {
+          // By the provider's own event id, so a redelivery is not counted
+          // twice. The address is hashed here — the suppression list below
+          // needs it in the clear to be checked against, this audit row does not.
+          const accepted = await client.query<{ id: string }>(
+            `INSERT INTO email_provider_events (provider_event_id, event_type, email_hash)
+             VALUES ($1, $2, encode(digest(lower($3), 'sha256'), 'hex'))
+             ON CONFLICT (provider_event_id) DO NOTHING
+             RETURNING id`,
+            [id, type, email]
           );
-        }
+          if (!accepted.rows[0]) return;
+
+          // A complaint always suppresses: somebody pressed "this is spam", and
+          // continuing to write to them is both rude and ruinous for the domain.
+          // A bounce suppresses only when the provider calls it permanent — a full
+          // mailbox or a temporary outage is not a dead address, and suppressing on
+          // one would lock somebody out of their own password reset.
+          if (type === 'complaint' || (type === 'bounce' && permanent === true)) {
+            await client.query(
+              `INSERT INTO email_suppressions (email, reason) VALUES (lower($1), $2)
+               ON CONFLICT (email) DO UPDATE SET reason = EXCLUDED.reason,
+                 suppressed_at = now(), unsuppressed_at = NULL`,
+              [email, type === 'complaint' ? 'complaint' : 'bounce']
+            );
+          }
+        });
 
         return reply.code(204).send();
       }

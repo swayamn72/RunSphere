@@ -13,11 +13,13 @@ import { verifyWebhookSignature } from './email-webhook-routes.js';
  */
 const SECRET = 'email-webhook-test-secret';
 
-let stubs: { accepted?: Record<string, unknown>[] } = {};
+let stubs: { accepted?: Record<string, unknown>[]; suppressionFails?: boolean } = {};
 let calls: { sql: string; values: readonly unknown[] | undefined }[] = [];
 
 const query = vi.fn(async (sql: string, values?: readonly unknown[]) => {
   calls.push({ sql, values });
+  if (stubs.suppressionFails && sql.includes('INSERT INTO email_suppressions'))
+    throw new Error('connection lost');
   if (sql.includes('INSERT INTO email_provider_events'))
     return { rows: stubs.accepted ?? [{ id: 'event-row-1' }] };
   return { rows: [] };
@@ -151,6 +153,25 @@ describe('POST /v1/email/provider-events', () => {
 
     expect(response.statusCode).toBe(204);
     expect(sql()).not.toContain('INSERT INTO email_suppressions');
+  });
+
+  it('keeps no event row when the suppression write fails, so a redelivery suppresses', async () => {
+    // Recording the event id alone would turn the provider's retry into a
+    // no-op, and the bounce would be lost for good.
+    stubs = { suppressionFails: true };
+    const response = await post({
+      id: 'e7',
+      type: 'bounce',
+      email: 'dead@example.test',
+      permanent: true
+    });
+
+    expect(response.statusCode).toBe(500);
+    const order = calls.map((call) => call.sql);
+    expect(order[0]).toBe('BEGIN');
+    expect(order.findIndex((text) => text.includes('INSERT INTO email_provider_events'))).toBe(1);
+    expect(order).toContain('ROLLBACK');
+    expect(order).not.toContain('COMMIT');
   });
 
   it('stores the address hashed on the audit row', async () => {

@@ -44,7 +44,6 @@ interface Stubs {
   campaign?: Record<string, unknown>[];
   recipients?: Record<string, unknown>[];
   consent?: Record<string, unknown>[];
-  unsubscribe?: Record<string, unknown>[];
   queuedLeft?: Record<string, unknown>[];
   /** Whether the per-campaign page lock is free; it is unless a test says not. */
   lockHeld?: boolean;
@@ -66,12 +65,13 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     if (sql.includes('UPDATE public_deletion_requests'))
       return { rows: stubs.rotated ?? [{ email: 'runner@example.test' }] };
     if (sql.includes('FROM email_campaigns campaign')) return { rows: stubs.campaign ?? [] };
+    if (sql.includes('SELECT 1 AS one FROM email_campaigns'))
+      return { rows: stubs.campaign?.[0]?.status === 'sending' ? [{ one: 1 }] : [] };
     if (sql.includes('FROM email_campaign_recipients recipient'))
       return { rows: stubs.recipients ?? [] };
     if (sql.includes('FROM notification_preferences')) return { rows: stubs.consent ?? [] };
-    if (sql.includes('INSERT INTO email_unsubscribe_tokens'))
-      return { rows: stubs.unsubscribe ?? [{ minted: true }] };
     if (sql.includes("status = 'queued' LIMIT 1")) return { rows: stubs.queuedLeft ?? [] };
+    if (sql.includes('SET last_error = $3')) return { rows: [{ one: 1 }] };
     return { rows: [] };
   });
   return {
@@ -155,28 +155,31 @@ describe('the HTTP sender', () => {
 
   it('retries a rate limit and a server fault, and gives up on a bad address', async () => {
     // The distinction that matters: `failed` retries under the outbox budget,
-    // `suppressed` never sends to that address again.
-    expect(
-      await createHttpEmailSender(CREDENTIALS, { fetchImpl: respond(429) })({
+    // `rejected` gives up on this one message.
+    const outcome = (status: number) =>
+      createHttpEmailSender(CREDENTIALS, { fetchImpl: respond(status) })({
         to: 'a@b.test',
         subject: 's',
         text: 't'
-      })
-    ).toBe('failed');
-    expect(
-      await createHttpEmailSender(CREDENTIALS, { fetchImpl: respond(503) })({
-        to: 'a@b.test',
-        subject: 's',
-        text: 't'
-      })
-    ).toBe('failed');
-    expect(
-      await createHttpEmailSender(CREDENTIALS, { fetchImpl: respond(422) })({
-        to: 'a@b.test',
-        subject: 's',
-        text: 't'
-      })
-    ).toBe('suppressed');
+      });
+    expect(await outcome(429)).toBe('failed');
+    expect(await outcome(503)).toBe('failed');
+    expect(await outcome(422)).toBe('rejected');
+  });
+
+  it('retries a fault in its own setup instead of blaming the recipient', async () => {
+    // A bad key, an unverified domain or a malformed request says nothing
+    // about the address. Treating them as a bounce once suppressed every
+    // recipient, password resets included.
+    for (const status of [400, 401, 403, 404, 413]) {
+      expect(
+        await createHttpEmailSender(CREDENTIALS, { fetchImpl: respond(status) })({
+          to: 'a@b.test',
+          subject: 's',
+          text: 't'
+        })
+      ).toBe('failed');
+    }
   });
 
   it('adds one-click unsubscribe headers only when there is a link', async () => {
@@ -360,9 +363,10 @@ describe('delivering a transactional message', () => {
     expect(provider.send).not.toHaveBeenCalled();
   });
 
-  it('suppresses an address the provider rejected', async () => {
+  it('gives up on a message the provider rejected, without suppressing the address', async () => {
+    // Only the bounce webhook decides an address is dead.
     const database = fakeDatabase({ rotated: [{ email: 'bad@example.test' }] });
-    const provider = sender('suppressed');
+    const provider = sender('rejected');
 
     await deliverTransactional(
       { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider.send },
@@ -370,7 +374,8 @@ describe('delivering a transactional message', () => {
       { kind: 'password_reset' }
     );
 
-    expect(database.sql()).toContain('INSERT INTO email_suppressions');
+    expect(database.sql()).not.toContain('INSERT INTO email_suppressions');
+    expect(JSON.stringify(database.statements.map((entry) => entry.values))).toContain('rejected');
   });
 
   it('throws on a transient failure so the outbox retries it', async () => {
@@ -495,7 +500,31 @@ describe('delivering a campaign', () => {
 
     expect(outcome.sent).toBe(1);
     expect(provider.sent[0]!.unsubscribeUrl).toContain('/unsubscribe?token=');
+    // In the body as well, for mail clients that ignore the header.
+    expect(provider.sent[0]!.text).toContain(provider.sent[0]!.unsubscribeUrl);
     expect(database.sql()).toContain("status = 'sent'");
+  });
+
+  it('gives every campaign its own unsubscribe link, not only the first', async () => {
+    // Only a hash is stored, so a link can't be rebuilt: each send mints one.
+    const provider = sender();
+    for (const campaignId of ['camp-1', 'camp-2']) {
+      const database = fakeDatabase({
+        campaign: campaign(),
+        recipients: [{ account_id: 'acc-1', email: 'runner@example.test' }],
+        consent: [{ one: 1 }]
+      });
+      await deliverCampaign(
+        { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider.send },
+        campaignId
+      );
+      expect(database.sql()).toContain('INSERT INTO email_unsubscribe_links');
+    }
+
+    const [first, second] = provider.sent.map((message) => message.unsubscribeUrl);
+    expect(first).toContain('/unsubscribe?token=');
+    expect(second).toContain('/unsubscribe?token=');
+    expect(second).not.toBe(first);
   });
 
   it('skips a suppressed recipient without asking the provider', async () => {
@@ -557,6 +586,24 @@ describe('delivering a campaign', () => {
       email: `runner${index}@example.test`
     })),
     consent: [{ one: 1 }]
+  });
+
+  it('stops after an in-flight send when the campaign is cancelled mid-page', async () => {
+    const stubs = consenting(3);
+    const database = fakeDatabase(stubs);
+    const provider = vi.fn(async (): Promise<EmailSendResult> => {
+      stubs.campaign = campaign('cancelled');
+      return 'sent';
+    });
+
+    const outcome = await deliverCampaign(
+      { db: database.db, logger: logger(), credentials: CREDENTIALS, sender: provider },
+      'camp-1'
+    );
+
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({ sent: 1, skipped: 0 });
+    expect(database.sql()).not.toContain('INSERT INTO outbox_events');
   });
 
   it('asks for one small page at a time', async () => {
