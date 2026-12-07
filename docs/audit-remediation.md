@@ -35,7 +35,7 @@ Audit IDs A01–A41 are distinct from the older B-number sequences, which collid
 
 - `080_claim_attempt_replay_and_metric_cleanup.sql`: one failed contest per challenger activity/defending claim; erases historic deleted/duplicate health metrics.
 - `081_wearable_consent_generations.sql`: connection grant generation and sealed short-lived OAuth completion records.
-- `084_push_device_delivery_outcomes.sql`: durable per-device terminal push outcomes for paged retry.
+- `084_push_device_delivery_outcomes.sql`: durable terminal/failed push outcomes and attempted delivery rounds for paged retry.
 
 The numeric gaps are intentional reservations, not missing required migrations. The migration ledger uses full filenames.
 Do not rename or edit any migration already applied in an environment. The old unmerged wearable branch also has
@@ -46,15 +46,19 @@ Never import old migration files blindly or replace this branch with that older 
 
 - Callback URLs remain the existing HTTPS server callback URLs. The app's returned `code` is now an opaque one-time completion handle, never a provider code.
 - Existing mobile clients use the same callback/finish schema, but in-flight authorizations that cross deployment can expire/refuse; reconnect instead of replaying them.
-- Old queued `wearable.import` payloads lack `grantId`. They are refused safely. Drain or deliberately reissue authorized work before enabling imports.
+- Migration 081 refuses to apply while unfinished legacy `wearable.import` payloads lack `grantId`. Pause old producers first, drain/retry these events with the pre-081 worker, verify the queue is clear, then migrate and deploy the new producer/consumer. New code raises a visible compatibility error for a legacy payload instead of acknowledging it. Never attach an old job to a current grant blindly.
 - The matching worker needs the same wearable token key and provider setup to process sealed `wearable.revoke` payloads. Do not disable the revocation consumer while these jobs remain.
 - Completion expiry cleanup is bounded and scheduled by worker maintenance. Expiry alone does not instantly delete a row while the worker is stopped.
 - Source deletion rotates the grant, invalidating pending import jobs. Future provider events use the current grant.
 
 ### Worker limits
 
-Maintenance cadence is a soft target, not a hard deadline. Push sends at most three devices per delivery call;
-continuation does not consume the failure budget. A page can still spend about 30–40 seconds on external FCM calls.
+Maintenance cadence is a soft target, not a hard deadline. Push attempts at most three devices per delivery call.
+Each device has one durable attempt per delivery round, including transport exceptions. Continuation does not
+consume the failure budget while untouched devices remain. A completed round with transient failures consumes
+one retry; terminal successes are not sent again. Channel, category and quiet-hours policy is checked on each page.
+An already-admitted notification retains its daily-cap reservation. Later cap reductions do not stop its remaining pages.
+A page can still spend about 30–40 seconds on external FCM calls.
 A single wearable import can spend about 90 seconds across bounded refresh/metadata/file requests.
 Database/parser delays are not a hard global latency guarantee. Real FCM/phone and load tests remain necessary.
 
