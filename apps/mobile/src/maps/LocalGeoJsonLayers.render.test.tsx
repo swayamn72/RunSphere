@@ -9,11 +9,20 @@ import type { SemanticTokens } from '@runsphere/ui';
 import type { LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { gameWorld } from '../theme/game-world';
 
+const { sourceRenders } = vi.hoisted(() => ({ sourceRenders: new Map<string, number>() }));
+
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
-    GeoJSONSource: ({ children, ...props }: Record<string, unknown>) =>
-      React.createElement('GeoJSONSource' as React.ElementType, props, children as React.ReactNode),
+    GeoJSONSource: ({ children, ...props }: Record<string, unknown>) => {
+      const id = String(props.id);
+      sourceRenders.set(id, (sourceRenders.get(id) ?? 0) + 1);
+      return React.createElement(
+        'GeoJSONSource' as React.ElementType,
+        props,
+        children as React.ReactNode
+      );
+    },
     Layer: (props: Record<string, unknown>) =>
       React.createElement('Layer' as React.ElementType, props)
   };
@@ -135,5 +144,89 @@ describe('the accepted-route guide', () => {
 
     expect(painted['cells-layer']).toHaveProperty('fill-color');
     expect(painted['marks-layer']).toHaveProperty('circle-color');
+  });
+});
+
+describe('stable renderer-local geometry', () => {
+  it('keeps unchanged sources across new layer arrays and unrelated overlay ticks', () => {
+    sourceRenders.clear();
+    const route = line('stable-trace', 'line');
+    const glow: LocalGeoJsonLayer = { ...route, id: 'stable-glow', kind: 'run-glow' };
+    const ghost = line('moving-ghost', 'ghost');
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<LocalGeoJsonLayers layers={[glow, route, ghost]} tokens={tokens} />);
+    });
+    const before = new Map(sourceRenders);
+    act(() => {
+      renderer.update(
+        <LocalGeoJsonLayers
+          layers={[{ ...glow }, { ...route }, line('moving-ghost', 'ghost')]}
+          tokens={tokens}
+        />
+      );
+    });
+    expect(sourceRenders.get('stable-trace-source')).toBe(before.get('stable-trace-source'));
+    expect(sourceRenders.get('stable-glow-source')).toBe(before.get('stable-glow-source'));
+    expect(sourceRenders.get('moving-ghost-source')).toBe(
+      (before.get('moving-ghost-source') ?? 0) + 1
+    );
+    act(() => renderer.unmount());
+  });
+
+  it('prepares shared line/glow geometry once and reuses its JSON after a style change', () => {
+    const route = line('shared-trace', 'line');
+    const glow: LocalGeoJsonLayer = { ...route, id: 'shared-glow', kind: 'run-glow' };
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const geometryCalls = () =>
+      stringify.mock.calls.filter(
+        ([value]) => (value as { type?: string } | undefined)?.type === 'FeatureCollection'
+      ).length;
+    let renderer!: ReactTestRenderer;
+    try {
+      act(() => {
+        renderer = create(<LocalGeoJsonLayers layers={[glow, route]} tokens={tokens} />);
+      });
+      expect(geometryCalls()).toBe(1);
+      const sources = renderer.root.findAllByType('GeoJSONSource' as never);
+      expect(typeof sources[0]?.props.data).toBe('string');
+      expect(sources[0]?.props.data).toBe(sources[1]?.props.data);
+      expect(JSON.parse(String(sources[0]?.props.data)).type).toBe('FeatureCollection');
+      act(() => {
+        renderer.update(<LocalGeoJsonLayers layers={[glow, route]} tokens={{ ...tokens }} />);
+      });
+      expect(geometryCalls()).toBe(1);
+    } finally {
+      stringify.mockRestore();
+      act(() => renderer.unmount());
+    }
+  });
+
+  it('updates opacity without reserializing geometry or changing source order', () => {
+    const loop: LocalGeoJsonLayer = { ...line('loop', 'loop-ready'), opacity: 1 };
+    const stringify = vi.spyOn(JSON, 'stringify');
+    let renderer!: ReactTestRenderer;
+    try {
+      act(() => {
+        renderer = create(<LocalGeoJsonLayers layers={[loop]} tokens={tokens} />);
+      });
+      const sourceData = renderer.root.findByType('GeoJSONSource' as never).props.data;
+      const before = stringify.mock.calls.length;
+      act(() => {
+        renderer.update(
+          <LocalGeoJsonLayers layers={[{ ...loop, opacity: 0.5 }]} tokens={tokens} />
+        );
+      });
+      expect(renderer.root.findByType('GeoJSONSource' as never).props.data).toBe(sourceData);
+      expect(renderer.root.findByType('Layer' as never).props.paint['line-opacity']).toBe(0.5);
+      expect(
+        stringify.mock.calls
+          .slice(before)
+          .some(([value]) => (value as { type?: string } | undefined)?.type === 'FeatureCollection')
+      ).toBe(false);
+    } finally {
+      stringify.mockRestore();
+      act(() => renderer.unmount());
+    }
   });
 });
