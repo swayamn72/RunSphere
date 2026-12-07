@@ -5,6 +5,7 @@ import type { Logger } from '@runsphere/observability';
 import {
   createFcmSender,
   createPushDelivery,
+  pushDevicePageSize,
   readFcmCredentials,
   signServiceAccountJwt,
   type FetchLike,
@@ -55,8 +56,7 @@ const fakeDatabase = (rows: FakeRows = {}) => {
           }
         ]
       };
-    if (sql.includes('SELECT notification_id FROM push_dispatches'))
-      return { rows: rows.dispatch ?? [] };
+    if (sql.includes('SELECT decision FROM push_dispatches')) return { rows: rows.dispatch ?? [] };
     if (sql.includes('FROM notification_preferences')) return { rows: rows.preferences ?? [] };
     if (sql.includes('FROM push_devices'))
       return { rows: rows.devices ?? [{ id: 'device-1', token: 'token-1' }] };
@@ -114,7 +114,7 @@ describe('FCM sender', () => {
       now: () => new Date('2026-09-04T09:00:00.000Z')
     });
 
-  it('sends a data-only message carrying no title, body, or score', async () => {
+  it('sends an opaque inbox id with only a generic visible FCM alert', async () => {
     const calls: { url: string; body: string }[] = [];
     const send = senderWith(async (url, init) => {
       calls.push({ url, body: init.body });
@@ -135,8 +135,11 @@ describe('FCM sender', () => {
       notificationId: 'n-1',
       deepLink: 'runsphere://play'
     });
-    expect(message.message).not.toHaveProperty('notification');
-    expect(calls[1]!.body).not.toContain('title');
+    expect(message.message.notification).toEqual({
+      title: 'TURFR',
+      body: 'You have a new TURFR update'
+    });
+    expect(calls[1]!.body).not.toContain('challenge_invite');
   });
 
   it('reuses one access token across sends and only exchanges once', async () => {
@@ -157,7 +160,12 @@ describe('FCM sender', () => {
   it('reports a dead address separately from a transient failure', async () => {
     const results: PushSendResult[] = [];
     for (const [status, body] of [
-      [404, '{}'],
+      [
+        404,
+        JSON.stringify({
+          error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] }
+        })
+      ],
       // FCM's answer for a token that was never valid or has been mangled.
       [
         400,
@@ -180,6 +188,14 @@ describe('FCM sender', () => {
         })
       ],
       [400, JSON.stringify({ error: { status: 'QUOTA_EXCEEDED' } })],
+      // A wrong project id or endpoint is also a 404, not a dead token.
+      [
+        404,
+        JSON.stringify({
+          error: { status: 'NOT_FOUND', message: 'Requested entity was not found.' }
+        })
+      ],
+      [404, '{}'],
       [503, '{}']
     ] as [number, string][]) {
       const send = senderWith(async (url) =>
@@ -193,6 +209,8 @@ describe('FCM sender', () => {
       'unregistered',
       'unregistered',
       'unregistered',
+      'failed',
+      'failed',
       'failed',
       'failed',
       'failed'
@@ -271,11 +289,103 @@ describe('push delivery handler', () => {
     const dispatch = database.statements.find((statement) =>
       statement.sql.includes('INSERT INTO push_dispatches')
     );
-    expect(dispatch?.values).toEqual(['notification-1', 'account-1', 'sent', 'ok', 2]);
+    expect(dispatch?.values).toEqual(['notification-1', 'account-1', 2]);
+  });
+
+  it('defers after a bounded device page without treating the page as a failure', async () => {
+    const database = fakeDatabase({
+      devices: Array.from({ length: pushDevicePageSize + 1 }, (_, index) => ({
+        id: `device-${index + 1}`,
+        token: `token-${index + 1}`
+      }))
+    });
+    const sender = vi.fn(async (): Promise<PushSendResult> => 'sent');
+
+    await expect(
+      createPushDelivery({ db: database.db, sender, logger: logger() })(
+        'notification.created',
+        'notification-1',
+        {}
+      )
+    ).resolves.toBe('deferred');
+
+    expect(sender).toHaveBeenCalledTimes(pushDevicePageSize);
+    const page = database.statements.find((statement) =>
+      statement.sql.includes('FROM push_devices')
+    );
+    expect(page?.sql).toContain('ORDER BY device.created_at, device.id');
+    expect(page?.values).toEqual(['account-1', 'notification-1', pushDevicePageSize + 1]);
+    expect(database.sql()).toContain('push_dispatch_device_outcomes');
+  });
+
+  it('retries only the transiently failed device after a sibling succeeds', async () => {
+    const statements: { sql: string; values: readonly unknown[] }[] = [];
+    let firstAttempt = true;
+    let hasSentDispatch = false;
+    const query = vi.fn(async (sql: string, values: readonly unknown[] = []) => {
+      statements.push({ sql, values });
+      if (sql.includes('FROM notification_inbox'))
+        return {
+          rows: [
+            {
+              id: 'notification-1',
+              account_id: 'account-1',
+              kind: 'challenge_invite',
+              deep_link: null
+            }
+          ]
+        };
+      if (sql.includes('SELECT decision FROM push_dispatches'))
+        return { rows: hasSentDispatch ? [{ decision: 'sent' }] : [] };
+      if (sql.includes('SELECT 1 AS one FROM push_dispatch_device_outcomes'))
+        return { rows: hasSentDispatch ? [{ one: 1 }] : [] };
+      if (sql.includes('FROM push_devices'))
+        return {
+          rows: firstAttempt
+            ? [
+                { id: 'device-1', token: 'token-1' },
+                { id: 'device-2', token: 'token-2' }
+              ]
+            : [{ id: 'device-2', token: 'token-2' }]
+        };
+      if (sql.includes('FROM notification_preferences')) return { rows: [] };
+      if (sql.includes('count(*)')) return { rows: [{ count: '0' }] };
+      if (sql.includes('INSERT INTO push_dispatches')) hasSentDispatch = true;
+      return { rows: [] };
+    });
+    const results: PushSendResult[] = ['sent', 'failed', 'sent'];
+    const sender = vi.fn(async (_message: PushMessage): Promise<PushSendResult> =>
+      results.shift()!
+    );
+    const deliver = createPushDelivery({
+      db: { query } as unknown as Database,
+      sender,
+      logger: logger()
+    });
+
+    await expect(deliver('notification.created', 'notification-1', {})).rejects.toThrow(
+      'push delivery failed for 1 device(s)'
+    );
+    firstAttempt = false;
+    await expect(deliver('notification.created', 'notification-1', {})).resolves.toBeUndefined();
+
+    expect(sender.mock.calls.map(([message]) => message.token)).toEqual([
+      'token-1',
+      'token-2',
+      'token-2'
+    ]);
+    expect(
+      statements
+        .filter((statement) => statement.sql.includes('INSERT INTO push_dispatch_device_outcomes'))
+        .map((statement) => statement.values)
+    ).toEqual([
+      ['notification-1', 'device-1'],
+      ['notification-1', 'device-2']
+    ]);
   });
 
   it('does not push a second time for a notification already dispatched', async () => {
-    const database = fakeDatabase({ dispatch: [{ notification_id: 'notification-1' }] });
+    const database = fakeDatabase({ dispatch: [{ decision: 'sent' }] });
     const sender = vi.fn(async (): Promise<PushSendResult> => 'sent');
     await createPushDelivery({ db: database.db, sender, logger: logger() })(
       'notification.created',

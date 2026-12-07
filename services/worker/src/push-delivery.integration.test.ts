@@ -1,0 +1,162 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  createDatabase,
+  defaultDatabaseUrl,
+  migrate,
+  postgisIntegrationEnabled
+} from '@runsphere/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  createPushDelivery,
+  pushDevicePageSize,
+  type PushMessage,
+  type PushSendResult
+} from './push-delivery.js';
+import { processNextDelivery } from './worker.js';
+
+/**
+ * Per-device outcomes need a real database check: a stub can claim the retry
+ * query omitted an already-sent device even when its NOT EXISTS predicate is
+ * wrong. Enable with RUN_POSTGIS_INTEGRATION=1 and an isolated DATABASE_URL.
+ */
+const enabled = postgisIntegrationEnabled();
+const describePostgis = enabled ? describe : describe.skip;
+const db = createDatabase(defaultDatabaseUrl(process.env));
+
+beforeAll(async () => {
+  if (enabled) await migrate(db);
+}, 120_000);
+
+afterAll(async () => {
+  await db.end();
+});
+
+const tokenHash = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
+
+const createAccount = async () => {
+  const created = await db.query<{ id: string }>(
+    `INSERT INTO accounts (email, password_hash, age_asserted_at, age_policy_version)
+     VALUES ($1, 'x', now(), '2026-01') RETURNING id`,
+    [`push-outcomes-${randomUUID()}@example.test`]
+  );
+  return created.rows[0]!.id;
+};
+
+describePostgis('per-device push delivery outcomes', () => {
+  it('continues a >page notification through the same outbox event without exhausting retries', async () => {
+    const accountId = await createAccount();
+    try {
+      const tokens = Array.from(
+        { length: pushDevicePageSize * 2 + 1 },
+        (_unused, index) => `push-page-${randomUUID()}-${index}`
+      );
+      for (const token of tokens) {
+        await db.query(
+          `INSERT INTO push_devices (account_id, platform, token, token_hash)
+           VALUES ($1, 'android', $2, $3)`,
+          [accountId, token, tokenHash(token)]
+        );
+      }
+      const notification = await db.query<{ id: string }>(
+        `INSERT INTO notification_inbox (account_id, kind, title, body)
+         VALUES ($1, 'account', 'Account update', 'Your account changed.') RETURNING id`,
+        [accountId]
+      );
+      const notificationId = notification.rows[0]!.id;
+      const sender = vi.fn(async (_message: PushMessage): Promise<PushSendResult> => 'sent');
+      const deliver = createPushDelivery({
+        db,
+        sender,
+        logger: { info: vi.fn(), error: vi.fn() }
+      });
+
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+      const deferred = await db.query<{
+        attempts: number;
+        processed_at: Date | null;
+        failed_at: Date | null;
+      }>(
+        `SELECT attempts, processed_at, failed_at FROM outbox_events
+         WHERE topic = 'notification.created' AND aggregate_id = $1`,
+        [notificationId]
+      );
+      expect(deferred.rows).toEqual([{ attempts: 0, processed_at: null, failed_at: null }]);
+
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+
+      expect(sender.mock.calls.map(([message]) => message.token)).toHaveLength(tokens.length);
+      expect(new Set(sender.mock.calls.map(([message]) => message.token))).toEqual(new Set(tokens));
+      const completed = await db.query<{
+        attempts: number;
+        processed_at: Date | null;
+        failed_at: Date | null;
+      }>(
+        `SELECT attempts, processed_at, failed_at FROM outbox_events
+         WHERE topic = 'notification.created' AND aggregate_id = $1`,
+        [notificationId]
+      );
+      expect(completed.rows[0]?.attempts).toBe(1);
+      expect(completed.rows[0]?.processed_at).toBeInstanceOf(Date);
+      expect(completed.rows[0]?.failed_at).toBeNull();
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [accountId]);
+    }
+  });
+
+  it('retries only a transiently failed sibling device', async () => {
+    const accountId = await createAccount();
+    try {
+      const deviceIds: string[] = [];
+      for (const token of ['push-token-one', 'push-token-two']) {
+        const device = await db.query<{ id: string }>(
+          `INSERT INTO push_devices (account_id, platform, token, token_hash)
+           VALUES ($1, 'android', $2, $3) RETURNING id`,
+          [accountId, token, tokenHash(token)]
+        );
+        deviceIds.push(device.rows[0]!.id);
+      }
+      const notification = await db.query<{ id: string }>(
+        `INSERT INTO notification_inbox (account_id, kind, title, body)
+         VALUES ($1, 'account', 'Account update', 'Your account changed.') RETURNING id`,
+        [accountId]
+      );
+      const notificationId = notification.rows[0]!.id;
+      const outcomes: PushSendResult[] = ['sent', 'failed', 'sent'];
+      const sender = vi.fn(async (_message: { token: string }): Promise<PushSendResult> =>
+        outcomes.shift()!
+      );
+      const deliver = createPushDelivery({
+        db,
+        sender,
+        logger: { info: vi.fn(), error: vi.fn() }
+      });
+
+      await expect(deliver('notification.created', notificationId, {})).rejects.toThrow(
+        'push delivery failed for 1 device(s)'
+      );
+      await expect(deliver('notification.created', notificationId, {})).resolves.toBeUndefined();
+
+      expect(sender.mock.calls.map(([message]) => message.token)).toEqual([
+        'push-token-one',
+        'push-token-two',
+        'push-token-two'
+      ]);
+      const recorded = await db.query<{ device_id: string; outcome: string }>(
+        `SELECT device_id, outcome FROM push_dispatch_device_outcomes
+         WHERE notification_id = $1 ORDER BY device_id`,
+        [notificationId]
+      );
+      expect(recorded.rows).toEqual(
+        deviceIds.sort().map((deviceId) => ({ device_id: deviceId, outcome: 'sent' }))
+      );
+      const dispatch = await db.query<{ device_count: number }>(
+        'SELECT device_count FROM push_dispatches WHERE notification_id = $1',
+        [notificationId]
+      );
+      expect(dispatch.rows[0]?.device_count).toBe(2);
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [accountId]);
+    }
+  });
+});

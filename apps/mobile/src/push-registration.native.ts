@@ -21,23 +21,22 @@ export const pushRegistrationStore = createPushRegistrationStore(SecureStore);
  * categories, quiet hours, and daily cap, and nothing here can re-enable a
  * channel somebody switched off. The token is an address.
  *
- * The payload a push carries is the inbox id and a safe deep link, so the
- * handler below deliberately shows nothing by itself: the entry is read back
- * from the durable inbox, which is the delivery of record.
+ * The payload carries an opaque inbox id and safe deep link; FCM renders only
+ * its generic server-supplied title/body. The durable inbox remains the
+ * delivery of record.
  */
 
 /**
- * Nothing is shown from the payload, because the payload has nothing to show.
- *
- * A data-only FCM message has no title or body — that is the point (see
- * `push-delivery.ts`), so a foreground handler that tried to render one would
- * display a blank notification. The app refetches the inbox instead.
+ * FCM displays the generic notification while the app is backgrounded. Expo
+ * asks this handler only when the app is foregrounded, so allowing that same
+ * generic alert here makes it visible without creating a second background
+ * alert. No inbox content is rendered from the data payload.
  */
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowBanner: false,
-    shouldShowList: false,
-    shouldPlaySound: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
     shouldSetBadge: false
   })
 });

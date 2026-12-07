@@ -60,6 +60,8 @@ export type PushSender = (message: PushMessage) => Promise<PushSendResult>;
  * about five minutes. A timeout is an ordinary failed try and is retried.
  */
 export const PROVIDER_TIMEOUT_MS = 10_000;
+/** Three sequential FCM sends keep one delivery job at roughly 30–40 seconds. */
+export const pushDevicePageSize = 3;
 
 export type FetchLike = (
   input: string,
@@ -110,14 +112,14 @@ export interface FcmSenderOptions {
   now?: () => Date;
 }
 
-/** Whether an FCM 400 body is about the registration token rather than the message. */
+/** Whether an FCM error body is about the registration token rather than the message. */
 export const isDeadTokenError = (body: string): boolean =>
   /UNREGISTERED/.test(body) || /registration token is not a valid/i.test(body);
 
 /**
- * FCM HTTP v1 sender. Messages are data-only: a `notification` payload would
- * ask the provider to render a title and body, which is exactly the content
- * this design keeps server-side.
+ * FCM HTTP v1 sender. It carries an opaque inbox id for navigation and a
+ * generic visible notification. The provider never receives inbox text,
+ * scores, coordinates, or identities.
  */
 export const createFcmSender = (
   credentials: FcmCredentials,
@@ -167,25 +169,28 @@ export const createFcmSender = (
         body: JSON.stringify({
           message: {
             token: message.token,
-            // Data-only. The client reads the inbox entry by id and renders it
-            // from its own state, so the provider never sees the text.
+            // The provider renders this fixed generic alert only. The client
+            // reads the inbox entry by id; no inbox text reaches FCM.
             data: {
               notificationId: message.notificationId,
               ...(message.deepLink ? { deepLink: message.deepLink } : {})
             },
-            android: { priority: 'NORMAL' }
+            notification: {
+              title: 'TURFR',
+              body: 'You have a new TURFR update'
+            },
+            android: { priority: 'HIGH' }
           }
         }),
         signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS)
       }
     );
     if (response.ok) return 'sent';
-    // 404 UNREGISTERED, and a 400 that says the token itself is bad, both mean
-    // the device is gone for good. Any other 400 is INVALID_ARGUMENT about the
-    // message, which is our bug, not the device's: treating that as
-    // "unregistered" would revoke every device we tried while the bug lasted.
-    if (response.status === 404) return 'unregistered';
-    if (response.status === 400) {
+    // Only FCM's token-specific response makes a device permanently dead. A
+    // 404 can also be a wrong project id or endpoint, and a 400 can describe
+    // our message; treating either wholesale as unregistered revokes every
+    // working address during a configuration error.
+    if (response.status === 404 || response.status === 400) {
       const body = await response.text();
       return isDeadTokenError(body) ? 'unregistered' : 'failed';
     }
@@ -193,11 +198,13 @@ export const createFcmSender = (
   };
 };
 
+/** A handler can yield durable continuation work without marking an outbox try failed. */
+export type DeliveryOutcome = 'deferred';
 export type DeliveryHandler = (
   topic: string,
   aggregateId: string,
   payload: unknown
-) => Promise<void>;
+) => Promise<void | DeliveryOutcome>;
 
 export interface PushDeliveryDeps {
   db: Database;
@@ -238,18 +245,33 @@ const preferencesFromRow = (row: PreferencesRow | undefined): NotificationPrefer
   return preferences;
 };
 
-const recordDispatch = (
+const recordSuppressedDispatch = (
   db: Database,
   notificationId: string,
   accountId: string,
-  decision: 'sent' | 'suppressed',
   reason: PushDeliveryReason,
-  deviceCount: number
+  deviceCount = 0
 ): Promise<unknown> =>
   db.query(
     `INSERT INTO push_dispatches (notification_id, account_id, decision, reason, device_count)
      VALUES ($1, $2, $3, $4, $5) ON CONFLICT (notification_id) DO NOTHING`,
-    [notificationId, accountId, decision, reason, deviceCount]
+    [notificationId, accountId, 'suppressed', reason, deviceCount]
+  );
+
+/** A notification can succeed one device at a time across outbox retries. */
+const recordSentDispatch = (
+  db: Database,
+  notificationId: string,
+  accountId: string,
+  deviceCount: number
+): Promise<unknown> =>
+  db.query(
+    `INSERT INTO push_dispatches (notification_id, account_id, decision, reason, device_count)
+     VALUES ($1, $2, 'sent', 'ok', $3)
+     ON CONFLICT (notification_id) DO UPDATE
+       SET device_count = push_dispatches.device_count + EXCLUDED.device_count
+       WHERE push_dispatches.decision = 'sent'`,
+    [notificationId, accountId, deviceCount]
   );
 
 /**
@@ -284,54 +306,88 @@ export const createPushDelivery = ({
       return;
     }
 
-    const already = await db.query<{ notification_id: string }>(
-      'SELECT notification_id FROM push_dispatches WHERE notification_id = $1',
+    const already = await db.query<{ decision: 'sent' | 'suppressed' }>(
+      'SELECT decision FROM push_dispatches WHERE notification_id = $1',
       [row.id]
     );
-    if (already.rows[0]) return;
+    if (already.rows[0]?.decision === 'suppressed') return;
+    // Dispatch rows written before per-device accounting have no outcomes; do
+    // not revive them on an accidental replay. A current partial delivery has
+    // at least one recorded outcome and may continue with its missing devices.
+    if (already.rows[0]?.decision === 'sent') {
+      const outcomes = await db.query<{ one: number }>(
+        'SELECT 1 AS one FROM push_dispatch_device_outcomes WHERE notification_id = $1 LIMIT 1',
+        [row.id]
+      );
+      if (!outcomes.rows[0]) return;
+    }
 
-    const preferenceRows = await db.query<PreferencesRow>(
-      `SELECT categories, quiet_hours, max_per_day, channels
-       FROM notification_preferences WHERE account_id = $1`,
-      [row.account_id]
+    // Fetch one extra row to decide whether this page needs durable continuation.
+    // Outcomes make every later page idempotent, including a crash between pages.
+    const candidates = await db.query<{ id: string; token: string }>(
+      `SELECT device.id, device.token FROM push_devices device
+       WHERE device.account_id = $1 AND device.revoked_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM push_dispatch_device_outcomes outcome
+           WHERE outcome.notification_id = $2 AND outcome.device_id = device.id
+             AND outcome.outcome = 'sent')
+       ORDER BY device.created_at, device.id
+       LIMIT $3`,
+      [row.account_id, row.id, pushDevicePageSize + 1]
     );
-    const preferences = preferencesFromRow(preferenceRows.rows[0]);
-    const devices = await db.query<{ id: string; token: string }>(
-      'SELECT id, token FROM push_devices WHERE account_id = $1 AND revoked_at IS NULL',
-      [row.account_id]
-    );
-    const instant = now();
-    const sentToday = await db.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM push_dispatches
-       WHERE account_id = $1 AND decision = 'sent' AND dispatched_at >= $2`,
-      [row.account_id, pushCapWindowStart(preferences, instant).toISOString()]
-    );
+    const hasMore = candidates.rows.length > pushDevicePageSize;
+    const devices = candidates.rows.slice(0, pushDevicePageSize);
+    if (!already.rows[0]) {
+      const preferenceRows = await db.query<PreferencesRow>(
+        `SELECT categories, quiet_hours, max_per_day, channels
+         FROM notification_preferences WHERE account_id = $1`,
+        [row.account_id]
+      );
+      const preferences = preferencesFromRow(preferenceRows.rows[0]);
+      const instant = now();
+      const sentToday = await db.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM push_dispatches
+         WHERE account_id = $1 AND decision = 'sent' AND dispatched_at >= $2`,
+        [row.account_id, pushCapWindowStart(preferences, instant).toISOString()]
+      );
 
-    const decision = pushDeliveryDecision({
-      kind: row.kind,
-      preferences,
-      deviceCount: devices.rows.length,
-      sentToday: Number(sentToday.rows[0]?.count ?? 0),
-      now: instant
-    });
-    if (!decision.deliver) {
-      await recordDispatch(db, row.id, row.account_id, 'suppressed', decision.reason, 0);
-      logger.info('push.suppressed', { notificationId: row.id, reason: decision.reason });
-      return;
+      const decision = pushDeliveryDecision({
+        kind: row.kind,
+        preferences,
+        deviceCount: devices.length,
+        sentToday: Number(sentToday.rows[0]?.count ?? 0),
+        now: instant
+      });
+      if (!decision.deliver) {
+        await recordSuppressedDispatch(db, row.id, row.account_id, decision.reason);
+        logger.info('push.suppressed', { notificationId: row.id, reason: decision.reason });
+        return;
+      }
     }
 
     let delivered = 0;
     let unregistered = 0;
     let failed = 0;
-    for (const device of devices.rows) {
+    for (const device of devices) {
       const result = await sender({
         token: device.token,
         notificationId: row.id,
         ...(row.deep_link ? { deepLink: row.deep_link } : {})
       });
-      if (result === 'sent') delivered += 1;
-      else if (result === 'unregistered') {
+      if (result === 'sent') {
+        delivered += 1;
+        await db.query(
+          `INSERT INTO push_dispatch_device_outcomes (notification_id, device_id, outcome)
+           VALUES ($1, $2, 'sent') ON CONFLICT (notification_id, device_id) DO NOTHING`,
+          [row.id, device.id]
+        );
+      } else if (result === 'unregistered') {
         unregistered += 1;
+        await db.query(
+          `INSERT INTO push_dispatch_device_outcomes (notification_id, device_id, outcome)
+           VALUES ($1, $2, 'unregistered') ON CONFLICT (notification_id, device_id) DO NOTHING`,
+          [row.id, device.id]
+        );
         await db.query(
           `UPDATE push_devices SET revoked_at = now(), revoke_reason = 'provider_unregistered'
            WHERE id = $1 AND revoked_at IS NULL`,
@@ -342,16 +398,26 @@ export const createPushDelivery = ({
 
     // Every address turned out to be permanently gone: record a suppression
     // rather than a send of zero, so the audit row stays truthful.
-    if (delivered === 0 && failed === 0) {
-      await recordDispatch(db, row.id, row.account_id, 'suppressed', 'no_devices', 0);
+    if (delivered === 0 && failed === 0 && !hasMore && !already.rows[0]) {
+      await recordSuppressedDispatch(db, row.id, row.account_id, 'no_devices');
       logger.info('push.addresses_expired', { notificationId: row.id, unregistered });
       return;
     }
     // Nothing landed and the failures were transient: leave the dispatch row
     // unwritten so the outbox retries under its own attempt budget.
-    if (delivered === 0) throw new Error(`push delivery failed for ${failed} device(s)`);
-
-    await recordDispatch(db, row.id, row.account_id, 'sent', 'ok', delivered);
+    if (delivered > 0) await recordSentDispatch(db, row.id, row.account_id, delivered);
+    // A successful sibling must not acknowledge a transiently failed device.
+    // Its durable outcome makes the next outbox attempt target only the gap.
+    if (failed > 0) throw new Error(`push delivery failed for ${failed} device(s)`);
+    if (hasMore) {
+      logger.info('push.deferred', {
+        notificationId: row.id,
+        delivered,
+        unregistered,
+        remaining: 'device_page'
+      });
+      return 'deferred';
+    }
     logger.info('push.sent', { notificationId: row.id, delivered, unregistered, failed });
   };
 };
