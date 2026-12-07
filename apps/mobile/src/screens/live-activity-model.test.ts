@@ -86,16 +86,34 @@ describe('Live activity model', () => {
     }));
     const identity = { accountId: 'account-a', activityId: 'run-a', generation: 1 };
     const full = appendLiveProjection(createLiveProjection(identity), first);
-    const completed = full.routeLayers[0]!.data;
     const next = appendLiveProjection(full, [
       {
         ...sample('usable', 256),
         recordedAt: new Date(Date.UTC(2026, 7, 28, 10, 256)).toISOString()
       }
     ]);
-    expect(next.routeLayers[0]!.data).toBe(completed);
+    const history = next.routeLayers[0]!.data;
+    const continued = appendLiveProjection(next, [
+      {
+        ...sample('usable', 257),
+        recordedAt: new Date(Date.UTC(2026, 7, 28, 10, 257)).toISOString()
+      }
+    ]);
+    expect(continued.routeLayers[0]!.data).toBe(history);
     expect(next.routeLayers).toHaveLength(2);
     expect(next.pages).toHaveLength(2);
+  });
+
+  it('bounds native history sources across many pages without discarding raw samples', () => {
+    const trace = Array.from({ length: 7_200 }, (_, index) => ({
+      ...sample('usable', index),
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 10, index)).toISOString()
+    }));
+    let projection = createLiveProjection({ accountId: 'a', activityId: 'r', generation: 1 });
+    for (let index = 0; index < trace.length; index += 256)
+      projection = appendLiveProjection(projection, trace.slice(index, index + 256));
+    expect(projection.routeLayers).toHaveLength(2);
+    expect(projection.pages.flatMap((page) => page.samples)).toEqual(trace);
   });
 
   it('has exactly the full-route edges across page boundaries, without bridging fragments', () => {

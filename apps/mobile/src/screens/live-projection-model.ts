@@ -75,7 +75,7 @@ const sphericalEdge = (from: RecordedLocationSample, to: RecordedLocationSample)
 
 const routeLayer = (
   samples: readonly RecordedLocationSample[],
-  index: number,
+  index: number | string,
   carry?: RecordedLocationSample
 ): LocalGeoJsonLayer | undefined => {
   const geometry = liveRouteGeometry(carry ? [carry, ...samples] : samples);
@@ -108,8 +108,27 @@ const canCarryRouteEdge = (sample: RecordedLocationSample | undefined): boolean 
   sample?.disposition === 'gap-anchor' ||
   sample?.disposition === 'resume-anchor';
 
-const layersOf = (pages: readonly ProjectionPage[]): readonly LocalGeoJsonLayer[] =>
-  pages.flatMap((page) => (page.layer ? [page.layer] : []));
+/** Only the active tail changes per fix. Consolidate history once per SQLite page,
+ * so native sources do not grow with recording duration. The renderer applies its
+ * existing per-segment decimation; raw samples stay complete for quests/upload.
+ */
+const layersOf = (
+  pages: readonly ProjectionPage[],
+  previous: LiveProjection
+): readonly LocalGeoJsonLayer[] => {
+  const completed = pages.length - 1;
+  const history =
+    completed > 0
+      ? completed === previous.pages.length - 1
+        ? previous.routeLayers.find((layer) => layer.id === 'private-live-route-history')
+        : routeLayer(
+            pages.slice(0, -1).flatMap((page) => page.samples),
+            'history'
+          )
+      : undefined;
+  const tail = pages.at(-1)?.layer;
+  return [...(history ? [history] : []), ...(tail ? [tail] : [])];
+};
 
 export const createLiveProjection = (identity: LiveProjectionIdentity): LiveProjection => ({
   identity,
@@ -157,6 +176,7 @@ export const appendLiveProjection = (
       if (tail)
         pages[tailIndex] = {
           samples: tail,
+          carry: pages[tailIndex]?.carry,
           layer: routeLayer(tail, tailIndex, pages[tailIndex]?.carry)
         };
       tailIndex = pages.length;
@@ -182,7 +202,7 @@ export const appendLiveProjection = (
   return {
     ...projection,
     pages,
-    routeLayers: layersOf(pages),
+    routeLayers: layersOf(pages, projection),
     cursor,
     latest,
     latestUsable,
