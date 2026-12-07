@@ -56,8 +56,9 @@ export function RunDetailScreen({
   dragHandlers,
   progress,
   reduceMotion,
-  api
-}: RunDetailSlotProps & { api: RunDetailApi }) {
+  api,
+  onDelete
+}: RunDetailSlotProps & { api: RunDetailApi; onDelete?: () => Promise<void> }) {
   const styles = useAppStyles();
   const { tokens, colorScheme } = useAppTheme();
   const { width, height } = useWindowDimensions();
@@ -141,7 +142,8 @@ export function RunDetailScreen({
     setDeleting(true);
     setNotice('');
     try {
-      await api.deleteActivity(run.item.id);
+      if (onDelete) await onDelete();
+      else await api.deleteActivity(run.item.id);
       run.onDeleted?.();
       close();
     } catch (error) {

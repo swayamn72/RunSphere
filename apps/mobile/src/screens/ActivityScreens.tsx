@@ -80,9 +80,11 @@ import {
   liveRouteLayers,
   liveDurationSeconds,
   liveLoopFeedback,
+  liveTraceRead,
   runClockSeconds,
   panelOpenAfterSwipe,
-  provisionalPace
+  provisionalPace,
+  withNewSamples
 } from './live-activity-model';
 import { ROUTE_GUIDE_CAPTION, routeGuideLayers, type RouteGuide } from './route-preview-model';
 import { ghostCard, ghostLayers, type GhostRun } from './ghost-race-model';
@@ -528,7 +530,11 @@ export function ActivityRecording({
   // token has to be read here rather than baked into a stylesheet entry.
   const { tokens, reduceMotion } = useAppTheme();
   const [current, setCurrent] = useState(session);
-  const [samples, setSamples] = useState<RecordedLocationSample[]>([]);
+  const [samples, setSamples] = useState<readonly RecordedLocationSample[]>([]);
+  const trace = useRef<{ id: string; samples: readonly RecordedLocationSample[]; fullAt?: number }>({
+    id: session.id,
+    samples: []
+  });
   const [now, setNow] = useState(() => Date.now());
   const [cameraMode, setCameraMode] = useState<'follow' | 'free-pan'>('follow');
   const [recenterRequest, setRecenterRequest] = useState<{ id: number; coordinate: LngLat }>();
@@ -556,24 +562,37 @@ export function ActivityRecording({
   const guide = panels.routeGuide ? offeredGuide : undefined;
   const ghost = panels.ghost ? offeredGhost : undefined;
 
-  const refresh = useCallback(async (): Promise<ActivitySession | undefined> => {
-    if (session.serverOnly) return undefined;
-    const generation = ++refreshGeneration.current;
-    const identity = sessionRef.current;
-    const [fresh, trace] = await Promise.all([
-      activityRecorder.get(identity.id, identity.accountId),
-      activityRecorder.liveSamples(identity.id, identity.accountId)
-    ]);
-    if (
-      !mounted.current ||
-      generation !== refreshGeneration.current ||
-      identity.id !== sessionRef.current.id
-    )
+  const refresh = useCallback(
+    async ({ full = false }: { full?: boolean } = {}): Promise<ActivitySession | undefined> => {
+      if (session.serverOnly) return undefined;
+      const generation = ++refreshGeneration.current;
+      const identity = sessionRef.current;
+      const known = trace.current.id === identity.id ? trace.current : { id: identity.id, samples: [] };
+      const startedAt = Date.now();
+      const read = liveTraceRead({ trace: known.samples, lastFullReadAt: known.fullAt, now: startedAt, full });
+      const [fresh, rows] = await Promise.all([
+        activityRecorder.get(identity.id, identity.accountId),
+        read.kind === 'full'
+          ? activityRecorder.liveSamples(identity.id, identity.accountId)
+          : activityRecorder.liveSamplesAfter(identity.id, identity.accountId, read.after)
+      ]);
+      if (
+        !mounted.current ||
+        generation !== refreshGeneration.current ||
+        identity.id !== sessionRef.current.id
+      )
+        return fresh;
+      if (fresh) setCurrent(fresh);
+      const next =
+        read.kind === 'full'
+          ? { id: identity.id, samples: rows, fullAt: startedAt }
+          : { ...trace.current, samples: withNewSamples(trace.current.samples, rows) };
+      if (next.samples !== trace.current.samples) setSamples(next.samples);
+      trace.current = next;
       return fresh;
-    if (fresh) setCurrent(fresh);
-    setSamples(trace);
-    return fresh;
-  }, [session.serverOnly]);
+    },
+    [session.serverOnly]
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -587,7 +606,7 @@ export function ActivityRecording({
   // stream then could drop the points that follow.
   const recording = current.state === 'active' || current.state === 'resumed';
   useEffect(() => {
-    void refresh();
+    void refresh({ full: true });
   }, [current.state, refresh]);
   // A strap stays connected through a pause; each point takes its latest reading.
   const strap = useStrapDuringRun({
@@ -655,7 +674,7 @@ export function ActivityRecording({
     const from = await savedState();
     // A second tap, after the first already moved the run on.
     if (!canTransition(from, to)) {
-      const fresh = await refresh();
+      const fresh = await refresh({ full: true });
       if (fresh) onChange(fresh);
       return;
     }
@@ -667,7 +686,7 @@ export function ActivityRecording({
       new Date().toISOString(),
       to === 'paused' ? 'manual' : undefined
     );
-    const fresh = await refresh();
+    const fresh = await refresh({ full: true });
     if (fresh) onChange(fresh);
   };
   const finish = async () => {
@@ -683,7 +702,7 @@ export function ActivityRecording({
       'completed-local',
       new Date().toISOString()
     );
-    const fresh = await refresh();
+    const fresh = await refresh({ full: true });
     if (fresh) onChange(fresh);
   };
   const status = classifyLiveGps({ state: current.state, samples, now });

@@ -108,7 +108,8 @@ const sendRun = async (
   source: HealthConnectSource,
   session: HealthConnectSession,
   points: Extract<HealthConnectRoute, { kind: 'route' }>['points'],
-  withHeartRate: boolean
+  withHeartRate: boolean,
+  accountId: string
 ): Promise<'added' | 'already'> => {
   const heartRate = withHeartRate
     ? await source.heartRate(new Date(session.startTime), new Date(session.endTime))
@@ -120,12 +121,13 @@ const sendRun = async (
       startedAt: new Date(session.startTime).toISOString(),
       ...(session.device ? { sourceDevice: session.device } : {})
     },
-    `hc:${session.id}`.slice(0, 128)
+    `hc:${session.id}`.slice(0, 128),
+    accountId
   );
   // Anything past `received` is already in, or deleted by the runner.
   if (created.status !== 'received') return 'already';
-  for (const chunk of chunks) await api.uploadActivityChunk(created.id, chunk);
-  await api.finalizeActivity(created.id, chunks);
+  for (const chunk of chunks) await api.uploadActivityChunk(created.id, chunk, accountId);
+  await api.finalizeActivity(created.id, chunks, accountId);
   return 'added';
 };
 
@@ -192,7 +194,9 @@ const runSync = async ({
       continue;
     }
     try {
-      if ((await sendRun(api, source, session, route.points, access.heartRate)) === 'added')
+      if (
+        (await sendRun(api, source, session, route.points, access.heartRate, accountId)) === 'added'
+      )
         added += 1;
       settled.add(session.id);
     } catch (error) {

@@ -12,6 +12,21 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### December audit remediation — Implemented; broad verification pending
+
+- **A04/A05/A07/A30/A33/A34:** Recover completed-local results, retain account-scoped offline runs
+  on automatic session expiry, remove local GPS on remote run deletion, retry safety-share discovery,
+  tolerate interrupted recorder upgrades, and serialize startup location cleanup. A32 uses incremental
+  trace reads; immutable route projection still grows with run length and needs device profiling.
+- **A13–A19:** Serialize invite/block decisions and consent updates, hide pending erasures from
+  third-party identity surfaces, archive a last-owner club on departure, hash email capabilities before
+  SQL, commit webhook suppression with deduplication, and use consistent account/link lock ordering.
+- **A35–A39:** Keep provider codes server-side behind account-bound completion handles, bind imports
+  to exact grant generations, bound provider time/stream bytes, queue revocations before forgetting
+  credentials, and reject mixed-sport files. Apply migration 081 before running these paths.
+- These notes record implementation, not production deployment or device verification. Wearable,
+  club, ML and H3 launch gates remain unchanged. Real PostGIS/race tests and review follow.
+
 ### Audit A06/A08/A28/A31 — Fixed in code 2026-12-07 — Account-bound sessions
 
 - Mobile credentials use one atomic SecureStore value. Reads migrate the previous layout on the

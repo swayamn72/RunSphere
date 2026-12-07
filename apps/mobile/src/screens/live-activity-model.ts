@@ -269,3 +269,35 @@ export const provisionalPace = (
         return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
       })()
     : '—';
+
+/** A full read repairs rare removals; normal GPS refreshes fetch only additions. */
+export const LIVE_FULL_REREAD_MS = 60_000;
+
+export type LiveTraceRead = { kind: 'full' } | { kind: 'after'; after: string };
+
+export const liveTraceRead = ({
+  trace,
+  lastFullReadAt,
+  now,
+  full = false
+}: {
+  trace: readonly RecordedLocationSample[];
+  lastFullReadAt: number | undefined;
+  now: number;
+  full?: boolean;
+}): LiveTraceRead => {
+  const last = trace.at(-1);
+  if (full || !last || lastFullReadAt === undefined || now - lastFullReadAt >= LIVE_FULL_REREAD_MS)
+    return { kind: 'full' };
+  return { kind: 'after', after: last.recordedAt };
+};
+
+/** Returns the same array when no later GPS point arrived, avoiding map redraws. */
+export const withNewSamples = (
+  trace: readonly RecordedLocationSample[],
+  added: readonly RecordedLocationSample[]
+): readonly RecordedLocationSample[] => {
+  const last = trace.at(-1)?.recordedAt;
+  const fresh = last === undefined ? added : added.filter((sample) => sample.recordedAt > last);
+  return fresh.length === 0 ? trace : [...trace, ...fresh];
+};

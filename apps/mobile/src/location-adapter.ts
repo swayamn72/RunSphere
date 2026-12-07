@@ -85,11 +85,9 @@ export const publishRunLocations = (locations: readonly Location.LocationObject[
  */
 export const markRunLocationTaskReady = (): void => {
   runLocationTaskReady = true;
-  void (async () => {
-    if (runLocationUpdates.listenerCount > 0) return;
-    if (await Location.hasStartedLocationUpdatesAsync(RUN_LOCATION_TASK))
-      await Location.stopLocationUpdatesAsync(RUN_LOCATION_TASK);
-  })().catch(() => undefined);
+  // Serialize the stale-service cleanup with a run subscribing, otherwise a
+  // delayed cleanup can stop a just-started run's location service.
+  void runLocationUpdates.stopLeftover().catch(() => undefined);
 };
 
 /**

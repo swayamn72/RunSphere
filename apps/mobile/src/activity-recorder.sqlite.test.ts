@@ -294,6 +294,36 @@ describe('discarding a run', () => {
   });
 });
 
+describe('recovering a locally completed run', () => {
+  it('selects the newest completed result without deleting other pending results', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: 'run-earlier',
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'completed-local',
+      startedAt: at(0),
+      updatedAt: at(10),
+      completedAt: at(10),
+      lastHeartbeatAt: at(10)
+    });
+    await recorder.create({
+      id: 'run-later',
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'completed-local',
+      startedAt: at(20),
+      updatedAt: at(30),
+      completedAt: at(30),
+      lastHeartbeatAt: at(30)
+    });
+
+    await expect(recorder.recoverPaused(ACCOUNT, at(60))).resolves.toMatchObject({ id: 'run-later' });
+    expect((await recorder.list(ACCOUNT)).map(({ id }) => id)).toEqual(['run-later', 'run-earlier']);
+  });
+});
+
 describe('a GPS fix that lands as the run is paused (B67)', () => {
   it('is not added to a run paused while it was being written', async () => {
     const { sqlite, recorder } = sqliteRecorder();

@@ -50,11 +50,26 @@ export const createSafetyShareSender = (
 ): SafetyShareSender => {
   let shares = new Map<string, ShareState>();
   let refreshing: Promise<void> | undefined;
+  // Increments on sign-out so an old account's in-flight list cannot publish
+  // into the new account after its request finally returns.
+  let epoch = 0;
+  // Starting a run offline used to leave this list empty forever. Retry only
+  // discovery until one successful response; normal 404 refreshes keep their
+  // existing best-effort behavior.
+  let discovered = false;
+  let nextDiscoveryAtMs = 0;
+  let discoveryDelayMs = 5_000;
+  const maxDiscoveryDelayMs = 60_000;
+  let discoverySample: SampleForShare | undefined;
 
   const refresh = (): Promise<void> => {
-    refreshing ??= api
+    if (refreshing) return refreshing;
+    const refreshEpoch = epoch;
+    let task: Promise<void>;
+    task = api
       .listActiveSafetyShares()
       .then((found) => {
+        if (refreshEpoch !== epoch) return;
         const next = new Map<string, ShareState>();
         for (const share of found) {
           const kept = shares.get(share.id);
@@ -68,17 +83,37 @@ export const createSafetyShareSender = (
           );
         }
         shares = next;
+        discovered = true;
+        discoveryDelayMs = 5_000;
+        // The GPS fix that retried discovery is still the runner's newest
+        // position. Deliver it now instead of waiting for another fix.
+        if (discoverySample) {
+          const sample = discoverySample;
+          discoverySample = undefined;
+          for (const share of shares.values()) {
+            share.pending = sample;
+            flush(share);
+          }
+        }
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (refreshEpoch !== epoch) return;
+        if (!discovered) {
+          nextDiscoveryAtMs = now() + discoveryDelayMs;
+          discoveryDelayMs = Math.min(discoveryDelayMs * 2, maxDiscoveryDelayMs);
+        }
+      })
       .finally(() => {
-        refreshing = undefined;
+        if (refreshEpoch === epoch && refreshing === task) refreshing = undefined;
       });
-    return refreshing;
+    refreshing = task;
+    return task;
   };
 
   const flush = (share: ShareState) => {
     if (share.inFlight || !share.pending) return;
     const sample = share.pending;
+    const sendEpoch = epoch;
     share.pending = undefined;
     share.inFlight = api
       .sendSafetyShareUpdate(share.id, {
@@ -94,7 +129,7 @@ export const createSafetyShareSender = (
       })
       .catch((error: unknown) => {
         if (error instanceof ApiFailure && error.status === 404) {
-          void refresh();
+          if (sendEpoch === epoch) void refresh();
           return;
         }
         // Offline or a server hiccup: keep this one unless a newer fix is waiting.
@@ -109,6 +144,10 @@ export const createSafetyShareSender = (
     refresh,
     observe(sample) {
       const at = now();
+      if (!discovered) {
+        discoverySample = sample;
+        if (at >= nextDiscoveryAtMs) void refresh();
+      }
       for (const share of [...shares.values()]) {
         if (share.expiresAtMs <= at) {
           shares.delete(share.id);
@@ -120,7 +159,16 @@ export const createSafetyShareSender = (
       }
     },
     clear() {
+      epoch += 1;
+      // Do not make a new account share the old account's pending list.
+      refreshing = undefined;
       shares = new Map();
+      discovered = false;
+      // Ignore stray delivery callbacks after sign-out. The next recording
+      // explicitly calls refresh(), and a failed refresh arms its retry clock.
+      nextDiscoveryAtMs = Number.POSITIVE_INFINITY;
+      discoveryDelayMs = 5_000;
+      discoverySample = undefined;
     },
     async settled() {
       await refreshing;

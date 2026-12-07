@@ -335,10 +335,17 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     async initialize(): Promise<void> {
       const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
       const current = version?.user_version ?? 0;
-      if (current > 0 && current < 5)
-        await database.execAsync(
-          'ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT; ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;'
+      if (current > 0 && current < 5) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
         );
+        // A prior upgrade can stop after the first ADD COLUMN, before its
+        // version advances. Each addition therefore proves its own precondition.
+        if (!activityColumns.some((column) => column.name === 'remote_id'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT;');
+        if (!activityColumns.some((column) => column.name === 'sync_error'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;');
+      }
       if (current > 0 && current < 7) {
         const sampleColumns = await database.getAllAsync<{ name: string }>(
           'PRAGMA table_info(activity_location_samples)'
@@ -513,7 +520,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     },
     async recover(accountId: string): Promise<ActivitySession | undefined> {
       const row = await database.getFirstAsync<Record<string, unknown>>(
-        `${sessionSelect} WHERE account_id = ? AND state IN ('active', 'paused', 'resumed', 'finishing') ORDER BY updated_at DESC LIMIT 1`,
+        `${sessionSelect} WHERE account_id = ? AND state IN ('active', 'paused', 'resumed', 'finishing', 'completed-local')
+         ORDER BY CASE WHEN state = 'completed-local' THEN 1 ELSE 0 END, updated_at DESC LIMIT 1`,
         accountId
       );
       return row ? rowToSession(row) : undefined;
@@ -715,6 +723,20 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       );
       return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
     },
+    /** Incremental live route reads avoid reparsing the full route every GPS fix. */
+    async liveSamplesAfter(
+      id: string,
+      accountId: string,
+      after: string
+    ): Promise<RecordedLocationSample[]> {
+      if (!(await this.get(id, accountId))) return [];
+      const rows = await database.getAllAsync<RecordedLocationSample>(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? AND recorded_at > ? ORDER BY recorded_at ASC',
+        id,
+        after
+      );
+      return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+    },
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
       if (!session) return [];
@@ -729,6 +751,14 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         accountId
       );
       return rows.map(rowToSession);
+    },
+    async findByRemoteId(accountId: string, remoteId: string): Promise<ActivitySession | undefined> {
+      const row = await database.getFirstAsync<Record<string, unknown>>(
+        `${sessionSelect} WHERE account_id = ? AND remote_id = ?`,
+        accountId,
+        remoteId
+      );
+      return row ? rowToSession(row) : undefined;
     },
     async rekeyLegacyScopes(accountId: string, legacyScopes: readonly string[]): Promise<number> {
       const scopes = [...new Set(legacyScopes.filter((scope) => scope !== accountId))];
@@ -851,11 +881,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       );
     },
     async remove(id: string, accountId: string): Promise<void> {
-      await database.runAsync(
-        'DELETE FROM recorded_activities WHERE id = ? AND account_id = ?',
-        id,
-        accountId
-      );
+      await eraseRun(id, accountId);
     },
     async clearAccount(accountId: string): Promise<void> {
       await database.runAsync('DELETE FROM recorded_activities WHERE account_id = ?', accountId);

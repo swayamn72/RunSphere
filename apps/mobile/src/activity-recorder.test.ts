@@ -118,8 +118,10 @@ class MemoryDatabase implements RecorderDatabase {
     const requestedAccount = sql.includes('WHERE id = ?') ? params[1] : params[0];
     if (sql.includes('account_id') && requestedAccount !== this.session?.accountId) return null;
     if (
-      sql.includes("state IN ('active', 'paused', 'resumed', 'finishing')") &&
-      !['active', 'paused', 'resumed', 'finishing'].includes(this.session?.state ?? '')
+      sql.includes('AND state IN') &&
+      !['active', 'paused', 'resumed', 'finishing', 'completed-local'].includes(
+        this.session?.state ?? ''
+      )
     )
       return null;
     return (this.session ?? null) as T | null;
@@ -162,6 +164,22 @@ describe('activity recorder', () => {
     expect(calls.join(' ')).toContain('ADD COLUMN disposition');
     expect(calls.join(' ')).toContain('pause_reason');
     expect(calls.join(' ')).toContain('resume-anchor');
+  });
+  it('restarts a partially completed v4 migration without re-adding remote_id', async () => {
+    const database = new MemoryDatabase();
+    const calls: string[] = [];
+    database.getFirstAsync = async (sql) =>
+      sql === 'PRAGMA user_version' ? ({ user_version: 4 } as never) : null;
+    database.getAllAsync = async (sql) =>
+      (sql.includes('recorded_activities')
+        ? [{ name: 'id' }, { name: 'remote_id' }]
+        : [{ name: 'id' }]) as never;
+    database.execAsync = async (sql) => void calls.push(sql);
+
+    await createActivityRecorder(database).initialize();
+
+    expect(calls.join(' ')).toContain('ADD COLUMN sync_error');
+    expect(calls.join(' ')).not.toContain('ADD COLUMN remote_id');
   });
   it('adds nullable remote status metadata once without backfilling processed activity', async () => {
     const database = new MemoryDatabase();
@@ -222,6 +240,16 @@ describe('activity recorder', () => {
     await recorder.transition(base.id, base.accountId, 'acquiring', 'active', base.startedAt);
     await expect(recorder.recover('account-a')).resolves.toMatchObject({ id: 'activity-1' });
     await expect(recorder.recover('account-b')).resolves.toBeUndefined();
+  });
+  it('keeps a completed local result recoverable after a restart', async () => {
+    const database = new MemoryDatabase();
+    const recorder = createActivityRecorder(database);
+    await recorder.create({ ...base, state: 'completed-local', completedAt: base.updatedAt });
+
+    await expect(recorder.recoverPaused(base.accountId, '2026-08-28T10:02:00Z')).resolves.toMatchObject({
+      id: base.id,
+      state: 'completed-local'
+    });
   });
   it('retains weak samples while dropping unknown, negative, and >100m observations', async () => {
     const database = new MemoryDatabase();

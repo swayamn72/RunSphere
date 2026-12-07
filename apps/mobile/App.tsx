@@ -421,7 +421,8 @@ function RunSphereApp() {
       push: {
         revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
       },
-      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
+      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {}),
+      clearRecorder: false
     }).then(finishSession);
   }, [accountId, finishSession]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
@@ -564,7 +565,16 @@ function RunSphereApp() {
         dispatch={dispatch}
         api={apiClient}
         onAuthenticated={(session) => {
-          setAccountId(accountIdFromSession(session));
+          const scope = accountIdFromSession(session);
+          setAccountId(scope);
+          void activityRecorder
+            .recoverPaused(scope, new Date().toISOString())
+            .then((recovered) => {
+              if (!recovered) return;
+              setRecording(recovered);
+              dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
+            })
+            .catch(() => undefined);
           claimPushAddress();
         }}
       />
@@ -821,7 +831,13 @@ function RunSphereApp() {
     <ForceTheme>
       <SafeAreaView edges={['top']} style={styles.screen}>
         <RunDetailProvider
-          renderDetail={(props) => <RunDetailScreen {...props} api={apiClient} />}
+          renderDetail={(props) => (
+            <RunDetailScreen
+              {...props}
+              api={apiClient}
+              onDelete={() => activitySync.deleteRemote(accountId!, props.run.item.id)}
+            />
+          )}
           onOpenChange={setRunOpen}
         >
           {/* What the tour's panels blur on Android (M9 9.23). */}
