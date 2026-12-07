@@ -6,19 +6,19 @@ import {
   type Database
 } from '@runsphere/db';
 import { createLogger, type Logger } from '@runsphere/observability';
-import { processActivity } from '@runsphere/api/activity';
-import { syncAchievementsForActivity } from '@runsphere/api/achievements';
+import { processActivity } from '@runsphere/application/activity';
+import { syncAchievementsForActivity } from '@runsphere/application/achievements';
 import {
   LATE_IMPORT_PROGRESSION_TOPIC,
   finalizeProgressionForLateImport
-} from '@runsphere/api/progression';
-import { completeQuestsForActivity } from '@runsphere/api/quests';
+} from '@runsphere/application/progression';
+import { completeQuestsForActivity } from '@runsphere/application/quests';
 import {
   WEARABLE_IMPORT_TOPIC,
   WEARABLE_REVOKE_TOPIC,
   queueBrandRevokes,
   queueExpiredCompletionRevokes
-} from '@runsphere/api/wearables';
+} from '@runsphere/application/wearables';
 import {
   CHALLENGE_FINISHED_TOPIC,
   cancelExpiredChallengeInvites,

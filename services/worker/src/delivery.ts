@@ -5,7 +5,7 @@ import {
   WEARABLE_REVOKE_TOPIC,
   revokeErasedConnection,
   type WearableSetup
-} from '@runsphere/api/wearables';
+} from '@runsphere/application/wearables';
 import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
 import { CAMPAIGN_TOPIC } from './campaigns.js';

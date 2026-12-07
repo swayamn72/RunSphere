@@ -4,10 +4,8 @@
 # stage that compiles and then keeps production dependencies only, and a
 # `runtime` stage on a clean base running as the unprivileged `node` user.
 #
-# The worker still imports `@runsphere/api` (activity, progression, quests,
-# achievements), so the API's compiled code ships here too until M1.10 moves
-# that logic into a shared package. No port is exposed: the worker only polls
-# Postgres.
+# Shared application operations ship without Fastify or the HTTP API. No port
+# is exposed: the worker only polls Postgres.
 #
 # Build from the repository root:  docker build -f Dockerfile.worker -t runsphere-worker .
 
@@ -21,19 +19,25 @@ WORKDIR /app
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig*.json ./
 COPY packages/ packages/
-COPY services/api/ services/api/
+# Integration tests keep @runsphere/api as a development dependency. Its
+# manifest lets the build-stage install resolve that workspace edge; API source
+# is never copied and the production install excludes this dev-only project.
+COPY services/api/package.json services/api/package.json
 COPY services/worker/ services/worker/
 COPY infra/postgres/migrations/ infra/postgres/migrations/
 
 RUN pnpm install --frozen-lockfile --filter "@runsphere/worker..."
-# `tsc -b` follows the project references: packages/*, then the API, then the worker.
+# `tsc -b` follows the worker's production project references only.
 RUN pnpm --filter @runsphere/worker build
 
 RUN rm -rf node_modules packages/*/node_modules services/*/node_modules \
-  && pnpm install --frozen-lockfile --prod --filter "@runsphere/worker..." \
+  && pnpm install --frozen-lockfile --prod --filter-prod "@runsphere/worker..." \
+  && rm -rf services/api \
   && rm -rf packages/*/src services/*/src packages/*/tsconfig*.json services/*/tsconfig*.json \
     tsconfig*.json turbo.json packages/ui \
-  && find packages services -maxdepth 2 \( -name '*.tsbuildinfo' -o -name 'vitest.config.*' \) -delete
+  && find packages services -maxdepth 2 \( -name '*.tsbuildinfo' -o -name 'vitest.config.*' \) -delete \
+  && test ! -e services/api \
+  && ! find node_modules -path '*/node_modules/fastify' -print -quit | grep -q .
 
 FROM ${NODE_IMAGE} AS runtime
 # tini as PID 1 forwards SIGTERM, so `docker stop` ends the process at once.

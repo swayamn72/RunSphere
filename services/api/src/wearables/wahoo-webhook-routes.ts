@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '@runsphere/db';
-import { WEARABLE_IMPORT_TOPIC } from './polar-webhook-routes.js';
+import { WEARABLE_IMPORT_TOPIC } from './wearable-import.js';
 import { namedUuid } from './providers.js';
 import { WAHOO_OUTDOOR_RUN_TYPES } from './wahoo.js';
 

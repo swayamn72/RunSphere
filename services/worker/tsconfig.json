@@ -2,10 +2,11 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "composite": true, "rootDir": "src", "outDir": "dist" },
   "references": [
+    { "path": "../../packages/application" },
     { "path": "../../packages/observability" },
     { "path": "../../packages/db" },
-    { "path": "../../packages/domain" },
-    { "path": "../api" }
+    { "path": "../../packages/domain" }
   ],
-  "include": ["src"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.integration.test.ts"]
 }

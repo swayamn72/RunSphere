@@ -7,7 +7,7 @@ import {
   type ClubRelayRule,
   type ScoredActivity
 } from '@runsphere/domain';
-import { ACTIVITY_SCORING_TIME } from '@runsphere/api/progression';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/application/progression';
 
 /**
  * Club relay aggregation (Phase 3, milestone 3.2).

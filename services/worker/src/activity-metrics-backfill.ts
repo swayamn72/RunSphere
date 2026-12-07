@@ -1,5 +1,5 @@
 import { withTransaction, type Database } from '@runsphere/db';
-import { loadPoints, writeActivityMetrics } from '@runsphere/api/activity';
+import { loadPoints, writeActivityMetrics } from '@runsphere/application/activity';
 import { RUN_METRICS_VERSION } from '@runsphere/domain';
 
 /**

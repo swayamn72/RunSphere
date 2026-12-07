@@ -358,7 +358,7 @@ describe('outbox retry boundaries', () => {
 
   it('reclaims an already-derived activity event after an acknowledgement crash', async () => {
     const process = vi
-      .spyOn(await import('@runsphere/api/activity'), 'processActivity')
+      .spyOn(await import('@runsphere/application/activity'), 'processActivity')
       .mockResolvedValue(undefined);
     onTestFinished(() => process.mockRestore());
     const query = vi
@@ -385,10 +385,13 @@ describe('processNextDelivery', () => {
       const complete =
         topic === 'quest.completion_requested'
           ? vi
-              .spyOn(await import('@runsphere/api/quests'), 'completeQuestsForActivity')
+              .spyOn(await import('@runsphere/application/quests'), 'completeQuestsForActivity')
               .mockResolvedValue(['quest-id'])
           : vi
-              .spyOn(await import('@runsphere/api/achievements'), 'syncAchievementsForActivity')
+              .spyOn(
+                await import('@runsphere/application/achievements'),
+                'syncAchievementsForActivity'
+              )
               .mockResolvedValue({ status: 'synced', newlyAwarded: 1 });
       complete.mockRejectedValueOnce(new Error('database temporarily unavailable'));
       onTestFinished(() => {
