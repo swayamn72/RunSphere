@@ -131,6 +131,71 @@ describe('safety share sender', () => {
     });
   });
 
+  it('ignores a location callback captured by a recording from before clear', async () => {
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockResolvedValueOnce([share('account-a')])
+        .mockResolvedValueOnce([share('account-b')]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => NOW);
+    await sender.refresh();
+    const accountAObserver = sender.observer();
+
+    sender.clear();
+    await sender.refresh();
+    accountAObserver(fix(0));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+
+    sender.observer()(fix(1));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledWith('account-b', {
+      latitude: 1,
+      longitude: 10,
+      observedAt: fix(1).recordedAt
+    });
+  });
+
+  it('does not flush a weak retained discovery sample once the list arrives', async () => {
+    let current = NOW;
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce([share('s1')]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => current);
+
+    await sender.refresh();
+    sender.observe({ ...fix(0), accuracy: 201 });
+    current += 5_000;
+    await sender.refresh();
+    await sender.settled();
+
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not flush a retained discovery sample to a share that has expired', async () => {
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce([share('s1', -1)]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => NOW);
+
+    await sender.refresh();
+    sender.observe(fix(0));
+    await sender.refresh();
+    await sender.settled();
+
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+  });
+
   it('keeps the last list when it cannot reach the server', async () => {
     const { api, sender } = setup([share('s1')]);
     await sender.refresh();

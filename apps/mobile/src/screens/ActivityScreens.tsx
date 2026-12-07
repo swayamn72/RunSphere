@@ -523,7 +523,7 @@ export function ActivityRecording({
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
   /** Sends this run's position to any safety share the runner has running. */
-  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observe'>;
+  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer'>;
 }) {
   const styles = useAppStyles();
   // The ghost card takes a status colour that changes as the race does, so the
@@ -624,10 +624,11 @@ export function ActivityRecording({
     if (recording) {
       // Which shares are running is read when recording starts or resumes, so a
       // share started on Safety before the run is picked up.
+      const observeSafety = safetyShares?.observer();
       void safetyShares?.refresh();
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
-          safetyShares?.observe(sample);
+          observeSafety?.(sample);
           await activityRecorder.appendSample(current.id, accountId, {
             ...sample,
             heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null

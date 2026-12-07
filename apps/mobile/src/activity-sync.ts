@@ -115,7 +115,7 @@ const createRemote = async (
       session.id,
       session.verification,
       session.startedAt,
-      ...(start ? [start] : []),
+      start,
       session.accountId
     );
   try {
@@ -254,7 +254,7 @@ export const createActivitySyncCoordinator = (
     const remoteId = latest.remoteId ?? session.remoteId;
     if (remoteId) {
       try {
-        await api.deleteActivity(remoteId);
+        await api.deleteActivity(remoteId, session.accountId);
       } catch (error) {
         // The run may already be gone if a previous delete lost its response.
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
@@ -267,7 +267,7 @@ export const createActivitySyncCoordinator = (
     const local = await recorder.findByRemoteId(accountId, remoteId);
     if (local) return this.delete(local);
     try {
-      await api.deleteActivity(remoteId);
+      await api.deleteActivity(remoteId, accountId);
     } catch (error) {
       if (!(error instanceof ApiFailure && error.status === 404)) throw error;
     }

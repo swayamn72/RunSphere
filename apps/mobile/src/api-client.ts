@@ -674,8 +674,12 @@ export class MobileApiClient {
     const path = season ? `/v1/activities?season=${season}` : '/v1/activities';
     return (await this.request<{ data: ActivityStatus[] }>(path, { method: 'GET' })).data;
   }
-  async deleteActivity(id: string): Promise<void> {
-    await this.request(`/v1/activities/${id}`, { method: 'DELETE', empty: true });
+  async deleteActivity(id: string, account?: string): Promise<void> {
+    await this.request(`/v1/activities/${id}`, {
+      method: 'DELETE',
+      empty: true,
+      ...(account ? { account } : {})
+    });
   }
   /**
    * Adds a run from a GPX, TCX or FIT file (ADR-0020). The body is the file

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canTransition, type ActivitySession } from './activity-recorder-core.js';
 import { createActivitySyncCoordinator, samplesToChunks } from './activity-sync.js';
-import { ApiFailure } from './api-client.js';
+import { ApiFailure, MobileApiClient } from './api-client.js';
 import { AuthFailure } from './auth-failure.js';
+import { createAuthStorage } from './auth-storage-core.js';
 
 const session: ActivitySession = {
   id: 'local-1',
@@ -141,6 +142,69 @@ describe('samplesToChunks altitude (M9 9.9)', () => {
 });
 
 describe('activity sync coordinator', () => {
+  const accountSession = (accountId: string) => ({
+    accessToken: `${globalThis.btoa(JSON.stringify({ sub: accountId }))}.signature`,
+    refreshToken: `refresh-${accountId}`,
+    expiresInSeconds: 900
+  });
+
+  const realClient = () => {
+    const values = new Map<string, string>();
+    const auth = createAuthStorage({
+      async getItemAsync(key) {
+        return values.get(key) ?? null;
+      },
+      async setItemAsync(key, value) {
+        values.set(key, value);
+      },
+      async deleteItemAsync(key) {
+        values.delete(key);
+      }
+    });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
+    return { auth, fetcher, api: new MobileApiClient('https://api.runsphere.test', fetcher, auth) };
+  };
+
+  it('does not create a legacy no-mode run under an account signed in during sample loading', async () => {
+    const { auth, fetcher, api } = realClient();
+    await auth.save(accountSession(session.accountId));
+    let release!: (value: typeof samples) => void;
+    const held = new Promise<typeof samples>((resolve) => (release = resolve));
+    const stored = { ...session };
+    const local = { ...recorder(stored), samples: vi.fn(() => held) };
+    const pending = createActivitySyncCoordinator(api, local as never).sync({ ...stored });
+    await vi.waitFor(() => expect(local.samples).toHaveBeenCalled());
+    await auth.save(accountSession('account-b'));
+    release(samples);
+    await pending;
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(local.setRemote).not.toHaveBeenCalled();
+    expect(stored.state).toBe('failed');
+  });
+
+  it('does not treat another account ownership refusal as a successful profile deletion', async () => {
+    const { auth, fetcher, api } = realClient();
+    await auth.save(accountSession(session.accountId));
+    const stored = { ...session, remoteId: 'remote-a' };
+    let release!: (value: ActivitySession) => void;
+    const held = new Promise<ActivitySession>((resolve) => (release = resolve));
+    const local = {
+      ...recorder(stored),
+      findByRemoteId: vi.fn(() => held),
+      remove: vi.fn()
+    };
+    const pending = createActivitySyncCoordinator(api, local as never).deleteRemote(
+      stored.accountId,
+      stored.remoteId
+    );
+    const rejected = expect(pending).rejects.toMatchObject({ kind: 'session-changed' });
+    await auth.save(accountSession('account-b'));
+    release(stored);
+    await rejected;
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(local.remove).not.toHaveBeenCalled();
+  });
+
   it('retries a failed run: back in the queue, then uploading (found on a phone, M9 9.29)', async () => {
     const failed = { ...session, state: 'failed' as const };
     const stored = { ...failed };
@@ -247,7 +311,7 @@ describe('activity sync coordinator', () => {
     await uploading;
     await deleting;
 
-    expect(api.deleteActivity).toHaveBeenCalledWith('remote-9');
+    expect(api.deleteActivity).toHaveBeenCalledWith('remote-9', stored.accountId);
     expect(local.remove).toHaveBeenCalledWith(stored.id, stored.accountId);
   });
 
@@ -265,7 +329,7 @@ describe('activity sync coordinator', () => {
       'remote-1'
     );
 
-    expect(api.deleteActivity).toHaveBeenCalledWith('remote-1');
+    expect(api.deleteActivity).toHaveBeenCalledWith('remote-1', stored.accountId);
     expect(local.remove).toHaveBeenCalledWith(stored.id, stored.accountId);
   });
 
@@ -296,6 +360,7 @@ describe('activity sync coordinator', () => {
       'local-1',
       verification,
       session.startedAt,
+      undefined,
       'account-1'
     );
   });
@@ -318,6 +383,7 @@ describe('activity sync coordinator', () => {
       'local-1',
       undefined,
       session.startedAt,
+      undefined,
       'account-1'
     );
   });
@@ -498,6 +564,25 @@ describe('activity sync coordinator', () => {
     expect(remove).not.toHaveBeenCalled();
     await expect(coordinator.delete(uploaded)).resolves.toBeUndefined();
     expect(remove).toHaveBeenCalledExactlyOnceWith(uploaded.id, uploaded.accountId);
+  });
+
+  it('does not erase account A’s route when a signed-in account B cannot delete it', async () => {
+    const uploaded = { ...session, remoteId: 'remote-a' };
+    const remove = vi.fn();
+    const activeAccount = 'account-b';
+    const deleteActivity = vi.fn(async (_id: string, account: string | undefined) => {
+      // The old unbound call produced a server 404 and was treated as a safe
+      // repeat delete. The account-bound client instead fails before fetch.
+      if (!account) throw new ApiFailure(404, 'Not found');
+      if (account !== activeAccount) throw new AuthFailure('session-changed');
+    });
+    const coordinator = createActivitySyncCoordinator(
+      { deleteActivity } as never,
+      { remove, get: vi.fn(async () => uploaded) } as never
+    );
+
+    await expect(coordinator.delete(uploaded)).rejects.toMatchObject({ kind: 'session-changed' });
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('settles deleted status and skips all terminal rows during bounded refresh', async () => {

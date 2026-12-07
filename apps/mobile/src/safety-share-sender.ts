@@ -30,6 +30,8 @@ export interface SafetyShareSender {
   refresh(): Promise<void>;
   /** A new fix from the recording run. Never throws; sending happens in the background. */
   observe(sample: SampleForShare): void;
+  /** Captures this recording's account epoch; callbacks from an old run are ignored. */
+  observer(): (sample: SampleForShare) => void;
   /** Forget every share, on sign-out; the next run reads the list again. */
   clear(): void;
   /** Resolves once nothing is being sent. For tests. */
@@ -90,7 +92,13 @@ export const createSafetyShareSender = (
         if (discoverySample) {
           const sample = discoverySample;
           discoverySample = undefined;
+          const at = now();
           for (const share of shares.values()) {
+            if (share.expiresAtMs <= at) {
+              shares.delete(share.id);
+              continue;
+            }
+            if (!shouldSendSample(share, sample, share.tileSizeMeters)) continue;
             share.pending = sample;
             flush(share);
           }
@@ -140,23 +148,32 @@ export const createSafetyShareSender = (
       });
   };
 
+  const observe = (sample: SampleForShare, observerEpoch: number) => {
+    if (observerEpoch !== epoch) return;
+    const at = now();
+    if (!discovered) {
+      discoverySample = sample;
+      if (at >= nextDiscoveryAtMs) void refresh();
+    }
+    for (const share of [...shares.values()]) {
+      if (share.expiresAtMs <= at) {
+        shares.delete(share.id);
+        continue;
+      }
+      if (!shouldSendSample(share, sample, share.tileSizeMeters)) continue;
+      share.pending = sample;
+      flush(share);
+    }
+  };
+
   return {
     refresh,
     observe(sample) {
-      const at = now();
-      if (!discovered) {
-        discoverySample = sample;
-        if (at >= nextDiscoveryAtMs) void refresh();
-      }
-      for (const share of [...shares.values()]) {
-        if (share.expiresAtMs <= at) {
-          shares.delete(share.id);
-          continue;
-        }
-        if (!shouldSendSample(share, sample, share.tileSizeMeters)) continue;
-        share.pending = sample;
-        flush(share);
-      }
+      observe(sample, epoch);
+    },
+    observer() {
+      const observerEpoch = epoch;
+      return (sample) => observe(sample, observerEpoch);
     },
     clear() {
       epoch += 1;

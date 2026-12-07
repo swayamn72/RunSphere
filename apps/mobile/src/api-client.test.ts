@@ -857,6 +857,9 @@ describe('a run upload bound to its account', () => {
     await expect(
       client.createActivity('run', 'key-1', undefined, undefined, undefined, 'account-a')
     ).rejects.toBeInstanceOf(AuthFailure);
+    await expect(client.deleteActivity('run-1', 'account-a')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

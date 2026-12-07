@@ -4,10 +4,11 @@ import { Text } from './src/components/Text';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
+import { acceptsAccountRecovery, accountRecoveryPending } from './src/account-recovery-model';
 import { activityRecorder } from './src/activity-recorder.native';
 import type { ActivitySession } from './src/activity-recorder-core';
 import type { QuestDetail, QuestSummary } from '@runsphere/contracts';
-import type { AuthSession } from './src/auth-storage-core';
+import type { AuthSession, StoredAuthSession } from './src/auth-storage-core';
 import { createActivitySyncCoordinator } from './src/activity-sync';
 import { MobileApiClient } from './src/api-client';
 import { authStorage } from './src/auth-storage.native';
@@ -215,6 +216,8 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  // Only the newest authenticated recovery may restore a local route.
+  const recoveryAttempt = useRef(0);
   const profileCache = useMemo(
     () => (accountId ? createProfileCache(apiClient) : undefined),
     [accountId]
@@ -341,6 +344,34 @@ function RunSphereApp() {
       store: pushRegistrationStore
     });
   }, []);
+  const restoreAccountRecording = useCallback(
+    async (scope: string, session: StoredAuthSession): Promise<boolean> => {
+      // A late initial launch must not supersede a newer sign-in.
+      if (!authStorage.isCurrent(session)) return false;
+      const attempt = ++recoveryAttempt.current;
+      const recovered = await activityRecorder.recoverPaused(scope, new Date().toISOString());
+      const current = await authStorage.readCurrent();
+      if (
+        !authStorage.isCurrent(session) ||
+        !current ||
+        !acceptsAccountRecovery({
+          attempt,
+          newestAttempt: recoveryAttempt.current,
+          capturedGeneration: session.generation,
+          currentGeneration: current.generation,
+          capturedAccountId: scope,
+          currentAccountId: accountIdFromSession(current)
+        })
+      )
+        return false;
+      setAccountId(scope);
+      setRecording(recovered);
+      if (recovered)
+        dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
+      return true;
+    },
+    []
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -367,22 +398,17 @@ function RunSphereApp() {
           }
         }
 
-        const session = await authStorage.read();
+        const session = await authStorage.readCurrent();
         if (!session) return;
         const scope = accountIdFromSession(session);
         await activityRecorder.rekeyLegacyScopes(scope, legacyAccountScopesFor(session));
         // M1 keeps acquisition in memory; discard only legacy pre-route rows after account scope is known.
         await activityRecorder.discardLegacyPreparation(scope);
-        const recovered = await activityRecorder.recoverPaused(scope, new Date().toISOString());
-        if (!mounted) return;
-        setAccountId(scope);
+        if (!mounted || !(await restoreAccountRecording(scope, session))) return;
         // A restored session re-registers: a provider token can be rotated by
         // the OS while the app is closed, and a stale address is a silent hole
         // in delivery rather than an error anybody sees.
         claimPushAddress();
-        setRecording(recovered);
-        if (recovered)
-          dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
         dispatch({ type: 'restoreSession' });
       } catch (error) {
         console.error('Unable to initialize encrypted activity storage', error);
@@ -395,7 +421,7 @@ function RunSphereApp() {
     return () => {
       mounted = false;
     };
-  }, [claimPushAddress, storageAttempt]);
+  }, [claimPushAddress, restoreAccountRecording, storageAttempt]);
 
   const finishSession = useCallback(() => {
     apiClient.clearReadCache();
@@ -512,6 +538,15 @@ function RunSphereApp() {
         </FocusedScrollShell>
       </SafeAreaView>
     );
+  // `Onboarding` advances to complete immediately after authentication; wait
+  // for its account-scoped recorder recovery rather than exposing a new run.
+  if (accountRecoveryPending(onboarding.step === 'complete', accountId))
+    return (
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
+      />
+    );
   if (
     showInviteSheet({
       pendingInvite,
@@ -566,16 +601,11 @@ function RunSphereApp() {
         api={apiClient}
         onAuthenticated={(session) => {
           const scope = accountIdFromSession(session);
-          setAccountId(scope);
-          void activityRecorder
-            .recoverPaused(scope, new Date().toISOString())
-            .then((recovered) => {
-              if (!recovered) return;
-              setRecording(recovered);
-              dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
-            })
-            .catch(() => undefined);
-          claimPushAddress();
+          void (async () => {
+            const current = await authStorage.readCurrent();
+            if (!current || accountIdFromSession(current) !== scope) return;
+            if (await restoreAccountRecording(scope, current)) claimPushAddress();
+          })().catch(() => setInitializationState('storage-failure'));
         }}
       />
     );
