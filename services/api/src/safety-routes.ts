@@ -757,6 +757,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          WHERE recipient.id = $1 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
            AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
+           AND ${notBlockedSql('recipient.id', 'sharer.id')}
            AND session.status = 'active' AND session.expires_at > now()
          ORDER BY session.created_at DESC
          LIMIT 50`,
@@ -807,7 +808,8 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          JOIN accounts sharer ON sharer.id = session.account_id
          WHERE session.id = $1 AND recipient.id = $2 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
-           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL`,
+           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
+           AND ${notBlockedSql('recipient.id', 'sharer.id')}`,
         [request.params.shareId, accountId]
       );
       const session = share.rows[0];

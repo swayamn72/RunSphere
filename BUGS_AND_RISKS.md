@@ -12,6 +12,19 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### Audit A01/A02/A03/A29 — Fixed in code 2026-12-07 — Safety blocks, URL privacy and campaign cancellation
+
+- **A01:** Both safety-share recipient readers now check blocks in either direction. An accepted
+  contact loses list/update access after either runner blocks the other. A PostGIS regression
+  starts an accepted share, makes an update available, then tests both block directions.
+- **A02/A03:** The request serializer redacts location query values and invite path capabilities,
+  including repeated/encoded query names. Existing email/OAuth redaction stays in place. These
+  changes protect new log entries; previously written logs require normal retention/access review.
+- **A29:** Admin bodyless mutations no longer declare JSON content. Campaign cancellation can
+  reach Fastify's handler; requests with actual JSON bodies retain their header and serialization.
+- These IDs refer to the December repository audit, not the branch-local B-number sequences.
+  The other audit findings remain open. No product feature gates or staff roles change.
+
 ### B1 — ✅ FIXED 2026-11-20 (single-flight refresh, commit f3f0db3) — Users are logged out when several requests hit an expired access token (S1, Confirmed)
 
 - `apps/mobile/src/api-client.ts` `request()`: on 401 each in-flight request calls `this.refresh()`

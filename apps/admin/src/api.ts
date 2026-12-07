@@ -119,8 +119,9 @@ const authed = async <T>(accessToken: string, path: string, init: RequestInit = 
 const json = <T>(accessToken: string, path: string, method: string, body?: unknown): Promise<T> =>
   authed<T>(accessToken, path, {
     method,
-    headers: { 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    ...(body === undefined
+      ? {}
+      : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   });
 
 export const signIn = async (email: string, password: string) => {

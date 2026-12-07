@@ -159,6 +159,75 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     expect(updates.statusCode).toBe(403);
   });
 
+  it('hides shares and their updates after either runner blocks the other', async () => {
+    for (const [blockerRole, blockedRole] of [
+      ['sharer', 'contact'],
+      ['contact', 'sharer']
+    ] as const) {
+      const sharer = await member(`blocksharer${blockerRole}`);
+      const contact = await member(`blockcontact${blockerRole}`);
+      const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/v1/safety-contacts/${contactId}/accept`,
+            headers: as(contact)
+          })
+        ).statusCode
+      ).toBe(200);
+      const started = await app.inject({
+        method: 'POST',
+        url: '/v1/safety-shares',
+        headers: as(sharer),
+        payload: { safetyContactId: contactId, durationMinutes: 60 }
+      });
+      expect(started.statusCode).toBe(201);
+      const shareId = (started.json() as { id: string }).id;
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(sharer),
+            payload: { latitude: 1, longitude: 10, observedAt: new Date().toISOString() }
+          })
+        ).statusCode
+      ).toBe(204);
+      await db.query(
+        `UPDATE safety_share_updates SET available_at = now() WHERE share_session_id = $1`,
+        [shareId]
+      );
+      expect(
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(contact)
+          })
+        ).statusCode
+      ).toBe(200);
+
+      const blocker = blockerRole === 'sharer' ? sharer : contact;
+      const blocked = blockedRole === 'sharer' ? sharer : contact;
+      await db.query(
+        'INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+        [blocker.id, blocked.id]
+      );
+
+      expect(await received(contact)).toEqual([]);
+      expect(
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(contact)
+          })
+        ).statusCode
+      ).toBe(404);
+    }
+  });
+
   it('follows the contact who accepted, not whoever holds their old address', async () => {
     const sharer = await member('movesharer');
     const contact = await member('movecontact');

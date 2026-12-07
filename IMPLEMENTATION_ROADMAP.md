@@ -7,6 +7,11 @@
 
 ## Milestone 0 — Green, trustworthy build ✅ DONE 2026-11-20
 
+December audit follow-up: A01/A02/A03/A29 are fixed in code on the first remediation branch.
+Safety-share readers enforce symmetric blocks; request logs redact location queries and invite
+capabilities; admin bodyless cancellation omits the JSON content type. Regression tests accompany
+the changes. Other audit findings and unmerged branch integration remain separate work.
+
 Goal: CI is green on `main`, and the PostGIS integration suites run and pass. Every later task
 depends on this signal. Done on branch `fix/m0-green-ci-and-db-tests`: with `CI=true` and the
 PostGIS gate open, format (LF), lint, typecheck, build, migrate and all **2,082 tests pass with 0

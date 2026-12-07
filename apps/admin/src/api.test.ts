@@ -41,6 +41,33 @@ afterEach(() => {
 });
 
 describe('staff session refresh (R11)', () => {
+  it('cancels a campaign without declaring an absent JSON body', async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ status: 'cancelled' }))
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const api = await import('./api');
+    await api.cancelCampaign('staff-token', 'campaign-id');
+    const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
+    expect(String(url)).toContain('/v1/staff/campaigns/campaign-id/cancel');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).has('content-type')).toBe(false);
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer staff-token');
+  });
+
+  it('retains JSON content type and serialized bodies for campaign scheduling', async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ status: 'scheduled' }))
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const api = await import('./api');
+    await api.scheduleCampaign('staff-token', 'campaign-id', '2026-12-08T10:00:00Z');
+    const [, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
+    expect(new Headers(init.headers).get('content-type')).toBe('application/json');
+    expect(JSON.parse(String(init.body))).toEqual({ scheduledFor: '2026-12-08T10:00:00Z' });
+  });
+
   it('rotates an expired token once for parallel calls and keeps working', async () => {
     const { state, fetchMock } = fakeServer();
     vi.stubGlobal('fetch', fetchMock);
