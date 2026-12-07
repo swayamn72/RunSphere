@@ -41,6 +41,10 @@ const appWithAccount = (
       return { rows: account ? [{ id: account.id }] : [] };
     if (sql.includes('INSERT INTO refresh_token_families'))
       return { rows: [{ id: '00000000-0000-4000-8000-000000000002' }] };
+    // The reset looks the token's owner up first, to lock the account before
+    // spending the token (the order an email change takes them in).
+    if (sql.includes('SELECT account_id FROM password_reset_tokens'))
+      return { rows: account ? [{ account_id: account.id }] : [] };
     if (sql.includes('UPDATE password_reset_tokens'))
       return { rows: account ? [{ account_id: account.id }] : [] };
     return { rows: [] };
@@ -153,6 +157,10 @@ describe('login timing (R6)', () => {
     ]);
     expect(inspect.mock.calls.map(([sql]) => sql.split(/\s+/).slice(0, 2).join(' '))).toEqual([
       'BEGIN',
+      'SELECT account_id',
+      'SELECT id',
+      'UPDATE password_reset_tokens',
+      // Every other reset link of the account is spent with it.
       'UPDATE password_reset_tokens',
       'UPDATE accounts',
       'UPDATE refresh_token_families',

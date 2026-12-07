@@ -174,6 +174,8 @@ describe('privacy maintenance', () => {
     const calls: string[] = [];
     const database = {
       query: vi.fn(async (sql: string) => {
+        // Transaction bookkeeping, from jobs that run in `withTransaction`.
+        if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [] };
         if (sql.includes('LEFT JOIN activity_metrics')) {
           calls.push('metrics-backfill');
           return { rows: [] };
@@ -184,7 +186,8 @@ describe('privacy maintenance', () => {
           calls.push('purge:end');
           return { rows: [{ id: 'activity-id' }] };
         }
-        if (sql.includes('upload_incomplete')) {
+        // Its first query: with no old uploads found it stops there (6dfe8e9).
+        if (sql.includes("WHERE status = 'received' AND deleted_at IS NULL AND created_at <")) {
           calls.push('abandoned-uploads');
           return { rows: [] };
         }
@@ -266,7 +269,10 @@ describe('privacy maintenance', () => {
         }
         calls.push('expire');
         return { rows: [] };
-      })
+      }),
+      // Without it every job that opens a transaction threw and was skipped,
+      // so this order silently stopped covering them.
+      connect: async () => ({ query: database.query, release: () => undefined })
     };
     await expect(processMaintenance(database as never)).resolves.toBe(1);
     // Account erasure must settle before a closed challenge window is queued,
