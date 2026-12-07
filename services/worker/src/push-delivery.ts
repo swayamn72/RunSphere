@@ -200,10 +200,15 @@ export const createFcmSender = (
 
 /** A handler can yield durable continuation work without marking an outbox try failed. */
 export type DeliveryOutcome = 'deferred';
+export interface DeliveryContext {
+  /** The claimed outbox attempt, which identifies the durable device delivery round. */
+  readonly attempt: number;
+}
 export type DeliveryHandler = (
   topic: string,
   aggregateId: string,
-  payload: unknown
+  payload: unknown,
+  context?: DeliveryContext
 ) => Promise<void | DeliveryOutcome>;
 
 export interface PushDeliveryDeps {
@@ -285,7 +290,7 @@ export const createPushDelivery = ({
   logger,
   now = () => new Date()
 }: PushDeliveryDeps): DeliveryHandler => {
-  return async (topic, aggregateId) => {
+  return async (topic, aggregateId, _payload, context) => {
     if (topic !== NOTIFICATION_TOPIC) {
       logger.info('delivery.deferred', { topic });
       return;
@@ -322,93 +327,148 @@ export const createPushDelivery = ({
       if (!outcomes.rows[0]) return;
     }
 
-    // Fetch one extra row to decide whether this page needs durable continuation.
-    // Outcomes make every later page idempotent, including a crash between pages.
+    // A worker attempt is one delivery round. Every active address gets one
+    // bounded page try in that round before a transient failure spends an
+    // outbox retry. Failed outcomes retain the round across deferred pages and
+    // crashes; terminal sent/unregistered outcomes never re-enter the queue.
+    const deliveryRound = context?.attempt ?? 1;
     const candidates = await db.query<{ id: string; token: string }>(
       `SELECT device.id, device.token FROM push_devices device
+       LEFT JOIN push_dispatch_device_outcomes outcome
+         ON outcome.notification_id = $2 AND outcome.device_id = device.id
        WHERE device.account_id = $1 AND device.revoked_at IS NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM push_dispatch_device_outcomes outcome
-           WHERE outcome.notification_id = $2 AND outcome.device_id = device.id
-             AND outcome.outcome = 'sent')
+         AND (outcome.notification_id IS NULL
+           OR (outcome.outcome = 'failed' AND outcome.attempted_round < $3))
        ORDER BY device.created_at, device.id
-       LIMIT $3`,
-      [row.account_id, row.id, pushDevicePageSize + 1]
+       LIMIT $4`,
+      [row.account_id, row.id, deliveryRound, pushDevicePageSize + 1]
     );
     const hasMore = candidates.rows.length > pushDevicePageSize;
     const devices = candidates.rows.slice(0, pushDevicePageSize);
-    if (!already.rows[0]) {
-      const preferenceRows = await db.query<PreferencesRow>(
-        `SELECT categories, quiet_hours, max_per_day, channels
-         FROM notification_preferences WHERE account_id = $1`,
-        [row.account_id]
-      );
-      const preferences = preferencesFromRow(preferenceRows.rows[0]);
-      const instant = now();
-      const sentToday = await db.query<{ count: string }>(
-        `SELECT count(*)::text AS count FROM push_dispatches
-         WHERE account_id = $1 AND decision = 'sent' AND dispatched_at >= $2`,
-        [row.account_id, pushCapWindowStart(preferences, instant).toISOString()]
-      );
-
-      const decision = pushDeliveryDecision({
-        kind: row.kind,
-        preferences,
-        deviceCount: devices.length,
-        sentToday: Number(sentToday.rows[0]?.count ?? 0),
-        now: instant
-      });
-      if (!decision.deliver) {
+    // Policy is live on every page/retry. Once a dispatch was admitted, its own
+    // row must not consume the cap and strand its remaining devices.
+    const preferenceRows = await db.query<PreferencesRow>(
+      `SELECT categories, quiet_hours, max_per_day, channels
+       FROM notification_preferences WHERE account_id = $1`,
+      [row.account_id]
+    );
+    const preferences = preferencesFromRow(preferenceRows.rows[0]);
+    const instant = now();
+    const sentToday = already.rows[0]
+      ? 0
+      : Number(
+          (
+            await db.query<{ count: string }>(
+              `SELECT count(*)::text AS count FROM push_dispatches
+               WHERE account_id = $1 AND decision = 'sent' AND dispatched_at >= $2`,
+              [row.account_id, pushCapWindowStart(preferences, instant).toISOString()]
+            )
+          ).rows[0]?.count ?? 0
+        );
+    const decision = pushDeliveryDecision({
+      kind: row.kind,
+      preferences,
+      deviceCount: devices.length,
+      sentToday,
+      now: instant
+    });
+    // A previously admitted dispatch owns one cap slot; only a changed channel,
+    // category, or quiet-hours policy may stop its remaining device pages.
+    const shouldStop =
+      !decision.deliver &&
+      (!already.rows[0] || (decision.reason !== 'daily_cap' && decision.reason !== 'no_devices'));
+    if (shouldStop) {
+      if (!already.rows[0])
         await recordSuppressedDispatch(db, row.id, row.account_id, decision.reason);
-        logger.info('push.suppressed', { notificationId: row.id, reason: decision.reason });
-        return;
-      }
+      logger.info('push.suppressed', { notificationId: row.id, reason: decision.reason });
+      return;
     }
 
     let delivered = 0;
     let unregistered = 0;
     let failed = 0;
+    const recordFailedDevice = async (deviceId: string): Promise<void> => {
+      failed += 1;
+      // Keep this await outside a sender catch: a database failure must retain
+      // normal outbox failure semantics rather than pretending this device was
+      // durably attempted.
+      await db.query(
+        `INSERT INTO push_dispatch_device_outcomes
+           (notification_id, device_id, outcome, attempted_round)
+         VALUES ($1, $2, 'failed', $3)
+         ON CONFLICT (notification_id, device_id) DO UPDATE
+           SET outcome = 'failed', attempted_round = EXCLUDED.attempted_round, recorded_at = now()
+           WHERE push_dispatch_device_outcomes.outcome = 'failed'`,
+        [row.id, deviceId, deliveryRound]
+      );
+    };
     for (const device of devices) {
-      const result = await sender({
-        token: device.token,
-        notificationId: row.id,
-        ...(row.deep_link ? { deepLink: row.deep_link } : {})
-      });
+      let result: PushSendResult;
+      try {
+        result = await sender({
+          token: device.token,
+          notificationId: row.id,
+          ...(row.deep_link ? { deepLink: row.deep_link } : {})
+        });
+      } catch {
+        // Fetch, timeout, OAuth, and provider transport errors are transient
+        // per-device outcomes. Persisting them lets this page continue to an
+        // untouched tail instead of burning the whole outbox attempt.
+        await recordFailedDevice(device.id);
+        continue;
+      }
       if (result === 'sent') {
         delivered += 1;
         await db.query(
-          `INSERT INTO push_dispatch_device_outcomes (notification_id, device_id, outcome)
-           VALUES ($1, $2, 'sent') ON CONFLICT (notification_id, device_id) DO NOTHING`,
-          [row.id, device.id]
+          `INSERT INTO push_dispatch_device_outcomes
+             (notification_id, device_id, outcome, attempted_round)
+           VALUES ($1, $2, 'sent', $3)
+           ON CONFLICT (notification_id, device_id) DO UPDATE
+             SET outcome = 'sent', attempted_round = EXCLUDED.attempted_round, recorded_at = now()`,
+          [row.id, device.id, deliveryRound]
         );
       } else if (result === 'unregistered') {
         unregistered += 1;
         await db.query(
-          `INSERT INTO push_dispatch_device_outcomes (notification_id, device_id, outcome)
-           VALUES ($1, $2, 'unregistered') ON CONFLICT (notification_id, device_id) DO NOTHING`,
-          [row.id, device.id]
+          `INSERT INTO push_dispatch_device_outcomes
+             (notification_id, device_id, outcome, attempted_round)
+           VALUES ($1, $2, 'unregistered', $3)
+           ON CONFLICT (notification_id, device_id) DO UPDATE
+             SET outcome = 'unregistered', attempted_round = EXCLUDED.attempted_round, recorded_at = now()`,
+          [row.id, device.id, deliveryRound]
         );
         await db.query(
           `UPDATE push_devices SET revoked_at = now(), revoke_reason = 'provider_unregistered'
            WHERE id = $1 AND revoked_at IS NULL`,
           [device.id]
         );
-      } else failed += 1;
+      } else await recordFailedDevice(device.id);
     }
 
+    // A final page can contain only dead tokens even though an earlier page in
+    // this round failed. Read durable failures before recording no_devices, or
+    // that transient work would be acknowledged as a terminal suppression.
+    const failedThisRound = hasMore
+      ? 0
+      : Number(
+          (
+            await db.query<{ count: string }>(
+              `SELECT count(*)::text AS count FROM push_dispatch_device_outcomes
+               WHERE notification_id = $1 AND outcome = 'failed' AND attempted_round = $2`,
+              [row.id, deliveryRound]
+            )
+          ).rows[0]?.count ?? 0
+        );
     // Every address turned out to be permanently gone: record a suppression
     // rather than a send of zero, so the audit row stays truthful.
-    if (delivered === 0 && failed === 0 && !hasMore && !already.rows[0]) {
+    if (delivered === 0 && failedThisRound === 0 && !hasMore && !already.rows[0]) {
       await recordSuppressedDispatch(db, row.id, row.account_id, 'no_devices');
       logger.info('push.addresses_expired', { notificationId: row.id, unregistered });
       return;
     }
-    // Nothing landed and the failures were transient: leave the dispatch row
-    // unwritten so the outbox retries under its own attempt budget.
     if (delivered > 0) await recordSentDispatch(db, row.id, row.account_id, delivered);
-    // A successful sibling must not acknowledge a transiently failed device.
-    // Its durable outcome makes the next outbox attempt target only the gap.
-    if (failed > 0) throw new Error(`push delivery failed for ${failed} device(s)`);
+    // Continue a full round even when this page failed. Only its final page
+    // decides whether the whole round was transiently unsuccessful.
     if (hasMore) {
       logger.info('push.deferred', {
         notificationId: row.id,
@@ -418,6 +478,11 @@ export const createPushDelivery = ({
       });
       return 'deferred';
     }
+    if (failed > 0) throw new Error(`push delivery failed for ${failed} device(s)`);
+    if (failedThisRound > 0)
+      throw new Error(
+        `push delivery failed for ${failedThisRound} device(s) in round ${deliveryRound}`
+      );
     logger.info('push.sent', { notificationId: row.id, delivered, unregistered, failed });
   };
 };

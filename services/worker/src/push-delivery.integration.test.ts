@@ -132,10 +132,12 @@ describePostgis('per-device push delivery outcomes', () => {
         logger: { info: vi.fn(), error: vi.fn() }
       });
 
-      await expect(deliver('notification.created', notificationId, {})).rejects.toThrow(
-        'push delivery failed for 1 device(s)'
-      );
-      await expect(deliver('notification.created', notificationId, {})).resolves.toBeUndefined();
+      await expect(
+        deliver('notification.created', notificationId, {}, { attempt: 1 })
+      ).rejects.toThrow('push delivery failed for 1 device(s)');
+      await expect(
+        deliver('notification.created', notificationId, {}, { attempt: 2 })
+      ).resolves.toBeUndefined();
 
       expect(sender.mock.calls.map(([message]) => message.token)).toEqual([
         'push-token-one',
@@ -155,6 +157,60 @@ describePostgis('per-device push delivery outcomes', () => {
         [notificationId]
       );
       expect(dispatch.rows[0]?.device_count).toBe(2);
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [accountId]);
+    }
+  });
+
+  it('tries a healthy tail after more than five throwing pages before consuming a retry round', async () => {
+    const accountId = await createAccount();
+    try {
+      const leadingFailures = pushDevicePageSize * 5;
+      const tokens = [
+        ...Array.from(
+          { length: leadingFailures },
+          (_unused, index) => `push-failed-${randomUUID()}-${index}`
+        ),
+        `push-tail-${randomUUID()}`
+      ];
+      for (const token of tokens) {
+        await db.query(
+          `INSERT INTO push_devices (account_id, platform, token, token_hash)
+           VALUES ($1, 'android', $2, $3)`,
+          [accountId, token, tokenHash(token)]
+        );
+      }
+      const notification = await db.query<{ id: string }>(
+        `INSERT INTO notification_inbox (account_id, kind, title, body)
+         VALUES ($1, 'account', 'Account update', 'Your account changed.') RETURNING id`,
+        [accountId]
+      );
+      const notificationId = notification.rows[0]!.id;
+      const tail = tokens.at(-1)!;
+      const sender = vi.fn(async (message: PushMessage): Promise<PushSendResult> => {
+        if (message.token === tail) return 'sent';
+        throw new Error('provider transport failure');
+      });
+      const deliver = createPushDelivery({
+        db,
+        sender,
+        logger: { info: vi.fn(), error: vi.fn() }
+      });
+
+      for (let page = 0; page < 6; page += 1)
+        await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+
+      expect(sender.mock.calls.map(([message]) => message.token)).toContain(tail);
+      const outbox = await db.query<{
+        attempts: number;
+        processed_at: Date | null;
+        failed_at: Date | null;
+      }>(
+        `SELECT attempts, processed_at, failed_at FROM outbox_events
+         WHERE topic = 'notification.created' AND aggregate_id = $1`,
+        [notificationId]
+      );
+      expect(outbox.rows).toEqual([{ attempts: 1, processed_at: null, failed_at: null }]);
     } finally {
       await db.query('DELETE FROM accounts WHERE id = $1', [accountId]);
     }

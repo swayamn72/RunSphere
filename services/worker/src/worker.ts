@@ -16,7 +16,8 @@ import { completeQuestsForActivity } from '@runsphere/api/quests';
 import {
   WEARABLE_IMPORT_TOPIC,
   WEARABLE_REVOKE_TOPIC,
-  queueBrandRevokes
+  queueBrandRevokes,
+  queueExpiredCompletionRevokes
 } from '@runsphere/api/wearables';
 import {
   CHALLENGE_FINISHED_TOPIC,
@@ -199,21 +200,6 @@ export const pruneProcessedOutbox = async (db: Database): Promise<number> => {
 };
 
 /**
- * Expired OAuth connect completions can contain sealed provider tokens while
- * the app never consumes them. Bound the delete so an idle deployment drains
- * an old backlog without letting one maintenance sweep monopolize the worker.
- */
-export const pruneExpiredWearableConnectCompletions = async (db: Database): Promise<number> => {
-  const pruned = await db.query<{ handle_hash: string }>(
-    `DELETE FROM wearable_connect_completions WHERE handle_hash IN (
-       SELECT handle_hash FROM wearable_connect_completions
-       WHERE expires_at <= now() ORDER BY expires_at LIMIT 500)
-     RETURNING handle_hash`
-  );
-  return pruned.rows.length;
-};
-
-/**
  * Delete sessions that ended more than a week ago, expired or revoked. The API
  * used to do this on every sign-in, which put a table-wide delete on the path
  * a runner is waiting on. Their refresh tokens go with them (cascade), and a
@@ -231,6 +217,13 @@ export const pruneEndedSessions = async (db: Database): Promise<number> => {
   );
   return pruned.rows.length;
 };
+
+/**
+ * Idle deployments still expire callback completions. The wearable helper
+ * transactionally queues each sealed revoke before deleting its completion.
+ */
+export const pruneExpiredWearableConnectCompletions = (db: Database): Promise<number> =>
+  queueExpiredCompletionRevokes(db);
 
 /** How long an upload may stay unfinished before its points are removed. */
 export const abandonedUploadRetention = '30 days';
@@ -728,7 +721,9 @@ export const processNextDelivery = async (
   try {
     const outcome = activityFollowUp
       ? await activityFollowUp(db, claimed.aggregate_id)
-      : await deliver(claimed.topic, claimed.aggregate_id, claimed.payload);
+      : await deliver(claimed.topic, claimed.aggregate_id, claimed.payload, {
+          attempt: claimed.attempts
+        });
     if (outcome === 'deferred') await recordDeferredDelivery(db, claimed);
     else
       await db.query(

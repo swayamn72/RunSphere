@@ -84,6 +84,7 @@ describe('routing an outbox topic', () => {
       deliver('wearable.import', 'agg-1', {
         provider: 'polar',
         connectionId: 'c',
+        grantId: 'grant',
         accountId: 'a',
         runId: 'r'
       })

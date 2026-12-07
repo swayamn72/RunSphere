@@ -48,21 +48,22 @@ describe('privacy maintenance', () => {
     expect(values).toEqual(['30 days', 'challenge.finished']);
   });
 
-  it('bounds cleanup of expired wearable sign-in completions that retain sealed tokens', async () => {
-    const query = vi.fn().mockResolvedValue({ rows: [{ handle_hash: 'expired-handle' }] });
-    await expect(pruneExpiredWearableConnectCompletions({ query } as never)).resolves.toBe(1);
-
-    expect(query.mock.calls[0]![0]).toContain('DELETE FROM wearable_connect_completions');
-    expect(query.mock.calls[0]![0]).toContain('expires_at <= now()');
-    expect(query.mock.calls[0]![0]).toContain('ORDER BY expires_at LIMIT 500');
-  });
-
   it('purges every expired raw trace, including empty traces', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ id: 'activity-id' }] });
     await expect(purgeExpiredRawTraces({ query } as never)).resolves.toBe(1);
     expect(query.mock.calls[0]![0]).toContain('raw_trace_retention_until <= now()');
     expect(query.mock.calls[0]![0]).toContain('UPDATE raw_trace_objects SET purged_at = now()');
     expect(query.mock.calls[0]![0]).toContain('UPDATE activity_submissions');
+  });
+
+  it('uses the wearable transactional helper to queue revokes before expired completions disappear', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ handle_hash: 'expired-handle' }] });
+    await expect(pruneExpiredWearableConnectCompletions({ query } as never)).resolves.toBe(1);
+
+    expect(query.mock.calls[0]![0]).toContain('INSERT INTO outbox_events');
+    expect(query.mock.calls[0]![0]).toContain('DELETE FROM wearable_connect_completions');
+    expect(query.mock.calls[0]![0]).toContain('FOR UPDATE SKIP LOCKED');
+    expect(query.mock.calls[0]![0]).toContain('LIMIT 500');
   });
 
   it('converges each account deletion in one transaction', async () => {
@@ -219,6 +220,10 @@ describe('privacy maintenance', () => {
           calls.push('activity-follow-up-expiry');
           return { rows: [] };
         }
+        if (sql.includes('wearable_connect_completions')) {
+          calls.push('wearable-connect-completions');
+          return { rows: [] };
+        }
         if (sql.includes('outbox_events')) {
           calls.push('due-challenges');
           return { rows: [] };
@@ -249,10 +254,6 @@ describe('privacy maintenance', () => {
         }
         if (sql.includes('DELETE FROM refresh_token_families')) {
           calls.push('sessions');
-          return { rows: [] };
-        }
-        if (sql.includes('wearable_connect_completions')) {
-          calls.push('wearable-connect-completions');
           return { rows: [] };
         }
         if (sql.includes('FROM email_campaigns')) {
@@ -666,14 +667,14 @@ describe('worker loop isolation (B3)', () => {
     ]);
   });
 
-  it('registers bounded cleanup for expired sealed wearable completions', () => {
-    expect(maintenanceJobs.map((job) => job.name)).toContain('wearable_connect_completion_prune');
-  });
-
   it('rebuilds the global board every five minutes, not every sweep', () => {
     const job = maintenanceJobs.find((candidate) => candidate.name === 'global_boards');
     expect(job?.everyMs).toBe(globalBoardIntervalMs);
     expect(globalBoardIntervalMs).toBe(5 * 60_000);
+  });
+
+  it('registers transactional cleanup for expired sealed wearable completions', () => {
+    expect(maintenanceJobs.map((job) => job.name)).toContain('wearable_connect_completion_prune');
   });
 
   it('drains a backlog of activities with a single maintenance sweep', async () => {
