@@ -551,6 +551,8 @@ export function ActivityRecording({
   const questProjection = useRef(
     quest ? createIncrementalQuestStopsProjection(quest.checkpoints) : undefined
   );
+  const questReplayGeneration = useRef(0);
+  const questReplayRows = useRef<RecordedLocationSample[]>([]);
   const questRef = useRef(quest);
   questRef.current = quest;
   const [stops, setStops] = useState(() => questProjection.current?.rows);
@@ -558,6 +560,11 @@ export function ActivityRecording({
   const [cameraMode, setCameraMode] = useState<'follow' | 'free-pan'>('follow');
   const [recenterRequest, setRecenterRequest] = useState<{ id: number; coordinate: LngLat }>();
   const [subscriptionError, setSubscriptionError] = useState<string>();
+  const mounted = useRef(true);
+  const showRefreshFailure = useCallback(() => {
+    if (mounted.current)
+      setSubscriptionError('Run progress could not refresh. Your saved route remains private.');
+  }, []);
   // The panel under the map: open by default, dragged down to see the whole map.
   const [panelOpen, setPanelOpen] = useState(true);
   const panelDrag = useMemo(
@@ -570,7 +577,6 @@ export function ActivityRecording({
       }),
     []
   );
-  const mounted = useRef(true);
   const refreshGeneration = useRef(0);
   const refreshFlight = useRef<Promise<ActivitySession | undefined> | undefined>(undefined);
   const refreshPending = useRef(false);
@@ -638,7 +644,7 @@ export function ActivityRecording({
               if (questProjection.current) {
                 questProjection.current = appendQuestStopsProjection(questProjection.current, rows);
                 setStops(questProjection.current.rows);
-              }
+              } else if (questReplayGeneration.current) questReplayRows.current.push(...rows);
             }
             if (rows.length < LIVE_SAMPLE_PAGE_SIZE) break;
             // Recovery can have many pages; yield so location and controls stay responsive.
@@ -655,9 +661,20 @@ export function ActivityRecording({
         } while (refreshPending.current && mounted.current);
         return result;
       };
-      const flight = read().finally(() => {
-        if (refreshFlight.current === flight) refreshFlight.current = undefined;
-      });
+      const flight = read()
+        .catch(async (error: unknown) => {
+          // A coalesced caller may have requested another pass while this one
+          // failed. Preserve that signal for one fresh attempt rather than
+          // dropping it with the rejected flight.
+          if (refreshPending.current && mounted.current) {
+            refreshPending.current = false;
+            return read();
+          }
+          throw error;
+        })
+        .finally(() => {
+          if (refreshFlight.current === flight) refreshFlight.current = undefined;
+        });
       refreshFlight.current = flight;
       return flight;
     },
@@ -671,6 +688,52 @@ export function ActivityRecording({
       refreshGeneration.current += 1;
     };
   }, []);
+  // Quest detail can arrive after an offline/live run mounted. Replay bounded
+  // immutable pages with native-loop yields; new GPS rows queue until replay
+  // publishes so no arrival is lost between a page and the final state update.
+  useEffect(() => {
+    const generation = ++questReplayGeneration.current;
+    if (!quest) {
+      questProjection.current = undefined;
+      setStops(undefined);
+      questReplayRows.current = [];
+      return;
+    }
+    const identity = projectionRef.current.identity;
+    const pages = projectionRef.current.pages;
+    questProjection.current = undefined;
+    questReplayRows.current = [];
+    void (async () => {
+      let next = createIncrementalQuestStopsProjection(quest.checkpoints);
+      for (const [index, page] of pages.entries()) {
+        next = appendQuestStopsProjection(next, page.samples);
+        if (index < pages.length - 1) await yieldLiveProjectionPage();
+        if (generation !== questReplayGeneration.current || !mounted.current) return;
+      }
+      // A refresh may append while this effect yielded. Drain all queued rows
+      // before publishing; afterwards normal refresh owns subsequent deltas.
+      while (questReplayRows.current.length) {
+        next = appendQuestStopsProjection(
+          next,
+          questReplayRows.current.splice(0, LIVE_SAMPLE_PAGE_SIZE)
+        );
+        if (questReplayRows.current.length) await yieldLiveProjectionPage();
+        if (
+          generation !== questReplayGeneration.current ||
+          !mounted.current ||
+          !ownsLiveProjection(projectionRef.current, identity)
+        )
+          return;
+      }
+      if (ownsLiveProjection(projectionRef.current, identity)) {
+        questProjection.current = next;
+        setStops(next.rows);
+      }
+    })();
+    return () => {
+      if (generation === questReplayGeneration.current) questReplayGeneration.current += 1;
+    };
+  }, [quest]);
   // Keyed on recording or not, never on the exact state: the first point after
   // a resume turns 'resumed' into 'active', and restarting the location
   // stream then could drop the points that follow.
@@ -679,8 +742,10 @@ export function ActivityRecording({
   // so resumed -> active and pause/finish only need the delta. A different run
   // identity is rebuilt by its guard in refresh, not by a periodic full trace.
   useEffect(() => {
-    void refresh();
-  }, [current.state, refresh]);
+    void refresh().catch(() => {
+      showRefreshFailure();
+    });
+  }, [current.state, refresh, showRefreshFailure]);
   // A strap stays connected through a pause; each point takes its latest reading.
   const strap = useStrapDuringRun({
     enabled: WEARABLES_ENABLED && !session.serverOnly,
@@ -701,12 +766,16 @@ export function ActivityRecording({
       void safetyShares?.refresh();
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
-          observeSafety?.(sample);
-          await activityRecorder.appendSample(current.id, accountId, {
-            ...sample,
-            heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null
-          });
-          if (!cancelled) await refresh();
+          try {
+            observeSafety?.(sample);
+            await activityRecorder.appendSample(current.id, accountId, {
+              ...sample,
+              heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null
+            });
+            if (!cancelled) await refresh();
+          } catch {
+            if (!cancelled) showRefreshFailure();
+          }
         })
         .then((next) => {
           if (cancelled) next.remove();
@@ -723,7 +792,7 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, bpmAt, current.id, recording, refresh, safetyShares]);
+  }, [accountId, bpmAt, current.id, recording, refresh, safetyShares, showRefreshFailure]);
   useEffect(() => {
     if (!recording) return;
     // The clock ticks every second; the heartbeat and reread stay at five.
@@ -731,13 +800,16 @@ export function ActivityRecording({
     const interval = setInterval(() => {
       void activityRecorder
         .heartbeat(current.id, accountId, new Date().toISOString())
-        .then(() => void refresh());
+        .then(() => refresh())
+        .catch(() => {
+          showRefreshFailure();
+        });
     }, 5_000);
     return () => {
       clearInterval(clock);
       clearInterval(interval);
     };
-  }, [accountId, current.id, recording, refresh]);
+  }, [accountId, current.id, recording, refresh, showRefreshFailure]);
 
   // The saved state, not the one on screen: a point can turn 'resumed' into
   // 'active' after the last reread, and a transition from the wrong state is
@@ -1096,13 +1168,16 @@ export function ActivityRecording({
                 ? "Your run is still paused. Resume when you're ready."
                 : "Run paused. Resume when you're ready."}
             </Text>
-            <PrimaryButton label="Resume run" onPress={() => void transition('resumed')} />
+            <PrimaryButton
+              label="Resume run"
+              onPress={() => void transition('resumed').catch(showRefreshFailure)}
+            />
           </>
         ) : panelOpen ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Pause run"
-            onPress={() => void transition('paused')}
+            onPress={() => void transition('paused').catch(showRefreshFailure)}
             style={({ pressed }) => [
               styles.secondaryButton,
               styles.liveControl,
@@ -1119,7 +1194,7 @@ export function ActivityRecording({
           <HoldToConfirmButton
             label="End run"
             hint="Hold to end your run"
-            onConfirm={() => void finish()}
+            onConfirm={() => void finish().catch(showRefreshFailure)}
           />
         ) : null}
       </View>

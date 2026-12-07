@@ -11,6 +11,7 @@ import { haptic } from '../haptics';
 
 const mocks = vi.hoisted(() => ({
   warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
+  runSubscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
     get: vi.fn(),
     liveSamples: vi.fn(),
@@ -85,7 +86,7 @@ vi.mock('../run-verification.native', () => ({
 vi.mock('../location-adapter', () => ({
   isSyntheticLocationEnabled: false,
   recordingLocationAdapter: { subscribe: mocks.warmUp },
-  runRecordingLocationAdapter: { subscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }) }
+  runRecordingLocationAdapter: { subscribe: mocks.runSubscribe }
 }));
 vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
 // The live screen reads one token directly: the ghost comparison card takes a
@@ -251,6 +252,146 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => pressable('Discard this run').props.onPress());
     await act(async () => pressable('Discard the run for good').props.onPress());
     expect(onExit).toHaveBeenCalled();
+  });
+
+  it('coalesces a burst behind one paged refresh and reads every persisted page', async () => {
+    const rows = Array.from({ length: 256 }, (_, index) => ({
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 6, 0, index)).toISOString(),
+      latitude: 19 + index / 100_000,
+      longitude: 72,
+      accuracy: 8,
+      altitude: null,
+      disposition: 'usable' as const,
+      segmentBreak: false
+    }));
+    mocks.recorder.liveSamplePage.mockResolvedValueOnce(rows).mockResolvedValueOnce([]);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mocks.recorder.liveSamplePage).toHaveBeenCalledTimes(2);
+    expect(mocks.recorder.liveSamplePage).toHaveBeenLastCalledWith(
+      session.id,
+      session.accountId,
+      rows.at(-1)!.recordedAt
+    );
+    await act(async () => renderer.unmount());
+  });
+
+  it('shows a recoverable notice after a live read fails, then accepts a later refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.recorder.liveSamplePage.mockRejectedValueOnce(new Error('temporary storage read'));
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityRecording
+            session={session}
+            accountId={session.accountId}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+            sync={
+              { sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never
+            }
+          />
+        );
+        await Promise.resolve();
+      });
+      expect(text(renderer)).toContain('Run progress could not refresh.');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(mocks.recorder.liveSamplePage).toHaveBeenCalledTimes(2);
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a private-route-safe notice when the initial live refresh fails', async () => {
+    mocks.recorder.liveSamplePage.mockRejectedValueOnce(new Error('storage unavailable'));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+      await Promise.resolve();
+    });
+    expect(text(renderer)).toContain(
+      'Run progress could not refresh. Your saved route remains private.'
+    );
+    await act(async () => renderer.unmount());
+  });
+
+  it('does not report a pause success when the refresh after transition fails', async () => {
+    mocks.recorder.liveSamplePage
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('read failed'));
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const pause = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'Pause run')!;
+    await act(async () => pause.props.onPress());
+    expect(text(renderer)).toContain(
+      'Run progress could not refresh. Your saved route remains private.'
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('does not report a finish success when the final refresh fails', async () => {
+    mocks.recorder.liveSamplePage
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('read failed'));
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const finish = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'End run')!;
+    await act(async () => finish.props.onLongPress());
+    expect(text(renderer)).toContain(
+      'Run progress could not refresh. Your saved route remains private.'
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
   });
 
   it('finishes from the saved state when a point has moved the run on since the screen read it', async () => {
@@ -616,6 +757,64 @@ describe('activity render lifecycle regressions', () => {
         .find((node) => node.props['accessibilityLabel'] === 'Show run details')!;
       await act(async () => show.props.onPress());
       expect(text(renderer)).toContain('End run');
+    });
+
+    it('replays retained points when a Quest arrives after the recording screen', async () => {
+      mocks.recorder.liveSamplePage.mockResolvedValueOnce([
+        {
+          recordedAt: '2026-08-28T06:00:30Z',
+          latitude: 19.076,
+          longitude: 72.8777,
+          accuracy: 8,
+          altitude: null,
+          disposition: 'usable',
+          segmentBreak: false
+        }
+      ]);
+      const live: ActivitySession = {
+        ...session,
+        runStart: { mode: 'quest', questId: 'quest-1' }
+      };
+      mocks.recorder.get.mockResolvedValue(live);
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityRecording
+            session={live}
+            accountId={session.accountId}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+            sync={sync() as never}
+          />
+        );
+      });
+      expect(text(renderer)).toContain('Pass every stop on this run, in any order.');
+      const quest = {
+        checkpoints: [
+          {
+            id: 'a',
+            kind: 'place' as const,
+            title: 'Gate',
+            geometry: { type: 'Point' as const, coordinates: [72.8777, 19.076] }
+          }
+        ]
+      };
+      await act(async () => {
+        renderer.update(
+          <ActivityRecording
+            session={live}
+            accountId={session.accountId}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+            sync={sync() as never}
+            quest={quest as never}
+          />
+        );
+      });
+      expect(text(renderer)).toContain(
+        'Every stop passed. Your quest is checked once your run is saved.'
+      );
+      expect(text(renderer)).toContain('✓ Gate');
     });
 
     it.each([
