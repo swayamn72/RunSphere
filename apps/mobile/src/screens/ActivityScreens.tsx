@@ -552,6 +552,7 @@ export function ActivityRecording({
     quest ? createIncrementalQuestStopsProjection(quest.checkpoints) : undefined
   );
   const questReplayGeneration = useRef(0);
+  const questReplaying = useRef(false);
   const questReplayRows = useRef<RecordedLocationSample[]>([]);
   const questRef = useRef(quest);
   questRef.current = quest;
@@ -560,10 +561,21 @@ export function ActivityRecording({
   const [cameraMode, setCameraMode] = useState<'follow' | 'free-pan'>('follow');
   const [recenterRequest, setRecenterRequest] = useState<{ id: number; coordinate: LngLat }>();
   const [subscriptionError, setSubscriptionError] = useState<string>();
+  const [refreshError, setRefreshError] = useState<string>();
   const mounted = useRef(true);
   const showRefreshFailure = useCallback(() => {
     if (mounted.current)
-      setSubscriptionError('Run progress could not refresh. Your saved route remains private.');
+      setRefreshError('Run progress could not refresh. Your saved route remains private.');
+  }, []);
+  const showActionFailure = useCallback((action: 'pause' | 'resume' | 'finish') => {
+    if (!mounted.current) return;
+    setRefreshError(
+      action === 'pause'
+        ? 'Pausing this run failed. Your saved route remains private.'
+        : action === 'resume'
+          ? 'Resuming this run failed. Your saved route remains private.'
+          : 'Ending this run failed. Your saved route remains private.'
+    );
   }, []);
   // The panel under the map: open by default, dragged down to see the whole map.
   const [panelOpen, setPanelOpen] = useState(true);
@@ -644,7 +656,7 @@ export function ActivityRecording({
               if (questProjection.current) {
                 questProjection.current = appendQuestStopsProjection(questProjection.current, rows);
                 setStops(questProjection.current.rows);
-              } else if (questReplayGeneration.current) questReplayRows.current.push(...rows);
+              } else if (questReplaying.current) questReplayRows.current.push(...rows);
             }
             if (rows.length < LIVE_SAMPLE_PAGE_SIZE) break;
             // Recovery can have many pages; yield so location and controls stay responsive.
@@ -658,6 +670,7 @@ export function ActivityRecording({
             identity.accountId === sessionRef.current.accountId
           )
             setCurrent(fresh);
+          if (mounted.current && generation === refreshGeneration.current) setRefreshError(undefined);
         } while (refreshPending.current && mounted.current);
         return result;
       };
@@ -693,6 +706,7 @@ export function ActivityRecording({
   // publishes so no arrival is lost between a page and the final state update.
   useEffect(() => {
     const generation = ++questReplayGeneration.current;
+    questReplaying.current = false;
     if (!quest) {
       questProjection.current = undefined;
       setStops(undefined);
@@ -703,6 +717,7 @@ export function ActivityRecording({
     const pages = projectionRef.current.pages;
     questProjection.current = undefined;
     questReplayRows.current = [];
+    questReplaying.current = true;
     void (async () => {
       let next = createIncrementalQuestStopsProjection(quest.checkpoints);
       for (const [index, page] of pages.entries()) {
@@ -729,9 +744,13 @@ export function ActivityRecording({
         questProjection.current = next;
         setStops(next.rows);
       }
+      if (generation === questReplayGeneration.current) questReplaying.current = false;
     })();
     return () => {
-      if (generation === questReplayGeneration.current) questReplayGeneration.current += 1;
+      if (generation === questReplayGeneration.current) {
+        questReplaying.current = false;
+        questReplayGeneration.current += 1;
+      }
     };
   }, [quest]);
   // Keyed on recording or not, never on the exact state: the first point after
@@ -820,36 +839,58 @@ export function ActivityRecording({
     const from = await savedState();
     // A second tap, after the first already moved the run on.
     if (!canTransition(from, to)) {
-      const fresh = await refresh();
-      if (fresh) onChange(fresh);
+      try {
+        const fresh = await refresh();
+        if (fresh) onChange(fresh);
+      } catch {
+        showRefreshFailure();
+      }
       return;
     }
-    await activityRecorder.transition(
-      current.id,
-      accountId,
-      from,
-      to,
-      new Date().toISOString(),
-      to === 'paused' ? 'manual' : undefined
-    );
-    const fresh = await refresh();
-    if (fresh) onChange(fresh);
+    try {
+      await activityRecorder.transition(
+        current.id,
+        accountId,
+        from,
+        to,
+        new Date().toISOString(),
+        to === 'paused' ? 'manual' : undefined
+      );
+    } catch {
+      showActionFailure(to === 'paused' ? 'pause' : 'resume');
+      return;
+    }
+    try {
+      const fresh = await refresh();
+      if (fresh) onChange(fresh);
+    } catch {
+      showRefreshFailure();
+    }
   };
   const finish = async () => {
-    const at = new Date().toISOString();
-    await activityRecorder.heartbeat(current.id, accountId, at);
-    const from = await savedState();
-    if (canTransition(from, 'finishing'))
-      await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
-    await activityRecorder.transition(
-      current.id,
-      accountId,
-      'finishing',
-      'completed-local',
-      new Date().toISOString()
-    );
-    const fresh = await refresh();
-    if (fresh) onChange(fresh);
+    try {
+      const at = new Date().toISOString();
+      await activityRecorder.heartbeat(current.id, accountId, at);
+      const from = await savedState();
+      if (canTransition(from, 'finishing'))
+        await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
+      await activityRecorder.transition(
+        current.id,
+        accountId,
+        'finishing',
+        'completed-local',
+        new Date().toISOString()
+      );
+    } catch {
+      showActionFailure('finish');
+      return;
+    }
+    try {
+      const fresh = await refresh();
+      if (fresh) onChange(fresh);
+    } catch {
+      showRefreshFailure();
+    }
   };
   const status = classifyLiveProjectionGps({ state: current.state, projection, now });
   const center = useMemo(() => {
@@ -1161,6 +1202,11 @@ export function ActivityRecording({
             <Text style={styles.noticeCopy}>{subscriptionError}</Text>
           </View>
         )}
+        {panelOpen && refreshError && (
+          <View accessibilityLiveRegion="polite" style={styles.liveStatus}>
+            <Text style={styles.noticeCopy}>{refreshError}</Text>
+          </View>
+        )}
         {panelOpen && current.state === 'paused' ? (
           <>
             <Text style={styles.noticeCopy}>
@@ -1170,14 +1216,14 @@ export function ActivityRecording({
             </Text>
             <PrimaryButton
               label="Resume run"
-              onPress={() => void transition('resumed').catch(showRefreshFailure)}
+              onPress={() => void transition('resumed').catch(() => showActionFailure('resume'))}
             />
           </>
         ) : panelOpen ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Pause run"
-            onPress={() => void transition('paused').catch(showRefreshFailure)}
+            onPress={() => void transition('paused').catch(() => showActionFailure('pause'))}
             style={({ pressed }) => [
               styles.secondaryButton,
               styles.liveControl,
@@ -1194,7 +1240,7 @@ export function ActivityRecording({
           <HoldToConfirmButton
             label="End run"
             hint="Hold to end your run"
-            onConfirm={() => void finish().catch(showRefreshFailure)}
+            onConfirm={() => void finish().catch(() => showActionFailure('finish'))}
           />
         ) : null}
       </View>

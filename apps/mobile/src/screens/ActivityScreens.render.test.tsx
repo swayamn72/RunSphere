@@ -366,6 +366,30 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('names a failed pause write and does not report success', async () => {
+    mocks.recorder.transition.mockRejectedValueOnce(new Error('write failed'));
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const pause = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'Pause run')!;
+    await act(async () => pause.props.onPress());
+    expect(text(renderer)).toContain('Pausing this run failed. Your saved route remains private.');
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
   it('does not report a finish success when the final refresh fails', async () => {
     mocks.recorder.liveSamplePage
       .mockResolvedValueOnce([])
@@ -390,6 +414,30 @@ describe('activity render lifecycle regressions', () => {
     expect(text(renderer)).toContain(
       'Run progress could not refresh. Your saved route remains private.'
     );
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('names a failed finish write and does not report success', async () => {
+    mocks.recorder.transition.mockRejectedValueOnce(new Error('write failed'));
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const finish = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'End run')!;
+    await act(async () => finish.props.onLongPress());
+    expect(text(renderer)).toContain('Ending this run failed. Your saved route remains private.');
     expect(onChange).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
