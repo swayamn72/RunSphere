@@ -17,7 +17,7 @@ import {
   type RefreshRequest,
   type RegisterRequest
 } from '@runsphere/contracts';
-import { withTransaction, type Database } from '@runsphere/db';
+import { sha256, withTransaction, type Database } from '@runsphere/db';
 import {
   isAdult,
   isHomeArea,
@@ -345,12 +345,12 @@ export const registerAuthRoutes = ({
       if (!accountId) return;
       if (!allowAuthAttempt(`email-verification:${accountId}`))
         return reply.code(429).send({ message: 'Too many attempts' });
-      const verification = await database.query<{ token: string }>(
+      const verification = await database.query<{ account_id: string }>(
         `INSERT INTO email_verification_tokens (account_id, token_hash, expires_at)
-         SELECT id, encode(digest($2, 'sha256'), 'hex'), now() + $3::interval
+         SELECT id, $2, now() + $3::interval
          FROM accounts WHERE id = $1 AND deleted_at IS NULL
-         RETURNING $2 AS token`,
-        [accountId, randomBytes(32).toString('base64url'), emailVerificationLifetime]
+         RETURNING account_id`,
+        [accountId, sha256(randomBytes(32).toString('base64url')), emailVerificationLifetime]
       );
       if (!verification.rows[0]) return reply.code(401).send({ message: 'Unauthorized' });
       // The delivery provider consumes this opaque token; it is deliberately not included in API responses.
@@ -372,10 +372,10 @@ export const registerAuthRoutes = ({
       const completed = await database.query<{ account_id: string }>(
         `UPDATE email_verification_tokens token SET consumed_at = now()
          FROM accounts account
-         WHERE token.account_id = account.id AND token.token_hash = encode(digest($1, 'sha256'), 'hex')
+         WHERE token.account_id = account.id AND token.token_hash = $1
            AND token.consumed_at IS NULL AND token.expires_at > now() AND account.deleted_at IS NULL
          RETURNING token.account_id`,
-        [request.body.token]
+        [sha256(request.body.token)]
       );
       const accountId = completed.rows[0]?.account_id;
       if (!accountId)

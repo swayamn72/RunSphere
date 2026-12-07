@@ -528,4 +528,35 @@ describePostgis('friend invite links and QR codes (SI.3)', () => {
     });
     expect((await accept(guest, third.token)).statusCode).toBe(404);
   });
+
+  it('leaves no friendship when accepting an invite races a block', async () => {
+    const inviter = await runner('racei');
+    const guest = await runner('raceg');
+    const invite = await createInvite(inviter);
+    const lock = await db.connect();
+    let acceptance: ReturnType<typeof accept> | undefined;
+    let block: ReturnType<typeof app.inject> | undefined;
+    try {
+      await lock.query('BEGIN');
+      // Pause the friendship write after acceptance takes its account-pair
+      // lock; the block then queues on those same accounts. On release it must
+      // remove the accepted friendship before committing.
+      await lock.query('LOCK TABLE friendships IN SHARE MODE');
+      acceptance = accept(guest, invite.token);
+      await delay(50);
+      block = app.inject({
+        method: 'POST',
+        url: '/v1/blocks',
+        headers: as(inviter),
+        payload: { accountId: guest.id }
+      });
+      await delay(50);
+    } finally {
+      await lock.query('ROLLBACK');
+      lock.release();
+    }
+    expect((await acceptance)?.statusCode).toBe(200);
+    expect((await block)?.statusCode).toBe(200);
+    expect((await friendshipRows(inviter, guest)).rows).toEqual([]);
+  });
 });

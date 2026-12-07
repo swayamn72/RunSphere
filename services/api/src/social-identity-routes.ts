@@ -560,9 +560,36 @@ export const registerSocialIdentityRoutes = ({
       const inviterId = opened.inviter.id;
       if (inviterId === accountId)
         return reply.code(409).send({ message: "That's your own invite. Share it with a friend." });
-      const already = opened.inviter.relationship === 'friend';
-      if (!already) {
-        await withTransaction(database, async (client) => {
+      const accepted = await withTransaction(database, async (client) => {
+        // Blocks take these same two account locks in this order. A block that
+        // commits after the earlier preview cannot leave a friendship behind.
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          inviterId
+        ]);
+        const liveInvite = await client.query<{ id: string }>(
+          `SELECT invite.id FROM friend_invites invite
+           JOIN accounts inviter ON inviter.id = invite.account_id
+             AND inviter.deleted_at IS NULL AND inviter.deletion_requested_at IS NULL
+           WHERE invite.id = $1 AND invite.account_id = $2
+             AND invite.revoked_at IS NULL AND invite.expires_at > now()
+           FOR UPDATE`,
+          [opened.invite.id, inviterId]
+        );
+        if (!liveInvite.rows[0]) return undefined;
+        const blocked = await client.query<{ blocked: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM blocks WHERE revoked_at IS NULL
+             AND ((blocker_account_id = $1 AND blocked_account_id = $2)
+               OR (blocker_account_id = $2 AND blocked_account_id = $1))) AS blocked`,
+          [accountId, inviterId]
+        );
+        if (blocked.rows[0]?.blocked) return undefined;
+        const friendship = await client.query<{ exists: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM friendships
+             WHERE account_id = $1 AND friend_account_id = $2) AS exists`,
+          [accountId, inviterId]
+        );
+        if (!friendship.rows[0]?.exists) {
           await client.query(
             `INSERT INTO friendships (account_id, friend_account_id) VALUES ($1, $2), ($2, $1)
              ON CONFLICT DO NOTHING`,
@@ -585,11 +612,19 @@ export const registerSocialIdentityRoutes = ({
              VALUES ($1, 'friend_request', 'New friend', 'A runner added you with your invite link.')`,
             [inviterId]
           );
-        });
+          return 'friends' as const;
+        }
+        return 'already_friends' as const;
+      });
+      if (!accepted)
+        return reply
+          .code(404)
+          .send({ message: 'This invite has expired. Ask your friend for a new one.' });
+      if (accepted === 'friends') {
         await audit(database, accountId, 'friend_invite.accepted', 'account', inviterId);
       }
       return {
-        status: already ? ('already_friends' as const) : ('friends' as const),
+        status: accepted,
         friend: {
           ...publicProfile({ ...opened.inviter, relationship: 'friend' }),
           canSendRequest: false

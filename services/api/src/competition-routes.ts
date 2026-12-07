@@ -425,7 +425,7 @@ export const registerCompetitionRoutes = ({
            result.score AS stored_score, result.rank AS stored_rank
          FROM competition_enrollments enrollment
          JOIN accounts account ON account.id = enrollment.account_id
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = enrollment.account_id
          LEFT JOIN competition_results result
            ON result.competition_id = enrollment.competition_id
