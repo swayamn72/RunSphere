@@ -102,9 +102,7 @@ const projection = (trace: readonly RecordedLocationSample[]): Counters => {
     changedVertices,
     sourceCount: last.routeLayers.length,
     totalSerializedBytes: Buffer.byteLength(JSON.stringify(data)),
-    changedSerializedBytes: Buffer.byteLength(
-      JSON.stringify(last.routeLayers.at(-1)?.data)
-    )
+    changedSerializedBytes: Buffer.byteLength(JSON.stringify(last.routeLayers.at(-1)?.data))
   };
 };
 

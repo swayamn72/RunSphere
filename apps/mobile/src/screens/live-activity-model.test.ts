@@ -164,9 +164,9 @@ describe('Live activity model', () => {
         ? { ...point, disposition: 'gap-anchor' as const, segmentBreak: true }
         : point
     );
-    expect(edgeCount(appendLiveProjection(createLiveProjection(identity), nextAnchor).routeLayers)).toBe(
-      edgeCount(liveRouteLayers(nextAnchor))
-    );
+    expect(
+      edgeCount(appendLiveProjection(createLiveProjection(identity), nextAnchor).routeLayers)
+    ).toBe(edgeCount(liveRouteLayers(nextAnchor)));
   });
 
   it('matches the full loop verdict incrementally across breaks and prefixes', () => {
