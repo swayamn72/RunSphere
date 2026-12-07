@@ -216,7 +216,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       letterSpacing: -0.6,
       marginTop: space.sm
     },
-    statTileSuffix: { color: t.text.onPaperMuted, fontSize: 12, fontWeight: '700' },
+    // Profile's level and Turf cards sit on `surface`, not paper: `onPaperMuted`
+    // read ~1.9:1 there in dark. Same colour as before in light.
+    statTileSuffix: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
 
     /* ---------------------------------------------------------------- *
      * Progress
