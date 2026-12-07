@@ -531,10 +531,12 @@ export function ActivityRecording({
   const { tokens, reduceMotion } = useAppTheme();
   const [current, setCurrent] = useState(session);
   const [samples, setSamples] = useState<readonly RecordedLocationSample[]>([]);
-  const trace = useRef<{ id: string; samples: readonly RecordedLocationSample[]; fullAt?: number }>({
-    id: session.id,
-    samples: []
-  });
+  const trace = useRef<{ id: string; samples: readonly RecordedLocationSample[]; fullAt?: number }>(
+    {
+      id: session.id,
+      samples: []
+    }
+  );
   const [now, setNow] = useState(() => Date.now());
   const [cameraMode, setCameraMode] = useState<'follow' | 'free-pan'>('follow');
   const [recenterRequest, setRecenterRequest] = useState<{ id: number; coordinate: LngLat }>();
@@ -567,9 +569,15 @@ export function ActivityRecording({
       if (session.serverOnly) return undefined;
       const generation = ++refreshGeneration.current;
       const identity = sessionRef.current;
-      const known = trace.current.id === identity.id ? trace.current : { id: identity.id, samples: [] };
+      const known =
+        trace.current.id === identity.id ? trace.current : { id: identity.id, samples: [] };
       const startedAt = Date.now();
-      const read = liveTraceRead({ trace: known.samples, lastFullReadAt: known.fullAt, now: startedAt, full });
+      const read = liveTraceRead({
+        trace: known.samples,
+        lastFullReadAt: known.fullAt,
+        now: startedAt,
+        full
+      });
       const [fresh, rows] = await Promise.all([
         activityRecorder.get(identity.id, identity.accountId),
         read.kind === 'full'

@@ -109,7 +109,10 @@ describe('safety share sender', () => {
   it('ignores an old account refresh that finishes after clear and a new refresh', async () => {
     const oldList = deferred<readonly SafetyShareResponse[]>();
     const api = {
-      listActiveSafetyShares: vi.fn().mockReturnValueOnce(oldList.promise).mockResolvedValueOnce([share('new')]),
+      listActiveSafetyShares: vi
+        .fn()
+        .mockReturnValueOnce(oldList.promise)
+        .mockResolvedValueOnce([share('new')]),
       sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
     };
     const sender = createSafetyShareSender(api, () => NOW);

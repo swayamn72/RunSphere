@@ -67,8 +67,7 @@ export const createSafetyShareSender = (
   const refresh = (): Promise<void> => {
     if (refreshing) return refreshing;
     const refreshEpoch = epoch;
-    let task: Promise<void>;
-    task = api
+    const task = api
       .listActiveSafetyShares()
       .then((found) => {
         if (refreshEpoch !== epoch) return;

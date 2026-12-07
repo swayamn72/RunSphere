@@ -760,7 +760,10 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       );
       return rows.map(rowToSession);
     },
-    async findByRemoteId(accountId: string, remoteId: string): Promise<ActivitySession | undefined> {
+    async findByRemoteId(
+      accountId: string,
+      remoteId: string
+    ): Promise<ActivitySession | undefined> {
       const row = await database.getFirstAsync<Record<string, unknown>>(
         `${sessionSelect} WHERE account_id = ? AND remote_id = ?`,
         accountId,

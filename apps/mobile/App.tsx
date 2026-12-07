@@ -366,8 +366,7 @@ function RunSphereApp() {
         return false;
       setAccountId(scope);
       setRecording(recovered);
-      if (recovered)
-        dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
+      if (recovered) dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
       return true;
     },
     []

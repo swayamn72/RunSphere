@@ -249,7 +249,9 @@ describe('activity recorder', () => {
     const recorder = createActivityRecorder(database);
     await recorder.create({ ...base, state: 'completed-local', completedAt: base.updatedAt });
 
-    await expect(recorder.recoverPaused(base.accountId, '2026-08-28T10:02:00Z')).resolves.toMatchObject({
+    await expect(
+      recorder.recoverPaused(base.accountId, '2026-08-28T10:02:00Z')
+    ).resolves.toMatchObject({
       id: base.id,
       state: 'completed-local'
     });

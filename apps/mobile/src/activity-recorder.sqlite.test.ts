@@ -319,8 +319,13 @@ describe('recovering a locally completed run', () => {
       lastHeartbeatAt: at(30)
     });
 
-    await expect(recorder.recoverPaused(ACCOUNT, at(60))).resolves.toMatchObject({ id: 'run-later' });
-    expect((await recorder.list(ACCOUNT)).map(({ id }) => id)).toEqual(['run-later', 'run-earlier']);
+    await expect(recorder.recoverPaused(ACCOUNT, at(60))).resolves.toMatchObject({
+      id: 'run-later'
+    });
+    expect((await recorder.list(ACCOUNT)).map(({ id }) => id)).toEqual([
+      'run-later',
+      'run-earlier'
+    ]);
   });
 });
 
