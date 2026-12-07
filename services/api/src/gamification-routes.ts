@@ -287,6 +287,20 @@ export const registerGamificationRoutes = ({
       // One transaction: a request with no notice, or a notice for a request
       // that failed, is what three separate writes could leave behind.
       await withTransaction(database, async (client) => {
+        // Keep all relationship writes parent-before-child. Besides matching
+        // the block/response hierarchy, this recheck means a block committed
+        // after the lookup cannot be followed by a newly pending request.
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          addresseeId
+        ]);
+        const blocked = await client.query<{ blocked: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM blocks WHERE revoked_at IS NULL
+             AND ((blocker_account_id = $1 AND blocked_account_id = $2)
+               OR (blocker_account_id = $2 AND blocked_account_id = $1))) AS blocked`,
+          [accountId, addresseeId]
+        );
+        if (blocked.rows[0]?.blocked) return;
         const created = await client.query<{ id: string }>(
           `INSERT INTO friend_requests (requester_account_id, addressee_account_id) VALUES ($1, $2) RETURNING id`,
           [accountId, addresseeId]
@@ -390,17 +404,34 @@ export const registerGamificationRoutes = ({
       // this finds nothing to answer) or waits and then removes the
       // friendship made here.
       const requester = await withTransaction(database, async (client) => {
+        // Find the counterpart without locking the child row. Every mutation
+        // of this relationship takes the two account rows before requests,
+        // friendships, or blocks. In particular, blocking already takes the
+        // account pair before revoking a request; updating the request first
+        // here would invert that order and can deadlock when the friendship FK
+        // subsequently needs the same account row.
+        const pending = await client.query<{ requester_account_id: string }>(
+          `SELECT requester_account_id FROM friend_requests
+           WHERE id = $1 AND addressee_account_id = $2 AND status = 'pending'`,
+          [request.params.requestId, accountId]
+        );
+        const expectedRequester = pending.rows[0]?.requester_account_id;
+        if (!expectedRequester) return undefined;
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          expectedRequester
+        ]);
         const responded = await client.query<{ requester_account_id: string }>(
           `UPDATE friend_requests request SET status = $3, responded_at = now()
            WHERE request.id = $1 AND request.addressee_account_id = $2
-             AND request.status = 'pending'
+             AND request.requester_account_id = $4 AND request.status = 'pending'
              AND NOT EXISTS (SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
                AND ((block.blocker_account_id = $2
                      AND block.blocked_account_id = request.requester_account_id)
                  OR (block.blocker_account_id = request.requester_account_id
                      AND block.blocked_account_id = $2)))
            RETURNING request.requester_account_id`,
-          [request.params.requestId, accountId, status]
+          [request.params.requestId, accountId, status, expectedRequester]
         );
         const found = responded.rows[0]?.requester_account_id;
         if (found && request.body.accept)

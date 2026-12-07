@@ -462,6 +462,11 @@ export const registerSocialIdentityRoutes = ({
       if (!(await requireSharingAllowed(database, reply, accountId))) return;
       const token = randomBytes(24).toString('base64url');
       const created = await withTransaction(database, async (client) => {
+        // Relationship writers acquire parent accounts before their child
+        // rows. Invite acceptance takes this inviter account before locking
+        // the invite, so revoking an old link first would otherwise invert
+        // the order when the replacement INSERT checks its account FK.
+        await client.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [accountId]);
         await client.query(
           'UPDATE friend_invites SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL',
           [accountId]

@@ -375,7 +375,8 @@ describePostgis('privacy zones cut the route line, not only its points', () => {
     await processActivity(db, id);
 
     const stored = await db.query<{ crosses: boolean; lines: number; outcome: string }>(
-      `SELECT ST_DWithin(derivation.shareable_route::geography, zone.geometry::geography, 200)
+      `SELECT ST_DWithin(derivation.shareable_route::geography, zone.center::geography,
+           zone.radius_meters + 5)
            AS crosses,
          ST_NumGeometries(derivation.shareable_route) AS lines, derivation.outcome
        FROM activity_derivations derivation, privacy_zones zone
@@ -408,7 +409,8 @@ describePostgis('privacy zones cut the route line, not only its points', () => {
     await processActivity(db, id);
 
     const stored = await db.query<{ crosses: boolean; lines: number; zones: number }>(
-      `SELECT ST_DWithin(derivation.shareable_route::geography, zone.geometry::geography, 200)
+      `SELECT ST_DWithin(derivation.shareable_route::geography, zone.center::geography,
+           zone.radius_meters + 5)
            AS crosses,
          ST_NumGeometries(derivation.shareable_route) AS lines,
          cardinality(derivation.applied_zone_ids) AS zones

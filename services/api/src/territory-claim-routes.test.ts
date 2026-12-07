@@ -683,6 +683,14 @@ describe('POST /v1/territory/claims', () => {
     expect(contest).toBeDefined();
     expect(sql()).toContain('BEGIN');
     expect(sql()).toContain('COMMIT');
+    const accountLock = calls.findIndex((call) =>
+      call.sql.includes('FROM accounts WHERE id = $1 FOR KEY SHARE')
+    );
+    const runLock = calls.findIndex(
+      (call, index) => index > accountLock && call.sql.includes('raw_trace_purged_at IS NULL')
+    );
+    expect(accountLock).toBeGreaterThanOrEqual(0);
+    expect(accountLock).toBeLessThan(runLock);
     // The shared global gate lets unrelated normal claims continue together;
     // an oversized fallback takes the same key exclusively (A09).
     expect(sql()).toContain('pg_advisory_xact_lock_shared');

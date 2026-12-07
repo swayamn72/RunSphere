@@ -1091,6 +1091,11 @@ export const registerTerritoryClaimRoutes = ({
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
           `activity-derivation:${accountId}`
         ]);
+        // The account parent is locked before the submission, matching every
+        // activity delete and derivation. In particular, a source deletion
+        // cannot hold the account FOR UPDATE while waiting for this run, then
+        // deadlock when a claim insert takes the account FK lock (A36).
+        await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [accountId]);
         // One decision per run at a time (B4). Two submissions of the same run
         // both pass the check above; without this the second would find the
         // first's fresh claim, contest its own ground, and answer with a

@@ -192,6 +192,10 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
     `activity-derivation:${owner.rows[0].account_id}`
   ]);
+  // Keep the parent-before-submission row-lock hierarchy used by claims and
+  // deletes. The advisory gate above remains first for duplicate settlement;
+  // both claim and derivation take it before this account row.
+  await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [owner.rows[0].account_id]);
   const activity = await db.query<{ account_id: string; source_checksum: string; source: string }>(
     `SELECT account_id, source_checksum, source FROM activity_submissions
      WHERE id = $1 AND status = $2 AND deleted_at IS NULL

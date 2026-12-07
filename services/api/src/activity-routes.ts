@@ -274,6 +274,11 @@ const deleteRun = async (
   activityId: string,
   accountId: string
 ): Promise<boolean> => {
+  // All activity mutations take their account parent before the submission.
+  // A claim takes this same parent before its FOR SHARE submission lock, so a
+  // source delete cannot hold the parent while waiting for a claim-held run
+  // that later needs a foreign-key KEY SHARE on the parent.
+  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [accountId]);
   const result = await client.query<{ id: string }>(
     `UPDATE activity_submissions SET status = 'deleted', deleted_at = coalesce(deleted_at, now()),
      summary = NULL, rejection_reason = NULL, validation_errors = '[]'::jsonb,
