@@ -345,6 +345,24 @@ export const createPushDelivery = ({
     );
     const hasMore = candidates.rows.length > pushDevicePageSize;
     const devices = candidates.rows.slice(0, pushDevicePageSize);
+    // An empty continuation can follow a sign-out/revocation of the lookahead
+    // device. Do not let no_devices acknowledge transient failures that an
+    // earlier page already recorded in this same round.
+    const failedThisRound = hasMore
+      ? 0
+      : Number(
+          (
+            await db.query<{ count: string }>(
+              `SELECT count(*)::text AS count FROM push_dispatch_device_outcomes
+               WHERE notification_id = $1 AND outcome = 'failed' AND attempted_round = $2`,
+              [row.id, deliveryRound]
+            )
+          ).rows[0]?.count ?? 0
+        );
+    if (devices.length === 0 && failedThisRound > 0)
+      throw new Error(
+        `push delivery failed for ${failedThisRound} device(s) in round ${deliveryRound}`
+      );
     // Policy is live on every page/retry. Once a dispatch was admitted, its own
     // row must not consume the cap and strand its remaining devices.
     const preferenceRows = await db.query<PreferencesRow>(
@@ -445,23 +463,10 @@ export const createPushDelivery = ({
       } else await recordFailedDevice(device.id);
     }
 
-    // A final page can contain only dead tokens even though an earlier page in
-    // this round failed. Read durable failures before recording no_devices, or
-    // that transient work would be acknowledged as a terminal suppression.
-    const failedThisRound = hasMore
-      ? 0
-      : Number(
-          (
-            await db.query<{ count: string }>(
-              `SELECT count(*)::text AS count FROM push_dispatch_device_outcomes
-               WHERE notification_id = $1 AND outcome = 'failed' AND attempted_round = $2`,
-              [row.id, deliveryRound]
-            )
-          ).rows[0]?.count ?? 0
-        );
     // Every address turned out to be permanently gone: record a suppression
-    // rather than a send of zero, so the audit row stays truthful.
-    if (delivered === 0 && failedThisRound === 0 && !hasMore && !already.rows[0]) {
+    // rather than a send of zero, so the audit row stays truthful. `failed`
+    // covers this page; the durable count covers an earlier deferred page.
+    if (delivered === 0 && failed === 0 && failedThisRound === 0 && !hasMore && !already.rows[0]) {
       await recordSuppressedDispatch(db, row.id, row.account_id, 'no_devices');
       logger.info('push.addresses_expired', { notificationId: row.id, unregistered });
       return;

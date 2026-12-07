@@ -12,6 +12,7 @@ import {
   type PushMessage,
   type PushSendResult
 } from './push-delivery.js';
+import { createDelivery } from './delivery.js';
 import { processNextDelivery } from './worker.js';
 
 /**
@@ -201,6 +202,126 @@ describePostgis('per-device push delivery outcomes', () => {
         await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
 
       expect(sender.mock.calls.map(([message]) => message.token)).toContain(tail);
+      const outbox = await db.query<{
+        attempts: number;
+        processed_at: Date | null;
+        failed_at: Date | null;
+      }>(
+        `SELECT attempts, processed_at, failed_at FROM outbox_events
+         WHERE topic = 'notification.created' AND aggregate_id = $1`,
+        [notificationId]
+      );
+      expect(outbox.rows).toEqual([{ attempts: 1, processed_at: null, failed_at: null }]);
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [accountId]);
+    }
+  });
+
+  it('forwards the claimed retry round through createDelivery before retrying a failed device', async () => {
+    const accountId = await createAccount();
+    try {
+      const token = `push-router-${randomUUID()}`;
+      await db.query(
+        `INSERT INTO push_devices (account_id, platform, token, token_hash)
+         VALUES ($1, 'android', $2, $3)`,
+        [accountId, token, tokenHash(token)]
+      );
+      const notification = await db.query<{ id: string }>(
+        `INSERT INTO notification_inbox (account_id, kind, title, body)
+         VALUES ($1, 'account', 'Account update', 'Your account changed.') RETURNING id`,
+        [accountId]
+      );
+      const notificationId = notification.rows[0]!.id;
+      const outcomes: PushSendResult[] = ['failed', 'sent'];
+      const sender = vi.fn(async (): Promise<PushSendResult> => outcomes.shift()!);
+      const deliver = createDelivery({
+        db,
+        logger: { info: vi.fn(), error: vi.fn() },
+        pushSender: sender
+      });
+
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+      expect(sender).toHaveBeenCalledTimes(1);
+      const afterFirst = await db.query<{
+        attempts: number;
+        claimed_at: Date | null;
+        processed_at: Date | null;
+        last_error: string | null;
+      }>(
+        `SELECT attempts, claimed_at, processed_at, last_error FROM outbox_events
+         WHERE topic = 'notification.created' AND aggregate_id = $1`,
+        [notificationId]
+      );
+      expect(afterFirst.rows).toEqual([
+        { attempts: 1, claimed_at: null, processed_at: null, last_error: expect.any(String) }
+      ]);
+      const released = await db.query<{ attempts: number; claimed_at: Date | null }>(
+        `UPDATE outbox_events
+         SET next_attempt_at = now() - interval '1 second'
+         WHERE topic = 'notification.created' AND aggregate_id = $1
+         RETURNING attempts, claimed_at`,
+        [notificationId]
+      );
+      expect(released.rows).toEqual([{ attempts: 1, claimed_at: null }]);
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+
+      expect(sender).toHaveBeenCalledTimes(2);
+      const completed = await db.query<{ attempts: number; processed_at: Date | null }>(
+        `SELECT attempts, processed_at FROM outbox_events
+         WHERE topic = 'notification.created' AND aggregate_id = $1`,
+        [notificationId]
+      );
+      expect(completed.rows[0]?.attempts).toBe(2);
+      expect(completed.rows[0]?.processed_at).toBeInstanceOf(Date);
+      const outcome = await db.query<{ outcome: string; attempted_round: number }>(
+        `SELECT outcome, attempted_round FROM push_dispatch_device_outcomes
+         WHERE notification_id = $1`,
+        [notificationId]
+      );
+      expect(outcome.rows).toEqual([{ outcome: 'sent', attempted_round: 2 }]);
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [accountId]);
+    }
+  });
+
+  it('does not suppress an empty continuation after its lookahead device revokes', async () => {
+    const accountId = await createAccount();
+    try {
+      const devices: { id: string; token: string }[] = [];
+      for (let index = 0; index <= pushDevicePageSize; index += 1) {
+        const token = `push-empty-${randomUUID()}-${index}`;
+        const inserted = await db.query<{ id: string }>(
+          `INSERT INTO push_devices (account_id, platform, token, token_hash)
+           VALUES ($1, 'android', $2, $3) RETURNING id`,
+          [accountId, token, tokenHash(token)]
+        );
+        devices.push({ id: inserted.rows[0]!.id, token });
+      }
+      const notification = await db.query<{ id: string }>(
+        `INSERT INTO notification_inbox (account_id, kind, title, body)
+         VALUES ($1, 'account', 'Account update', 'Your account changed.') RETURNING id`,
+        [accountId]
+      );
+      const notificationId = notification.rows[0]!.id;
+      const sender = vi.fn(async (): Promise<PushSendResult> => 'failed');
+      const deliver = createDelivery({
+        db,
+        logger: { info: vi.fn(), error: vi.fn() },
+        pushSender: sender
+      });
+
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+      await db.query(`UPDATE push_devices SET revoked_at = now() WHERE id = $1`, [
+        devices.at(-1)!.id
+      ]);
+      await expect(processNextDelivery(db, deliver, notificationId)).resolves.toBe(true);
+
+      expect(sender).toHaveBeenCalledTimes(pushDevicePageSize);
+      const dispatch = await db.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM push_dispatches WHERE notification_id = $1`,
+        [notificationId]
+      );
+      expect(dispatch.rows).toEqual([{ count: '0' }]);
       const outbox = await db.query<{
         attempts: number;
         processed_at: Date | null;

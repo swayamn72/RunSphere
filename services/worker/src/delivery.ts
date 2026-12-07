@@ -65,8 +65,8 @@ export const createDelivery = ({
     ...(emailCredentials ? { credentials: emailCredentials } : {})
   };
 
-  return async (topic, aggregateId, payload) => {
-    if (topic === NOTIFICATION_TOPIC) return push(topic, aggregateId, payload);
+  return async (topic, aggregateId, payload, context) => {
+    if (topic === NOTIFICATION_TOPIC) return push(topic, aggregateId, payload, context);
     if (topic === EMAIL_TRANSACTIONAL_TOPIC)
       return deliverTransactional(email, aggregateId, payload);
     if (topic === CAMPAIGN_TOPIC) {
