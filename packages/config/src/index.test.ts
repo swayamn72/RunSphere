@@ -77,6 +77,11 @@ describe('URL secret redaction', () => {
       '/v1/invites/[REDACTED]/accept?token=[REDACTED]'
     );
     expect(redactUrlSecrets('/v1/invites?limit=5')).toBe('/v1/invites?limit=5');
+    expect(redactUrlSecrets('/v1/%69nvites/FAKE_CAPABILITY')).toBe('/v1/%69nvites/[REDACTED]');
+    expect(redactUrlSecrets('/%761/inv%69tes/FAKE_CAPABILITY/accept')).toBe(
+      '/%761/inv%69tes/[REDACTED]/accept'
+    );
+    expect(redactUrlSecrets('/v1/bad%ZZ/keep')).toBe('/v1/bad%ZZ/keep');
   });
 
   it('removes email-link tokens from logged URLs and keeps the rest', () => {

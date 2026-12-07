@@ -80,7 +80,16 @@ export const pinoRedactionPaths = [
  */
 export const redactUrlSecrets = (url: string): string =>
   url
-    .replace(/(\/v1\/invites\/)[^/?#]+/gi, '$1[REDACTED]')
+    .replace(/^\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)/, (path, version: string, resource: string) => {
+      try {
+        return decodeURIComponent(version).toLowerCase() === 'v1' &&
+          decodeURIComponent(resource).toLowerCase() === 'invites'
+          ? `/${version}/${resource}/[REDACTED]`
+          : path;
+      } catch {
+        return path;
+      }
+    })
     .replace(/([?&])([^=&#]+)=([^&#]*)/g, (field, separator: string, key: string) => {
       let name: string;
       try {

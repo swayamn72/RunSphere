@@ -164,8 +164,8 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       ['sharer', 'contact'],
       ['contact', 'sharer']
     ] as const) {
-      const sharer = await member(`blocksharer${blockerRole}`);
-      const contact = await member(`blockcontact${blockerRole}`);
+      const sharer = await member('blksharer');
+      const contact = await member('blkcontact');
       const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
       expect(
         (
