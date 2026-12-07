@@ -81,7 +81,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Multi-statement writes go through `withTransaction` from `@runsphere/db`.
 - Async side effects go through `outbox_events` (claimed with `FOR UPDATE SKIP LOCKED`, `attempts`,
   `failed_at`) and are processed by the worker. Make consumers idempotent (dedupe keys or `ON CONFLICT`).
-- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` (next is `073` on `feat/wearables`, which holds `070`–`072`; `070` on `main` until it merges). Never edit an applied
+- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch. Reconcile unmerged branches before choosing the prefix. Never edit an applied
   migration. Use `IF NOT EXISTS`; there are no down-migrations, so document rollback in the file header.
   Run `pnpm verify:migrations`.
 - Domain logic belongs in `packages/domain` (pure, unit-tested). Only `h3-indexer.ts` may import `h3-js`.
@@ -144,7 +144,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   areas get their own component file (e.g. `turf-area.tsx`) with a `renderToStaticMarkup` test.
 - **Held back for v1:** `apps/mobile/src/launch-features.ts`. Clubs are off (`CLUBS_ENABLED`): hidden
   on every screen, but the code and API stay. Gate new club UI on it.
-- **Wearables (ADR-0020, in progress on `feat/wearables`, not on `main`):** off behind
+- **Wearables (ADR-0020, code exists on `main`; unmerged branches also contain changes):** off behind
   `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
   while off). Rules per source live in `packages/domain/src/run-source.ts`; file readers and
   `POST /v1/activities/import` in `services/api/src/run-import/` (server-only, never in

@@ -832,14 +832,15 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 
 ## 3. Architectural issues
 
-1. **One worker loop does everything** (B3). There's no job scheduler, no per-job cadence and no
-   isolation. Throughput is one activity per maintenance sweep.
+1. **One worker process still handles all job types** (B3/A23). Per-job cadence and fair queue
+   draining exist in `services/worker/src/worker.ts`; maintenance is not tied to each activity.
+   Long individual handlers can still delay a sweep. The cadence is a soft target, not a deadline.
 2. **The worker depends on the API package** (`@runsphere/api/activity`). Activity validation logic
    lives in the API package and is imported by the worker, which couples their builds and releases.
    It belongs in `packages/domain` or a shared `packages/pipeline`.
-3. **Side effects of a finished activity are scattered and client-triggered**: XP via a client sync
-   that never happens, achievements via a screen visit, claims via a button. There's no
-   `activity.derived` fan-out despite the outbox design in `docs/architecture.md`.
+3. **Finished-activity processing remains coupled**: the worker now synchronizes progression and
+   achievements after derivation. Territory claims remain a deliberate user action. Do not treat
+   the historical lack of worker-triggered XP/achievement processing as an open bug.
 4. **Very large route files** (`territory-claim-routes.ts` 1.9k lines, `club-routes.ts` 1.7k,
    `territory-board-routes.ts` 1.1k) mix SQL, policy and HTTP. ✅ The staff-role lookup, once
    copy-pasted in 8 files, is now one `staffRoles` in `services/api/src/staff-roles.ts` (M7.2).
@@ -848,8 +849,9 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
    sweep pays for the dormant one's checks, and readers get confused.
 7. **Documentation drift**: Earlier backlog and handoff files have been retired. Architecture
    and README describe a much earlier state. Agents following the docs will do wrong work.
-8. **No deployment path**: no runtime manifest for the API, worker, Postgres or ML, and no secrets
-   management, backups or migration strategy beyond auto-migrate.
+8. **Deployment is documented, not proven by source review alone**: API/worker Dockerfiles and
+   Railway manifests exist; production boot checks pending migrations instead of auto-applying them.
+   Deployment credentials, hosted backups and restore drills still need operator verification.
 9. **Mobile render tests use the deprecated `react-test-renderer`**. There are no device or E2E
    tests (Detox or Maestro).
 
@@ -866,6 +868,6 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 | Weekly-goal timezone boundary not tested                                                                                                  | B10                                                            |
 | `services/ml` (Python) has zero tests                                                                                                     | Anti-cheat scoring contract is untested                        |
 | No E2E or device test of record → upload → derive → claim                                                                                 | The core loop has never been verified automatically end to end |
-| Admin: 2 test files for a 1.2k-line shell                                                                                                 | Staff actions are largely untested                             |
+| Admin runtime/browser behavior beyond the existing component/helper suites                                                                | Render/unit tests do not prove real staff flows                |
 | No load or perf test of the claim pipeline (synchronous H3 + PostGIS)                                                                     | Cost and latency budget (₹3,000/month)                         |
 | ✅ Closed 2026-11-21: CI builds both images (`images` job)                                                                                | Deploy breakage is undetected                                  |
