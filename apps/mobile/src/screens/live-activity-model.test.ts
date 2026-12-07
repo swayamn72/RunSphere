@@ -118,7 +118,7 @@ describe('Live activity model', () => {
 
   it('has exactly the full-route edges across page boundaries, without bridging fragments', () => {
     const identity = { accountId: 'account-a', activityId: 'run-a', generation: 1 };
-    const base = Array.from({ length: LIVE_PROJECTION_PAGE_SIZE + 3 }, (_, index) => ({
+    const base = Array.from({ length: LIVE_PROJECTION_PAGE_SIZE * 4 + 3 }, (_, index) => ({
       ...sample('usable', index),
       recordedAt: new Date(Date.UTC(2026, 7, 28, 10, index)).toISOString()
     }));
