@@ -223,6 +223,14 @@ export function ProfileScreen({
     | 'delete-account'
     | 'watches'
   >(initialScreen);
+  // Edit profile and Achievements open from the overview and from Settings, so
+  // their Back returns to whichever one the runner came from, not always Profile.
+  const [returnTo, setReturnTo] = useState<'profile' | 'settings'>('profile');
+  const openFrom = (from: 'profile' | 'settings', target: typeof screen) => {
+    setReturnTo(from);
+    setScreen(target);
+  };
+  const goBack = () => setScreen(returnTo);
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
   const { value: profile, loading: profileLoading } = useProfileResource(
@@ -339,26 +347,16 @@ export function ProfileScreen({
     );
   if (screen === 'privacy')
     return (
-      <PrivacySettingsScreen
-        api={api}
-        onBack={() => setScreen('profile')}
-        onOpenSafety={() => setScreen('safety')}
-      />
+      <PrivacySettingsScreen api={api} onBack={goBack} onOpenSafety={() => setScreen('safety')} />
     );
-  if (screen === 'goals') return <GoalsScreen api={api} onBack={() => setScreen('profile')} />;
+  if (screen === 'goals') return <GoalsScreen api={api} onBack={goBack} />;
   if (screen === 'identity')
-    return (
-      <ProfileIdentityScreen
-        api={api}
-        onBack={() => setScreen('profile')}
-        onSaved={resources.profile.write}
-      />
-    );
+    return <ProfileIdentityScreen api={api} onBack={goBack} onSaved={resources.profile.write} />;
   if (screen === 'notifications')
     return (
       <NotificationsScreen
         api={api}
-        onBack={() => setScreen('profile')}
+        onBack={goBack}
         onOpenTarget={(target) => {
           // Safety & privacy is a screen here on Profile, not another tab.
           if (target === 'safety') {
@@ -372,13 +370,7 @@ export function ProfileScreen({
       />
     );
   if (screen === 'achievements')
-    return (
-      <AchievementsScreen
-        api={api}
-        onBack={() => setScreen('profile')}
-        onSessionExpired={onSessionExpired}
-      />
-    );
+    return <AchievementsScreen api={api} onBack={goBack} onSessionExpired={onSessionExpired} />;
   // Clubs have no tab in the five-tab bar, but ground can be held for one
   // (`TerritoryClaim.club`), so the screen that manages them has to be
   // reachable from somewhere. Settings is that somewhere.
@@ -411,13 +403,13 @@ export function ProfileScreen({
         <Setting
           label="Display name"
           value={profile?.displayName ?? 'Not set'}
-          onPress={() => setScreen('identity')}
+          onPress={() => openFrom('settings', 'identity')}
         />
         <Setting label="Change email" onPress={() => setScreen('change-email')} />
-        <Setting label="Notifications" onPress={() => setScreen('notifications')} />
+        <Setting label="Notifications" onPress={() => openFrom('settings', 'notifications')} />
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
-        <Setting label="Privacy & visibility" onPress={() => setScreen('privacy')} />
+        <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
         <Setting label="Safety & privacy" onPress={() => setScreen('safety')} />
         <Setting label="Fair Play & Privacy" onPress={() => setFairPlayOpen(true)} />
       </SettingsGroup>
@@ -439,8 +431,8 @@ export function ProfileScreen({
         </SettingsGroup>
       )}
       <SettingsGroup title="Goals & runs">
-        <Setting label="Weekly progress" onPress={() => setScreen('goals')} />
-        <Setting label="Achievements" onPress={() => setScreen('achievements')} />
+        <Setting label="Weekly progress" onPress={() => openFrom('settings', 'goals')} />
+        <Setting label="Achievements" onPress={() => openFrom('settings', 'achievements')} />
         {WEARABLES_ENABLED && accountId && (
           <Setting label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
         )}
@@ -538,7 +530,7 @@ export function ProfileScreen({
           initials={profileInitials(profile?.displayName)}
           {...(handle ? { handle } : {})}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
-          onEdit={() => setScreen('identity')}
+          onEdit={() => openFrom('profile', 'identity')}
           onOpenSettings={() => setScreen('settings')}
         />
       )}
@@ -550,7 +542,7 @@ export function ProfileScreen({
         <AchievementStrip
           medallions={achievementMedallions(progression?.achievements ?? [])}
           earnedCount={progression?.achievements.length ?? 0}
-          onViewAll={() => setScreen('achievements')}
+          onViewAll={() => openFrom('profile', 'achievements')}
         />
       )}
       <RunLogSection

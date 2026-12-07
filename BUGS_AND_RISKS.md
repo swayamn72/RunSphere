@@ -969,6 +969,13 @@ holder (`slower_than_holder`) and a private area (`privacy_zone`) can change, so
 button. Still open: what the app remembers lasts one app session, so after a restart the button
 can show once more for that run.
 
+### B100 — Back from a Settings page went to Profile, skipping Settings (S4, fixed 2026-12-08)
+
+Privacy & visibility, Notifications, Display name, Weekly progress and Achievements all sent Back
+to the Profile overview, while the other Settings pages returned to Settings. Edit profile and
+Achievements also open from the overview, so `ProfileScreen` now remembers where each was opened
+from (`openFrom`) and Back returns there.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
