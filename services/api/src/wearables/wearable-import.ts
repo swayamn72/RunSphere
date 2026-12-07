@@ -21,6 +21,7 @@ export type { WearableSetup };
 export {
   WEARABLE_REVOKE_TOPIC,
   queueBrandRevokes,
+  queueExpiredCompletionRevokes,
   revokeErasedConnection
 } from './wearable-revoke.js';
 

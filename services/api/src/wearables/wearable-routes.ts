@@ -345,7 +345,23 @@ export const registerWearableRoutes = ({
           );
           const completion = completed.rows[0];
           if (!completion) return 'failed' as const;
-          if (!completion.live) return 'expired' as const;
+          if (!completion.live) {
+            // The provider code already succeeded, so expiry must not discard
+            // its only sealed grant. Delivery rechecks current connections and
+            // pending completions under this provider lock before revoking.
+            if (
+              completion.result === 'connected' &&
+              completion.provider_user_id !== null &&
+              completion.tokens !== null
+            )
+              await queueBrandRevoke(client, {
+                provider,
+                accountId,
+                providerUserId: completion.provider_user_id,
+                tokens: completion.tokens
+              });
+            return 'expired' as const;
+          }
           if (completion.result !== 'connected') return completion.result;
 
           const ownedElsewhere = await client.query<{ account_id: string }>(

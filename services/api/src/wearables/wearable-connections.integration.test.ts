@@ -208,6 +208,37 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     ).toBe(0);
   });
 
+  it('queues a sealed revoke when a successful callback completion expires before finish', async () => {
+    const account = await createAccount();
+    const { state } = await startConnect(account);
+    const providerCode = randomUUID();
+    const providerUser = `expired-${account}`;
+    signIns.set(providerCode, providerUser);
+    const completion = handedToApp(
+      (await callback({ state, code: providerCode })).headers.location as string
+    );
+    await db.query(
+      `UPDATE wearable_connect_completions SET expires_at = now() - interval '1 minute'
+       WHERE handle_hash = $1`,
+      [stateHash(completion.code!)]
+    );
+
+    expect(await finish(account, completion)).toBe('expired');
+    expect(
+      (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [account])).rows
+    ).toEqual([]);
+    const revoke = await db.query<{ payload: Record<string, string> }>(
+      `SELECT payload FROM outbox_events WHERE topic = 'wearable.revoke'
+       AND payload->>'providerUserId' = $1`,
+      [providerUser]
+    );
+    expect(revoke.rows[0]?.payload).toMatchObject({
+      provider: 'polar',
+      providerUserId: providerUser
+    });
+    expect(revoke.rows[0]?.payload.tokens).not.toContain('access-');
+  });
+
   it('signs in through the brand and keeps its tokens sealed', async () => {
     const account = await createAccount();
     const before = await app.inject({
