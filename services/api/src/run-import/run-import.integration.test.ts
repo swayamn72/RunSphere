@@ -394,6 +394,74 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
     expect(await allDerivedActivities(db, accountIdOf(token))).toMatchObject([{ endedAt: start }]);
   });
 
+  it('finishes a part-sent synced run whose readings changed between tries', async () => {
+    // The app rebuilds a synced run from Health Connect on each try. A changed
+    // heart-rate reading used to answer 409, and the app gave up on the run.
+    const token = await register();
+    const headers = { authorization: `Bearer ${token}` };
+    const start = anHourAgo();
+    const created = await syncedRun(token, start, 'hc-changed', { finalize: false });
+    const id = (created.json() as { id: string }).id;
+    const chunkOf = (sequence: number, bpm: number, from: number, count: number) => ({
+      sequence,
+      points: points(start)
+        .slice(from, from + count)
+        .map((point) => ({ ...point, accuracyMeters: 5, heartRateBpm: bpm }))
+    });
+    const put = (chunk: ReturnType<typeof chunkOf>) =>
+      app.inject({
+        method: 'PUT',
+        url: `/v1/activities/${id}/chunks`,
+        headers: { ...headers, 'x-chunk-checksum': chunkHash(chunk) },
+        payload: chunk
+      });
+    // First try: three chunks reach the server, then the app goes offline.
+    for (const chunk of [chunkOf(0, 150, 0, 4), chunkOf(1, 150, 4, 4), chunkOf(2, 150, 8, 4)])
+      expect((await put(chunk)).statusCode).toBe(204);
+
+    // Next try: the readings changed, and the run now splits into two chunks.
+    const retry = [chunkOf(0, 152, 0, 6), chunkOf(1, 152, 6, 6)];
+    for (const chunk of retry) expect((await put(chunk)).statusCode).toBe(204);
+    const finalized = await app.inject({
+      method: 'POST',
+      url: `/v1/activities/${id}/finalize`,
+      headers,
+      payload: {
+        expectedChunkCount: 2,
+        checksum: createHash('sha256')
+          .update(
+            activityFinalizeChecksumInput(
+              retry.map((chunk) => ({ sequence: chunk.sequence, checksum: chunkHash(chunk) }))
+            )
+          )
+          .digest('hex')
+      }
+    });
+    expect(finalized.statusCode).toBe(202);
+    await processActivity(db, id);
+    expect(await runRow(id)).toMatchObject({ status: 'derived' });
+
+    // A phone run's chunks still can't change once sent.
+    const phone = await create(token, {});
+    const phoneId = (phone.json() as { id: string }).id;
+    const first = chunkOf(0, 150, 0, 4);
+    const changed = chunkOf(0, 152, 0, 4);
+    for (const [chunk, status] of [
+      [first, 204],
+      [changed, 409]
+    ] as const)
+      expect(
+        (
+          await app.inject({
+            method: 'PUT',
+            url: `/v1/activities/${phoneId}/chunks`,
+            headers: { ...headers, 'x-chunk-checksum': chunkHash(chunk) },
+            payload: chunk
+          })
+        ).statusCode
+      ).toBe(status);
+  });
+
   it('refuses synced runs while the switch is off, and ones incomplete or mixed up', async () => {
     const token = await register();
     const base = {

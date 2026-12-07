@@ -71,13 +71,21 @@ const exportSections = async (
       distance_meters: number | null;
       duration_seconds: number | null;
       raw_gps_kept_until: Date | null;
+      heart_rate: { averageBpm: number; maxBpm: number } | null;
     }>(
-      `SELECT id, COALESCE(client_started_at, created_at) AS recorded_at, status, run_mode,
-         (summary->>'distanceMeters')::double precision AS distance_meters,
-         (summary->>'durationSeconds')::double precision AS duration_seconds,
-         CASE WHEN raw_trace_purged_at IS NULL AND raw_trace_retention_until > now()
-           THEN raw_trace_retention_until END AS raw_gps_kept_until
-       FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL
+      `SELECT submission.id,
+         COALESCE(submission.client_started_at, submission.created_at) AS recorded_at,
+         submission.status, submission.run_mode,
+         (submission.summary->>'distanceMeters')::double precision AS distance_meters,
+         (submission.summary->>'durationSeconds')::double precision AS duration_seconds,
+         CASE WHEN submission.raw_trace_purged_at IS NULL
+             AND submission.raw_trace_retention_until > now()
+           THEN submission.raw_trace_retention_until END AS raw_gps_kept_until,
+         -- What the run detail shows (ADR-0020 decision 6). JSON null reads as none.
+         nullif(metrics.metrics->'heartRate', 'null'::jsonb) AS heart_rate
+       FROM activity_submissions submission
+       LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
+       WHERE submission.account_id = $1 AND submission.deleted_at IS NULL
        ORDER BY recorded_at`,
       [accountId]
     ),
@@ -175,7 +183,10 @@ const exportSections = async (
       runMode: run.run_mode,
       distanceMeters: numberOrNull(run.distance_meters),
       durationSeconds: numberOrNull(run.duration_seconds),
-      rawGpsKeptUntil: isoOrNull(run.raw_gps_kept_until)
+      rawGpsKeptUntil: isoOrNull(run.raw_gps_kept_until),
+      heartRate: run.heart_rate
+        ? { averageBpm: run.heart_rate.averageBpm, maxBpm: run.heart_rate.maxBpm }
+        : null
     })),
     turfClaims: claims.rows.map((claim) => ({
       id: claim.id,

@@ -85,6 +85,7 @@ import { maximumAcceptedAccuracyMeters } from './activity.js';
 import { verifyAccessToken } from './auth.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
 import { settingFor, usernameFor } from './privacy-sql.js';
+import { nearPrivacyZoneSql } from './privacy-zone-clip.js';
 import {
   ANONYMOUS_HOLDER,
   NO_RELATIONS,
@@ -384,6 +385,8 @@ export const claimSourceRefusal = (row: {
   if (refusal === 'imported_file') return 'Runs added from a file don’t claim ground.';
   if (refusal === 'synced_too_late')
     return 'This run arrived more than 3 days after you finished, so it can’t claim ground.';
+  if (refusal === 'synced_ends_later')
+    return 'This run’s finish time is later than now. Check your watch’s clock, then sync again.';
   return undefined;
 };
 
@@ -456,7 +459,8 @@ const CLAIM_COLUMNS = `claim.id, claim.account_id, profile.display_name, profile
            claim.club_id, club.name AS club_name, claim.season_month,
            claim.city_tag, claim.country_tag, claim.claimed_at,
            EXISTS (SELECT 1 FROM territory_claim_ghost_traces ghost
-                   WHERE ghost.claim_id = claim.id)
+                   WHERE ghost.claim_id = claim.id
+                     AND NOT ${nearPrivacyZoneSql('ghost.path', 'claim.account_id')})
              AND ${settingFor('claim.account_id', 'ghost_races', true)} AS ghost_available,
            ${usernameFor('claim.account_id')} AS username,
            ${settingFor('claim.account_id', 'name_on_ground', false)} AS name_on_ground,

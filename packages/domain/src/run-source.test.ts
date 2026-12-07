@@ -53,6 +53,22 @@ describe('claims by source', () => {
     );
     expect(sourceClaimRefusal('health_connect', { receivedAt: hours(1) })).toBe('synced_too_late');
   });
+
+  it('refuses a synced run that says it ended after it arrived', () => {
+    const hours = (h: number) => at(h * 60);
+    // A future end made the gap negative, which passed the 72-hour check.
+    expect(
+      sourceClaimRefusal('health_connect', { endedAt: hours(200), receivedAt: hours(0) })
+    ).toBe('synced_ends_later');
+    // A watch clock a few minutes fast is not a reason to refuse.
+    const fiveMinutes = 5 * 60 * 1_000;
+    expect(
+      sourceClaimRefusal('garmin', {
+        endedAt: new Date(hours(1).getTime() + fiveMinutes),
+        receivedAt: hours(1)
+      })
+    ).toBeUndefined();
+  });
 });
 
 describe('duplicate runs', () => {

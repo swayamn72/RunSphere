@@ -118,6 +118,35 @@ describePostgis('account export', () => {
     expect(response.body).not.toContain(friend.id);
   });
 
+  it('includes the heart rate a run shows (ADR-0020 decision 6)', async () => {
+    const runner = await signUp(`exh_${suffix()}`);
+    const run = async (heartRate: string | null) => {
+      const created = await db.query<{ id: string }>(
+        `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type,
+           request_fingerprint, status, processed_at, finalized_at, source, source_activity_id)
+         VALUES ($1, $2, 'run', 'fixture', 'derived', now(), now(), 'health_connect', $2)
+         RETURNING id`,
+        [runner.id, randomUUID()]
+      );
+      const id = created.rows[0]!.id;
+      await db.query(
+        `INSERT INTO activity_metrics (activity_id, metrics_version, metrics, moving_seconds)
+         VALUES ($1, 3, jsonb_build_object('heartRate', $2::jsonb), 600)`,
+        [id, heartRate]
+      );
+      return id;
+    };
+    const withHeart = await run('{"averageBpm": 148, "maxBpm": 172}');
+    const without = await run('null');
+
+    const body = (
+      await app.inject({ method: 'GET', url: '/v1/account/export', headers: runner.headers })
+    ).json() as { data: { runs: { id: string; heartRate: unknown }[] } };
+    const heartOf = (id: string) => body.data.runs.find((run) => run.id === id)?.heartRate;
+    expect(heartOf(withHeart)).toEqual({ averageBpm: 148, maxBpm: 172 });
+    expect(heartOf(without)).toBeNull();
+  });
+
   it('needs a signed-in runner', async () => {
     const response = await app.inject({
       method: 'GET',

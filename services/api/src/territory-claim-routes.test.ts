@@ -150,7 +150,7 @@ const respond = (sql: string) => {
   if (sql.includes('SELECT kind, statement')) return { rows: stubs.sanctions ?? [] };
   if (sql.includes('FROM activity_submissions')) return { rows: stubs.activityOwned ?? [] };
   if (sql.includes('FROM activity_chunks')) return { rows: stubs.chunks ?? [] };
-  if (sql.includes('FROM privacy_zones')) return { rows: stubs.privacyZones ?? [] };
+  if (sql.includes('SELECT zone.id AS zone_id')) return { rows: stubs.privacyZones ?? [] };
   if (sql.includes('count(*)::text AS count FROM territory_claims'))
     return { rows: [{ count: stubs.priorClaims ?? '0' }] };
   if (sql.includes('ST_MakeEnvelope')) return { rows: stubs.mapClaims ?? [] };
@@ -485,7 +485,7 @@ describe('POST /v1/territory/claims', () => {
 
     // A zone protects its owner's route from publication. Somebody else's zone
     // is not a reason this runner cannot hold ground they ran through.
-    const zoneQuery = calls.find((call) => call.sql.includes('FROM privacy_zones'));
+    const zoneQuery = calls.find((call) => call.sql.includes('SELECT zone.id AS zone_id'));
     expect(zoneQuery?.values?.[0]).toBe(ME);
     expect(zoneQuery?.sql).toContain('zone.account_id = $1');
   });

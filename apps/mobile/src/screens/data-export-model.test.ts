@@ -26,7 +26,8 @@ const result: AccountExportResponse = {
         runMode: 'free',
         distanceMeters: 5012.4,
         durationSeconds: 1800,
-        rawGpsKeptUntil: null
+        rawGpsKeptUntil: null,
+        heartRate: null
       }
     ],
     turfClaims: [],

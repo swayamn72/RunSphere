@@ -151,6 +151,32 @@ describePostgis('deleting the runs a disconnected source added (ADR-0020 decisio
     expect(again.json()).toEqual({ source: 'health_connect', deleted: 0 });
   });
 
+  it('deletes a run’s metrics, heart rate included, with the run', async () => {
+    // Deleting is soft, so the metrics row never cascaded and kept the
+    // average and maximum heart rate of a run the runner deleted.
+    const account = await createAccount();
+    const watchRun = await run(account, 'health_connect');
+    const phoneRun = await run(account, 'phone');
+    for (const id of [watchRun, phoneRun])
+      await db.query(
+        `INSERT INTO activity_metrics (activity_id, metrics_version, metrics, moving_seconds)
+         VALUES ($1, 3, '{"heartRate": {"averageBpm": 150, "maxBpm": 171}}'::jsonb, 600)`,
+        [id]
+      );
+
+    await app.inject({
+      method: 'DELETE',
+      url: '/v1/activity-sources/health_connect/runs',
+      headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
+    });
+
+    const left = await db.query<{ activity_id: string }>(
+      'SELECT activity_id FROM activity_metrics WHERE activity_id = ANY($1::uuid[])',
+      [[watchRun, phoneRun]]
+    );
+    expect(left.rows.map((row) => row.activity_id)).toEqual([phoneRun]);
+  });
+
   it('never deletes phone or file runs this way', async () => {
     const account = await createAccount();
     const phoneRun = await run(account, 'phone');

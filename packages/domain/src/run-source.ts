@@ -64,7 +64,14 @@ export const runSourceRules = (source: RunSource): RunSourceRules => {
   };
 };
 
-export type SourceClaimRefusal = 'imported_file' | 'synced_too_late';
+export type SourceClaimRefusal = 'imported_file' | 'synced_too_late' | 'synced_ends_later';
+
+/**
+ * How far past its arrival a synced run may say it ended: a watch's clock a
+ * little ahead of ours. Any more and the run's times can't be trusted, and
+ * without this a future end made the 72-hour gap negative, so it passed.
+ */
+export const SYNCED_CLOCK_SKEW_MS = 10 * 60 * 1_000;
 
 /**
  * Why a run can't claim because of where it came from, or nothing if it can.
@@ -79,8 +86,9 @@ export const sourceClaimRefusal = (
   if (trust === 'synced') {
     // Without both times the window can't be checked, which is itself a reason to refuse.
     if (!run.endedAt || !run.receivedAt) return 'synced_too_late';
-    if (run.receivedAt.getTime() - run.endedAt.getTime() > SYNCED_CLAIM_WINDOW_MS)
-      return 'synced_too_late';
+    const gap = run.receivedAt.getTime() - run.endedAt.getTime();
+    if (gap < -SYNCED_CLOCK_SKEW_MS) return 'synced_ends_later';
+    if (gap > SYNCED_CLAIM_WINDOW_MS) return 'synced_too_late';
   }
   return undefined;
 };

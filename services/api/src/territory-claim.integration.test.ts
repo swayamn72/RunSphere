@@ -991,6 +991,43 @@ describePostgis('territory claims on real PostGIS', () => {
         }
       });
 
+      it('offers no ghost near a privacy zone the holder added after claiming', async () => {
+        await clearViews();
+        const claimId = await heldWithGhost(61);
+        expect(claimId).not.toBe('');
+        const lng = BASE_LNG + 61;
+        const offered = async () =>
+          (
+            (
+              await app.inject({
+                method: 'GET',
+                url: `/v1/territory/claims?west=${lng - 0.05}&south=${BASE_LAT - 0.05}&east=${lng + 0.05}&north=${BASE_LAT + 0.05}`,
+                headers: { authorization: `Bearer ${createAccessToken(rival, SECRET)}` }
+              })
+            ).json() as { claims: { id: string; ghostAvailable?: boolean }[] }
+          ).claims.find((c) => c.id === claimId)?.ghostAvailable;
+        expect(await offered()).toBe(true);
+
+        // A zone on the ghost's own start, created once the claim is held.
+        const zone = await db.query<{ id: string }>(
+          `INSERT INTO privacy_zones (account_id, name, center, radius_meters, geometry)
+           SELECT $1, 'Home', ST_StartPoint(ghost.path), 200,
+             ST_Buffer(ST_StartPoint(ghost.path)::geography, 200)::geometry
+           FROM territory_claim_ghost_traces ghost WHERE ghost.claim_id = $2
+           RETURNING id`,
+          [account, claimId]
+        );
+        try {
+          // The same answer as no trace at all, so nothing says a zone is there.
+          const refused = await ghost(rival, claimId);
+          expect(refused.statusCode).toBe(404);
+          expect(refused.json()).toMatchObject({ reason: 'no_trace' });
+          expect(await offered()).toBeUndefined();
+        } finally {
+          await db.query('DELETE FROM privacy_zones WHERE id = $1', [zone.rows[0]!.id]);
+        }
+      });
+
       it('serves the holder run, trimmed and timed', async () => {
         await clearViews();
         const claimId = await heldWithGhost(20);

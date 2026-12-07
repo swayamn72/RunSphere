@@ -38,6 +38,7 @@ import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { requireAccount } from './auth-routes.js';
 import { chunkHash, MAX_RUN_UPLOAD_BYTES } from './activity.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
+import { zoneClippedRouteSql } from './privacy-zone-clip.js';
 
 const rawTraceRetentionInterval = '30 days';
 
@@ -273,6 +274,9 @@ const deleteRun = async (
   if (!result.rows[0]) return false;
   await client.query('DELETE FROM activity_chunks WHERE activity_id = $1', [activityId]);
   await client.query('DELETE FROM activity_derivations WHERE activity_id = $1', [activityId]);
+  // Splits, pace and heart rate (ADR-0020) go with the run. The row only
+  // cascades when the submission itself is deleted, and a delete here is soft.
+  await client.query('DELETE FROM activity_metrics WHERE activity_id = $1', [activityId]);
   // The ground this run claimed is released, not deleted (ADR-0011
   // amendment, B26): no run backs it any more, but its history stays.
   // A claim a faster loop is taking right now is locked by that claim;
@@ -540,8 +544,8 @@ export const registerActivityRoutes = ({
       // One transaction with the run locked, so the size check and the insert
       // can't interleave with another chunk of the same run.
       const outcome = await withTransaction(database, async (client) => {
-        const activity = await client.query<{ id: string }>(
-          `SELECT id FROM activity_submissions
+        const activity = await client.query<{ id: string; source: string }>(
+          `SELECT id, source FROM activity_submissions
            WHERE id = $1 AND account_id = $2 AND status = 'received' AND deleted_at IS NULL
            FOR UPDATE`,
           [request.params.activityId, accountId]
@@ -551,10 +555,20 @@ export const registerActivityRoutes = ({
           'SELECT payload_hash FROM activity_chunks WHERE activity_id = $1 AND sequence = $2',
           [request.params.activityId, request.body.sequence]
         );
-        if (prior.rows[0])
-          return prior.rows[0].payload_hash === checksum
-            ? ('stored' as const)
-            : ('conflict' as const);
+        if (prior.rows[0]?.payload_hash === checksum) return 'stored' as const;
+        if (prior.rows[0]) {
+          // A phone run's chunks come from its own saved copy and never
+          // change, so a different one is refused. A synced run is rebuilt
+          // from Health Connect on each try, and its readings can change
+          // between tries (ADR-0020). Until it is finalized, a changed chunk
+          // replaces this one and every later one: the app sends them in
+          // order, and finalize checks the whole set against its checksum.
+          if (activity.rows[0].source === 'phone') return 'conflict' as const;
+          await client.query(
+            'DELETE FROM activity_chunks WHERE activity_id = $1 AND sequence >= $2',
+            [request.params.activityId, request.body.sequence]
+          );
+        }
         const held = await client.query<{ bytes: string }>(
           `SELECT coalesce(sum(uncompressed_bytes), 0)::text AS bytes
            FROM activity_chunks WHERE activity_id = $1`,
@@ -633,6 +647,14 @@ export const registerActivityRoutes = ({
             return current;
           return 'conflict' as const;
         }
+        // A synced run rebuilt shorter than an earlier try leaves chunks past
+        // its new end; the app's count and checksum say what the run is now.
+        await client.query(
+          `DELETE FROM activity_chunks chunk USING activity_submissions submission
+           WHERE chunk.activity_id = $1 AND chunk.sequence >= $2
+             AND submission.id = chunk.activity_id AND submission.source <> 'phone'`,
+          [request.params.activityId, request.body.expectedChunkCount]
+        );
         const chunks = await client.query<{
           count: string;
           payload_hashes: string[];
@@ -814,7 +836,8 @@ export const registerActivityRoutes = ({
         `SELECT submission.id, submission.status, submission.summary, submission.rejection_reason,
            submission.validation_errors, submission.expected_chunk_count, submission.movement_type, submission.created_at,
            ${qualifiedVerificationColumns('submission')},
-           ST_AsGeoJSON(derivation.shareable_route)::jsonb AS route, derivation.policy_version,
+           ST_AsGeoJSON(${zoneClippedRouteSql('derivation.shareable_route', 'submission.account_id')})::jsonb
+             AS route, derivation.policy_version,
            derivation.algorithm_version, derivation.removed_point_count, derivation.outcome,
            metrics.metrics
          FROM activity_submissions submission LEFT JOIN activity_derivations derivation ON derivation.activity_id = submission.id

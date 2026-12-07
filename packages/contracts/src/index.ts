@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
-import { ActivityMetricsSchema } from './run-metrics.js';
+import { ActivityMetricsSchema, RunHeartRateSchema } from './run-metrics.js';
 import { PrivacySettingsSchema, UsernameSchema } from './social-identity.js';
 import { EmailSchema, GoogleIdTokenSchema } from './common.js';
 
@@ -432,7 +432,12 @@ export const AccountExportResponseSchema = Type.Object(
               runMode: Type.Union([Type.String(), Type.Null()]),
               distanceMeters: NullableNumber,
               durationSeconds: NullableNumber,
-              rawGpsKeptUntil: NullableExportTime
+              rawGpsKeptUntil: NullableExportTime,
+              /**
+               * Average and maximum, as the run detail shows them (ADR-0020
+               * decision 6). Null for a run without readings.
+               */
+              heartRate: Type.Union([RunHeartRateSchema, Type.Null()])
             },
             Strict
           )
