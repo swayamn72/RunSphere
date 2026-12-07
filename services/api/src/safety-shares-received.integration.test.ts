@@ -330,6 +330,62 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     );
     expect(stored.rows[0]!.count).toBe(1);
   });
+
+  it('hides an already-queued tile once its sharer adds a privacy zone', async () => {
+    const sharer = await member('latezone');
+    const contact = await member('latecontact');
+    const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
+    await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(contact)
+    });
+    const started = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-shares',
+      headers: as(sharer),
+      payload: { safetyContactId: contactId, durationMinutes: 60 }
+    });
+    const shareId = (started.json() as { id: string }).id;
+    for (const [latitude, age] of [
+      [1, 60_000],
+      [1.05, 40_000]
+    ])
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(sharer),
+            payload: {
+              latitude,
+              longitude: 10,
+              observedAt: new Date(Date.now() - age).toISOString()
+            }
+          })
+        ).statusCode
+      ).toBe(204);
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: as(sharer),
+      payload: { name: 'Home', center: { latitude: 1, longitude: 10 } }
+    });
+    await db.query(
+      `UPDATE safety_share_updates SET available_at = now() - interval '1 second' WHERE share_session_id = $1`,
+      [shareId]
+    );
+    const response = await app.inject({
+      method: 'GET',
+      url: `/v1/safety-shares/${shareId}/updates`,
+      headers: as(contact)
+    });
+    expect(response.statusCode).toBe(200);
+    expect((response.json() as { updates: { tileY: number }[] }).updates).toEqual([
+      expect.objectContaining({ tileY: Math.floor((1.05 * 110574) / 500) })
+    ]);
+  });
 });
 
 const invitationsFor = async (who: Member) =>

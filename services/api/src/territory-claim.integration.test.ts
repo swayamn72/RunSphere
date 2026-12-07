@@ -991,6 +991,36 @@ describePostgis('territory claims on real PostGIS', () => {
         }
       });
 
+      it('withholds a ghost when the holder adds a zone after claiming', async () => {
+        await clearViews();
+        const claimId = await heldWithGhost(61);
+        if (!claimId) return;
+        const zone = await db.query<{ id: string }>(
+          `INSERT INTO privacy_zones (account_id, name, center, radius_meters, geometry)
+           SELECT $1, 'Home', ST_StartPoint(ghost.path), 200,
+             ST_Buffer(ST_StartPoint(ghost.path)::geography, 200)::geometry
+           FROM territory_claim_ghost_traces ghost WHERE ghost.claim_id = $2
+           RETURNING id`,
+          [account, claimId]
+        );
+        try {
+          const refused = await ghost(rival, claimId);
+          expect(refused.statusCode).toBe(404);
+          expect(refused.json()).toMatchObject({ reason: 'no_trace' });
+          const map = await app.inject({
+            method: 'GET',
+            url: `/v1/territory/claims?west=${BASE_LNG + 60.95}&south=${BASE_LAT - 0.05}&east=${BASE_LNG + 61.05}&north=${BASE_LAT + 0.05}`,
+            headers: { authorization: `Bearer ${createAccessToken(rival, SECRET)}` }
+          });
+          const visible = (
+            map.json() as { claims: { id: string; ghostAvailable?: boolean }[] }
+          ).claims.find((claim) => claim.id === claimId);
+          expect(visible?.ghostAvailable).toBeUndefined();
+        } finally {
+          await db.query('DELETE FROM privacy_zones WHERE id = $1', [zone.rows[0]!.id]);
+        }
+      });
+
       it('serves the holder run, trimmed and timed', async () => {
         await clearViews();
         const claimId = await heldWithGhost(20);
@@ -1444,6 +1474,75 @@ describePostgis('territory claims on real PostGIS', () => {
           [randomUUID(), b, a]
         )
       ).rejects.toThrow(/territory_trade_flags_pair_is_sorted/);
+    });
+
+    it('keeps ordinary claim gates concurrent but makes the global fallback wait for them', async () => {
+      const first = await db.connect();
+      const second = await db.connect();
+      const fallback = await db.connect();
+      const key = 'territory-tile:all';
+      try {
+        await first.query('BEGIN');
+        await second.query('BEGIN');
+        // These are the ordinary-claim locks taken before each claim's own
+        // tiles. Both acquire together; a large fallback must not.
+        await Promise.all([
+          first.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [key]),
+          second.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [key])
+        ]);
+        const blocked = await fallback.query<{ acquired: boolean }>(
+          'SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired',
+          [key]
+        );
+        expect(blocked.rows[0]!.acquired).toBe(false);
+
+        await Promise.all([first.query('COMMIT'), second.query('COMMIT')]);
+        const acquired = await fallback.query<{ acquired: boolean }>(
+          'SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired',
+          [key]
+        );
+        expect(acquired.rows[0]!.acquired).toBe(true);
+        await fallback.query('SELECT pg_advisory_unlock(hashtext($1))', [key]);
+      } finally {
+        await first.query('ROLLBACK').catch(() => undefined);
+        await second.query('ROLLBACK').catch(() => undefined);
+        first.release();
+        second.release();
+        fallback.release();
+      }
+    });
+
+    it('records a failed challenge once when the same activity is replayed', async () => {
+      const defendingClaim = await insertClaim(
+        rival,
+        squarePolygon(BASE_LNG + 9, BASE_LAT, 300),
+        600
+      );
+      const challenger = await db.query<{ id: string }>(
+        `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type,
+           request_fingerprint, status, processed_at, finalized_at)
+         VALUES ($1, $2, 'run', 'fixture', 'derived', now(), now()) RETURNING id`,
+        [account, randomUUID()]
+      );
+      const activityId = challenger.rows[0]!.id;
+      const record = () =>
+        db.query(
+          `INSERT INTO territory_claim_attempts (lineage_id, defending_claim_id,
+             defending_account_id, challenger_account_id, challenger_activity_id,
+             holder_duration_seconds, challenger_duration_seconds, outcome)
+           VALUES ($1, $2, $3, $4, $5, 600, 700, 'slower')
+           ON CONFLICT (challenger_activity_id, defending_claim_id)
+             WHERE challenger_activity_id IS NOT NULL DO NOTHING`,
+          [randomUUID(), defendingClaim, rival, account, activityId]
+        );
+
+      await Promise.all([record(), record()]);
+      const attempts = await db.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM territory_claim_attempts
+         WHERE challenger_activity_id = $1 AND defending_claim_id = $2`,
+        [activityId, defendingClaim]
+      );
+      expect(attempts.rows[0]!.count).toBe('1');
     });
   });
 });

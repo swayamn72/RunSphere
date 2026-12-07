@@ -84,6 +84,7 @@ import {
 import { maximumAcceptedAccuracyMeters } from './activity.js';
 import { verifyAccessToken } from './auth.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
+import { nearPrivacyZoneSql } from './privacy-zone-clip.js';
 import { settingFor, usernameFor } from './privacy-sql.js';
 import {
   ANONYMOUS_HOLDER,
@@ -456,7 +457,8 @@ const CLAIM_COLUMNS = `claim.id, claim.account_id, profile.display_name, profile
            claim.club_id, club.name AS club_name, claim.season_month,
            claim.city_tag, claim.country_tag, claim.claimed_at,
            EXISTS (SELECT 1 FROM territory_claim_ghost_traces ghost
-                   WHERE ghost.claim_id = claim.id)
+                   WHERE ghost.claim_id = claim.id
+                     AND NOT ${nearPrivacyZoneSql('ghost.path', 'claim.account_id')})
              AND ${settingFor('claim.account_id', 'ghost_races', true)} AS ghost_available,
            ${usernameFor('claim.account_id')} AS username,
            ${settingFor('claim.account_id', 'name_on_ground', false)} AS name_on_ground,
@@ -1082,6 +1084,13 @@ export const registerTerritoryClaimRoutes = ({
           };
           return result;
         }
+        // Duplicate settlement holds this same account gate before it can
+        // reject a lower-trust derived copy. A claim holds it until its claim
+        // row is written, so settlement cannot observe this run unclaimed and
+        // then reject it after the claim commits (A10).
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `activity-derivation:${accountId}`
+        ]);
         // One decision per run at a time (B4). Two submissions of the same run
         // both pass the check above; without this the second would find the
         // first's fresh claim, contest its own ground, and answer with a
@@ -1119,8 +1128,21 @@ export const registerTerritoryClaimRoutes = ({
         // loop serialises any two claims that could overlap; the second then
         // sees the first's claim and contests it like any other. Sorted keys,
         // so shared tiles are always taken in the same order (no deadlock).
-        for (const key of claimLockKeys(boundary))
-          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+        const groundLocks = claimLockKeys(boundary);
+        if (groundLocks.length === 1 && groundLocks[0] === 'territory-tile:all') {
+          // Every ordinary claim joins this gate in shared mode below. Taking
+          // it exclusively makes the large fallback mutually exclusive with
+          // all tile-locked claims without making ordinary claims wait on one
+          // another (A09).
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['territory-tile:all']);
+        } else {
+          await client.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [
+            'territory-tile:all'
+          ]);
+        }
+        for (const key of groundLocks)
+          if (key !== 'territory-tile:all')
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
 
         // Lock every claim this loop could contest before deciding anything, so
         // two runners finishing together cannot both be told they won.
@@ -1268,15 +1290,18 @@ export const registerTerritoryClaimRoutes = ({
           const tooSmall = entry.assessment.intersectionAreaSqm < entry.assessment.minCarveAreaSqm;
           await client.query(
             `INSERT INTO territory_claim_attempts (lineage_id, defending_claim_id,
-               defending_account_id, challenger_account_id, holder_duration_seconds,
+               defending_account_id, challenger_account_id, challenger_activity_id, holder_duration_seconds,
                challenger_duration_seconds, effort_ratio, grace_applied,
                effective_speed_mps, holder_speed_mps, outcome)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             ON CONFLICT (challenger_activity_id, defending_claim_id)
+               WHERE challenger_activity_id IS NOT NULL DO NOTHING`,
             [
               row.lineage_id ?? row.id,
               row.id,
               row.account_id,
               accountId,
+              request.body.activityId,
               Number(row.duration_seconds),
               candidate.durationSeconds,
               entry.assessment.effortRatio,
