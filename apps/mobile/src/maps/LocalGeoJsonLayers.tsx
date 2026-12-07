@@ -90,6 +90,7 @@ interface RendererLayerProps {
   readonly layer: LocalGeoJsonLayer;
   readonly tokens: SemanticTokens;
   readonly world: GameWorldPalette;
+  readonly beforeId: string | undefined;
 }
 
 const sameLayer = (left: LocalGeoJsonLayer, right: LocalGeoJsonLayer): boolean =>
@@ -100,7 +101,7 @@ const sameLayer = (left: LocalGeoJsonLayer, right: LocalGeoJsonLayer): boolean =
     ));
 
 const RendererLayer = memo(
-  function RendererLayer({ layer, tokens, world }: RendererLayerProps) {
+  function RendererLayer({ layer, tokens, world, beforeId }: RendererLayerProps) {
     return (
       <GeoJSONSource
         key={layer.id}
@@ -111,6 +112,7 @@ const RendererLayer = memo(
         {layer.kind === 'drawn-route' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
             paint={{
@@ -124,6 +126,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'route-head' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="circle"
             paint={{
               'circle-color': world.route.head,
@@ -135,6 +138,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'runner-location' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="circle"
             paint={{
               'circle-color': world.route.quick,
@@ -147,6 +151,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'route-start' || layer.kind === 'route-finish' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="circle"
             paint={{
               'circle-color': layer.kind === 'route-start' ? world.route.start : world.route.finish,
@@ -161,6 +166,7 @@ const RendererLayer = memo(
           // a street-accurate line (`quest-map-model.ts`).
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
             paint={{
@@ -175,6 +181,7 @@ const RendererLayer = memo(
           // the live run has covered it.
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
             paint={{
@@ -186,6 +193,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'run-glow' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             paint={{
               'line-color': world.route.quick,
@@ -197,6 +205,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'loop-return' || layer.kind === 'loop-ready' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             paint={{
               'line-color': layer.kind === 'loop-ready' ? world.loop.ready : world.loop.returning,
@@ -209,6 +218,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'fill' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="fill"
             paint={{
               'fill-color': tokens.route.fill,
@@ -221,6 +231,7 @@ const RendererLayer = memo(
         ) : layer.kind === 'line' ? (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             paint={{
               'line-color': world.route.quick,
@@ -234,6 +245,7 @@ const RendererLayer = memo(
           // moves and a moving dash reads as a rendering fault.
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             paint={{
               'line-color': tokens.status.info,
@@ -246,6 +258,7 @@ const RendererLayer = memo(
           // record of somebody else's run, not another runner on the road.
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="circle"
             paint={{
               'circle-color': tokens.status.info,
@@ -261,6 +274,7 @@ const RendererLayer = memo(
           // glance tells the two lines apart without a legend.
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="line"
             paint={{
               'line-color': tokens.checkpoint.outline,
@@ -272,6 +286,7 @@ const RendererLayer = memo(
         ) : (
           <Layer
             id={`${layer.id}-layer`}
+            {...(beforeId ? { beforeId } : {})}
             type="circle"
             paint={{
               'circle-color': tokens.checkpoint.fill,
@@ -287,6 +302,7 @@ const RendererLayer = memo(
   (before, after) =>
     before.tokens === after.tokens &&
     before.world === after.world &&
+    before.beforeId === after.beforeId &&
     sameLayer(before.layer, after.layer)
 );
 
@@ -307,8 +323,14 @@ export function LocalGeoJsonLayers({
 }) {
   return (
     <>
-      {layers.map((layer) => (
-        <RendererLayer key={layer.id} layer={layer} tokens={tokens} world={world} />
+      {layers.map((layer, index) => (
+        <RendererLayer
+          key={layer.id}
+          layer={layer}
+          tokens={tokens}
+          world={world}
+          beforeId={layers[index + 1] ? `${layers[index + 1]!.id}-layer` : undefined}
+        />
       ))}
     </>
   );

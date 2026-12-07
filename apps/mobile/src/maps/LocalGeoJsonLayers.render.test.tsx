@@ -230,3 +230,37 @@ describe('stable renderer-local geometry', () => {
     }
   });
 });
+
+describe('native insertion order', () => {
+  it('anchors a newly mounted route chunk below existing overlays and every glow below every line', () => {
+    const first = line('chunk-0', 'line');
+    const firstGlow: LocalGeoJsonLayer = { ...first, id: 'chunk-0-glow', kind: 'run-glow' };
+    const marker = line('runner', 'runner-location');
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<LocalGeoJsonLayers layers={[firstGlow, first, marker]} tokens={tokens} />);
+    });
+    const second = line('chunk-1', 'line');
+    const secondGlow: LocalGeoJsonLayer = { ...second, id: 'chunk-1-glow', kind: 'run-glow' };
+    act(() => {
+      renderer.update(
+        <LocalGeoJsonLayers
+          layers={[firstGlow, secondGlow, first, second, marker]}
+          tokens={tokens}
+        />
+      );
+    });
+    expect(
+      renderer.root
+        .findAllByType('Layer' as never)
+        .map((node) => [node.props.id, node.props.beforeId])
+    ).toEqual([
+      ['chunk-0-glow-layer', 'chunk-1-glow-layer'],
+      ['chunk-1-glow-layer', 'chunk-0-layer'],
+      ['chunk-0-layer', 'chunk-1-layer'],
+      ['chunk-1-layer', 'runner-layer'],
+      ['runner-layer', undefined]
+    ]);
+    act(() => renderer.unmount());
+  });
+});
