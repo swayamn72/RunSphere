@@ -258,12 +258,13 @@ export const registerAccountPrivacyRoutes = ({
         display_name: string | null;
         home_area: string | null;
         cosmetic: unknown;
+        photo_jpeg: Buffer | null;
         age_asserted_at: Date;
         created_at: Date;
         google_linked_at: Date | null;
       }>(
         `SELECT account.email, account.email_verified_at, account.username, profile.display_name,
-           account.home_area, profile.cosmetic, account.age_asserted_at, account.created_at,
+           account.home_area, profile.cosmetic, profile.photo_jpeg, account.age_asserted_at, account.created_at,
            identity.linked_at AS google_linked_at
          FROM accounts account LEFT JOIN profiles profile ON profile.account_id = account.id
          LEFT JOIN account_identities identity
@@ -289,6 +290,7 @@ export const registerAccountPrivacyRoutes = ({
             displayName: profile.display_name,
             homeArea: profile.home_area,
             avatar: profile.cosmetic ?? null,
+            profilePhoto: profile.photo_jpeg?.toString('base64') ?? null,
             ageCheckedAt: iso(profile.age_asserted_at),
             createdAt: iso(profile.created_at),
             googleSignInLinkedAt: isoOrNull(profile.google_linked_at)

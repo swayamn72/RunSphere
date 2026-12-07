@@ -172,6 +172,14 @@ const config: ExpoConfig = {
     withR8InReleaseBuilds,
     'expo-secure-store',
     [
+      'expo-image-picker',
+      {
+        photosPermission: 'Allow TURFR to use the photo you choose for your profile.',
+        cameraPermission: false,
+        microphonePermission: false
+      }
+    ],
+    [
       'expo-local-authentication',
       {
         faceIDPermission:

@@ -11,6 +11,11 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M5 12h14' } },
     { tag: 'path', attributes: { d: 'm12 5 7 7-7 7' } }
   ],
+  download: [
+    { tag: 'path', attributes: { d: 'M12 15V3' } },
+    { tag: 'path', attributes: { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' } },
+    { tag: 'path', attributes: { d: 'm7 10 5 5 5-5' } }
+  ],
   'land-plot': [
     { tag: 'path', attributes: { d: 'm12 8 6-3-6-3v10' } },
     {

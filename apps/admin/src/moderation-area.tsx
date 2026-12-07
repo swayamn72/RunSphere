@@ -66,6 +66,15 @@ function ReportDetail({
         </div>
       </header>
       <p className="rs-detail__note">{report.note || 'No note was written.'}</p>
+      {report.subjectPhoto ? (
+        <img
+          className="rs-detail__photo"
+          src={`data:image/jpeg;base64,${report.subjectPhoto}`}
+          alt={`Profile photo of ${report.subjectName}`}
+          width={96}
+          height={96}
+        />
+      ) : null}
 
       <div className="rs-actions">
         <Button
@@ -80,6 +89,20 @@ function ReportDetail({
         >
           Dismiss
         </Button>
+        {canSanction && report.subjectPhoto ? (
+          <Button
+            variant="secondary"
+            disabled={loading}
+            onClick={() =>
+              void run(
+                () => resolveReport(accessToken, report.id, { action: 'remove_photo' }),
+                'Photo removed. The runner has been told.'
+              ).then(onChanged)
+            }
+          >
+            Remove photo
+          </Button>
+        ) : null}
         {canSanction ? (
           <Button
             variant="secondary"

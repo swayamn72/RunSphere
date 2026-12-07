@@ -8,7 +8,12 @@
  */
 
 export type GoogleTokenOutcome =
-  | { readonly kind: 'token'; readonly idToken: string; readonly name?: string }
+  | {
+      readonly kind: 'token';
+      readonly idToken: string;
+      readonly name?: string;
+      readonly accountId?: string;
+    }
   /** The runner closed the account picker. Not an error: say nothing. */
   | { readonly kind: 'cancelled' }
   /** No Google Play services, or this build has no Google client id. */

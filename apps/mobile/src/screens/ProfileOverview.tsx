@@ -2,6 +2,7 @@ import type { ProgressionSummary } from '@runsphere/contracts';
 import { Pressable, View } from 'react-native';
 import { AchievementArt, TurfPointsMark } from '../components/ProgressionArtwork';
 import { Text } from '../components/Text';
+import { ProfilePhoto } from '../components/ProfilePhoto';
 import { SettingsButton } from '../components/SettingsButton';
 import { Skeleton } from '../components/Skeleton';
 import { space } from '@runsphere/ui';
@@ -20,6 +21,7 @@ import { type AchievementMedallion, type ProfileStatCell } from './profile-overv
 export function ProfileIdentityHead({
   name,
   initials,
+  photo,
   handle,
   tier,
   onEdit,
@@ -27,6 +29,7 @@ export function ProfileIdentityHead({
 }: {
   name: string;
   initials: string;
+  photo?: string;
   /** The @username, once loaded (ADR-0014). */
   handle?: string;
   tier?: string;
@@ -38,7 +41,7 @@ export function ProfileIdentityHead({
     <View style={styles.profileHeader}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Edit your display name"
+        accessibilityLabel="Edit your profile"
         onPress={onEdit}
         style={({ pressed }) => [
           styles.bigAvatar,
@@ -46,7 +49,11 @@ export function ProfileIdentityHead({
           pressed && styles.buttonPressed
         ]}
       >
-        <Text style={styles.bigAvatarText}>{initials}</Text>
+        {photo ? (
+          <ProfilePhoto photo={photo} />
+        ) : (
+          <Text style={styles.bigAvatarText}>{initials}</Text>
+        )}
       </Pressable>
       <View style={styles.profileIdentityCopy}>
         <Text accessibilityRole="header" style={[styles.profileName, styles.profileIdentityName]}>

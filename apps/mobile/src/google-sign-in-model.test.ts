@@ -154,14 +154,14 @@ describe('onboarding after Google sign-in', () => {
     });
   });
 
-  it('sends a new account through sign-up and an existing one to location', () => {
+  it('sends a new account through sign-up and an existing one to Home', () => {
     expect(onboardingReducer(filled, { type: 'googleSucceeded', created: true })).toMatchObject({
       accountMode: 'register',
       step: 'social'
     });
     expect(onboardingReducer(filled, { type: 'googleSucceeded', created: false })).toMatchObject({
       accountMode: 'login',
-      step: 'privacy'
+      step: 'complete'
     });
   });
 });

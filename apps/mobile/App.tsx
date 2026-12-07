@@ -66,12 +66,18 @@ import {
   type TourState
 } from './src/tutorial-model';
 import { TutorialOverlay } from './src/components/TutorialOverlay';
+import { AppUpdateDialog, useAppUpdate } from './src/components/AppUpdateDialog';
 import { BlurTargetView } from 'expo-blur';
 import { persistentTourStore, persistentTurfStoryStore } from './src/tour-secure-store.native';
 import { TurfStoryScreen } from './src/screens/TurfStoryScreen';
 import { markTurfStorySeen, setTurfStoryStore } from './src/screens/turf-story-model';
 import { registerForPush, revokePushRegistration } from './src/push-registration';
-import { nativePushTokenSource, pushRegistrationStore } from './src/push-registration.native';
+import {
+  nativePushTokenSource,
+  passivePushTokenSource,
+  pushRegistrationStore
+} from './src/push-registration.native';
+import { onboardingDraft, onboardingPending } from './src/onboarding-storage.native';
 import { TabBar } from './src/navigation/TabBar';
 import { isTabBarVisible, selectAppShell } from './src/navigation/app-shell';
 import {
@@ -310,7 +316,7 @@ function RunSphereApp() {
   const claimPushAddress = useCallback(() => {
     void registerForPush({
       api: apiClient,
-      source: nativePushTokenSource,
+      source: passivePushTokenSource,
       store: pushRegistrationStore
     });
   }, []);
@@ -341,7 +347,11 @@ function RunSphereApp() {
         }
 
         const session = await authStorage.read();
-        if (!session) return;
+        if (!session) {
+          const draft = await onboardingDraft.read().catch(() => undefined);
+          if (mounted && draft) dispatch({ type: 'restoreDraft', draft });
+          return;
+        }
         const scope = accountIdFromSession(session);
         await activityRecorder.rekeyLegacyScopes(scope, legacyAccountScopesFor(session));
         // M1 keeps acquisition in memory; discard only legacy pre-route rows after account scope is known.
@@ -356,7 +366,8 @@ function RunSphereApp() {
         setRecording(recovered);
         if (recovered)
           dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
-        dispatch({ type: 'restoreSession' });
+        const setupDraft = await onboardingPending.read(scope).catch(() => undefined);
+        if (mounted) dispatch({ type: 'restoreSession', ...(setupDraft ? { setupDraft } : {}) });
       } catch (error) {
         console.error('Unable to initialize encrypted activity storage', error);
         if (mounted) setInitializationState('storage-failure');
@@ -448,6 +459,21 @@ function RunSphereApp() {
       }),
     [accountId]
   );
+  const appUpdate = useAppUpdate(
+    initializationState === 'ready' &&
+      onboarding.step === 'complete' &&
+      Boolean(accountId) &&
+      !runsPrompt &&
+      !pendingInvite &&
+      !recording &&
+      activityRoute.screen === 'idle' &&
+      activeTab === 'Home' &&
+      focus === 'none' &&
+      !tour &&
+      !runOpen &&
+      !storyOpen,
+    apiClient
+  );
   if (initializationState === 'loading')
     return (
       <SafeAreaView
@@ -514,9 +540,22 @@ function RunSphereApp() {
         state={onboarding}
         dispatch={dispatch}
         api={apiClient}
-        onAuthenticated={(session) => {
-          setAccountId(accountIdFromSession(session));
-          claimPushAddress();
+        saveDraft={(draft) => (draft ? onboardingDraft.write(draft) : onboardingDraft.clear())}
+        onAuthenticated={async (session, created) => {
+          await onboardingDraft.clear().catch(() => undefined);
+          const id = accountIdFromSession(session);
+          if (id && created) await onboardingPending.write(id).catch(() => undefined);
+          setAccountId(id);
+          if (!created) claimPushAddress();
+        }}
+        onSetupDone={() => (accountId ? onboardingPending.clear(accountId) : Promise.resolve())}
+        onSetupProgress={(draft) =>
+          accountId ? onboardingPending.write(accountId, draft) : Promise.resolve()
+        }
+        enableNotifications={async () => {
+          const granted = (await nativePushTokenSource.ensurePermission()) === 'granted';
+          if (granted) claimPushAddress();
+          return granted;
         }}
       />
     );
@@ -798,7 +837,9 @@ function RunSphereApp() {
             style={styles.screen}
             // Android has no accessibilityViewIsModal: hide the app from
             // TalkBack while the tour is over it (found on a phone, M9 9.29).
-            importantForAccessibility={tour || runOpen ? 'no-hide-descendants' : 'auto'}
+            importantForAccessibility={
+              tour || runOpen || appUpdate.visible ? 'no-hide-descendants' : 'auto'
+            }
           >
             {keepMap ? (
               <View
@@ -860,6 +901,7 @@ function RunSphereApp() {
               />
             )}
           </BlurTargetView>
+          {appUpdate.visible ? <AppUpdateDialog {...appUpdate} /> : null}
           {tour ? (
             <TutorialOverlay
               blurTarget={tourBlurTarget}

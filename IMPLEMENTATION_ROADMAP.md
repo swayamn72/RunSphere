@@ -220,6 +220,8 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
   with the map, and greener parks, woods and grounds in both themes. The Map's "explored" fog is
   gone. Checked on the emulator; phone check left (frame rate).
 
+- 🟡 Android launcher icon picker in Settings: Dark or Light, saved per device. Phone check left.
+
 Planned (2026-12-04): tap-to-plan routes, not started
 ([`docs/plans/route-builder.md`](docs/plans/route-builder.md)).
 

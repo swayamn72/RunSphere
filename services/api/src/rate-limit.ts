@@ -44,6 +44,14 @@ export const defaultRateRules: readonly RateRule[] = [
     matches: (method, path) => method === 'POST' && path === '/v1/activities/import'
   },
   {
+    // A profile save can carry a photo the API decodes and re-encodes: enough
+    // for trying a few photos, not for a loop of them.
+    name: 'profile_update',
+    max: 30,
+    windowMs: 10 * 60_000,
+    matches: (method, path) => method === 'PUT' && path === '/v1/profile'
+  },
+  {
     name: 'general',
     max: 600,
     windowMs: 60_000,

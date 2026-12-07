@@ -29,6 +29,7 @@ export const pinoRedactionPaths = [
   'req.body.accessToken',
   'req.body.refreshToken',
   'req.body.password',
+  'req.body.photo',
   'idToken',
   'googleIdToken',
   'req.body.idToken',
@@ -106,6 +107,7 @@ export interface ApiConfig {
   allowedOrigins: readonly string[];
   staffReviewAccountIds: readonly string[];
   metricsCollectorToken?: string;
+  androidMinimumBuild?: number;
   /**
    * OAuth client ids whose Google ID tokens the API accepts for Sign in with
    * Google (ADR-0018), from `GOOGLE_OAUTH_CLIENT_IDS`. Empty turns the route
@@ -170,6 +172,14 @@ export const loadApiConfig = (environment: NodeJS.ProcessEnv): ApiConfig => {
     .map((accountId) => accountId.trim())
     .filter(Boolean);
   const metricsCollectorToken = environment.METRICS_COLLECTOR_TOKEN?.trim() || undefined;
+  const androidMinimumBuild = Number(environment.ANDROID_MINIMUM_BUILD?.trim() || 0);
+  if (
+    !Number.isInteger(androidMinimumBuild) ||
+    androidMinimumBuild < 0 ||
+    androidMinimumBuild > 2100000000
+  ) {
+    throw new Error('ANDROID_MINIMUM_BUILD must be an integer from 0 to 2100000000.');
+  }
   const googleOAuthClientIds = (environment.GOOGLE_OAUTH_CLIENT_IDS ?? '')
     .split(',')
     .map((clientId) => clientId.trim())
@@ -183,6 +193,7 @@ export const loadApiConfig = (environment: NodeJS.ProcessEnv): ApiConfig => {
     staffReviewAccountIds,
     googleOAuthClientIds,
     ...(metricsCollectorToken ? { metricsCollectorToken } : {}),
+    ...(androidMinimumBuild ? { androidMinimumBuild } : {}),
     ...(legalContact ? { legalContact } : {})
   };
 };

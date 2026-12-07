@@ -5,6 +5,7 @@ import {
   canSubmitAccount,
   dateOfBirthFrom,
   initialOnboardingState,
+  initialSetupDraft,
   onboardingReducer
 } from './onboarding.js';
 
@@ -81,16 +82,13 @@ describe('onboarding state machine', () => {
       { type: 'authenticationSucceeded' }
     );
     expect(registered.step).toBe('social');
-    expect(onboardingReducer(registered, { type: 'socialDone' }).step).toBe('privacy');
-    expect(onboardingReducer({ ...registered, step: 'privacy' }, { type: 'back' }).step).toBe(
-      'social'
-    );
+    expect(onboardingReducer(registered, { type: 'finish' }).step).toBe('complete');
 
     const signedIn = onboardingReducer(
       { ...initialOnboardingState, accountMode: 'login', step: 'account' },
       { type: 'authenticationSucceeded' }
     );
-    expect(signedIn.step).toBe('privacy');
+    expect(signedIn.step).toBe('complete');
   });
 
   it('permits password-based login without registration-only fields', () => {
@@ -104,35 +102,22 @@ describe('onboarding state machine', () => {
     ).toBe(true);
   });
 
-  it('leaves start and finish shown by default (ADR-0015) and handles denial retry/back predictably', () => {
-    const denied = onboardingReducer(
-      { ...initialOnboardingState, step: 'privacy' },
-      { type: 'setLocation', status: 'denied' }
-    );
-    expect(denied).toMatchObject({
-      step: 'location-denied',
-      location: 'denied',
-      hideStartFinish: false
+  it('resumes a draft without restoring a password, birthday or agreement', () => {
+    const state = onboardingReducer(initialOnboardingState, {
+      type: 'restoreDraft',
+      draft: { page: 'details', email: 'maya@example.com', name: 'Maya', username: 'maya_runs' }
     });
-    const retry = onboardingReducer(denied, { type: 'retryLocation' });
-    expect(retry).toMatchObject({ step: 'privacy', location: 'idle' });
-    expect(onboardingReducer(denied, { type: 'back' }).step).toBe('privacy');
-
-    const blocked = onboardingReducer(retry, { type: 'setLocation', status: 'blocked' });
-    expect(blocked).toMatchObject({ step: 'location-denied', location: 'blocked' });
-    expect(onboardingReducer(blocked, { type: 'setLocation', status: 'granted' })).toMatchObject({
-      step: 'privacy',
-      location: 'granted'
+    expect(state).toMatchObject({
+      step: 'account',
+      draftPage: 'details',
+      name: 'Maya',
+      password: '',
+      birthYear: '',
+      acceptedLegal: false
     });
-  });
-
-  it('keeps recovered location on the privacy step until explicit Continue', () => {
-    const recovered = onboardingReducer(
-      { ...initialOnboardingState, step: 'location-denied', location: 'denied' },
-      { type: 'setLocation', status: 'granted' }
-    );
-    expect(recovered).toMatchObject({ step: 'privacy', location: 'granted' });
-    expect(onboardingReducer(recovered, { type: 'finish' }).step).toBe('complete');
+    expect(
+      onboardingReducer(state, { type: 'restoreSession', setupDraft: initialSetupDraft }).step
+    ).toBe('social');
   });
 
   it('updates only explicit account fields and restores a durable session to home', () => {
@@ -150,38 +135,11 @@ describe('onboarding state machine', () => {
       step: 'complete' as const,
       accountMode: 'login' as const,
       email: 'maya@example.com',
-      password: 'do-not-retain-this-password',
-      location: 'granted' as const
+      password: 'do-not-retain-this-password'
     };
 
     expect(onboardingReducer(completed, { type: 'logoutComplete' })).toEqual(
       initialOnboardingState
-    );
-  });
-
-  it('records a checked permission without leaving the step', () => {
-    const privacy = { ...initialOnboardingState, step: 'privacy' as const };
-    // A past "no" shows as "Allow location" here, not a jump to another step.
-    expect(onboardingReducer(privacy, { type: 'locationChecked', status: 'denied' })).toEqual({
-      ...privacy,
-      location: 'denied'
-    });
-    expect(
-      onboardingReducer(initialOnboardingState, { type: 'locationChecked', status: 'granted' })
-    ).toEqual({ ...initialOnboardingState, location: 'granted' });
-  });
-
-  it('still moves on from the denied step once location is turned on', () => {
-    const denied = {
-      ...initialOnboardingState,
-      step: 'location-denied' as const,
-      location: 'denied' as const
-    };
-    expect(onboardingReducer(denied, { type: 'locationChecked', status: 'granted' })).toMatchObject(
-      {
-        step: 'privacy',
-        location: 'granted'
-      }
     );
   });
 });

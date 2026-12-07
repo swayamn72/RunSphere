@@ -2,6 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import { DateSchema, DateTimeSchema, EmailSchema, Strict, UuidSchema } from './common.js';
 
 const DisplayNameSchema = Type.String({ minLength: 1, maxLength: 40 });
+export const ProfilePhotoSchema = Type.String({ maxLength: 131072, minLength: 4 });
 const VisibilitySchema = Type.Union([Type.Literal('private'), Type.Literal('followers')]);
 const CosmeticSchema = Type.Object(
   {
@@ -19,6 +20,7 @@ export const ProfileSchema = Type.Object(
   {
     id: UuidSchema,
     displayName: DisplayNameSchema,
+    photo: Type.Optional(ProfilePhotoSchema),
     cosmetic: CosmeticSchema,
     activityVisibility: VisibilitySchema
   },
@@ -28,6 +30,7 @@ export const ProfileSchema = Type.Object(
 export const ProfileUpdateRequestSchema = Type.Object(
   {
     displayName: Type.Optional(DisplayNameSchema),
+    photo: Type.Optional(Type.Union([ProfilePhotoSchema, Type.Null()])),
     cosmetic: Type.Optional(CosmeticSchema)
   },
   { ...Strict, $id: 'ProfileUpdateRequest' }

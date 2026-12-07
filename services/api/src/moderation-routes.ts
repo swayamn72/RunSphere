@@ -484,6 +484,7 @@ export const registerModerationRoutes = ({
         subject_type: 'account' | 'club';
         subject_id: string;
         subject_name: string | null;
+        subject_photo: Buffer | null;
         reason: Sanction['reason'];
         note: string;
         created_at: Date;
@@ -496,6 +497,9 @@ export const registerModerationRoutes = ({
                WHERE profile.account_id = report.subject_id)
              WHEN 'club' THEN (SELECT club.name FROM clubs club WHERE club.id = report.subject_id)
            END AS subject_name,
+           CASE WHEN report.subject_type = 'account' THEN (SELECT profile.photo_jpeg
+             FROM profiles profile WHERE profile.account_id = report.subject_id)
+           END AS subject_photo,
            (SELECT count(*) FROM reports peer
              WHERE peer.subject_type = report.subject_type
                AND peer.subject_id = report.subject_id AND peer.status = 'open')::text
@@ -512,6 +516,7 @@ export const registerModerationRoutes = ({
           subjectType: row.subject_type,
           subjectId: row.subject_id,
           subjectName: row.subject_name ?? 'RunSphere member',
+          ...(row.subject_photo ? { subjectPhoto: row.subject_photo.toString('base64') } : {}),
           reason: row.reason,
           note: row.note,
           createdAt: row.created_at.toISOString(),
@@ -583,6 +588,8 @@ export const registerModerationRoutes = ({
         if (request.body.durationHours && !sanctionMayExpire(request.body.sanctionKind))
           return reply.code(422).send({ message: 'A warning does not expire' });
       }
+      if (request.body.action === 'remove_photo' && report.subject_type !== 'account')
+        return reply.code(422).send({ message: 'Only a runner has a profile photo to remove' });
 
       await withTransaction(database, async (client) => {
         const claimed = await client.query<{ id: string }>(
@@ -591,12 +598,26 @@ export const registerModerationRoutes = ({
            WHERE id = $1 AND status = 'open' RETURNING id`,
           [
             report.id,
-            request.body.action === 'sanction' ? 'actioned' : 'dismissed',
+            request.body.action === 'dismiss' ? 'dismissed' : 'actioned',
             accountId,
             request.body.resolutionNote ?? ''
           ]
         );
         if (!claimed.rows[0]) return;
+        if (request.body.action === 'remove_photo') {
+          // Every open report on this runner is about the same photo, so one
+          // removal answers them all; the runner is told, without the reporter.
+          await client.query('UPDATE profiles SET photo_jpeg = NULL WHERE account_id = $1', [
+            report.subject_id
+          ]);
+          await client.query(
+            `INSERT INTO notification_inbox (account_id, kind, title, body)
+             VALUES ($1, 'account', 'We removed your profile photo',
+               'It went against our community rules. You can choose another one.')`,
+            [report.subject_id]
+          );
+          return;
+        }
         if (request.body.action !== 'sanction') return;
 
         const expiresAt = request.body.durationHours
@@ -632,7 +653,9 @@ export const registerModerationRoutes = ({
         accountId,
         request.body.action === 'sanction'
           ? 'moderation.report.actioned'
-          : 'moderation.report.dismissed'
+          : request.body.action === 'remove_photo'
+            ? 'moderation.report.photo_removed'
+            : 'moderation.report.dismissed'
       );
       return reply.code(204).send();
     }

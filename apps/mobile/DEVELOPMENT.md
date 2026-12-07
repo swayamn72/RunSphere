@@ -11,6 +11,14 @@ The committed `android/` directory is the reproducible native path for Android d
 | `android/gradle.properties`                                  | `-Dfile.encoding=UTF-8` in `org.gradle.jvmargs`    | Required on Windows under Java 17; see the comment in that file. Prebuild drops it with the rest of the override.                                                                                                 |
 | `android/app/src/{debug,debugOptimized}/AndroidManifest.xml` | `SYSTEM_ALERT_WINDOW` marked `tools:node="remove"` | `blockedPermissions` in `app.config.ts` only reaches the main manifest, so the debug variants would otherwise re-grant it. `verify-android-permissions.mjs` reads the main manifest only and does not catch this. |
 
+After prebuild, also restore the launcher aliases in the main manifest, the TURFR launcher
+drawables and colors, and `LauncherIconPackage.kt` with its registration in `MainApplication.kt`.
+Prebuild regenerates `MainActivity.kt`: delete it and keep `TurfrActivity.kt`. The activity class is
+`TurfrActivity` so that `.MainActivity` can stay the default (dark) launcher alias, the component
+earlier builds' home-screen icons point at; renaming that alias would drop those icons on update.
+In a device build, switch between Dark and Light in Settings → App icon, launch from each icon,
+and verify the selection after a restart. Check that friend invite links open with either choice.
+
 EAS builds take their API address from EAS, not from git: each profile in `eas.json` names an
 EAS environment (`development`, `preview`, `production`). Set the address once per environment,
 using HTTPS for `preview` and `production` (the app refuses plain HTTP outside local
@@ -105,6 +113,21 @@ Use a durable deployed admin origin for non-preview environments; do not commit 
 The legacy SQLite migration adds `activity_location_samples.disposition` with its safe default but does not add the current `CHECK` constraint. SQLite cannot add that constraint without rebuilding the table, which would be unsafe for private on-device recordings. New writes are constrained by the current schema and typed recorder; the legacy table remains additive until a separately reviewed migration can preserve all local recordings during a rebuild.
 
 ## Play release build (local)
+
+### Update prompt
+
+The Android update dialog uses Google Play's availability check for the installed app and
+account. To test the full flow, install a build containing the dialog through a Play testing
+track, then release a higher version code to the same tester. Open Home on the older build,
+verify **Later** suppresses that release across restarts, and verify **Update now** opens
+TURFR's listing. Use another higher build to test a new prompt after dismissing the first.
+
+Optional prompts follow Play availability. To require an update, set the API's
+`ANDROID_MINIMUM_BUILD` once a qualifying build is available to the intended users. On a
+device that Play offers a qualifying update, an older build shows **Update required** on
+idle Home. The default value of zero leaves updates optional.
+
+### Build and upload
 
 The first closed-test bundle (versionCode 1, 2026-11-27) was built on Windows without EAS:
 

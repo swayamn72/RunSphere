@@ -7,6 +7,7 @@ import type {
   AchievementSyncResponse,
   ActivityDetailResponse,
   ActivityStatusResponse,
+  AndroidUpdatePolicy,
   BlockCreateRequest,
   BlockedAccount,
   BlockListResponse,
@@ -229,6 +230,14 @@ export class MobileApiClient {
   /** Where a legal page lives (M8 C.2), or nothing when the app has no API address. */
   legalPageUrl(page: LegalPage): string | undefined {
     return this.baseUrl ? buildLegalPageUrl(this.baseUrl, page) : undefined;
+  }
+
+  async getAndroidUpdatePolicy() {
+    return this.request<AndroidUpdatePolicy>(
+      '/v1/mobile/android-update-policy',
+      { method: 'GET' },
+      false
+    );
   }
 
   async register(account: RegisterRequest): Promise<AuthSession> {
@@ -609,9 +618,11 @@ export class MobileApiClient {
     });
   }
   async checkUsername(username: string): Promise<UsernameAvailability> {
-    return this.request(`/v1/usernames/${encodeURIComponent(username)}/availability`, {
-      method: 'GET'
-    });
+    return this.request(
+      `/v1/usernames/${encodeURIComponent(username)}/availability`,
+      { method: 'GET' },
+      false
+    );
   }
   async getIdentity(): Promise<IdentityResponse> {
     return this.request('/v1/account/identity', { method: 'GET' });

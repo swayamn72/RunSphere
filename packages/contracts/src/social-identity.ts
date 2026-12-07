@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { DateSchema, Strict, UuidSchema } from './common.js';
+import { ProfilePhotoSchema } from './social.js';
 
 /** ADR-0014. The server checks the format again with `usernameProblem`. */
 export const UsernameSchema = Type.String({ minLength: 3, maxLength: 21 });
@@ -107,6 +108,7 @@ export const PublicProfileSchema = Type.Object(
     id: UuidSchema,
     username: Type.String(),
     displayName: Type.String(),
+    photo: Type.Optional(ProfilePhotoSchema),
     cosmetic: Type.Object({
       avatarKey: Type.String(),
       tier: Type.Optional(Type.String())

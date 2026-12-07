@@ -9,7 +9,10 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 import expo.modules.ReactActivityDelegateWrapper
 
-class MainActivity : ReactActivity() {
+// Named TurfrActivity, not MainActivity, so that `.MainActivity` can be the
+// default launcher alias in AndroidManifest.xml: home-screen icons placed by
+// earlier builds point at that component and keep working after an update.
+class TurfrActivity : ReactActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     // Set the theme to AppTheme BEFORE onCreate to support
     // coloring the background, status bar, and navigation bar.

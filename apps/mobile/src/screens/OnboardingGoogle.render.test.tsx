@@ -132,7 +132,11 @@ const render = async (
   let state: OnboardingState = initial;
   const onAuthenticated = vi.fn();
   let renderer!: ReactTestRenderer;
-  const stubApi = { legalPageUrl: () => undefined, ...api } as never;
+  const stubApi = {
+    legalPageUrl: () => undefined,
+    checkUsername: async () => ({ available: true }),
+    ...api
+  } as never;
   // Stable, like useReducer's: the screen's location effect depends on it.
   const dispatch = (action: OnboardingAction) => {
     state = onboardingReducer(state, action);
@@ -174,7 +178,7 @@ const pressGoogle = async (renderer: ReactTestRenderer) => {
 
 const submitAccount = async (renderer: ReactTestRenderer, label: string) => {
   const [button] = byLabel(renderer, label);
-  expect(button!.props.disabled).toBe(false);
+  expect(button!.props.disabled).not.toBe(true);
   await act(async () => button!.props.onPress());
 };
 
@@ -182,7 +186,8 @@ describe('Account forms', () => {
   it('opens a policy without opting in to the agreement', async () => {
     const { renderer, state } = await render(
       { legalPageUrl: (page: string) => `https://example.test/legal/${page}` },
-      google(false)
+      google(false),
+      { ...initialOnboardingState, step: 'account', draftPage: 'details' }
     );
     const [privacy] = byLabel(renderer, 'Privacy notice');
     expect(privacy!.props.accessibilityRole).toBe('link');
@@ -210,20 +215,18 @@ describe('Account forms', () => {
     expect(texts(renderer)).toContain('Check your sign-in details and try again.');
   });
 
-  it('shows sign-up requirements only after trying to create an account', async () => {
+  it('validates each page before moving on', async () => {
     const register = vi.fn();
     const { renderer } = await render({ register }, google(false), {
       ...initialOnboardingState,
       step: 'account',
-      username: '1bad',
-      password: 'short'
+      email: 'maya@example.com'
     });
-    expect(texts(renderer).join(' ')).not.toMatch(/display name\.|3–20|at least 8/i);
-    await submitAccount(renderer, 'Create account');
-    expect(register).not.toHaveBeenCalled();
+    await submitAccount(renderer, 'Continue');
+    expect(texts(renderer)).toContain("What's your name?");
+    await submitAccount(renderer, 'Continue');
     expect(texts(renderer)).toContain('Enter your display name.');
-    expect(texts(renderer).join(' ')).toMatch(/3–20/);
-    expect(texts(renderer)).toContain('Use at least 8 characters for your password.');
+    expect(register).not.toHaveBeenCalled();
   });
 
   it.each(['login', 'register'] as const)(
@@ -244,14 +247,14 @@ describe('Account forms', () => {
     expect(texts(renderer)).not.toContain('Continue with Google');
   });
 
-  it('signs a known Google account straight in, to the location step', async () => {
+  it('signs a known Google account straight in, to Home', async () => {
     const googleSignIn = vi.fn(async () => ({ status: 'signed-in', session, created: false }));
     const { renderer, onAuthenticated, state } = await render({ googleSignIn }, google());
     await pressGoogle(renderer);
 
     expect(googleSignIn).toHaveBeenCalledWith({ idToken: 'google-token' });
-    expect(onAuthenticated).toHaveBeenCalledWith(session);
-    expect(state().step).toBe('privacy');
+    expect(onAuthenticated).toHaveBeenCalledWith(session, false);
+    expect(state().step).toBe('complete');
   });
 
   it('asks a new Google account for its details, then creates it', async () => {
@@ -266,7 +269,7 @@ describe('Account forms', () => {
     );
     await pressGoogle(renderer);
 
-    expect(texts(renderer)).toContain('Finish your account');
+    expect(texts(renderer)).toContain("What's your name?");
     // Google's name fills the display name; the password field is gone.
     expect(state().name).toBe('Maya');
     expect(byLabel(renderer, 'Password')).toHaveLength(0);
@@ -277,7 +280,12 @@ describe('Account forms', () => {
         (input!.props as { onChangeText: (v: string) => void }).onChangeText(value)
       );
     };
+    await submitAccount(renderer, 'Continue');
     await type('Username', 'maya_runs');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    });
+    await submitAccount(renderer, 'Continue');
     await type('Day of birth', '01');
     await type('Month of birth', '01');
     await type('Year of birth', '1990');
@@ -293,7 +301,7 @@ describe('Account forms', () => {
       dateOfBirth: '1990-01-01',
       username: 'maya_runs'
     });
-    expect(onAuthenticated).toHaveBeenCalledWith(session);
+    expect(onAuthenticated).toHaveBeenCalledWith(session, true);
     expect(updateProfile).toHaveBeenCalledWith({ displayName: 'Maya' });
     expect(state()).toMatchObject({ accountMode: 'register', step: 'social' });
   });

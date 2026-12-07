@@ -441,6 +441,31 @@ describe('POST /v1/staff/reports/:reportId/resolve', () => {
     expect((await resolve(db, { action: 'dismiss' })).statusCode).toBe(409);
   });
 
+  it('removes a reported photo and tells the runner, without a sanction', async () => {
+    const db = fakeDatabase({ roles: [{ role: 'moderator' }] });
+    const response = await resolve(db, { action: 'remove_photo' });
+
+    expect(response.statusCode).toBe(204);
+    const cleared = db.calls.find((call) => call.sql.includes('SET photo_jpeg = NULL'))!;
+    expect(cleared.values).toEqual([RAVI]);
+    const claim = db.calls.find((call) => call.sql.includes('UPDATE reports SET status'))!;
+    expect(claim.values?.[1]).toBe('actioned');
+    expect(db.sql()).toContain('We removed your profile photo');
+    expect(db.sql()).not.toContain('INSERT INTO sanctions');
+  });
+
+  it('refuses to remove a photo from a club report', async () => {
+    const db = fakeDatabase({
+      roles: [{ role: 'admin' }],
+      report: [
+        { id: REPORT, subject_type: 'club', subject_id: CLUB, reason: 'other', status: 'open' }
+      ]
+    });
+
+    expect((await resolve(db, { action: 'remove_photo' })).statusCode).toBe(422);
+    expect(db.sql()).not.toContain('photo_jpeg = NULL');
+  });
+
   it('refuses an account without a moderator role', async () => {
     const db = fakeDatabase({ roles: [] });
 

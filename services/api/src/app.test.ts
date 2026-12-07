@@ -15,6 +15,20 @@ const createApp = () => {
 };
 
 describe('API routes', () => {
+  it('serves the Android minimum build without a session or a cache', async () => {
+    const configuredApp = buildApp({ config: { androidMinimumBuild: 4 } });
+    apps.push(configuredApp);
+    const url = '/v1/mobile/android-update-policy';
+    const response = await configuredApp.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toEqual({ minimumBuild: 4 });
+
+    const defaultResponse = await createApp().inject({ method: 'GET', url });
+    expect(defaultResponse.statusCode).toBe(200);
+    expect(defaultResponse.json()).toEqual({ minimumBuild: 0 });
+  });
+
   it('returns a schema-backed health response', async () => {
     const response = await createApp().inject({ method: 'GET', url: '/health' });
     expect(response.statusCode).toBe(200);

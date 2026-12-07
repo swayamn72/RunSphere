@@ -5,19 +5,39 @@ import {
   normalizeUsername,
   usernameProblem
 } from '@runsphere/domain';
+import type { PrivacySettings } from '@runsphere/contracts';
 
-export type LocationStatus = 'idle' | 'granted' | 'denied' | 'blocked';
 export type AccountMode = 'register' | 'login';
+export type SignupPage = 'email' | 'name' | 'handle' | 'details';
+export type SignupDraft = {
+  page: Exclude<SignupPage, 'email'>;
+  email: string;
+  name: string;
+  username: string;
+  googleAccountId?: string;
+};
 
-/**
- * `social` follows sign-up only (ADR-0014): profile visibility, home area and
- * the privacy-zone prompt. Signing in goes straight to `privacy` (location).
- */
-export type OnboardingStep =
-  'welcome' | 'account' | 'social' | 'privacy' | 'location-denied' | 'complete';
+export type SetupDraft = {
+  page: 'photo' | 'permissions' | 'profile' | 'runs';
+  audience: PrivacySettings['profileVisibility'];
+  runsAudience: PrivacySettings['runsVisibility'];
+  trimStartFinish: boolean;
+};
+
+export const initialSetupDraft: SetupDraft = {
+  page: 'photo',
+  audience: 'everyone',
+  runsAudience: 'friends',
+  trimStartFinish: false
+};
+
+export type OnboardingStep = 'welcome' | 'account' | 'social' | 'complete';
 
 export interface OnboardingState {
   step: OnboardingStep;
+  draftPage?: SignupDraft['page'];
+  googleDraft?: SignupDraft;
+  setupDraft?: SetupDraft;
   accountMode: AccountMode;
   name: string;
   email: string;
@@ -33,9 +53,6 @@ export interface OnboardingState {
    * stays off until it's ticked, so agreeing is a clear action (DPDP s.6).
    */
   acceptedLegal: boolean;
-  hideStartFinish: boolean;
-  visibility: 'private';
-  location: LocationStatus;
 }
 
 export const initialOnboardingState: OnboardingState = {
@@ -48,10 +65,7 @@ export const initialOnboardingState: OnboardingState = {
   birthDay: '',
   birthMonth: '',
   birthYear: '',
-  acceptedLegal: false,
-  hideStartFinish: false,
-  visibility: 'private',
-  location: 'idle'
+  acceptedLegal: false
 };
 
 export type OnboardingAction =
@@ -67,27 +81,10 @@ export type OnboardingAction =
       birthYear?: string;
     }
   | { type: 'setAcceptedLegal'; value: boolean }
-  | { type: 'socialDone' }
   | { type: 'authenticationSucceeded' }
-  /**
-   * Google sign-in (ADR-0018) finished. `created` is whether the server made a
-   * new account: a new one goes on to the sign-up steps, an existing one
-   * straight to the location step, exactly like signing in.
-   */
   | { type: 'googleSucceeded'; created: boolean }
-  | { type: 'restoreSession' }
-  | { type: 'setHideStartFinish'; value: boolean }
-  | { type: 'setLocation'; status: LocationStatus }
-  /**
-   * The permission as the phone reports it, read without asking. Unlike
-   * `setLocation`, which follows the runner answering the prompt, it never
-   * throws the runner onto another screen: a past "no" is shown as "Allow
-   * location" on the location step, not by flashing that step and then
-   * jumping away from it.
-   */
-  | { type: 'locationChecked'; status: LocationStatus }
-  | { type: 'retryLocation' }
-  | { type: 'continueWithoutLocation' }
+  | { type: 'restoreSession'; setupDraft?: SetupDraft }
+  | { type: 'restoreDraft'; draft: SignupDraft }
   | { type: 'finish' }
   | { type: 'logoutComplete' }
   | { type: 'back' };
@@ -201,47 +198,36 @@ export const onboardingReducer = (
         ...(action.birthYear !== undefined ? { birthYear: action.birthYear } : {})
       };
     case 'authenticationSucceeded':
-      return { ...state, step: state.accountMode === 'register' ? 'social' : 'privacy' };
+      return {
+        ...initialOnboardingState,
+        step: state.accountMode === 'register' ? 'social' : 'complete',
+        accountMode: state.accountMode
+      };
     case 'googleSucceeded':
       return {
-        ...state,
+        ...initialOnboardingState,
         accountMode: action.created ? 'register' : 'login',
-        step: action.created ? 'social' : 'privacy',
-        password: ''
+        step: action.created ? 'social' : 'complete'
       };
     case 'setAcceptedLegal':
       return { ...state, acceptedLegal: action.value };
-    case 'socialDone':
-      return { ...state, step: 'privacy' };
     case 'restoreSession':
-      return { ...state, step: 'complete' };
-    case 'setHideStartFinish':
-      return { ...state, hideStartFinish: action.value };
-    case 'setLocation':
-      if (action.status === 'denied' || action.status === 'blocked')
-        return { ...state, location: action.status, step: 'location-denied' };
-      if (action.status === 'granted') return { ...state, location: 'granted', step: 'privacy' };
-      return { ...state, location: 'idle' };
-    case 'locationChecked':
-      // On the "you can keep browsing" step, coming back from Settings with
-      // location on (or newly blocked) still moves on, as before.
-      if (state.step === 'location-denied')
-        return onboardingReducer(state, { type: 'setLocation', status: action.status });
-      return state.location === action.status ? state : { ...state, location: action.status };
-    case 'retryLocation':
-      return { ...state, location: 'idle', step: 'privacy' };
-    case 'continueWithoutLocation':
+      return action.setupDraft
+        ? { ...initialOnboardingState, step: 'social', setupDraft: action.setupDraft }
+        : { ...initialOnboardingState, step: 'complete' };
+    case 'restoreDraft': {
+      const { page, googleAccountId, ...fields } = action.draft;
+      if (googleAccountId) {
+        return { ...initialOnboardingState, step: 'account', googleDraft: action.draft };
+      }
+      return { ...initialOnboardingState, ...fields, step: 'account', draftPage: page };
+    }
     case 'finish':
       return { ...state, step: 'complete' };
     case 'logoutComplete':
       return initialOnboardingState;
     case 'back':
       if (state.step === 'account') return { ...state, step: 'welcome' };
-      // The account exists once past `account`, so back never returns there
-      // after sign-up; it stops at the social step instead.
-      if (state.step === 'privacy')
-        return { ...state, step: state.accountMode === 'register' ? 'social' : 'account' };
-      if (state.step === 'location-denied') return { ...state, step: 'privacy' };
       return state;
   }
 };

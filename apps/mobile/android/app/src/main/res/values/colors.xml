@@ -1,5 +1,6 @@
 <resources>
   <color name="turfr_canvas">#101010</color>
+  <color name="turfr_icon_paper">#F4F2ED</color>
   <color name="turfr_mark">#C9F44A</color>
   <color name="splashscreen_background">#101010</color>
   <color name="colorPrimary">#C9F44A</color>

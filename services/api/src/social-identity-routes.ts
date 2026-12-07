@@ -98,8 +98,9 @@ const COLUMN: Readonly<Record<keyof PrivacySettingsUpdate, string>> = {
  * the reader's relationship, whether a block stands between them either way,
  * and whether the target's settings let the reader see or request them.
  */
-export const PROFILE_SELECT = `
+const profileSelect = (includePhoto: boolean) => `
   SELECT target.id, target.username, target.home_area,
+    ${includePhoto ? 'profile.photo_jpeg,' : ''}
     COALESCE(profile.display_name, target.username) AS display_name,
     COALESCE(profile.cosmetic, '{"avatarKey":"default"}'::jsonb) AS cosmetic,
     COALESCE(settings.profile_visibility, 'friends') AS profile_visibility,
@@ -126,6 +127,7 @@ export const PROFILE_SELECT = `
   LEFT JOIN profiles profile ON profile.account_id = target.id
   LEFT JOIN privacy_settings settings ON settings.account_id = target.id
   WHERE target.deleted_at IS NULL`;
+export const PROFILE_SELECT = profileSelect(false);
 
 export interface ProfileRow {
   id: string;
@@ -426,14 +428,18 @@ export const registerSocialIdentityRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const rows = await database.query<ProfileRow>(
-        `${PROFILE_SELECT} AND lower(target.username) = lower($2)`,
+      const rows = await database.query<ProfileRow & { photo_jpeg: Buffer | null }>(
+        `${profileSelect(true)} AND lower(target.username) = lower($2)`,
         [accountId, normalizeUsername(request.params.username)]
       );
       const row = rows.rows[0];
       // Hidden and missing read the same, so a private runner can't be confirmed.
       if (!row || !canSeeProfile(row)) return reply.code(404).send({ message: 'Runner not found' });
-      return publicProfile(row);
+      reply.header('Cache-Control', 'private, no-store');
+      return {
+        ...publicProfile(row),
+        ...(row.photo_jpeg ? { photo: row.photo_jpeg.toString('base64') } : {})
+      };
     }
   );
   /**

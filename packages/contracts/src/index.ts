@@ -6,6 +6,12 @@ import { EmailSchema, GoogleIdTokenSchema } from './common.js';
 const UuidSchema = Type.String({ format: 'uuid' });
 const Strict = { additionalProperties: false };
 
+export const AndroidUpdatePolicySchema = Type.Object(
+  { minimumBuild: Type.Integer({ minimum: 0, maximum: 2100000000 }) },
+  Strict
+);
+export type AndroidUpdatePolicy = Static<typeof AndroidUpdatePolicySchema>;
+
 export const HealthResponseSchema = Type.Object(
   {
     status: Type.Literal('ok'),
@@ -414,6 +420,8 @@ export const AccountExportResponseSchema = Type.Object(
             displayName: Type.Union([Type.String(), Type.Null()]),
             homeArea: Type.Union([Type.String(), Type.Null()]),
             avatar: Type.Unknown(),
+            /** The profile photo as base64 JPEG; null if none. */
+            profilePhoto: Type.Union([Type.String(), Type.Null()]),
             ageCheckedAt: ExportTimeSchema,
             createdAt: ExportTimeSchema,
             /** When a Google account was linked for signing in (ADR-0018); null if none. */

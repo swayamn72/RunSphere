@@ -1,194 +1,280 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+﻿import { useState } from 'react';
+import * as Location from 'expo-location';
+import { Linking, Pressable, Switch, View } from 'react-native';
 import { Text } from '../components/Text';
-import { HOME_AREAS } from '@runsphere/domain';
+import { ProfilePhoto } from '../components/ProfilePhoto';
+import { chooseProfilePhoto } from '../profile-photo';
+import { initialSetupDraft, type SetupDraft } from '../onboarding';
 import type { MobileApiClient } from '../api-client';
-import { PrimaryButton } from '../components/primitives';
+import { PrimaryButton, StepHeader } from '../components/primitives';
 import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
-import { failureMessage } from '../failure-copy';
 import {
   AUDIENCE_OPTIONS,
   PROFILE_HELP,
   RUNS_ALWAYS_CUT,
-  RUNS_HELP,
-  type Audience
+  RUNS_HELP
 } from './privacy-settings-model';
 
-type Api = Pick<MobileApiClient, 'savePrivacySettings' | 'saveIdentity' | 'createPrivacyZone'>;
-
-/** The phone's current position, or undefined when permission is refused. */
-export type CaptureLocation = () => Promise<{ latitude: number; longitude: number } | undefined>;
-
-/**
- * Sign-up's "Who can see you" step (ADR-0014, SI.4): profile visibility with
- * Everyone pre-selected, who sees your runs with Friends pre-selected (ADR-0015,
- * M9 9.27), an optional area, and the offer to hide home or work from routes. Nothing here blocks: every choice can be changed later in
- * Privacy & visibility, and a failed save still lets the runner continue.
- */
 export function OnboardingSocialStep({
   api,
-  captureLocation,
+  enableNotifications,
+  initialDraft = initialSetupDraft,
+  onProgress,
   onDone
 }: {
-  api: Api;
-  captureLocation: CaptureLocation;
-  onDone: () => void;
+  api: Pick<MobileApiClient, 'savePrivacySettings' | 'updateProfile'>;
+  enableNotifications?: () => Promise<boolean>;
+  initialDraft?: SetupDraft;
+  onProgress?: (draft: SetupDraft) => Promise<void>;
+  onDone: () => void | Promise<void>;
 }) {
   const styles = useAppStyles();
-  const [audience, setAudience] = useState<Audience>('everyone');
-  const [runsAudience, setRunsAudience] = useState<Audience>('friends');
-  const [area, setArea] = useState<string>();
-  const [showAreas, setShowAreas] = useState(false);
-  const [zoneNote, setZoneNote] = useState('');
+  const [draft, setDraft] = useState(initialDraft);
+  const { page, audience, runsAudience, trimStartFinish } = draft;
+  const [photo, setPhoto] = useState<string>();
+  const [locationGranted, setLocationGranted] = useState(false);
+  const [notificationsGranted, setNotificationsGranted] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const hideHome = async () => {
+  const updateDraft = (fields: Partial<SetupDraft>) => {
+    const next = { ...draft, ...fields };
+    setDraft(next);
+    void onProgress?.(next).catch(() => undefined);
+  };
+  const setPage = (page: SetupDraft['page']) => updateDraft({ page });
+
+  const runAction = async (action: () => Promise<void>, errorMessage: string) => {
+    if (busy) return;
     setBusy(true);
+    setNotice('');
     try {
-      const center = await captureLocation();
-      if (!center) {
-        setZoneNote('Location is off, so you can add this later in Privacy & visibility.');
-      } else {
-        await api.createPrivacyZone({ name: 'Home', center });
-        setZoneNote('Done. Anything within 200 m of here stays off your maps and Turf.');
-      }
-    } catch (error) {
-      setZoneNote(failureMessage(error, "Couldn't save that. You can add it later in settings."));
+      await action();
+    } catch {
+      setNotice(errorMessage);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
-  const finish = async () => {
-    setBusy(true);
-    try {
-      // A public profile shows its name on held ground; friends-only and
-      // only-me profiles start anonymous there and out of search (ADR-0014).
+  const allowLocation = () =>
+    runAction(async () => {
+      const current = await Location.getForegroundPermissionsAsync();
+      if (!current.granted && !current.canAskAgain) {
+        await Linking.openSettings();
+        return;
+      }
+      const permission = current.granted
+        ? current
+        : await Location.requestForegroundPermissionsAsync();
+      setLocationGranted(permission.granted);
+      if (!permission.granted)
+        setNotice('Location is off. You can turn it on when you start a run.');
+    }, 'Couldn’t check location. Try again or continue.');
+
+  const allowNotifications = () =>
+    runAction(async () => {
+      const granted = await enableNotifications?.();
+      setNotificationsGranted(granted === true);
+      if (!granted)
+        setNotice('Notifications are off. You can turn them on later in your phone settings.');
+    }, 'Couldn’t check notifications. Try again or continue.');
+
+  const finish = (includePhoto = true) =>
+    runAction(async () => {
       await api.savePrivacySettings({
         profileVisibility: audience,
         runsVisibility: runsAudience,
+        trimStartFinish,
         searchable: audience !== 'only_me',
         nameOnGround: audience === 'everyone'
       });
-      if (area) await api.saveIdentity({ homeArea: area });
-    } catch (error) {
-      setNotice(failureMessage(error, "Couldn't save that now. You can change it in settings."));
-    }
-    setBusy(false);
-    onDone();
-  };
+      if (includePhoto && photo) await api.updateProfile({ photo });
+      await onDone();
+    }, 'Couldn’t save your choices. Try again.');
 
+  const runs = page === 'runs';
+  const selected = runs ? runsAudience : audience;
+  if (page === 'photo') {
+    return (
+      <View>
+        <Text style={styles.fieldLabel}>Step 4 of 7</Text>
+        <FormHeading branded title="Add a profile photo" />
+        <View style={styles.formPanel}>
+          <Text style={styles.lead}>People who can see your profile can see this photo.</Text>
+          {photo && (
+            <View style={styles.bigAvatar}>
+              <ProfilePhoto photo={photo} />
+            </View>
+          )}
+          {notice !== '' && (
+            <Text style={styles.rowDetail} accessibilityLiveRegion="polite">
+              {notice}
+            </Text>
+          )}
+          <PrimaryButton
+            label={photo ? 'Choose another photo' : 'Choose photo'}
+            disabled={busy}
+            onPress={() =>
+              void runAction(async () => {
+                const chosen = await chooseProfilePhoto();
+                if (chosen) setPhoto(chosen);
+              }, 'Couldn’t use that photo. Choose another or skip for now.')
+            }
+          />
+          <PrimaryButton
+            label={photo ? 'Continue' : 'Skip for now'}
+            disabled={busy}
+            onPress={() => {
+              setNotice('');
+              setPage('permissions');
+            }}
+          />
+          {photo && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => setPhoto(undefined)}
+            >
+              <Text style={styles.textButton}>Remove photo</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    );
+  }
   return (
     <View>
-      <Text style={styles.fieldLabel}>Step 2 of 3</Text>
-      <FormHeading branded title="Who can see you?" />
-      <View style={styles.formPanel}>
-        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Profile">
-          {AUDIENCE_OPTIONS.map((option) => {
-            const active = option.value === audience;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Profile: ${option.label}`}
-                onPress={() => setAudience(option.value)}
-                style={[styles.segment, active && styles.segmentActive]}
-              >
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={styles.lead}>{PROFILE_HELP[audience]}</Text>
-
-        <Text style={styles.fieldLabel}>Who sees your runs</Text>
-        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Runs">
-          {AUDIENCE_OPTIONS.map((option) => {
-            const active = option.value === runsAudience;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Runs: ${option.label}`}
-                onPress={() => setRunsAudience(option.value)}
-                style={[styles.segment, active && styles.segmentActive]}
-              >
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={styles.lead}>{`${RUNS_HELP[runsAudience]} ${RUNS_ALWAYS_CUT}`}</Text>
-
-        <Text style={styles.fieldLabel}>Your area (optional)</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Choose your area"
-          accessibilityState={{ expanded: showAreas }}
-          onPress={() => setShowAreas((open) => !open)}
-          style={styles.pickerField}
-        >
-          <Text style={area ? styles.pickerFieldText : styles.pickerFieldPlaceholder}>
-            {area ?? 'Pick a neighbourhood'}
-          </Text>
-          <Text style={styles.pickerFieldPlaceholder}>{showAreas ? '▲' : '▼'}</Text>
-        </Pressable>
-        {showAreas && (
-          <View style={styles.filterRow}>
-            {HOME_AREAS.map((name) => (
-              <Pressable
-                key={name}
-                accessibilityRole="button"
-                accessibilityLabel={`Set your area to ${name}`}
-                onPress={() => {
-                  setArea(name);
-                  setShowAreas(false);
-                }}
-                style={[styles.areaChip, area === name && styles.areaChipActive]}
-              >
-                <Text style={[styles.segmentText, area === name && styles.segmentTextActive]}>
-                  {name}
-                </Text>
-              </Pressable>
-            ))}
+      {page === 'permissions' ? (
+        <>
+          <StepHeader
+            step="Step 5 of 7"
+            onBack={() => {
+              if (!busy) {
+                setNotice('');
+                setPage('photo');
+              }
+            }}
+          />
+          <FormHeading branded title="Record runs and get updates" />
+          <View style={styles.formPanel}>
+            <Text style={styles.lead}>
+              Precise location draws your run. GPS points are encrypted on your phone and kept by
+              TURFR for up to 30 days after upload.
+            </Text>
+            <PrimaryButton
+              label={locationGranted ? 'Location on' : 'Allow location'}
+              disabled={busy || locationGranted}
+              onPress={() => void allowLocation()}
+            />
+            {enableNotifications && (
+              <>
+                <Text style={styles.lead}>Get run updates and alerts from your crew.</Text>
+                <PrimaryButton
+                  label={notificationsGranted ? 'Notifications on' : 'Allow notifications'}
+                  disabled={busy || notificationsGranted}
+                  onPress={() => void allowNotifications()}
+                />
+              </>
+            )}
+            {notice !== '' && (
+              <Text style={styles.rowDetail} accessibilityLiveRegion="polite">
+                {notice}
+              </Text>
+            )}
+            <PrimaryButton
+              label="Continue"
+              disabled={busy}
+              onPress={() => {
+                setNotice('');
+                setPage('profile');
+              }}
+            />
           </View>
-        )}
-
-        <Text style={styles.fieldLabel}>Hide your home or work</Text>
-        <Text style={styles.lead}>
-          Most runs start at your door. Hide 200 m around here from your routes and Turf.
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Hide 200 metres around where I am now"
-          disabled={busy}
-          onPress={() => void hideHome()}
-        >
-          <Text style={styles.textButton}>Hide where I am now</Text>
-        </Pressable>
-        {zoneNote !== '' && (
-          <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-            {zoneNote}
-          </Text>
-        )}
-        {notice !== '' && <Text style={styles.rowDetail}>{notice}</Text>}
-
-        <PrimaryButton
-          label={busy ? 'Saving…' : 'Continue'}
-          disabled={busy}
-          onPress={() => void finish()}
-        />
-        <Text style={styles.rowDetail}>
-          You can change all of this later in Privacy & visibility.
-        </Text>
-      </View>
+        </>
+      ) : (
+        <>
+          <StepHeader
+            step={runs ? 'Step 7 of 7' : 'Step 6 of 7'}
+            onBack={() => {
+              if (busy) return;
+              setNotice('');
+              setPage(runs ? 'profile' : 'permissions');
+            }}
+          />
+          <FormHeading
+            branded
+            title={runs ? 'Who can see your runs?' : 'Who can see your profile?'}
+          />
+          <View style={styles.formPanel}>
+            <View
+              style={styles.segmented}
+              accessibilityRole="radiogroup"
+              accessibilityLabel={runs ? 'Runs' : 'Profile'}
+            >
+              {AUDIENCE_OPTIONS.map(({ value, label }) => (
+                <Pressable
+                  key={value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected === value }}
+                  accessibilityLabel={label}
+                  disabled={busy}
+                  onPress={() => updateDraft(runs ? { runsAudience: value } : { audience: value })}
+                  style={[styles.segment, selected === value && styles.segmentActive]}
+                >
+                  <Text
+                    style={[styles.segmentText, selected === value && styles.segmentTextActive]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.lead}>
+              {runs ? `${RUNS_HELP[selected]} ${RUNS_ALWAYS_CUT}` : PROFILE_HELP[selected]}
+            </Text>
+            {runs && (
+              <View style={styles.privacyRow}>
+                <View style={styles.flexCopy}>
+                  <Text style={styles.rowTitle}>Hide start and finish</Text>
+                  <Text style={styles.rowDetail}>
+                    Hide the first and last 200 m of each shared route.
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Hide start and finish"
+                  value={trimStartFinish}
+                  disabled={busy}
+                  onValueChange={(trimStartFinish) => updateDraft({ trimStartFinish })}
+                />
+              </View>
+            )}
+            {notice !== '' && (
+              <Text style={styles.rowDetail} accessibilityLiveRegion="polite">
+                {notice}
+              </Text>
+            )}
+            {notice !== '' && runs && photo && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => void finish(false)}
+              >
+                <Text style={styles.textButton}>Finish without photo</Text>
+              </Pressable>
+            )}
+            <PrimaryButton
+              label={runs ? 'Continue to TURFR' : 'Continue'}
+              disabled={busy}
+              onPress={() => {
+                if (runs) void finish();
+                else setPage('runs');
+              }}
+            />
+          </View>
+        </>
+      )}
     </View>
   );
 }

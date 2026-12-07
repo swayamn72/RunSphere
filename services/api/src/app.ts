@@ -3,7 +3,11 @@ import swagger from '@fastify/swagger';
 import type { ApiConfig, LegalContact } from '@runsphere/config';
 import { pinoRedactionPaths, requestLogSerializer } from '@runsphere/config';
 import { createMetrics } from '@runsphere/observability';
-import { HealthResponseSchema, ReadinessResponseSchema } from '@runsphere/contracts';
+import {
+  AndroidUpdatePolicySchema,
+  HealthResponseSchema,
+  ReadinessResponseSchema
+} from '@runsphere/contracts';
 import type { Database } from '@runsphere/db';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { registerAuthRoutes } from './auth-routes.js';
@@ -67,6 +71,7 @@ export interface BuildAppOptions {
       | 'allowedOrigins'
       | 'staffReviewAccountIds'
       | 'metricsCollectorToken'
+      | 'androidMinimumBuild'
       | 'legalContact'
       | 'googleOAuthClientIds'
     >
@@ -185,6 +190,14 @@ export const buildApp = ({
   });
 
   app.register((routes, _options, done) => {
+    routes.get(
+      '/v1/mobile/android-update-policy',
+      { schema: { response: { 200: AndroidUpdatePolicySchema } } },
+      async (_request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        return { minimumBuild: apiConfig?.androidMinimumBuild ?? 0 };
+      }
+    );
     routes.get(
       '/health',
       { schema: { tags: ['system'], response: { 200: HealthResponseSchema } } },

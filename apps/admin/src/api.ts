@@ -144,7 +144,7 @@ export const resolveReport = (
   accessToken: string,
   reportId: string,
   body: {
-    action: 'dismiss' | 'sanction';
+    action: 'dismiss' | 'sanction' | 'remove_photo';
     resolutionNote?: string;
     sanctionKind?: 'warning' | 'social_suspension' | 'account_suspension';
     statement?: string;

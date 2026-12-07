@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { radius, space } from '@runsphere/ui';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { radius, space, typeScale } from '@runsphere/ui';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { tabs, type Tab } from './types';
@@ -26,9 +27,20 @@ export function TabBar({
   turf?: boolean;
 }) {
   const { tokens } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   return (
-    <View style={styles.nav} accessibilityRole="tablist">
+    <View
+      style={[
+        styles.nav,
+        {
+          bottom: insets.bottom + space.xs,
+          left: Math.max(insets.left, space.md),
+          right: Math.max(insets.right, space.md)
+        }
+      ]}
+      accessibilityRole="tablist"
+    >
       {tabs.map((tab) => {
         const selected = activeTab === tab;
         const startRun = turf && tab === 'Run';
@@ -41,13 +53,15 @@ export function TabBar({
             accessibilityState={{ selected }}
             style={({ pressed }) => [styles.navItem, pressed && styles.pressed]}
           >
-            <TutorialTarget id={`tab-${tab.toLowerCase()}`}>
+            <TutorialTarget id={`tab-${tab.toLowerCase()}`} style={styles.target}>
               <View style={[styles.iconWell, selected && styles.selectedWell]}>
                 <NavigationIcon
                   name={tabIcons[tab]}
-                  color={selected ? tokens.text.onSelected : tokens.text.primary}
+                  color={selected ? tokens.text.accent : tokens.text.primary}
                 />
-                <Text style={[styles.label, selected && styles.selectedLabel]}>{tab}</Text>
+                <Text numberOfLines={1} style={[styles.label, selected && styles.selectedLabel]}>
+                  {tab}
+                </Text>
               </View>
             </TutorialTarget>
           </Pressable>
@@ -61,40 +75,37 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
     nav: {
       backgroundColor: tokens.background.surfaceRaised,
-      borderColor: tokens.border.subtle,
-      borderTopWidth: 1,
-      bottom: 0,
+      borderColor: tokens.border.strong,
+      borderRadius: radius.card,
+      borderWidth: StyleSheet.hairlineWidth,
       flexDirection: 'row',
-      left: 0,
-      minHeight: Platform.OS === 'ios' ? 84 : 68,
-      paddingBottom: Platform.OS === 'ios' ? 22 : 10,
-      paddingTop: space.sm,
-      position: 'absolute',
-      right: 0
+      padding: space.xs,
+      position: 'absolute'
     },
     navItem: {
-      alignItems: 'center',
       flex: 1,
       justifyContent: 'center',
-      minHeight: 50
+      minHeight: 48
     },
+    target: { marginHorizontal: space.xxs },
     iconWell: {
       alignItems: 'center',
-      borderRadius: radius.control,
-      gap: 3,
-      paddingHorizontal: space.sm,
+      gap: space.xxs,
+      justifyContent: 'center',
+      minHeight: 48,
       paddingVertical: space.xs
     },
-    selectedWell: { backgroundColor: tokens.action.selected },
+    selectedWell: {
+      backgroundColor: tokens.zone.ownedFill,
+      borderRadius: radius.control
+    },
     label: {
       color: tokens.text.primary,
-      fontSize: 11,
-      fontWeight: '600'
+      fontSize: typeScale.overline.size,
+      fontWeight: '600',
+      maxWidth: '100%'
     },
-    selectedLabel: {
-      color: tokens.text.onSelected,
-      fontWeight: '700'
-    },
+    selectedLabel: { color: tokens.text.accent, fontWeight: '700' },
     pressed: {
       opacity: 0.74,
       transform: [{ scale: 0.94 }]

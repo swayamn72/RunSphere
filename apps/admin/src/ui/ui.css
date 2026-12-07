@@ -494,6 +494,10 @@
 .rs-detail__note {
   color: var(--rs-text-secondary);
 }
+.rs-detail__photo {
+  border-radius: var(--rs-radius-control);
+  object-fit: cover;
+}
 .rs-choices {
   display: grid;
   gap: var(--rs-space-sm);

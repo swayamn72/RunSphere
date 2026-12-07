@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
+import { ProfilePhoto } from '../components/ProfilePhoto';
 import type { PublicProfile } from '@runsphere/contracts';
 import { ApiFailure, type MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
@@ -101,7 +102,11 @@ export function RunnerProfileSheet({
       {profile ? (
         <>
           <View style={styles.bigAvatar}>
-            <Text style={styles.bigAvatarText}>{initialsOf(profile.displayName)}</Text>
+            {profile.photo ? (
+              <ProfilePhoto photo={profile.photo} />
+            ) : (
+              <Text style={styles.bigAvatarText}>{initialsOf(profile.displayName)}</Text>
+            )}
           </View>
           <Text accessibilityRole="header" style={styles.profileName}>
             {profile.displayName}

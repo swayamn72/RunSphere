@@ -116,6 +116,8 @@ export const StaffReportSchema = Type.Object(
     subjectId: UuidSchema,
     /** The published name being reported, so the queue is readable. */
     subjectName: Type.String({ maxLength: 120 }),
+    /** The reported runner's profile photo (base64 JPEG), so staff can judge it. */
+    subjectPhoto: Type.Optional(Type.String()),
     reason: ReportReasonSchema,
     note: Type.String({ maxLength: 1000 }),
     createdAt: DateTimeSchema,
@@ -136,7 +138,12 @@ export const StaffReportListResponseSchema = Type.Object(
  */
 export const StaffReportResolveRequestSchema = Type.Object(
   {
-    action: Type.Union([Type.Literal('dismiss'), Type.Literal('sanction')]),
+    /** `remove_photo` deletes the reported runner's profile photo and tells them. */
+    action: Type.Union([
+      Type.Literal('dismiss'),
+      Type.Literal('sanction'),
+      Type.Literal('remove_photo')
+    ]),
     /** Staff-only; never returned to the reporter or the subject. */
     resolutionNote: Type.Optional(Type.String({ maxLength: 1000 })),
     sanctionKind: Type.Optional(SanctionKindSchema),

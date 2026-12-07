@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { encode } from 'jpeg-js';
 import {
   createDatabase,
   defaultDatabaseUrl,
@@ -103,6 +104,36 @@ const profileStatus = async (reader: Runner, username: string) =>
   ).statusCode;
 
 describePostgis('sign-up with date of birth and username (ADR-0014)', () => {
+  it('shares a chosen photo with the profile audience and removes it on request', async () => {
+    const owner = await runner('photo');
+    const viewer = await runner('viewer');
+    const photo = Buffer.from(
+      encode({ width: 1, height: 1, data: Buffer.from([230, 230, 230, 255]) }, 75).data
+    ).toString('base64');
+    const update = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PUT', url: '/v1/profile', headers: as(owner), payload });
+    const open = () =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/profiles/by-username/${owner.username}`,
+        headers: as(viewer)
+      });
+
+    expect((await update({ photo: 'not-a-jpeg' })).statusCode).toBe(400);
+    expect((await update({ photo })).json()).toHaveProperty('photo');
+    expect((await update({ displayName: 'Runner' })).json()).toHaveProperty('photo');
+    expect((await open()).json()).toHaveProperty('photo');
+    const exported = await app.inject({
+      method: 'GET',
+      url: '/v1/account/export',
+      headers: as(owner)
+    });
+    expect(exported.json().data.account.profilePhoto).toBe(photo);
+    expect((await settle(owner, { profileVisibility: 'only_me' })).statusCode).toBe(200);
+    expect((await open()).statusCode).toBe(404);
+    expect((await update({ photo: null })).json()).not.toHaveProperty('photo');
+  });
+
   it('refuses under-18s and accepts adults with their chosen username', async () => {
     const minor = await signUp({ dateOfBirth: '2015-01-01', username: `kid_${suffix()}` });
     expect(minor.statusCode).toBe(400);

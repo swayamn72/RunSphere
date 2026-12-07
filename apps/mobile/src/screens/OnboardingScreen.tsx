@@ -1,9 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
 import { failureMessage } from '../failure-copy';
-import * as Location from 'expo-location';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Linking, Pressable, ScrollView, View } from 'react-native';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/Text';
@@ -11,7 +10,6 @@ import { useAppTheme } from '../theme/theme';
 import { statusBarStyleFor } from '../theme/theme-state';
 import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
-import { getLocationPermissionState } from '../location-permission';
 import {
   accountFieldProblems,
   dateOfBirthFrom,
@@ -23,8 +21,6 @@ import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { Chevron } from '../components/Chevron';
 import { FormHeading } from '../components/FormHeading';
 import {
-  GOOGLE_DETAILS_LEAD,
-  GOOGLE_DETAILS_TITLE,
   GOOGLE_TOKEN_EXPIRED,
   googleTokenProblem,
   type GoogleTokenSource
@@ -34,8 +30,15 @@ import { WelcomeScreen } from './WelcomeScreen';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
 import { SIGN_UP_AGREEMENT, legalLinks } from './legal-model';
 import { LEGAL_POLICY_VERSION, normalizeUsername } from '@runsphere/domain';
-import type { AccountMode, initialOnboardingState, onboardingReducer } from '../onboarding';
-import { PermissionCard, PrimaryButton, StepHeader } from '../components/primitives';
+import type {
+  AccountMode,
+  SetupDraft,
+  SignupDraft,
+  SignupPage,
+  initialOnboardingState,
+  onboardingReducer
+} from '../onboarding';
+import { PrimaryButton, StepHeader } from '../components/primitives';
 import { KeyboardSafe } from '../components/ScreenShell';
 import { useAppStyles } from '../components/styles';
 
@@ -47,6 +50,10 @@ export function Onboarding({
   dispatch,
   api,
   onAuthenticated,
+  onSetupDone,
+  onSetupProgress,
+  saveDraft,
+  enableNotifications,
   google = googleTokens
 }: {
   state: typeof initialOnboardingState;
@@ -54,11 +61,24 @@ export function Onboarding({
   /** Where Google ID tokens come from; the native SDK unless a test says otherwise. */
   google?: GoogleTokenSource;
   dispatch: React.Dispatch<Parameters<typeof onboardingReducer>[1]>;
-  onAuthenticated: (session: Awaited<ReturnType<MobileApiClient['login']>>) => void;
+  onAuthenticated: (
+    session: Awaited<ReturnType<MobileApiClient['login']>>,
+    created: boolean
+  ) => void | Promise<void>;
+  onSetupDone?: () => Promise<void>;
+  onSetupProgress?: (draft: SetupDraft) => Promise<void>;
+  saveDraft?: (draft?: SignupDraft) => Promise<void>;
+  enableNotifications?: () => Promise<boolean>;
 }) {
   const styles = useAppStyles();
   const { colorScheme, tokens } = useAppTheme();
   const [loading, setLoading] = useState(false);
+  const [signupPage, setSignupPage] = useState<SignupPage>(state.draftPage ?? 'email');
+  const [handleCheck, setHandleCheck] = useState<{
+    username: string;
+    status: 'available' | 'taken' | 'offline';
+  }>();
+
   const [authError, setAuthError] = useState<{
     message: string;
     field?: AccountField;
@@ -74,27 +94,59 @@ export function Onboarding({
    * only in memory and only for this step.
    */
   const [googleToken, setGoogleToken] = useState<string>();
+  const [googleAccountId, setGoogleAccountId] = useState<string>();
+  const [googleDraft, setGoogleDraft] = useState(state.googleDraft);
   const legal = legalLinks((page) => api.legalPageUrl(page));
 
-  /**
-   * The start/finish switch used to stay on the phone and do nothing (M9 9.0).
-   * The server defaults it off (ADR-0015), so only turning it on needs saving;
-   * saving otherwise would also mark the privacy settings as reviewed, which
-   * hides the one-time review prompt from an existing account signing in.
-   */
-  const finishOnboarding = () => {
-    if (state.hideStartFinish)
-      void api.savePrivacySettings({ trimStartFinish: true }).catch(() => undefined);
-    dispatch({ type: 'finish' });
-  };
   const [authNotice, setAuthNotice] = useState<string>();
   const registering = state.accountMode === 'register';
   const problems = googleToken ? googleDetailsProblems(state) : accountFieldProblems(state);
+  const moveSignup = (page: SignupPage) => {
+    setSignupPage(page);
+    if (googleToken && !googleAccountId) return;
+    const draft =
+      page === 'email'
+        ? undefined
+        : {
+            page,
+            email: googleToken ? '' : state.email,
+            name: state.name,
+            username: state.username,
+            ...(googleToken && googleAccountId ? { googleAccountId } : {})
+          };
+    if (googleToken || !draft) setGoogleDraft(draft);
+    void saveDraft?.(draft).catch(() => undefined);
+  };
+  const username = normalizeUsername(state.username);
+  const usernameTaken =
+    authError?.kind === 'username-taken' ||
+    (handleCheck?.username === username && handleCheck.status === 'taken');
+  const { username: usernameProblem } = problems;
+  const checkingUsername = !usernameProblem && handleCheck?.username !== username;
+  useEffect(() => {
+    if (signupPage !== 'handle' || usernameProblem || !username) return;
+    let active = true;
+    const check = setTimeout(() => {
+      void api.checkUsername(username).then(
+        ({ available }) => {
+          if (active) setHandleCheck({ username, status: available ? 'available' : 'taken' });
+        },
+        () => {
+          if (active) setHandleCheck({ username, status: 'offline' });
+        }
+      );
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(check);
+    };
+  }, [api, signupPage, username, usernameProblem]);
   const updateField = (field: AccountField, update: Omit<AccountUpdate, 'type'>) => {
     if (authError && (!authError.field || authError.field === field)) setAuthError(undefined);
     dispatch({ type: 'updateAccount', ...update });
   };
   const openAccount = (mode: AccountMode) => {
+    moveSignup('email');
     setGoogleToken(undefined);
     setAuthError(undefined);
     setAuthNotice(undefined);
@@ -133,7 +185,7 @@ export function Onboarding({
               username: normalizeUsername(state.username),
               policyVersion: LEGAL_POLICY_VERSION
             });
-      onAuthenticated(session);
+      await onAuthenticated(session, registering);
       // The name typed at sign-up becomes the display name. Best effort: the
       // username already stands in until it's saved.
       if (state.accountMode === 'register' && state.name.trim())
@@ -152,6 +204,8 @@ export function Onboarding({
           registering && error.kind === 'invalid-request' && !field
             ? "We couldn't create your account. Try again in a moment."
             : error.message;
+        if (registering && field === 'username') moveSignup('handle');
+        if (registering && field === 'email') moveSignup('email');
         setAuthError({ message, ...(field ? { field } : {}), kind: error.kind });
       } else {
         setAuthError({
@@ -172,6 +226,7 @@ export function Onboarding({
       const field =
         error.registrationIssue?.field ??
         (error.kind === 'username-taken' ? ('username' as const) : undefined);
+      if (field === 'username') setSignupPage('handle');
       setAuthError({ message: error.message, ...(field ? { field } : {}), kind: error.kind });
     } else {
       setAuthError({ message: failureMessage(error, fallback) });
@@ -181,7 +236,7 @@ export function Onboarding({
     session: Awaited<ReturnType<MobileApiClient['login']>>,
     created: boolean
   ) => {
-    onAuthenticated(session);
+    await onAuthenticated(session, created);
     if (created && state.name.trim())
       await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
     // Clear the token and move on in the same render. Clearing it first put
@@ -206,11 +261,34 @@ export function Onboarding({
         await finishGoogle(result.session, result.created);
         return;
       }
-      // New to TURFR: ask for what Google doesn't give us, then send again.
+      // Only restore the draft after a fresh sign-in to the same Google account.
       setSubmitted(false);
-      if (!state.name.trim() && outcome.name)
-        dispatch({ type: 'updateAccount', name: outcome.name.slice(0, 40) });
+      const resumed =
+        outcome.accountId && googleDraft?.googleAccountId === outcome.accountId
+          ? googleDraft
+          : undefined;
+      const name = resumed?.name ?? outcome.name?.slice(0, 40) ?? '';
+      dispatch({
+        type: 'updateAccount',
+        name,
+        username: resumed?.username ?? '',
+        ...(resumed ? {} : { birthDay: '', birthMonth: '', birthYear: '' })
+      });
+      if (!resumed) dispatch({ type: 'setAcceptedLegal', value: false });
       setGoogleToken(outcome.idToken);
+      setGoogleAccountId(outcome.accountId);
+      setSignupPage(resumed?.page ?? 'name');
+      if (outcome.accountId && !resumed) {
+        const draft: SignupDraft = {
+          page: 'name',
+          email: '',
+          name,
+          username: '',
+          googleAccountId: outcome.accountId
+        };
+        setGoogleDraft(draft);
+        void saveDraft?.(draft).catch(() => undefined);
+      }
     } catch (error) {
       showAuthFailure(error, "Couldn't sign in with Google. Try again.");
     } finally {
@@ -233,6 +311,7 @@ export function Onboarding({
       if (error instanceof AuthFailure && error.kind === 'invalid-credentials') {
         setGoogleToken(undefined);
         setSubmitted(false);
+        setSignupPage('email');
         setAuthError({ message: GOOGLE_TOKEN_EXPIRED });
       } else {
         showAuthFailure(error, "Couldn't create your account. Try again.");
@@ -241,70 +320,8 @@ export function Onboarding({
       setLoading(false);
     }
   };
-  const reconcileLocationPermission = useCallback(async () => {
-    const permission = await Location.getForegroundPermissionsAsync();
-    dispatch({ type: 'locationChecked', status: getLocationPermissionState(permission) });
-    return permission;
-  }, [dispatch]);
-  const requestLocation = async () => {
-    const currentPermission = await Location.getForegroundPermissionsAsync();
-    const currentStatus = getLocationPermissionState(currentPermission);
-
-    if (currentStatus === 'granted') {
-      dispatch({ type: 'setLocation', status: 'granted' });
-      return;
-    }
-    if (currentStatus === 'blocked') {
-      dispatch({ type: 'setLocation', status: 'blocked' });
-      await Linking.openSettings();
-      return;
-    }
-
-    const requestedPermission = await Location.requestForegroundPermissionsAsync();
-    dispatch({
-      type: 'setLocation',
-      status: getLocationPermissionState(requestedPermission)
-    });
-  };
-
-  // Known before the location step opens, so it draws with the right button
-  // first time rather than swapping "Allow location" for "Continue" a moment in.
-  useEffect(() => {
-    void reconcileLocationPermission();
-  }, [reconcileLocationPermission]);
-  useEffect(() => {
-    if (state.step !== 'privacy' && state.step !== 'location-denied') return;
-
-    void reconcileLocationPermission();
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') void reconcileLocationPermission();
-    });
-    return () => subscription.remove();
-  }, [reconcileLocationPermission, state.step]);
-
-  const newAccountFields = (
+  const birthDateFields = (
     <>
-      <Text style={styles.fieldLabel}>Display name</Text>
-      <TextInput
-        accessibilityLabel="Display name"
-        autoCapitalize="words"
-        editable={!loading}
-        value={state.name}
-        onChangeText={(name) => updateField('name', { name })}
-        style={[styles.input, styles.accountInput]}
-      />
-      {fieldMessage('name')}
-      <Text style={styles.fieldLabel}>Username</Text>
-      <TextInput
-        accessibilityLabel="Username"
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!loading}
-        value={state.username}
-        onChangeText={(username) => updateField('username', { username })}
-        style={[styles.input, styles.accountInput]}
-      />
-      {fieldMessage('username')}
       <Text style={styles.fieldLabel}>Date of birth</Text>
       <View style={styles.filterRow}>
         <TextInput
@@ -342,6 +359,33 @@ export function Onboarding({
         />
       </View>
       {fieldMessage('birthDate')}
+    </>
+  );
+  const passwordField = (
+    <>
+      <Text style={styles.fieldLabel}>Password</Text>
+      <View style={styles.passwordRow}>
+        <TextInput
+          accessibilityLabel="Password"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete={registering ? 'new-password' : 'current-password'}
+          editable={!loading}
+          secureTextEntry={!showPassword}
+          value={state.password}
+          onChangeText={(password) => updateField('password', { password })}
+          style={[styles.input, styles.passwordInput]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+          onPress={() => setShowPassword((visible) => !visible)}
+          style={styles.passwordToggle}
+        >
+          <Text style={styles.textButton}>{showPassword ? 'Hide' : 'Show'}</Text>
+        </Pressable>
+      </View>
+      {fieldMessage('password')}
     </>
   );
   const legalAgreement = (
@@ -420,241 +464,252 @@ export function Onboarding({
               }}
             />
           )}
-          {state.step === 'account' && !recovering && googleToken && (
-            <>
-              <StepHeader
-                step="STEP 1 OF 3"
-                onBack={() => {
-                  if (loading) return;
-                  setGoogleToken(undefined);
-                  setSubmitted(false);
-                  setAuthError(undefined);
-                }}
-              />
-              <FormHeading branded title={GOOGLE_DETAILS_TITLE} description={GOOGLE_DETAILS_LEAD} />
-              <View style={styles.formPanel}>
-                {newAccountFields}
-                {legalAgreement}
-                {authError && !authError.field && (
-                  <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-                    {authError.message}
-                  </Text>
-                )}
-                <PrimaryButton
-                  label={loading ? 'Creating account…' : 'Create account'}
-                  accessibilityLabel="Create account"
-                  disabled={loading}
-                  onPress={() => void submitGoogleDetails()}
-                />
-              </View>
-            </>
-          )}
-          {state.step === 'account' && !recovering && !googleToken && (
-            <>
-              <StepHeader
-                step={registering ? 'Step 1 of 3' : ''}
-                onBack={() => {
-                  if (!loading) dispatch({ type: 'back' });
-                }}
-              />
-              <FormHeading branded title={registering ? 'Create your account' : 'Sign in'} />
-              <View style={styles.formPanel}>
-                {googleSignInButton}
-                {state.accountMode === 'register' && newAccountFields}
-                <Text style={styles.fieldLabel}>{registering ? 'Email' : 'Email or username'}</Text>
-                <TextInput
-                  accessibilityLabel={registering ? 'Email address' : 'Email or username'}
-                  autoCapitalize="none"
-                  autoComplete={registering ? 'email' : 'username'}
-                  autoCorrect={false}
-                  editable={!loading}
-                  keyboardType="email-address"
-                  value={state.email}
-                  onChangeText={(email) => updateField('email', { email })}
-                  style={[styles.input, styles.accountInput]}
-                />
-                {fieldMessage('email')}
-                {emailConflict && (
-                  <Pressable accessibilityRole="button" onPress={() => openAccount('login')}>
-                    <Text style={styles.textButton}>Sign in with this email</Text>
-                  </Pressable>
-                )}
-                <Text style={styles.fieldLabel}>Password</Text>
-                <View style={styles.passwordRow}>
-                  <TextInput
-                    accessibilityLabel="Password"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete={registering ? 'new-password' : 'current-password'}
-                    editable={!loading}
-                    secureTextEntry={!showPassword}
-                    value={state.password}
-                    onChangeText={(password) => updateField('password', { password })}
-                    style={[styles.input, styles.passwordInput]}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                    onPress={() => setShowPassword((visible) => !visible)}
-                    style={styles.passwordToggle}
-                  >
-                    <Text style={styles.textButton}>{showPassword ? 'Hide' : 'Show'}</Text>
-                  </Pressable>
-                </View>
-                {fieldMessage('password')}
-                {authNotice && !authError ? (
-                  <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-                    {authNotice}
-                  </Text>
-                ) : null}
-                {state.accountMode === 'login' && (
-                  <View style={styles.formLinkRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={styles.formLink}
-                      disabled={loading}
-                      onPress={() => {
-                        setAuthError(undefined);
-                        setSubmitted(false);
-                        setRecovering(true);
-                      }}
-                    >
-                      <Text style={styles.textButton}>Forgot password?</Text>
-                    </Pressable>
-                  </View>
-                )}
-                {state.accountMode === 'register' && legalAgreement}
-                {authError && !authError.field && (
-                  <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-                    {authError.message}
-                  </Text>
-                )}
-                <PrimaryButton
-                  label={
-                    loading
-                      ? registering
-                        ? 'Creating account…'
-                        : 'Signing in…'
-                      : registering
-                        ? 'Create account'
-                        : 'Sign in'
+          {state.step === 'account' &&
+            !recovering &&
+            (registering || googleToken) &&
+            signupPage !== 'email' && (
+              <>
+                <StepHeader
+                  step={
+                    signupPage === 'name'
+                      ? 'Step 1 of 7'
+                      : signupPage === 'handle'
+                        ? 'Step 2 of 7'
+                        : 'Step 3 of 7'
                   }
-                  disabled={loading}
-                  accessibilityLabel={registering ? 'Create account' : 'Sign in'}
-                  onPress={() => void authenticate()}
+                  onBack={() => {
+                    if (loading) return;
+                    setSubmitted(false);
+                    setAuthError(undefined);
+                    moveSignup(
+                      signupPage === 'details'
+                        ? 'handle'
+                        : signupPage === 'handle'
+                          ? 'name'
+                          : 'email'
+                    );
+                    if (signupPage === 'name') setGoogleToken(undefined);
+                  }}
                 />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={loading}
-                onPress={() => openAccount(registering ? 'login' : 'register')}
-                style={styles.formFooter}
-              >
-                <Text style={styles.textButton}>
-                  {state.accountMode === 'login'
-                    ? 'Need an account? Create one'
-                    : 'Already have an account? Sign in'}
-                </Text>
-              </Pressable>
-            </>
-          )}
+                <FormHeading
+                  branded
+                  title={
+                    signupPage === 'name'
+                      ? "What's your name?"
+                      : signupPage === 'handle'
+                        ? 'Claim your handle'
+                        : 'Finish creating your account'
+                  }
+                />
+                <View style={styles.formPanel}>
+                  {signupPage === 'name' && (
+                    <>
+                      <Text style={styles.fieldLabel}>Display name</Text>
+                      <TextInput
+                        accessibilityLabel="Display name"
+                        autoCapitalize="words"
+                        editable={!loading}
+                        value={state.name}
+                        onChangeText={(name) => updateField('name', { name })}
+                        style={[styles.input, styles.accountInput]}
+                      />
+                      {fieldMessage('name')}
+
+                      <PrimaryButton
+                        label="Continue"
+                        onPress={() => {
+                          setSubmitted(true);
+                          if (!problems.name) {
+                            setSubmitted(false);
+                            moveSignup('handle');
+                          }
+                        }}
+                      />
+                    </>
+                  )}
+                  {signupPage === 'handle' && (
+                    <>
+                      <Text style={styles.fieldLabel}>Username</Text>
+                      <TextInput
+                        accessibilityLabel="Username"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        editable={!loading}
+                        value={state.username}
+                        onChangeText={(username) => updateField('username', { username })}
+                        style={[styles.input, styles.accountInput]}
+                      />
+                      {fieldMessage('username')}
+
+                      {!usernameProblem && authError?.field !== 'username' && (
+                        <Text style={styles.rowDetail} accessibilityLiveRegion="polite">
+                          {handleCheck?.username !== username
+                            ? 'Checking availability...'
+                            : handleCheck.status === 'available'
+                              ? 'Available'
+                              : handleCheck.status === 'taken'
+                                ? 'Taken. Try another handle.'
+                                : "Couldn't check right now. We'll check when you create your account."}
+                        </Text>
+                      )}
+                      {usernameTaken && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            updateField('username', { username: `${username.slice(0, 16)}_run` })
+                          }
+                        >
+                          <Text style={styles.textButton}>Try {username.slice(0, 16)}_run</Text>
+                        </Pressable>
+                      )}
+                      <PrimaryButton
+                        label="Continue"
+                        disabled={
+                          authError?.field === 'username' || usernameTaken || checkingUsername
+                        }
+                        onPress={() => {
+                          setSubmitted(true);
+                          if (!usernameProblem) {
+                            setSubmitted(false);
+                            moveSignup('details');
+                          }
+                        }}
+                      />
+                    </>
+                  )}
+                  {signupPage === 'details' && (
+                    <>
+                      {birthDateFields}
+                      {!googleToken && passwordField}
+                      {legalAgreement}
+                      {authError && !authError.field && (
+                        <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                          {authError.message}
+                        </Text>
+                      )}
+                      <PrimaryButton
+                        label={loading ? 'Creating account...' : 'Create account'}
+                        accessibilityLabel="Create account"
+                        disabled={loading}
+                        onPress={() => void (googleToken ? submitGoogleDetails() : authenticate())}
+                      />
+                    </>
+                  )}
+                </View>
+              </>
+            )}
+          {state.step === 'account' &&
+            !recovering &&
+            !googleToken &&
+            (!registering || signupPage === 'email') && (
+              <>
+                <StepHeader
+                  step=""
+                  onBack={() => {
+                    if (!loading) dispatch({ type: 'back' });
+                  }}
+                />
+                <FormHeading branded title={registering ? 'Create your account' : 'Sign in'} />
+                <View style={styles.formPanel}>
+                  {googleSignInButton}
+                  <Text style={styles.fieldLabel}>
+                    {registering ? 'Email' : 'Email or username'}
+                  </Text>
+                  <TextInput
+                    accessibilityLabel={registering ? 'Email address' : 'Email or username'}
+                    autoCapitalize="none"
+                    autoComplete={registering ? 'email' : 'username'}
+                    autoCorrect={false}
+                    editable={!loading}
+                    keyboardType="email-address"
+                    value={state.email}
+                    onChangeText={(email) => updateField('email', { email })}
+                    style={[styles.input, styles.accountInput]}
+                  />
+                  {fieldMessage('email')}
+                  {emailConflict && (
+                    <Pressable accessibilityRole="button" onPress={() => openAccount('login')}>
+                      <Text style={styles.textButton}>Sign in with this email</Text>
+                    </Pressable>
+                  )}
+                  {!registering && passwordField}
+                  {authNotice && !authError ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
+                      {authNotice}
+                    </Text>
+                  ) : null}
+                  {state.accountMode === 'login' && (
+                    <View style={styles.formLinkRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        style={styles.formLink}
+                        disabled={loading}
+                        onPress={() => {
+                          setAuthError(undefined);
+                          setSubmitted(false);
+                          setRecovering(true);
+                        }}
+                      >
+                        <Text style={styles.textButton}>Forgot password?</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                  {authError && !authError.field && (
+                    <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+                      {authError.message}
+                    </Text>
+                  )}
+                  <PrimaryButton
+                    label={
+                      loading
+                        ? registering
+                          ? 'Creating account…'
+                          : 'Signing in…'
+                        : registering
+                          ? 'Continue'
+                          : 'Sign in'
+                    }
+                    disabled={loading}
+                    accessibilityLabel={registering ? 'Continue' : 'Sign in'}
+                    onPress={() => {
+                      if (!registering) {
+                        void authenticate();
+                        return;
+                      }
+                      setSubmitted(true);
+                      if (!problems.email) {
+                        setSubmitted(false);
+                        setAuthError(undefined);
+                        moveSignup('name');
+                      }
+                    }}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={loading}
+                  onPress={() => openAccount(registering ? 'login' : 'register')}
+                  style={styles.formFooter}
+                >
+                  <Text style={styles.textButton}>
+                    {state.accountMode === 'login'
+                      ? 'Need an account? Create one'
+                      : 'Already have an account? Sign in'}
+                  </Text>
+                </Pressable>
+              </>
+            )}
           {state.step === 'social' && (
             <OnboardingSocialStep
               api={api}
-              captureLocation={async () => {
-                const permission = await Location.requestForegroundPermissionsAsync();
-                if (!permission.granted) return undefined;
-                const position = await Location.getCurrentPositionAsync({
-                  accuracy: Location.Accuracy.Balanced
-                });
-                return { latitude: position.coords.latitude, longitude: position.coords.longitude };
+              {...(state.setupDraft ? { initialDraft: state.setupDraft } : {})}
+              {...(onSetupProgress ? { onProgress: onSetupProgress } : {})}
+              {...(enableNotifications ? { enableNotifications } : {})}
+              onDone={async () => {
+                await onSetupDone?.();
+                dispatch({ type: 'finish' });
               }}
-              onDone={() => dispatch({ type: 'socialDone' })}
             />
-          )}
-          {state.step === 'privacy' && (
-            <>
-              <StepHeader
-                step={state.accountMode === 'login' ? 'STEP 2 OF 2' : 'STEP 3 OF 3'}
-                onBack={() => dispatch({ type: 'back' })}
-              />
-              <FormHeading branded title="Set up your run map" />
-              <Text style={styles.lead}>
-                Precise location records your run. GPS points are encrypted on your phone, then sent
-                to TURFR to check the run. The GPS points you send are kept for up to 30 days, and
-                route maps are trimmed around your saved privacy zones.
-              </Text>
-              <PermissionCard
-                icon="⌖"
-                title="Precise location"
-                detail="While you run; encrypted on your phone and sent only to check a saved run"
-                badge="Required"
-              />
-              <PermissionCard
-                icon="⌁"
-                title="Track with the screen off"
-                detail="During a run, a notification shows while TURFR records with your screen locked. It stops when you pause or finish."
-                badge="During runs"
-              />
-              <View style={styles.privacyRow}>
-                <View style={styles.flexCopy}>
-                  <Text style={styles.rowTitle}>Hide start and finish</Text>
-                  <Text style={styles.rowDetail}>
-                    Others see your routes without the first and last 200 m. Your privacy zones are
-                    always trimmed too.
-                  </Text>
-                </View>
-                <Switch
-                  accessibilityLabel="Hide start and finish"
-                  value={state.hideStartFinish}
-                  onValueChange={(value) => dispatch({ type: 'setHideStartFinish', value })}
-                  trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
-                />
-              </View>
-              <Text style={styles.privateNote}>
-                Change who sees your runs any time in Privacy & visibility. Declining location still
-                lets you browse TURFR, but mapping runs and nearby quests won’t work.
-              </Text>
-              {state.location !== 'granted' ? (
-                <PrimaryButton label="Allow location" onPress={() => void requestLocation()} />
-              ) : (
-                <>
-                  <PrimaryButton label="Continue to TURFR" onPress={finishOnboarding} />
-                </>
-              )}
-              {state.location !== 'granted' && (
-                <Pressable accessibilityRole="button" onPress={finishOnboarding}>
-                  <Text style={styles.textButton}>Continue without location</Text>
-                </Pressable>
-              )}
-            </>
-          )}
-          {state.step === 'location-denied' && (
-            <>
-              <StepHeader step="Location" onBack={() => dispatch({ type: 'back' })} />
-              <FormHeading branded title="You can keep browsing" />
-              <Text style={styles.lead}>
-                Without location, TURFR can’t map your runs or show nearby quests. Background
-                location is optional, and we only ask when you choose to track with the screen off.
-              </Text>
-              {state.location === 'blocked' && (
-                <Text style={styles.privateNote}>
-                  Location is disabled for TURFR. Enable it in Android Settings, then return here.
-                </Text>
-              )}
-              <PrimaryButton
-                label={
-                  state.location === 'blocked' ? 'Open location settings' : 'Try location again'
-                }
-                onPress={() => void requestLocation()}
-              />
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => dispatch({ type: 'continueWithoutLocation' })}
-              >
-                <Text style={styles.textButton}>Continue without run mapping</Text>
-              </Pressable>
-            </>
           )}
         </ScrollView>
       </KeyboardSafe>

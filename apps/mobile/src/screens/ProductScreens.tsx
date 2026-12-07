@@ -28,6 +28,7 @@ import { activityRecorder } from '../activity-recorder.native';
 import { authStorage } from '../auth-storage.native';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../components/primitives';
 import { AppearanceSettings } from './AppearanceSettings';
+import { AppIconSettings } from './AppIconSettings';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { coordinateLogout } from '../logout-coordinator';
@@ -374,6 +375,7 @@ export function ProfileScreen({
   const settingsView = (
     <>
       <AppearanceSettings />
+      <AppIconSettings />
       <SettingsGroup title="Account">
         <Setting
           label="Display name"
@@ -500,6 +502,7 @@ export function ProfileScreen({
         <ProfileIdentityHead
           name={profileNameLabel(profile?.displayName)}
           initials={profileInitials(profile?.displayName)}
+          {...(profile?.photo ? { photo: profile.photo } : {})}
           {...(handle ? { handle } : {})}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
           onEdit={() => setScreen('identity')}

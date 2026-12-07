@@ -42,7 +42,12 @@ export const googleTokens: GoogleTokenSource = {
       if (!isSuccessResponse(response)) return { kind: 'cancelled' };
       const { idToken, user } = response.data;
       if (!idToken) return { kind: 'failed' };
-      return user.name ? { kind: 'token', idToken, name: user.name } : { kind: 'token', idToken };
+      return {
+        kind: 'token',
+        idToken,
+        accountId: user.id,
+        ...(user.name ? { name: user.name } : {})
+      };
     } catch (error) {
       if (isErrorWithCode(error)) {
         if (error.code === statusCodes.SIGN_IN_CANCELLED || error.code === statusCodes.IN_PROGRESS)

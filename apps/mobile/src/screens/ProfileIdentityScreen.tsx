@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
+import { ProfilePhoto } from '../components/ProfilePhoto';
+import { chooseProfilePhoto } from '../profile-photo';
 import type { Profile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
@@ -38,6 +40,7 @@ export function ProfileIdentityScreen({
   const { tokens } = useAppTheme();
   const [state, setState] = useState<IdentityState>('loading');
   const [draft, setDraft] = useState('');
+  const [photo, setPhoto] = useState<string>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -49,6 +52,7 @@ export function ProfileIdentityScreen({
       .then((profile) => {
         if (!mounted.current) return;
         setDraft(profile.displayName);
+        setPhoto(profile.photo);
         setState('ready');
       })
       .catch((error: unknown) => {
@@ -88,6 +92,25 @@ export function ProfileIdentityScreen({
       );
     }
     if (mounted.current) setBusy(false);
+  };
+
+  const savePhoto = async (remove: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const next = remove ? null : await chooseProfilePhoto();
+      if (next === undefined) return;
+      const profile = await api.updateProfile({ photo: next });
+      if (mounted.current) {
+        setPhoto(profile.photo);
+        setNotice(remove ? 'Profile photo removed.' : 'Profile photo saved.');
+        onSaved?.(profile);
+      }
+    } catch {
+      if (mounted.current) setNotice('Couldn’t save your photo. Try again.');
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
   };
 
   return (
@@ -139,6 +162,32 @@ export function ProfileIdentityScreen({
             <Text style={styles.rowDetail}>
               Up to {DISPLAY_NAME_MAX} characters. Your email address is never shown to anyone.
             </Text>
+          </View>
+        </SettingsGroup>
+      )}
+
+      {state === 'ready' && (
+        <SettingsGroup title="Profile photo">
+          <View style={styles.settingStack}>
+            {photo && (
+              <View style={styles.bigAvatar}>
+                <ProfilePhoto photo={photo} />
+              </View>
+            )}
+            <PrimaryButton
+              label={photo ? 'Change photo' : 'Add photo'}
+              disabled={busy}
+              onPress={() => void savePhoto(false)}
+            />
+            {photo && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => void savePhoto(true)}
+              >
+                <Text style={styles.textButton}>Remove photo</Text>
+              </Pressable>
+            )}
           </View>
         </SettingsGroup>
       )}

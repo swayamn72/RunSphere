@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { decode, encode } from 'jpeg-js';
 import {
   ActivityAuthorizationHeadersSchema,
   BlockCreateRequestSchema,
@@ -144,16 +145,22 @@ export const registerGamificationRoutes = ({
         id: string;
         display_name: string;
         cosmetic: unknown;
+        photo_jpeg: Buffer | null;
         activity_visibility: 'private' | 'followers';
       }>(
-        `SELECT profile.account_id AS id, profile.display_name, profile.cosmetic, account.profile_visibility AS activity_visibility
+        `SELECT profile.account_id AS id, profile.display_name, profile.cosmetic, profile.photo_jpeg,
+           account.profile_visibility AS activity_visibility
          FROM profiles profile JOIN accounts account ON account.id = profile.account_id
          WHERE profile.account_id = $1 AND account.deleted_at IS NULL`,
         [accountId]
       );
       const row = result.rows[0];
       if (!row) return reply.code(404).send({ message: 'Profile not found' });
-      return profileFromRow(row);
+      reply.header('Cache-Control', 'private, no-store');
+      return {
+        ...profileFromRow(row),
+        ...(row.photo_jpeg ? { photo: row.photo_jpeg.toString('base64') } : {})
+      };
     }
   );
 
@@ -185,33 +192,63 @@ export const registerGamificationRoutes = ({
       if (request.body.displayName && containsObjectionableText(request.body.displayName))
         return reply.code(400).send({ message: OBJECTIONABLE_NAME_MESSAGE });
 
-      const existing = await database.query<{ display_name: string; cosmetic: unknown }>(
-        'SELECT display_name, cosmetic FROM profiles WHERE account_id = $1',
+      let photo: Buffer | null = null;
+      if (request.body.photo) {
+        try {
+          const pixels = decode(Buffer.from(request.body.photo, 'base64'), {
+            maxResolutionInMP: 0.15,
+            maxMemoryUsageInMB: 8,
+            tolerantDecoding: false
+          });
+          if (pixels.width > 384 || pixels.height > 384) throw new Error('Image dimensions');
+          // Re-encoding removes metadata (including any GPS tags).
+          photo = Buffer.from(encode(pixels, 75).data);
+          if (photo.length > 98304) throw new Error('Image size');
+        } catch {
+          return reply.code(400).send({ message: 'Choose another photo.' });
+        }
+      }
+
+      const existing = await database.query<{ display_name: string }>(
+        'SELECT display_name FROM profiles WHERE account_id = $1',
         [accountId]
       );
       const current = existing.rows[0];
       const displayName = request.body.displayName ?? current?.display_name;
       if (!displayName)
         return reply.code(400).send({ message: 'Display name is required to create a profile' });
-      const cosmetic = current
-        ? { ...(current.cosmetic as Profile['cosmetic']), ...request.body.cosmetic }
-        : (request.body.cosmetic ?? DEFAULT_COSMETIC);
+      const cosmetic = request.body.cosmetic ?? DEFAULT_COSMETIC;
 
       const upserted = await database.query<{
         display_name: string;
         cosmetic: unknown;
+        photo_jpeg: Buffer | null;
       }>(
-        `INSERT INTO profiles (account_id, display_name, cosmetic) VALUES ($1, $2, $3::jsonb)
-         ON CONFLICT (account_id) DO UPDATE SET display_name = EXCLUDED.display_name,
-           cosmetic = EXCLUDED.cosmetic, updated_at = now()
-         RETURNING display_name, cosmetic`,
-        [accountId, displayName, JSON.stringify(cosmetic)]
+        `INSERT INTO profiles (account_id, display_name, cosmetic, photo_jpeg) VALUES ($1, $2, $3::jsonb, $4)
+         ON CONFLICT (account_id) DO UPDATE SET
+           display_name = COALESCE($6, profiles.display_name),
+           cosmetic = profiles.cosmetic || $7::jsonb,
+           updated_at = now(),
+           photo_jpeg = CASE WHEN $5 THEN EXCLUDED.photo_jpeg ELSE profiles.photo_jpeg END
+         RETURNING display_name, cosmetic, photo_jpeg`,
+        [
+          accountId,
+          displayName,
+          JSON.stringify(cosmetic),
+          photo,
+          request.body.photo !== undefined,
+          request.body.displayName ?? null,
+          JSON.stringify(request.body.cosmetic ?? {})
+        ]
       );
       await audit(database, accountId, 'profile.updated', 'profile', accountId);
       return {
         id: accountId,
         displayName: upserted.rows[0]!.display_name,
         cosmetic: upserted.rows[0]!.cosmetic as Profile['cosmetic'],
+        ...(upserted.rows[0]!.photo_jpeg
+          ? { photo: upserted.rows[0]!.photo_jpeg.toString('base64') }
+          : {}),
         activityVisibility: account.rows[0].profile_visibility
       };
     }

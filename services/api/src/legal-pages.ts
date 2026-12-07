@@ -65,7 +65,7 @@ long we keep it, and how you control it. TURFR is for adults (18 or older) in In
 <h2>What we collect and why</h2>
 <ul>
 <li><strong>Account:</strong> your email address and a password (stored only as a one-way hash),
-your username, display name, chosen avatar and, if you pick one, your home area (a neighbourhood
+your username, display name, optional profile photo or avatar and, if you pick one, your home area (a neighbourhood
 name, never an address). Used to run your account and let friends find you.</li>
 <li><strong>Age check:</strong> at sign-up you enter your date of birth so we can check you are 18
 or older. We check it and then discard it; we keep only the fact that the check passed.</li>
@@ -87,11 +87,12 @@ choices.</li>
 run and protect the service. They never contain your location or sign-in codes.</li>
 </ul>
 <p>We don't use advertising or analytics trackers, we don't sell your data, and we don't collect
-photos, contacts from your address book, or health data such as heart rate.</p>
+photos other than the one you choose for your profile, contacts from your address book, or health
+data such as heart rate. You can replace or remove your profile photo in your profile settings.</p>
 
 <h2>What other people can see</h2>
 <ul>
-<li>Your profile (username, display name, avatar, home area if you set one) is visible to
+<li>Your profile (username, display name, profile photo or avatar, home area if you set one) is visible to
 everyone and findable by username unless you change it: Profile → Settings → Privacy &amp; safety →
 Privacy &amp; visibility lets you choose Friends or Only me, and turn off search.</li>
 <li>Your runs: your friends see each run that counts, with its distance, time, pace, route

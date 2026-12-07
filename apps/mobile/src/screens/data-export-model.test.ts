@@ -13,6 +13,7 @@ const result: AccountExportResponse = {
       displayName: 'Maya',
       homeArea: null,
       avatar: { avatarKey: 'default' },
+      profilePhoto: null,
       ageCheckedAt: '2026-11-01T10:00:00.000Z',
       createdAt: '2026-11-01T10:00:00.000Z'
     },

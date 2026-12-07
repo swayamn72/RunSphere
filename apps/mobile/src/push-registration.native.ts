@@ -74,3 +74,10 @@ export const nativePushTokenSource: PushTokenSource = {
     return typeof token.data === 'string' && token.data.length > 0 ? token.data : undefined;
   }
 };
+
+export const passivePushTokenSource: PushTokenSource = {
+  currentToken: nativePushTokenSource.currentToken,
+  async ensurePermission() {
+    return (await Notifications.getPermissionsAsync()).granted ? 'granted' : 'denied';
+  }
+};
