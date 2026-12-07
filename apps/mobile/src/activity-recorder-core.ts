@@ -118,6 +118,8 @@ export const ACTIVITY_RECORDER_SCHEMA_VERSION = 12;
 export const MAX_SAMPLE_ACCURACY_METERS = 50;
 export const MAX_SEGMENT_SPEED_METERS_PER_SECOND = 25_000 / 3_600;
 export const EXCLUDED_GAP_SECONDS = 60;
+/** A live projection owns small ordered pages; raw samples remain complete in SQLite. */
+export const LIVE_SAMPLE_PAGE_SIZE = 256;
 
 export const activityRecorderSchema = `
   PRAGMA journal_mode = WAL;
@@ -317,6 +319,16 @@ const storedHeartRate = (bpm: number | null | undefined): number | null =>
 
 export const createActivityRecorder = (database: RecorderDatabase) => {
   let appendQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * A live reader joins the same queue as appends. A paused/finished transition
+   * can make a just-inserted point roll back, so exposing it before that repair
+   * completes would leave a private projection with a point SQLite no longer has.
+   */
+  const committedRead = <T>(read: () => Promise<T>): Promise<T> => {
+    const result = appendQueue.then(read);
+    appendQueue = result.catch(() => undefined);
+    return result;
+  };
   /** The run's points first, so nothing depends on foreign keys being on. */
   const eraseRun = async (id: string, accountId: string): Promise<void> => {
     await database.runAsync(
@@ -714,14 +726,52 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       }
       return true;
     },
+    /** Legacy unbounded read for non-live callers (upload/recovery keep every sample). */
     async liveSamples(id: string, accountId: string): Promise<RecordedLocationSample[]> {
-      const session = await this.get(id, accountId);
-      if (!session) return [];
-      const rows = await database.getAllAsync<RecordedLocationSample>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
-        id
-      );
-      return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+      return committedRead(async () => {
+        const rows = await database.getAllAsync<RecordedLocationSample>(
+          `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+                  sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
+           FROM activity_location_samples sample
+           WHERE sample.activity_id = ? AND EXISTS (
+             SELECT 1 FROM recorded_activities activity
+             WHERE activity.id = sample.activity_id AND activity.account_id = ?
+           )
+           ORDER BY sample.recorded_at ASC`,
+          id,
+          accountId
+        );
+        return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+      });
+    },
+    /** A bounded, account-owned page for the live screen's incremental projection. */
+    async liveSamplePage(
+      id: string,
+      accountId: string,
+      after?: string
+    ): Promise<RecordedLocationSample[]> {
+      return committedRead(async () => {
+        // Avoid an OR around the cursor: it prevents SQLite from using the
+        // activity_id, recorded_at range index on every live append.
+        const cursor = after ?? '';
+        const rows = await database.getAllAsync<RecordedLocationSample>(
+          `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+                  sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
+           FROM activity_location_samples sample
+           WHERE sample.activity_id = ? AND sample.recorded_at > ?
+             AND EXISTS (
+               SELECT 1 FROM recorded_activities activity
+               WHERE activity.id = sample.activity_id AND activity.account_id = ?
+             )
+           ORDER BY sample.recorded_at ASC
+           LIMIT ?`,
+          id,
+          cursor,
+          accountId,
+          LIVE_SAMPLE_PAGE_SIZE
+        );
+        return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+      });
     },
     /** Incremental live route reads avoid reparsing the full route every GPS fix. */
     async liveSamplesAfter(
@@ -729,8 +779,9 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       accountId: string,
       after: string
     ): Promise<RecordedLocationSample[]> {
-      const rows = await database.getAllAsync<RecordedLocationSample>(
-        `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+      const rows = await committedRead(() =>
+        database.getAllAsync<RecordedLocationSample>(
+          `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
                 sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
          FROM activity_location_samples sample
          WHERE sample.activity_id = ? AND sample.recorded_at > ?
@@ -739,9 +790,10 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
              WHERE activity.id = sample.activity_id AND activity.account_id = ?
            )
          ORDER BY sample.recorded_at ASC`,
-        id,
-        after,
-        accountId
+          id,
+          after,
+          accountId
+        )
       );
       return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
     },

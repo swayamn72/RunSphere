@@ -4,6 +4,7 @@ import { computeRunMetrics } from '@runsphere/domain';
 import {
   activityRecorderSchema,
   createActivityRecorder,
+  LIVE_SAMPLE_PAGE_SIZE,
   type LocationSample,
   type RecorderDatabase
 } from './activity-recorder-core';
@@ -359,5 +360,54 @@ describe('a GPS fix that lands as the run is paused (B67)', () => {
     expect(
       Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n'])
     ).toBe(2);
+  });
+});
+
+describe('bounded committed live pages', () => {
+  it('reads account-owned ordered pages without exposing an append that rolls back', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    for (let second = 0; second < LIVE_SAMPLE_PAGE_SIZE + 3; second += 1)
+      sqlite
+        .prepare(
+          `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude,
+           accuracy, altitude, disposition, segment_break) VALUES (?, ?, 10, 20, 8, 10, 'usable', 0)`
+        )
+        .run(ID, at(second));
+
+    const first = await recorder.liveSamplePage(ID, ACCOUNT);
+    const second = await recorder.liveSamplePage(ID, ACCOUNT, first.at(-1)!.recordedAt);
+    expect(first).toHaveLength(LIVE_SAMPLE_PAGE_SIZE);
+    expect(second).toHaveLength(3);
+    expect(await recorder.liveSamplePage(ID, 'other-account')).toEqual([]);
+    const plan = sqlite
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT sample.recorded_at FROM activity_location_samples sample
+         WHERE sample.activity_id = ? AND sample.recorded_at > ?
+           AND EXISTS (
+             SELECT 1 FROM recorded_activities activity
+             WHERE activity.id = sample.activity_id AND activity.account_id = ?
+           )
+         ORDER BY sample.recorded_at ASC LIMIT ?`
+      )
+      .all(ID, first.at(-1)!.recordedAt, ACCOUNT, LIVE_SAMPLE_PAGE_SIZE) as { detail: string }[];
+    expect(plan.map(({ detail }) => detail).join('\n')).toMatch(
+      /activity_samples_by_activity.*activity_id=\? AND recorded_at>\?/i
+    );
+
+    const late = recorder.appendSample(ID, ACCOUNT, fix(500));
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(499));
+    await expect(late).resolves.toBe(false);
+    const final = await recorder.liveSamplePage(ID, ACCOUNT, second.at(-1)!.recordedAt);
+    expect(final).toEqual([]);
   });
 });

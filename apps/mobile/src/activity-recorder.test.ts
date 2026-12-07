@@ -128,7 +128,7 @@ class MemoryDatabase implements RecorderDatabase {
   }
   async getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]> {
     if (sql.includes('activity_location_samples')) {
-      if (sql.includes('EXISTS') && params[2] !== this.session?.accountId) return [];
+      if (sql.includes('EXISTS') && params.at(-1) !== this.session?.accountId) return [];
       return this.samples as T[];
     }
     if (

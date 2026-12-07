@@ -10,6 +10,14 @@ import {
   liveRouteLayers
 } from './live-activity-model.js';
 import type { RecordedLocationSample } from '../activity-recorder-core.js';
+import type { Position } from 'geojson';
+import {
+  appendLiveProjection,
+  createLiveProjection,
+  liveProjectionLoopFeedback,
+  LIVE_PROJECTION_PAGE_SIZE,
+  yieldLiveProjectionPage
+} from './live-projection-model.js';
 
 const sample = (
   disposition: RecordedLocationSample['disposition'],
@@ -69,6 +77,95 @@ describe('Live activity model', () => {
     });
     expect(liveRouteLayers(observations)).toHaveLength(1);
     expect(observations).toEqual(before);
+  });
+
+  it('keeps completed route chunks stable and changes only the bounded tail page', () => {
+    const first = Array.from({ length: 256 }, (_, minute) => ({
+      ...sample('usable', minute),
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 10, minute)).toISOString()
+    }));
+    const identity = { accountId: 'account-a', activityId: 'run-a', generation: 1 };
+    const full = appendLiveProjection(createLiveProjection(identity), first);
+    const completed = full.routeLayers[0]!.data;
+    const next = appendLiveProjection(full, [
+      {
+        ...sample('usable', 256),
+        recordedAt: new Date(Date.UTC(2026, 7, 28, 10, 256)).toISOString()
+      }
+    ]);
+    expect(next.routeLayers[0]!.data).toBe(completed);
+    expect(next.routeLayers).toHaveLength(2);
+    expect(next.pages).toHaveLength(2);
+  });
+
+  it('has exactly the full-route edges across page boundaries, without bridging fragments', () => {
+    const identity = { accountId: 'account-a', activityId: 'run-a', generation: 1 };
+    const base = Array.from({ length: LIVE_PROJECTION_PAGE_SIZE + 3 }, (_, index) => ({
+      ...sample('usable', index),
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 10, index)).toISOString()
+    }));
+    const fragmented = base.map((item, index) =>
+      index === LIVE_PROJECTION_PAGE_SIZE
+        ? { ...item, disposition: 'gap-anchor' as const, segmentBreak: true }
+        : item
+    );
+    const edges = (layers: ReturnType<typeof liveRouteLayers>) =>
+      layers.flatMap((layer) => {
+        const geometry = layer.data.features[0]!.geometry!;
+        if (geometry.type !== 'LineString' && geometry.type !== 'MultiLineString') return [];
+        const paths: readonly (readonly Position[])[] =
+          geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates;
+        return paths.flatMap((path) =>
+          path.slice(1).map((point, index) => `${path[index]!.join(',')}>${point.join(',')}`)
+        );
+      });
+    for (const trace of [base, fragmented]) {
+      let projection = createLiveProjection(identity);
+      for (let index = 0; index < trace.length; index += 37)
+        projection = appendLiveProjection(projection, trace.slice(index, index + 37));
+      expect(edges(projection.routeLayers)).toEqual(edges(liveRouteLayers(trace)));
+    }
+  });
+
+  it('matches the full loop verdict incrementally across breaks and prefixes', () => {
+    const loop = [
+      [72, 19],
+      [72.001, 19],
+      [72.001, 19.001],
+      [72, 19.001],
+      [72, 19.00005]
+    ].map(([longitude, latitude], minute) => ({
+      ...sample('usable', minute),
+      longitude: longitude!,
+      latitude: latitude!
+    }));
+    let projection = createLiveProjection({
+      accountId: 'account-a',
+      activityId: 'run-a',
+      generation: 1
+    });
+    for (let index = 0; index < loop.length; index += 1) {
+      projection = appendLiveProjection(projection, [loop[index]!]);
+      expect(liveProjectionLoopFeedback(projection)?.ready).toBe(
+        liveLoopFeedback(loop.slice(0, index + 1))?.ready
+      );
+    }
+    const broken = appendLiveProjection(projection, [{ ...sample('weak-accuracy', 6) }]);
+    expect(liveProjectionLoopFeedback(broken)).toBeUndefined();
+  });
+
+  it('yields paged recovery through an injected macrotask scheduler', async () => {
+    let continuation: (() => void) | undefined;
+    const yielded = yieldLiveProjectionPage((next) => {
+      continuation = next;
+    });
+    let settled = false;
+    void yielded.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    continuation?.();
+    await yielded;
+    expect(settled).toBe(true);
   });
 
   it('classifies weak, gap, recovered, and explicit pause separately', () => {

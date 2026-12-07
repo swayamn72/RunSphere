@@ -72,20 +72,25 @@ import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
 import {
   GPS_LABEL,
-  classifyLiveGps,
   formatLastClear,
   formatProvisionalDistance,
   formatProvisionalDuration,
-  latestUsableSample,
   liveRouteLayers,
   liveDurationSeconds,
-  liveLoopFeedback,
-  liveTraceRead,
   runClockSeconds,
   panelOpenAfterSwipe,
-  provisionalPace,
-  withNewSamples
+  provisionalPace
 } from './live-activity-model';
+import {
+  appendLiveProjection,
+  classifyLiveProjectionGps,
+  createLiveProjection,
+  liveProjectionLoopFeedback,
+  liveProjectionSamplesForClock,
+  ownsLiveProjection,
+  yieldLiveProjectionPage,
+  type LiveProjectionIdentity
+} from './live-projection-model';
 import { ROUTE_GUIDE_CAPTION, routeGuideLayers, type RouteGuide } from './route-preview-model';
 import { ghostCard, ghostLayers, type GhostRun } from './ghost-race-model';
 import type { RecordedLocationSample } from '../activity-recorder-core';
@@ -102,7 +107,11 @@ import {
   prepareCopy,
   resultCopy
 } from './run-mode-hud-model';
-import { questStopRows, questStopsLine } from './quest-stops-model';
+import {
+  appendQuestStopsProjection,
+  createIncrementalQuestStopsProjection,
+  questStopsLine
+} from './quest-stops-model';
 import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from './quest-map-model';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
@@ -530,13 +539,20 @@ export function ActivityRecording({
   // token has to be read here rather than baked into a stylesheet entry.
   const { tokens, reduceMotion } = useAppTheme();
   const [current, setCurrent] = useState(session);
-  const [samples, setSamples] = useState<readonly RecordedLocationSample[]>([]);
-  const trace = useRef<{ id: string; samples: readonly RecordedLocationSample[]; fullAt?: number }>(
-    {
-      id: session.id,
-      samples: []
-    }
+  const projectionGeneration = useRef(0);
+  const initialIdentity: LiveProjectionIdentity = {
+    accountId,
+    activityId: session.id,
+    generation: projectionGeneration.current
+  };
+  const [projection, setProjection] = useState(() => createLiveProjection(initialIdentity));
+  const projectionRef = useRef(projection);
+  const questProjection = useRef(
+    quest ? createIncrementalQuestStopsProjection(quest.checkpoints) : undefined
   );
+  const questRef = useRef(quest);
+  questRef.current = quest;
+  const [stops, setStops] = useState(() => questProjection.current?.rows);
   const [now, setNow] = useState(() => Date.now());
   const [cameraMode, setCameraMode] = useState<'follow' | 'free-pan'>('follow');
   const [recenterRequest, setRecenterRequest] = useState<{ id: number; coordinate: LngLat }>();
@@ -555,6 +571,9 @@ export function ActivityRecording({
   );
   const mounted = useRef(true);
   const refreshGeneration = useRef(0);
+  const refreshFlight = useRef<Promise<ActivitySession | undefined> | undefined>(undefined);
+  const refreshPending = useRef(false);
+  const refreshNeedsRebuild = useRef(false);
   const sessionRef = useRef({ id: session.id, accountId });
   sessionRef.current = { id: current.id, accountId };
   // Each mode shows only its own panels (M9 9.7). A guide or ghost handed in
@@ -567,37 +586,79 @@ export function ActivityRecording({
   const refresh = useCallback(
     async ({ full = false }: { full?: boolean } = {}): Promise<ActivitySession | undefined> => {
       if (session.serverOnly) return undefined;
-      const generation = ++refreshGeneration.current;
-      const identity = sessionRef.current;
-      const known =
-        trace.current.id === identity.id ? trace.current : { id: identity.id, samples: [] };
-      const startedAt = Date.now();
-      const read = liveTraceRead({
-        trace: known.samples,
-        lastFullReadAt: known.fullAt,
-        now: startedAt,
-        full
+      refreshPending.current = true;
+      refreshNeedsRebuild.current ||= full;
+      if (refreshFlight.current) return refreshFlight.current;
+      const read = async (): Promise<ActivitySession | undefined> => {
+        let result: ActivitySession | undefined;
+        do {
+          refreshPending.current = false;
+          const rebuild = refreshNeedsRebuild.current;
+          refreshNeedsRebuild.current = false;
+          const generation = ++refreshGeneration.current;
+          const identity = sessionRef.current;
+          const projectionIdentity: LiveProjectionIdentity = {
+            accountId: identity.accountId,
+            activityId: identity.id,
+            generation: rebuild
+              ? ++projectionGeneration.current
+              : projectionRef.current.identity.generation
+          };
+          const reset = rebuild || !ownsLiveProjection(projectionRef.current, projectionIdentity);
+          let next = reset ? createLiveProjection(projectionIdentity) : projectionRef.current;
+          if (reset) {
+            projectionRef.current = next;
+            setProjection(next);
+            questProjection.current = questRef.current
+              ? createIncrementalQuestStopsProjection(questRef.current.checkpoints)
+              : undefined;
+            setStops(questProjection.current?.rows);
+          }
+          const fresh = await activityRecorder.get(identity.id, identity.accountId);
+          result = fresh;
+          while (mounted.current && generation === refreshGeneration.current) {
+            const rows = await activityRecorder.liveSamplePage(
+              identity.id,
+              identity.accountId,
+              next.cursor
+            );
+            if (
+              !mounted.current ||
+              generation !== refreshGeneration.current ||
+              identity.id !== sessionRef.current.id ||
+              identity.accountId !== sessionRef.current.accountId
+            )
+              break;
+            const applied = appendLiveProjection(next, rows);
+            if (applied !== next) {
+              next = applied;
+              projectionRef.current = next;
+              setProjection(next);
+              if (questProjection.current) {
+                questProjection.current = appendQuestStopsProjection(questProjection.current, rows);
+                setStops(questProjection.current.rows);
+              }
+            }
+            if (rows.length < 256) break;
+            // Recovery can have many pages; yield so location and controls stay responsive.
+            await yieldLiveProjectionPage();
+          }
+          if (
+            fresh &&
+            mounted.current &&
+            generation === refreshGeneration.current &&
+            identity.id === sessionRef.current.id &&
+            identity.accountId === sessionRef.current.accountId
+          )
+            setCurrent(fresh);
+        } while (refreshPending.current && mounted.current);
+        return result;
+      };
+      const flight = read().finally(() => {
+        if (refreshFlight.current === flight) refreshFlight.current = undefined;
       });
-      const [fresh, rows] = await Promise.all([
-        activityRecorder.get(identity.id, identity.accountId),
-        read.kind === 'full'
-          ? activityRecorder.liveSamples(identity.id, identity.accountId)
-          : activityRecorder.liveSamplesAfter(identity.id, identity.accountId, read.after)
-      ]);
-      if (
-        !mounted.current ||
-        generation !== refreshGeneration.current ||
-        identity.id !== sessionRef.current.id
-      )
-        return fresh;
-      if (fresh) setCurrent(fresh);
-      const next =
-        read.kind === 'full'
-          ? { id: identity.id, samples: rows, fullAt: startedAt }
-          : { ...trace.current, samples: withNewSamples(trace.current.samples, rows) };
-      if (next.samples !== trace.current.samples) setSamples(next.samples);
-      trace.current = next;
-      return fresh;
+      refreshFlight.current = flight;
+      return flight;
     },
     [session.serverOnly]
   );
@@ -613,8 +674,11 @@ export function ActivityRecording({
   // a resume turns 'resumed' into 'active', and restarting the location
   // stream then could drop the points that follow.
   const recording = current.state === 'active' || current.state === 'resumed';
+  // The cursor is committed-only and transitions never rewrite earlier samples,
+  // so resumed -> active and pause/finish only need the delta. A different run
+  // identity is rebuilt by its guard in refresh, not by a periodic full trace.
   useEffect(() => {
-    void refresh({ full: true });
+    void refresh();
   }, [current.state, refresh]);
   // A strap stays connected through a pause; each point takes its latest reading.
   const strap = useStrapDuringRun({
@@ -683,7 +747,7 @@ export function ActivityRecording({
     const from = await savedState();
     // A second tap, after the first already moved the run on.
     if (!canTransition(from, to)) {
-      const fresh = await refresh({ full: true });
+      const fresh = await refresh();
       if (fresh) onChange(fresh);
       return;
     }
@@ -695,7 +759,7 @@ export function ActivityRecording({
       new Date().toISOString(),
       to === 'paused' ? 'manual' : undefined
     );
-    const fresh = await refresh({ full: true });
+    const fresh = await refresh();
     if (fresh) onChange(fresh);
   };
   const finish = async () => {
@@ -711,14 +775,14 @@ export function ActivityRecording({
       'completed-local',
       new Date().toISOString()
     );
-    const fresh = await refresh({ full: true });
+    const fresh = await refresh();
     if (fresh) onChange(fresh);
   };
-  const status = classifyLiveGps({ state: current.state, samples, now });
+  const status = classifyLiveProjectionGps({ state: current.state, projection, now });
   const center = useMemo(() => {
-    const latest = latestUsableSample(samples);
+    const latest = projection.latestUsable;
     return latest ? ([latest.longitude, latest.latitude] as LngLat) : undefined;
-  }, [samples]);
+  }, [projection.latestUsable]);
   // Counted seconds, which the ghost advances on: it is raced on the same
   // time and distance the run is credited with. Floored, not rounded, so no
   // second shows before it has passed.
@@ -728,25 +792,26 @@ export function ActivityRecording({
       liveDurationSeconds({
         state: current.state,
         durationSeconds: current.durationSeconds,
-        samples,
+        samples: liveProjectionSamplesForClock(projection),
         now
       })
     )
   );
   // The stopwatch on screen: real time, stopping only while paused.
-  const clockSeconds = Math.max(0, Math.floor(runClockSeconds({ session: current, samples, now })));
+  const clockSeconds = Math.max(
+    0,
+    Math.floor(
+      runClockSeconds({ session: current, samples: liveProjectionSamplesForClock(projection), now })
+    )
+  );
   // Guide, then ghost, then the runner's own trace on top: the line that
   // matters most is the one they are drawing.
   const loop = useMemo(
     () =>
       panels.loopGuide && (status.state === 'strong' || status.state === 'recovered')
-        ? liveLoopFeedback(samples)
+        ? liveProjectionLoopFeedback(projection)
         : undefined,
-    [panels.loopGuide, samples, status.state]
-  );
-  const stops = useMemo(
-    () => (panels.questStops && quest ? questStopRows(quest.checkpoints, samples) : undefined),
-    [panels.questStops, quest, samples]
+    [panels.loopGuide, projection, status.state]
   );
   // The quest's stops on the live map (display only, as the list above). The
   // suggested path is re-planned from where you are through only the stops
@@ -777,7 +842,7 @@ export function ActivityRecording({
   // the same way the server checks it.
   // From the first clear point, as the server times a quest (`withinTimeLimit`
   // runs over points accurate to 50 m).
-  const questStart = samples.find((sample) => sample.disposition !== 'weak-accuracy');
+  const questStart = projection.firstQuestEligible;
   const questStartMs = questStart ? Date.parse(questStart.recordedAt) : undefined;
   const questTime = panels.questStops
     ? questTimeLine(
@@ -795,7 +860,7 @@ export function ActivityRecording({
   // Only a ghost moves with the clock; without one the map need not redraw each second.
   const ghostSeconds = ghost ? elapsedSeconds : 0;
   const layers = useMemo(() => {
-    const liveRoute = liveRouteLayers(samples);
+    const liveRoute = projection.routeLayers;
     return [
       ...questLayers,
       ...routeGuideLayers(guide),
@@ -828,7 +893,17 @@ export function ActivityRecording({
           ]
         : [])
     ];
-  }, [center, ghost, ghostSeconds, guide, loop, loopBright, questLayers, reduceMotion, samples]);
+  }, [
+    center,
+    ghost,
+    ghostSeconds,
+    guide,
+    loop,
+    loopBright,
+    projection.routeLayers,
+    questLayers,
+    reduceMotion
+  ]);
   const ghostStatus = useMemo(
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]

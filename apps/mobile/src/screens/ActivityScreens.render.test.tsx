@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   recorder: {
     get: vi.fn(),
     liveSamples: vi.fn(),
+    liveSamplePage: vi.fn(),
     heartbeat: vi.fn(),
     transition: vi.fn(),
     appendSample: vi.fn(),
@@ -148,6 +149,7 @@ describe('activity render lifecycle regressions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.recorder.liveSamples.mockResolvedValue([]);
+    mocks.recorder.liveSamplePage.mockResolvedValue([]);
     mocks.recorder.appendSample.mockResolvedValue(false);
     mocks.recorder.get.mockResolvedValue(session);
     mocks.recorder.heartbeat.mockResolvedValue(undefined);
@@ -568,7 +570,7 @@ describe('activity render lifecycle regressions', () => {
     });
 
     it('lists a Quest run’s stops, ticking off the ones passed', async () => {
-      mocks.recorder.liveSamples.mockResolvedValue([
+      mocks.recorder.liveSamplePage.mockResolvedValue([
         {
           recordedAt: '2026-08-28T06:00:30Z',
           latitude: 19.076,
