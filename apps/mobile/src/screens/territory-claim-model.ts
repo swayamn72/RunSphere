@@ -11,6 +11,7 @@ import type {
   TerritoryClaimActivityItem,
   TerritoryClaimBounds,
   TerritoryClaimHistoryEntry,
+  TerritoryClaimResult,
   TerritoryClaimSummary,
   TerritoryCluster,
   TerritoryEvent,
@@ -576,16 +577,47 @@ export const zoneFilterSummary = (
  */
 const alreadyClaimed = new Set<string>();
 const seasonEnded = new Set<string>();
-export const rememberSettledClaim = (
-  runId: string,
-  refusal: 'already_claimed' | 'season_ended'
-): void => {
-  (refusal === 'season_ended' ? seasonEnded : alreadyClaimed).add(runId);
+const cannotClaim = new Set<string>();
+export type SettledClaim = 'already_claimed' | 'season_ended' | 'cannot_claim';
+export const rememberSettledClaim = (runId: string, settled: SettledClaim): void => {
+  (settled === 'season_ended'
+    ? seasonEnded
+    : settled === 'cannot_claim'
+      ? cannotClaim
+      : alreadyClaimed
+  ).add(runId);
 };
 /** Tests only: a fresh session. */
 export const forgetSettledClaims = (): void => {
   alreadyClaimed.clear();
   seasonEnded.clear();
+  cannotClaim.clear();
+};
+
+/**
+ * Refusals decided by the run's own loop alone. Only a derived run is offered,
+ * so its trace is final and asking again can only get the same answer: the
+ * button stayed up after "too little ground" and every tap repeated it.
+ * Being out-run by a holder or crossing a private area can change, so those
+ * (and any code this list doesn't know) keep the button.
+ */
+const SHAPE_REFUSALS: ReadonlySet<string> = new Set([
+  'not_closed',
+  'too_few_points',
+  'too_small',
+  'too_large',
+  'no_duration',
+  'run_integrity'
+]);
+
+/** Whether a claim answer settles the run for good, and how. */
+export const settledClaimFor = (
+  result: Pick<TerritoryClaimResult, 'claimed' | 'refusal'>
+): SettledClaim | undefined => {
+  if (result.refusal === 'season_ended') return 'season_ended';
+  if (result.claimed || result.refusal === 'already_claimed') return 'already_claimed';
+  if (result.refusal && SHAPE_REFUSALS.has(result.refusal)) return 'cannot_claim';
+  return undefined;
 };
 
 /**
@@ -637,6 +669,7 @@ export const claimableRunId = (
       run.status === 'derived' &&
       run.territoryClaimed !== true &&
       !alreadyClaimed.has(run.id) &&
+      !cannotClaim.has(run.id) &&
       // M9 9.4: the server refuses claims from Free and Quest runs.
       run.runMode !== 'free' &&
       run.runMode !== 'quest' &&

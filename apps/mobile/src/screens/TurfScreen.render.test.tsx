@@ -579,6 +579,41 @@ describe('the turf map', () => {
     expect(claimTerritory).toHaveBeenCalledWith('run-1');
   });
 
+  it('stops offering a run whose loop can never claim, but keeps one a holder beat', async () => {
+    const tooSmall = 'That loop encloses too little ground to claim. Go around a bigger block.';
+    const claimTerritory = vi.fn(() =>
+      Promise.resolve({ claimed: false, refusal: 'too_small', message: tooSmall, carves: [] })
+    );
+    const api = {
+      ...stubApi({ runs: [{ id: 'run-1', status: 'derived' }] }),
+      claimTerritory
+    } as unknown as MobileApiClient;
+    const renderer = await renderTurf(api);
+
+    await press(renderer, 'Claim ground from your last run');
+
+    expect(textOf(renderer)).toContain(tooSmall);
+    expect(byLabel(renderer, 'Claim ground from your last run')).toEqual([]);
+
+    const beaten = vi.fn(() =>
+      Promise.resolve({
+        claimed: false,
+        refusal: 'slower_than_holder',
+        message: 'Beat them on speed.',
+        carves: []
+      })
+    );
+    const again = await renderTurf({
+      ...stubApi({ runs: [{ id: 'run-2', status: 'derived' }] }),
+      claimTerritory: beaten
+    } as unknown as MobileApiClient);
+
+    await press(again, 'Claim ground from your last run');
+
+    expect(beaten).toHaveBeenCalledWith('run-2');
+    expect(byLabel(again, 'Claim ground from your last run')).not.toEqual([]);
+  });
+
   it('offers nothing to claim when no run has been validated', async () => {
     const renderer = await renderTurf(stubApi({ runs: [{ id: 'run-1', status: 'validating' }] }));
 

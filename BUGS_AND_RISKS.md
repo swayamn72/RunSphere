@@ -958,6 +958,17 @@ be proven, but the label buys nothing: a phone run, also unproven, is allowed mo
 one (claims at any time, XP in the upload week), so a file sent as either gains nothing it couldn't
 already have.
 
+### B99 — The claim button stayed after a loop that can never claim (S4, fixed 2026-12-07)
+
+After "That loop encloses too little ground to claim", "Claim ground from your last run" stayed
+up, and every tap got the same answer. Only a derived run is offered, so a refusal decided by its
+own loop (`not_closed`, `too_few_points`, `too_small`, `too_large`, `no_duration`,
+`run_integrity`) can't change. The map now settles the run (`settledClaimFor`), as it already did
+for `already_claimed` and `season_ended`, and the Home card stops offering it too. A faster
+holder (`slower_than_holder`) and a private area (`privacy_zone`) can change, so those keep the
+button. Still open: what the app remembers lasts one app session, so after a restart the button
+can show once more for that run.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

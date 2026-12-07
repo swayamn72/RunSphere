@@ -21,6 +21,7 @@ import {
   claimableRunId,
   forgetSettledClaims,
   rememberSettledClaim,
+  settledClaimFor,
   clusterMarkers,
   crewForAvatar,
   activeEvents,
@@ -734,6 +735,37 @@ describe('claimableRunId (B4)', () => {
     expect(claimableRunId(runs, 'refused')).toBeUndefined();
     forgetSettledClaims();
     expect(claimableRunId(runs)).toBe('refused');
+  });
+
+  it('settles a run only on answers that asking again cannot change', () => {
+    expect(settledClaimFor({ claimed: true })).toBe('already_claimed');
+    expect(settledClaimFor({ claimed: false, refusal: 'already_claimed' })).toBe('already_claimed');
+    expect(settledClaimFor({ claimed: false, refusal: 'season_ended' })).toBe('season_ended');
+    for (const refusal of [
+      'not_closed',
+      'too_few_points',
+      'too_small',
+      'too_large',
+      'no_duration',
+      'run_integrity'
+    ] as const)
+      expect(settledClaimFor({ claimed: false, refusal })).toBe('cannot_claim');
+    // A faster holder can lose their ground, and a private area can be removed.
+    expect(settledClaimFor({ claimed: false, refusal: 'slower_than_holder' })).toBeUndefined();
+    expect(settledClaimFor({ claimed: false, refusal: 'privacy_zone' })).toBeUndefined();
+    expect(settledClaimFor({ claimed: false })).toBeUndefined();
+  });
+
+  it('stops offering a run whose loop can never claim', () => {
+    const runs = [
+      { id: 'too-small', status: 'derived' },
+      { id: 'older', status: 'derived' }
+    ];
+    rememberSettledClaim('too-small', 'cannot_claim');
+    expect(claimableRunId(runs)).toBe('older');
+    expect(claimableRunId(runs, 'too-small')).toBeUndefined();
+    forgetSettledClaims();
+    expect(claimableRunId(runs)).toBe('too-small');
   });
 
   it('offers no older run once one is from an ended season, not one at a time', () => {

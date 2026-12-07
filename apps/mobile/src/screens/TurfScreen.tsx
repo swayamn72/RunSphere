@@ -80,6 +80,7 @@ import {
   captureCelebration,
   claimableRunId as pickClaimableRun,
   rememberSettledClaim,
+  settledClaimFor,
   claimFeatures,
   claimGridFeatures,
   CONTESTED_COLOUR,
@@ -1546,17 +1547,12 @@ export function TurfScreen({
                       const result = await api.claimTerritory(claimableRunId);
                       if (!mounted.current) return;
                       setNotice(result.message);
-                      // A run claims once (B4), and not at all once its season
-                      // has ended (B32): either way there is nothing more to offer.
-                      if (
-                        result.claimed ||
-                        result.refusal === 'already_claimed' ||
-                        result.refusal === 'season_ended'
-                      ) {
-                        rememberSettledClaim(
-                          claimableRunId,
-                          result.refusal === 'season_ended' ? 'season_ended' : 'already_claimed'
-                        );
+                      // A run claims once (B4), not at all once its season has
+                      // ended (B32), and never if its loop can't (too small, not
+                      // closed…): then there is nothing more to offer.
+                      const settled = settledClaimFor(result);
+                      if (settled) {
+                        rememberSettledClaim(claimableRunId, settled);
                         setClaimableRunId(undefined);
                       }
                       if (result.claimed) {
