@@ -190,4 +190,106 @@ describe('run log section (M9 9.15)', () => {
     });
     expect(texts(renderer)).toContain('5.00 km · 25:00');
   });
+
+  it('opens your Profile on the latest five as Recent runs, and See more shows the rest', async () => {
+    const days = [
+      '2026-11-17',
+      '2026-11-16',
+      '2026-11-12',
+      '2026-11-10',
+      '2026-11-05',
+      '2026-11-03'
+    ];
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: days.slice(0, 5).map((day, index) => run(`r${index}`, day)),
+        nextCursor: 'next'
+      })
+      .mockResolvedValueOnce({ data: [run('r5', days[5]!)], nextCursor: null });
+    const renderer = await mount(<RunLogSection load={load} owner preview />);
+    const shown = texts(renderer);
+    expect(shown).toContain('Recent runs');
+    expect(shown).not.toContain('Runs');
+    expect(shown.filter((line) => line.endsWith('WEEK') || line.startsWith('WEEK OF'))).toEqual([]);
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(5);
+    expect(shown).not.toContain('Show more');
+    expect(shown).not.toContain('Add a run from a file');
+
+    const seeMore = renderer.root.find(
+      (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('See more')
+    );
+    await act(async () => {
+      seeMore.props.onPress();
+    });
+    expect(load).toHaveBeenLastCalledWith('next');
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
+    expect(texts(renderer)).not.toContain('See more');
+  });
+
+  it('shows a spinner after See more until the next runs arrive', async () => {
+    let finish!: (page: { data: RunLogItem[]; nextCursor: string | null }) => void;
+    const nextPage = new Promise<{ data: RunLogItem[]; nextCursor: string | null }>((resolve) => {
+      finish = resolve;
+    });
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: ['a', 'b', 'c', 'd', 'e'].map((id) => run(id, '2026-11-17')),
+        nextCursor: 'next'
+      })
+      .mockReturnValueOnce(nextPage);
+    const renderer = await mount(<RunLogSection load={load} owner preview />);
+    const spinners = () =>
+      renderer.root.findAll((node) => (node.type as unknown) === 'ActivityIndicator');
+    expect(spinners()).toHaveLength(0);
+
+    await act(async () => {
+      renderer.root
+        .find(
+          (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('See more')
+        )
+        .props.onPress();
+    });
+    expect(spinners()).toHaveLength(1);
+    const busy = renderer.root.find(
+      (node) =>
+        (node.type as unknown) === 'Pressable' &&
+        node.props.accessibilityLabel === 'Loading more runs'
+    );
+    expect(busy.props.accessibilityState).toEqual({ disabled: true, busy: true });
+
+    await act(async () => {
+      finish({ data: [run('f', '2026-10-01')], nextCursor: null });
+      await nextPage;
+    });
+    expect(spinners()).toHaveLength(0);
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
+  });
+
+  it('shows only five from a longer first page, and no See more when that is all', async () => {
+    const six = await mount(
+      <RunLogSection
+        load={async () => ({
+          data: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => run(id, '2026-11-17')),
+          nextCursor: null
+        })}
+        owner
+        preview
+      />
+    );
+    expect(six.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(5);
+    expect(texts(six)).toContain('See more');
+    const five = await mount(
+      <RunLogSection
+        load={async () => ({
+          data: ['a', 'b', 'c', 'd', 'e'].map((id) => run(id, '2026-11-17')),
+          nextCursor: null
+        })}
+        owner
+        preview
+      />
+    );
+    expect(texts(five)).not.toContain('See more');
+  });
 });

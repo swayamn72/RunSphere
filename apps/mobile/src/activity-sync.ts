@@ -140,7 +140,6 @@ export const createActivitySyncCoordinator = (
   api: MobileApiClient,
   recorder: ActivityRecorder
 ) => ({
-  listRemote: () => api.listActivities(),
   /**
    * Upload one run. A second call while it is uploading shares the first
    * upload instead of starting another: `syncing` is also how a run killed
@@ -257,13 +256,23 @@ export const createActivitySyncCoordinator = (
     const remoteId = latest.remoteId ?? session.remoteId;
     if (remoteId) {
       try {
-        await api.deleteActivity(remoteId);
+        await api.deleteActivity(remoteId, session.accountId);
       } catch (error) {
         // The run may already be gone if a previous delete lost its response.
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
       }
     }
     if (!session.serverOnly) await recorder.remove(session.id, session.accountId);
+  },
+  /** Deletes an account-scoped phone copy after its corresponding remote run. */
+  async deleteRemote(accountId: string, remoteId: string): Promise<void> {
+    const local = await recorder.findByRemoteId(accountId, remoteId);
+    if (local) return this.delete(local);
+    try {
+      await api.deleteActivity(remoteId, accountId);
+    } catch (error) {
+      if (!(error instanceof ApiFailure && error.status === 404)) throw error;
+    }
   },
   async refresh(session: ActivitySession): Promise<ActivityDetail | undefined> {
     if (!session.remoteId) return undefined;

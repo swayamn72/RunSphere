@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '@runsphere/db';
-import { WEARABLE_IMPORT_TOPIC } from './polar-webhook-routes.js';
+import { WEARABLE_IMPORT_TOPIC } from './wearable-import.js';
 import { namedUuid } from './providers.js';
 import { WAHOO_OUTDOOR_RUN_TYPES } from './wahoo.js';
 
@@ -85,8 +85,8 @@ export const registerWahooWebhookRoutes = ({
       // same dedupe key, would then be dropped with the run.
       if (typeof notice.workout_summary?.file?.url !== 'string') return reply.code(200).send();
 
-      const connection = await database.query<{ id: string; account_id: string }>(
-        `SELECT id, account_id FROM wearable_connections
+      const connection = await database.query<{ id: string; grant_id: string; account_id: string }>(
+        `SELECT id, grant_id, account_id FROM wearable_connections
          WHERE provider = 'wahoo' AND provider_user_id = $1`,
         [wahooUser]
       );
@@ -103,6 +103,7 @@ export const registerWahooWebhookRoutes = ({
           JSON.stringify({
             provider: 'wahoo',
             connectionId: found.id,
+            grantId: found.grant_id,
             accountId: found.account_id,
             runId: workoutId
           })

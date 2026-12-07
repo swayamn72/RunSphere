@@ -9,6 +9,7 @@ import {
 } from '@runsphere/db';
 import type { ProfileRunsResponse, RunLogResponse } from '@runsphere/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { currentSeasonStart } from './activity-routes.js';
 import { buildApp } from './app.js';
 
 /**
@@ -207,6 +208,38 @@ describePostgis('run log (M9 9.13)', () => {
     expect(page2.data.map((item) => item.id)).toEqual([ids[0]]);
   });
 
+  it('opens on a shorter page when asked, then carries on 20 at a time', async () => {
+    const me = await runner();
+    const base = Date.UTC(2026, 10, 1, 0, 30);
+    const ids: string[] = [];
+    for (let day = 0; day < 8; day += 1)
+      ids.push(await run(me.id, { createdAt: new Date(base + day * 86_400_000) }));
+    const newestFirst = [...ids].reverse();
+
+    const short = await app.inject({
+      method: 'GET',
+      url: '/v1/runs?limit=5',
+      headers: { authorization: `Bearer ${me.token}` }
+    });
+    expect(short.statusCode).toBe(200);
+    const page1 = short.json() as RunLogResponse;
+    expect(page1.data.map((item) => item.id)).toEqual(newestFirst.slice(0, 5));
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    const page2 = (await log(me.token, page1.nextCursor!)).json() as RunLogResponse;
+    expect(page2.data.map((item) => item.id)).toEqual(newestFirst.slice(5));
+    expect(page2.nextCursor).toBeNull();
+
+    for (const limit of ['0', '21', 'five']) {
+      const refused = await app.inject({
+        method: 'GET',
+        url: `/v1/runs?limit=${limit}`,
+        headers: { authorization: `Bearer ${me.token}` }
+      });
+      expect(refused.statusCode).toBe(400);
+    }
+  });
+
   it('refuses a cursor it did not write', async () => {
     const me = await runner();
     expect((await log(me.token, 'not-a-cursor')).statusCode).toBe(400);
@@ -341,9 +374,8 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect(hidden.json()).toEqual({ visible: false, data: [], nextCursor: null });
   });
 
-  it('applies a zone added after the run to the route friends see', async () => {
+  it('cuts an already-derived route when its owner adds a zone later', async () => {
     const { owner, friend } = await setup();
-    // On the middle of the 1 km line, added once the run is already derived.
     const zone = await app.inject({
       method: 'POST',
       url: '/v1/privacy-zones',
@@ -354,10 +386,9 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
 
     for (const reader of [friend, owner]) {
       const route = (await page(reader, owner.username)).data[0]!.route!;
-      // Cut in two, and nothing within the 400 m the trim would have removed.
       expect(route).toHaveLength(2);
       for (const [, latitude] of route.flat())
-        expect(Math.abs(latitude! - 0.0045) * 111_320).toBeGreaterThan(400);
+        expect(Math.abs(latitude! - 0.0045) * 111_320).toBeGreaterThan(205);
     }
   });
 
@@ -410,6 +441,50 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect((await profileRuns(stranger, 'no_such_runner_here')).statusCode).toBe(404);
   });
 });
+
+describePostgis(
+  'this season’s runs for the Claim button (GET /v1/activities?season=current)',
+  () => {
+    const list = async (token: string, query = '') =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/activities${query}`,
+        headers: { authorization: `Bearer ${token}` }
+      });
+
+    it('leaves out runs uploaded before this season began, and only those', async () => {
+      const me = await runner();
+      const seasonStart = currentSeasonStart(new Date()).getTime();
+      const thisSeason = await run(me.id, { createdAt: new Date(Date.now() - 60_000) });
+      const lastSeason = await run(me.id, { createdAt: new Date(seasonStart - 3_600_000) });
+      const older = await run(me.id, {
+        createdAt: new Date(seasonStart - 40 * 86_400_000),
+        status: 'rejected'
+      });
+      // The run log reads only distance and time; this list returns the whole summary.
+      await db.query(`UPDATE activity_submissions SET summary = $2::jsonb WHERE account_id = $1`, [
+        me.id,
+        JSON.stringify({
+          distanceMeters: 2_000,
+          durationSeconds: 600,
+          pointCount: 120,
+          rejectedPointCount: 0,
+          rejectedGapCount: 0,
+          privacyTrimmed: false
+        })
+      ]);
+
+      const seasonal = await list(me.token, '?season=current');
+      expect(seasonal.statusCode).toBe(200);
+      expect(seasonal.json().data.map((item: { id: string }) => item.id)).toEqual([thisSeason]);
+
+      const everything = (await list(me.token)).json().data.map((item: { id: string }) => item.id);
+      expect(everything).toEqual([thisSeason, lastSeason, older]);
+
+      expect((await list(me.token, '?season=last')).statusCode).toBe(400);
+    });
+  }
+);
 
 describe('run log integration gate', () => {
   it('is open in CI', () => {

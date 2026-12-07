@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimSeasonEndedFor } from './activity-routes.js';
+import { claimSeasonEndedFor, currentSeasonStart } from './activity-routes.js';
 
 // 4 December 2026, mid-morning in Mumbai.
 const now = new Date('2026-12-04T05:00:00Z');
@@ -30,5 +30,15 @@ describe('claimSeasonEndedFor (B32)', () => {
 
   it('never ends a season for a start in the future (a fast phone clock)', () => {
     expect(claimSeasonEndedFor({ first_point_at: '2027-01-02T03:00:00Z' }, now)).toBe(false);
+  });
+});
+
+describe('currentSeasonStart', () => {
+  it('is midnight on the 1st in Mumbai, which is still the last day of the month in UTC', () => {
+    expect(currentSeasonStart(now).toISOString()).toBe('2026-11-30T18:30:00.000Z');
+    // 00:30 on 1 January in Mumbai: the new season has begun though UTC is in December.
+    expect(currentSeasonStart(new Date('2026-12-31T19:00:00Z')).toISOString()).toBe(
+      '2026-12-31T18:30:00.000Z'
+    );
   });
 });

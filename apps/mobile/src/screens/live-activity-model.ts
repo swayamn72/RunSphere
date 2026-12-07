@@ -270,17 +270,11 @@ export const provisionalPace = (
       })()
     : '—';
 
-/**
- * How often the live screen rereads the whole route anyway. Between full
- * reads it fetches only the points after the last one it has. The full read
- * picks up the rare point saved and then taken back out by a pause landing in
- * between (`appendSampleInOrder`).
- */
+/** A full read repairs rare removals; normal GPS refreshes fetch only additions. */
 export const LIVE_FULL_REREAD_MS = 60_000;
 
 export type LiveTraceRead = { kind: 'full' } | { kind: 'after'; after: string };
 
-/** What the next refresh of the live route should read. */
 export const liveTraceRead = ({
   trace,
   lastFullReadAt,
@@ -298,10 +292,7 @@ export const liveTraceRead = ({
   return { kind: 'after', after: last.recordedAt };
 };
 
-/**
- * The route with the points read after it added. The same array when nothing
- * is new, so a refresh with no new fix doesn't redraw the route.
- */
+/** Returns the same array when no later GPS point arrived, avoiding map redraws. */
 export const withNewSamples = (
   trace: readonly RecordedLocationSample[],
   added: readonly RecordedLocationSample[]

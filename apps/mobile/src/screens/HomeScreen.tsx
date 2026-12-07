@@ -284,7 +284,7 @@ export function HomeScreen({
       const request = ++generation;
       clearTimeout(retry);
       try {
-        const runs = await api.listActivities();
+        const runs = await api.listActivities('current');
         if (request !== generation) return;
         const ready = claimableRunId(runs);
         setReadyClaim(ready);

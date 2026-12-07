@@ -4,7 +4,7 @@ import {
   ACTIVITY_SCORING_TIME,
   finalizeProgressionWeek,
   loadActiveProgressionRule
-} from '@runsphere/api/progression';
+} from '@runsphere/application/progression';
 
 /**
  * Persist activity XP for closed Asia/Kolkata weeks (B2).

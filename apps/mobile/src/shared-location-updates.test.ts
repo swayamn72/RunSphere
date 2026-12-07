@@ -64,6 +64,18 @@ describe('shared location updates (screen-off recording)', () => {
     expect(native.events.at(-1)).toBe('start');
   });
 
+  it('does not stop a service when a run subscribes while stale cleanup is queued', async () => {
+    const native = service();
+    const updates = createSharedLocationUpdates(native);
+
+    const staleCleanup = updates.stopLeftover();
+    await updates.subscribe(() => undefined);
+    await staleCleanup;
+
+    expect(native.stop).not.toHaveBeenCalled();
+    expect(native.start).toHaveBeenCalledOnce();
+  });
+
   it('stops delivering to a listener once it is removed', async () => {
     const updates = createSharedLocationUpdates(service());
     const seen: string[] = [];
@@ -85,22 +97,5 @@ describe('shared location updates (screen-off recording)', () => {
 
     await updates.subscribe(() => undefined);
     expect(native.start).toHaveBeenCalledTimes(2);
-  });
-  it('never stops a run that subscribed while the leftover check was waiting', async () => {
-    // Startup cleanup used to check for listeners, then wait on Android, then
-    // stop: a run starting in between lost its service but kept recording as if
-    // it had one. Now the check waits its turn behind the run's start.
-    const native = service();
-    const updates = createSharedLocationUpdates(native);
-    const run = updates.subscribe(() => undefined);
-    const cleanup = updates.stopLeftover();
-    await Promise.all([run, cleanup]);
-    expect(native.events).toEqual(['start']);
-  });
-
-  it('stops a service left from an earlier launch when no run is listening', async () => {
-    const native = service();
-    await createSharedLocationUpdates(native).stopLeftover();
-    expect(native.events).toEqual(['stop']);
   });
 });

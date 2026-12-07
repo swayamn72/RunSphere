@@ -140,7 +140,7 @@ describe('login timing (R6)', () => {
     ]);
   });
 
-  it('consumes the reset token, revokes the old sessions and cancels a pending email move, in one transaction', async () => {
+  it('consumes the reset token, spends the other links, revokes the old sessions and cancels a pending email move, in one transaction', async () => {
     const accountId = '00000000-0000-4000-8000-000000000001';
     const token = 'test-code'.repeat(5);
     const inspect = vi.fn();
@@ -155,6 +155,8 @@ describe('login timing (R6)', () => {
     expect(inspect).toHaveBeenCalledWith(expect.stringContaining('UPDATE password_reset_tokens'), [
       createHash('sha256').update(token).digest('hex')
     ]);
+    // The token's owner is locked before the token is spent (B61), so two
+    // resets, or a reset and an email change, queue instead of deadlocking.
     expect(inspect.mock.calls.map(([sql]) => sql.split(/\s+/).slice(0, 2).join(' '))).toEqual([
       'BEGIN',
       'SELECT account_id',

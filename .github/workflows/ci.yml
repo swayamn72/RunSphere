@@ -95,6 +95,11 @@ jobs:
       - name: Verify MapLibre New Architecture compatibility
         run: pnpm verify:maplibre
 
+      - name: Verify dependency security compatibility
+        run: |
+          node scripts/verify-expo-fingerprint-minimatch.mjs
+          node scripts/verify-react-hooks-zod.mjs
+
       # Static, no database needed. This is the check that catches a migration
       # seeding a value its own CHECK forbids — the defect milestone 3.12 found
       # by reading the SQL, which would otherwise fail on first apply.

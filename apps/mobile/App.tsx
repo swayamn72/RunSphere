@@ -4,10 +4,11 @@ import { Text } from './src/components/Text';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
+import { acceptsAccountRecovery, accountRecoveryPending } from './src/account-recovery-model';
 import { activityRecorder } from './src/activity-recorder.native';
 import type { ActivitySession } from './src/activity-recorder-core';
 import type { QuestDetail, QuestSummary } from '@runsphere/contracts';
-import type { AuthSession } from './src/auth-storage-core';
+import type { AuthSession, StoredAuthSession } from './src/auth-storage-core';
 import { createActivitySyncCoordinator } from './src/activity-sync';
 import { MobileApiClient } from './src/api-client';
 import { authStorage } from './src/auth-storage.native';
@@ -90,16 +91,12 @@ import { RunModePicker } from './src/screens/RunModePicker';
 import { pickRunMode } from './src/screens/run-mode-model';
 import { landingTab, type Tab } from './src/navigation/types';
 import { initialOnboardingState, onboardingReducer } from './src/onboarding';
-import {
-  ActivityHistory,
-  ActivityPreparation,
-  ActivityRecording,
-  loadActivityHistory
-} from './src/screens/ActivityScreens';
+import { ActivityPreparation, ActivityRecording } from './src/screens/ActivityScreens';
 import { Onboarding } from './src/screens/OnboardingScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { createSafetyShareSender } from './src/safety-share-sender';
 import { ProfileScreen } from './src/screens/ProductScreens';
-import { createProfileCache, profileResource } from './src/screens/profile-cache';
+import { createProfileCache } from './src/screens/profile-cache';
 import { PlayScreen } from './src/screens/PlayScreen';
 import { ExploreScreen } from './src/screens/ExploreScreen';
 import { RoutePreviewScreen } from './src/screens/RoutePreviewScreen';
@@ -117,8 +114,6 @@ import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.nati
 import { WEARABLES_ENABLED } from './src/launch-features';
 import { clearAccountOnPhone } from './src/account-on-phone';
 import { useHealthConnectAutoSync } from './src/health-connect-auto';
-import { pickRunFile } from './src/run-file-picker';
-import { addRunFromFile } from './src/screens/run-import-model';
 import { configureHaptics } from './src/haptics';
 import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
@@ -129,7 +124,7 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
-const addRunFromFileHere = () => addRunFromFile(pickRunFile, apiClient);
+const safetyShareSender = createSafetyShareSender(apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -221,26 +216,31 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  // Only the newest authenticated recovery may restore a local route.
+  const recoveryAttempt = useRef(0);
   const profileCache = useMemo(
     () => (accountId ? createProfileCache(apiClient) : undefined),
     [accountId]
   );
-  const historyCache = useMemo(
-    () =>
-      accountId
-        ? profileResource<Awaited<ReturnType<typeof loadActivityHistory>>>(() =>
-            loadActivityHistory(accountId, activitySync)
-          )
-        : undefined,
-    [accountId]
-  );
-  const refreshHistory = useCallback(() => historyCache?.invalidate(), [historyCache]);
+  // Opening Profile retries any run that hasn't uploaded yet, as the old
+  // "Your runs" list did, so a run that failed offline doesn't wait for the
+  // next background sync. One upload per run is kept by `activitySync` (B58).
+  useEffect(() => {
+    if (activeTab !== 'Profile' || !accountId) return;
+    void activitySync
+      .syncPending(accountId)
+      .then((results) => {
+        if (results.length) profileCache?.runs.invalidate();
+      })
+      .catch(() => undefined);
+  }, [activeTab, accountId, profileCache]);
+  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(), [profileCache]);
   // New watch runs on app open, for an account that connected Health Connect (ADR-0020 4c).
   useHealthConnectAutoSync({
     enabled: WEARABLES_ENABLED && onboarding.step === 'complete',
     accountId,
     api: apiClient,
-    onAdded: refreshHistory
+    onAdded: refreshRuns
   });
   /**
    * The Map tab stays mounted, hidden, once it has been opened, so coming back
@@ -344,6 +344,33 @@ function RunSphereApp() {
       store: pushRegistrationStore
     });
   }, []);
+  const restoreAccountRecording = useCallback(
+    async (scope: string, session: StoredAuthSession): Promise<boolean> => {
+      // A late initial launch must not supersede a newer sign-in.
+      if (!authStorage.isCurrent(session)) return false;
+      const attempt = ++recoveryAttempt.current;
+      const recovered = await activityRecorder.recoverPaused(scope, new Date().toISOString());
+      const current = await authStorage.readCurrent();
+      if (
+        !authStorage.isCurrent(session) ||
+        !current ||
+        !acceptsAccountRecovery({
+          attempt,
+          newestAttempt: recoveryAttempt.current,
+          capturedGeneration: session.generation,
+          currentGeneration: current.generation,
+          capturedAccountId: scope,
+          currentAccountId: accountIdFromSession(current)
+        })
+      )
+        return false;
+      setAccountId(scope);
+      setRecording(recovered);
+      if (recovered) dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
+      return true;
+    },
+    []
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -370,22 +397,17 @@ function RunSphereApp() {
           }
         }
 
-        const session = await authStorage.read();
+        const session = await authStorage.readCurrent();
         if (!session) return;
         const scope = accountIdFromSession(session);
         await activityRecorder.rekeyLegacyScopes(scope, legacyAccountScopesFor(session));
         // M1 keeps acquisition in memory; discard only legacy pre-route rows after account scope is known.
         await activityRecorder.discardLegacyPreparation(scope);
-        const recovered = await activityRecorder.recoverPaused(scope, new Date().toISOString());
-        if (!mounted) return;
-        setAccountId(scope);
+        if (!mounted || !(await restoreAccountRecording(scope, session))) return;
         // A restored session re-registers: a provider token can be rotated by
         // the OS while the app is closed, and a stale address is a silent hole
         // in delivery rather than an error anybody sees.
         claimPushAddress();
-        setRecording(recovered);
-        if (recovered)
-          dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
         dispatch({ type: 'restoreSession' });
       } catch (error) {
         console.error('Unable to initialize encrypted activity storage', error);
@@ -398,10 +420,11 @@ function RunSphereApp() {
     return () => {
       mounted = false;
     };
-  }, [claimPushAddress, storageAttempt]);
+  }, [claimPushAddress, restoreAccountRecording, storageAttempt]);
 
   const finishSession = useCallback(() => {
     apiClient.clearReadCache();
+    safetyShareSender.clear();
     setActiveTab(landingTab);
     setProfileEntry('profile');
     setSelectedQuest(undefined);
@@ -423,7 +446,8 @@ function RunSphereApp() {
       push: {
         revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
       },
-      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
+      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {}),
+      clearRecorder: false
     }).then(finishSession);
   }, [accountId, finishSession]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
@@ -513,6 +537,15 @@ function RunSphereApp() {
         </FocusedScrollShell>
       </SafeAreaView>
     );
+  // `Onboarding` advances to complete immediately after authentication; wait
+  // for its account-scoped recorder recovery rather than exposing a new run.
+  if (accountRecoveryPending(onboarding.step === 'complete', accountId))
+    return (
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
+      />
+    );
   if (
     showInviteSheet({
       pendingInvite,
@@ -566,8 +599,12 @@ function RunSphereApp() {
         dispatch={dispatch}
         api={apiClient}
         onAuthenticated={(session) => {
-          setAccountId(accountIdFromSession(session));
-          claimPushAddress();
+          const scope = accountIdFromSession(session);
+          void (async () => {
+            const current = await authStorage.readCurrent();
+            if (!current || accountIdFromSession(current) !== scope) return;
+            if (await restoreAccountRecording(scope, current)) claimPushAddress();
+          })().catch(() => setInitializationState('storage-failure'));
         }}
       />
     );
@@ -604,7 +641,6 @@ function RunSphereApp() {
   };
   const exitActivity = () => {
     const origin = routeOrigin(activityRoute);
-    if (recording && !recording.serverOnly) historyCache?.invalidate();
     dispatchActivityRoute({ type: 'exit' });
     setRecording(undefined);
     setRouteGuide(undefined);
@@ -648,6 +684,7 @@ function RunSphereApp() {
       <ActivityRecording
         session={recording}
         accountId={accountId}
+        safetyShares={safetyShareSender}
         {...(routeGuide ? { guide: routeGuide } : {})}
         {...(questRun ? { quest: questRun } : {})}
         onOpenMap={(runId) => {
@@ -672,19 +709,7 @@ function RunSphereApp() {
           setRecording(session);
         }}
         onExit={exitActivity}
-        onDeleted={(deleted) => {
-          const cached = historyCache?.peek();
-          if (cached) {
-            historyCache?.write({
-              items: cached.items.filter((item) => item.id !== deleted.id),
-              details: Object.fromEntries(
-                Object.entries(cached.details).filter(([id]) => id !== deleted.remoteId)
-              )
-            });
-          }
-          historyCache?.invalidate();
-          profileCache?.runs.invalidate();
-        }}
+        onDeleted={() => profileCache?.runs.invalidate()}
         sync={activitySync}
       />
     ) : (activityRoute.screen === 'choose' ||
@@ -812,18 +837,6 @@ function RunSphereApp() {
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
           onSessionExpired={expireSession}
-          history={
-            accountId &&
-            historyCache && (
-              <ActivityHistory
-                accountId={accountId}
-                cache={historyCache}
-                onOpen={setRecording}
-                {...(WEARABLES_ENABLED ? { onAddFromFile: addRunFromFileHere } : {})}
-              />
-            )
-          }
-          onRunsDeleted={refreshHistory}
           onReplayTour={() => setTour({ index: 0 })}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges
@@ -847,7 +860,13 @@ function RunSphereApp() {
     <ForceTheme>
       <SafeAreaView edges={['top']} style={styles.screen}>
         <RunDetailProvider
-          renderDetail={(props) => <RunDetailScreen {...props} api={apiClient} />}
+          renderDetail={(props) => (
+            <RunDetailScreen
+              {...props}
+              api={apiClient}
+              onDelete={() => activitySync.deleteRemote(accountId!, props.run.item.id)}
+            />
+          )}
           onOpenChange={setRunOpen}
         >
           {/* What the tour's panels blur on Android (M9 9.23). */}

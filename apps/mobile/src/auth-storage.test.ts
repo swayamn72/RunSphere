@@ -15,7 +15,7 @@ class MemorySecureStore implements SecureKeyValueStore {
 }
 
 describe('auth storage', () => {
-  it('stores bearer and rotating refresh tokens separately, then clears both', async () => {
+  it('stores a whole session atomically, then clears its credentials', async () => {
     const storage = createAuthStorage(new MemorySecureStore());
     const session = {
       accessToken: 'bearer-token',
@@ -83,6 +83,17 @@ describe('auth storage', () => {
 
     await expect(rotation).resolves.toBe(false);
     await clear;
-    expect(store.values.size).toBe(0);
+    await expect(storage.read()).resolves.toBeUndefined();
+    expect(store.values.get('runsphere.auth.session')).toBe('null');
+  });
+
+  it('does not resurrect legacy credentials after a failed cleanup and restart', async () => {
+    const store = new MemorySecureStore();
+    store.values.set('runsphere.auth.access-token', 'old-access');
+    store.values.set('runsphere.auth.refresh-token', 'old-refresh');
+    store.values.set('runsphere.auth.session-metadata', '{"expiresInSeconds":900}');
+    vi.spyOn(store, 'deleteItemAsync').mockRejectedValue(new Error('keystore busy'));
+    await createAuthStorage(store).clear();
+    await expect(createAuthStorage(store).read()).resolves.toBeUndefined();
   });
 });

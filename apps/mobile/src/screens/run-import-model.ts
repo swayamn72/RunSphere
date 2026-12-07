@@ -29,7 +29,7 @@ export type RunFileOutcome =
 const RUN_FILE_EXTENSIONS = ['gpx', 'tcx', 'fit'] as const;
 
 export const ADD_RUN_FROM_FILE = 'Add a run from a file';
-export const RUN_FILE_ADDED = 'Run added. We’re checking it now; it shows below.';
+export const RUN_FILE_ADDED = 'Run added. We’re checking it now; it shows below once it counts.';
 export const RUN_FILE_ALREADY_ADDED = 'You’ve added this run before. It’s in your runs below.';
 export const RUN_FILE_WRONG_KIND = 'Pick a GPX, TCX or FIT file from your watch or running app.';
 export const RUN_FILE_TOO_BIG = 'That file is too big for one run. Export just the one run.';

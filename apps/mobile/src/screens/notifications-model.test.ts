@@ -139,7 +139,8 @@ describe('deep-link target', () => {
       ['runsphere://explore/quest/abc', 'quests'],
       ['runsphere://home/xp', 'home'],
       ['runsphere://home', 'home'],
-      ['runsphere://challenges/abc', 'challenges']
+      ['runsphere://challenges/abc', 'challenges'],
+      ['runsphere://safety', 'safety']
     ];
 
     for (const [deepLink, target] of links) {

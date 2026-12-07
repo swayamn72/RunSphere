@@ -13,6 +13,7 @@
     "dev:admin": "pnpm --filter @runsphere/admin dev",
     "dev:api": "pnpm --filter @runsphere/api dev",
     "dev:mobile": "pnpm --filter @runsphere/mobile start",
+    "verify:fingerprint-minimatch": "node scripts/verify-expo-fingerprint-minimatch.mjs",
     "verify:maplibre": "node scripts/verify-maplibre-compatibility.mjs",
     "verify:migrations": "node scripts/verify-migrations.mjs",
     "lint": "turbo run lint --continue",
@@ -21,7 +22,7 @@
     "test": "turbo run test --continue",
     "migrate": "node scripts/migrate.mjs",
     "seed:admin": "node scripts/seed-admin.mjs",
-    "test:integration": "pnpm --filter @runsphere/api exec vitest run src/integration.test.ts src/run-delete-claims.integration.test.ts src/public-deletion.integration.test.ts src/challenge-blocks.integration.test.ts src/source-runs-delete.integration.test.ts src/wearables/wearable-connections.integration.test.ts src/wearables/polar-import.integration.test.ts src/wearables/wahoo-import.integration.test.ts src/auth-refresh.integration.test.ts src/email-change.integration.test.ts src/activity-processing.integration.test.ts src/territory-claim.integration.test.ts src/friend-standings.integration.test.ts src/ml.integration.test.ts src/route-suggestion.integration.test.ts src/privacy-zones.integration.test.ts src/social-identity.integration.test.ts src/session-check.integration.test.ts src/safety-shares-received.integration.test.ts src/quest-lifecycle.integration.test.ts src/run-modes.integration.test.ts src/run-log.integration.test.ts src/legal-consent.integration.test.ts src/account-export.integration.test.ts src/google-sign-in.integration.test.ts src/run-import/run-import.integration.test.ts && pnpm --filter @runsphere/worker exec vitest run src/territory-claim-season.integration.test.ts src/email-delivery.integration.test.ts src/campaign-delivery.integration.test.ts src/account-deletion.integration.test.ts src/progression-week-close.integration.test.ts src/achievement-sync.integration.test.ts src/activity-metrics-backfill.integration.test.ts src/abandoned-uploads.integration.test.ts src/session-prune.integration.test.ts src/wearable-jobs.integration.test.ts",
+    "test:integration": "pnpm --filter @runsphere/api exec vitest run src/integration.test.ts src/run-delete-claims.integration.test.ts src/public-deletion.integration.test.ts src/challenge-blocks.integration.test.ts src/source-runs-delete.integration.test.ts src/wearables/wearable-connections.integration.test.ts src/wearables/polar-import.integration.test.ts src/wearables/wahoo-import.integration.test.ts src/auth-refresh.integration.test.ts src/email-change.integration.test.ts src/activity-processing.integration.test.ts src/territory-claim.integration.test.ts src/friend-standings.integration.test.ts src/ml.integration.test.ts src/route-suggestion.integration.test.ts src/privacy-zones.integration.test.ts src/social-identity.integration.test.ts src/session-check.integration.test.ts src/safety-shares-received.integration.test.ts src/quest-lifecycle.integration.test.ts src/run-modes.integration.test.ts src/run-log.integration.test.ts src/legal-consent.integration.test.ts src/account-export.integration.test.ts src/google-sign-in.integration.test.ts src/run-import/run-import.integration.test.ts && pnpm --filter @runsphere/worker exec vitest run src/territory-claim-season.integration.test.ts src/email-delivery.integration.test.ts src/campaign-delivery.integration.test.ts src/account-deletion.integration.test.ts src/progression-week-close.integration.test.ts src/achievement-sync.integration.test.ts src/activity-metrics-backfill.integration.test.ts src/abandoned-uploads.integration.test.ts src/session-prune.integration.test.ts src/wearable-jobs.integration.test.ts src/push-delivery.integration.test.ts",
     "typecheck": "turbo run typecheck --continue"
   },
   "devDependencies": {
@@ -33,13 +34,26 @@
     "prettier": "3.9.6",
     "turbo": "2.10.12",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.68.0",
-    "vitest": "4.1.11"
+    "typescript-eslint": "8.73.0",
+    "vitest": "4.1.12"
   },
   "pnpm": {
     "overrides": {
       "fast-uri@^3.0.0": "^3.1.9",
-      "fast-uri@^4.0.0": "^4.2.3"
+      "fast-uri@^4.0.0": "^4.2.3",
+      "@expo/fingerprint>minimatch": "11.0.10",
+      "eslint-plugin-react-hooks>zod": "4.6.6",
+      "brace-expansion@^1": "1.1.21",
+      "brace-expansion@^5": "5.0.12",
+      "compression@^1": "1.8.2",
+      "cross-spawn@^7": "7.1.1",
+      "node-forge@^1": "1.4.4",
+      "minimatch@^11": "11.0.10",
+      "shell-quote@^1": "1.11.0",
+      "source-map-js@^1": "1.2.2",
+      "terser@^5": "5.51.3",
+      "ws@^7": "7.5.14",
+      "ws@^8": "8.23.0"
     }
   }
 }

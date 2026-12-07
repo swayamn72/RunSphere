@@ -2,6 +2,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '@runsphere/db';
 import { namedUuid } from './providers.js';
+import { WEARABLE_IMPORT_TOPIC } from './wearable-import.js';
+
+export { WEARABLE_IMPORT_TOPIC };
 
 /**
  * `POST /v1/webhooks/polar`: Polar telling TURFR a runner has a new
@@ -19,8 +22,6 @@ import { namedUuid } from './providers.js';
  * Polar user (disconnected, or never connected) are answered 200 and dropped,
  * or Polar would keep resending them.
  */
-
-export const WEARABLE_IMPORT_TOPIC = 'wearable.import';
 
 /** Larger than any notice Polar documents; anything bigger isn't one. */
 const MAX_NOTICE_BYTES = 16 * 1024;
@@ -100,8 +101,12 @@ export const registerPolarWebhookRoutes = ({
             : undefined;
         if (!polarUser || !exerciseId) return reply.code(400).send();
 
-        const connection = await database.query<{ id: string; account_id: string }>(
-          `SELECT id, account_id FROM wearable_connections
+        const connection = await database.query<{
+          id: string;
+          grant_id: string;
+          account_id: string;
+        }>(
+          `SELECT id, grant_id, account_id FROM wearable_connections
            WHERE provider = 'polar' AND provider_user_id = $1`,
           [polarUser]
         );
@@ -117,6 +122,7 @@ export const registerPolarWebhookRoutes = ({
             JSON.stringify({
               provider: 'polar',
               connectionId: found.id,
+              grantId: found.grant_id,
               accountId: found.account_id,
               runId: exerciseId
             })

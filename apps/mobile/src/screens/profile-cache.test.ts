@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { profileResource } from './profile-cache';
+import type { MobileApiClient } from '../api-client';
+import { createProfileCache, PROFILE_RUNS_FIRST_PAGE, profileResource } from './profile-cache';
 
 afterEach(() => vi.useRealTimers());
 
@@ -29,5 +30,15 @@ describe('profile resource', () => {
     resource.write('edited');
     await expect(previous).resolves.toBe('edited');
     expect(resource.peek()).toBe('edited');
+  });
+});
+
+describe('profile cache', () => {
+  it('opens your runs on the latest five, leaving the rest to "Show more"', async () => {
+    const getRunLog = vi.fn(async () => ({ data: [], nextCursor: null }));
+    const cache = createProfileCache({ getRunLog } as unknown as MobileApiClient);
+    await cache.runs.load();
+    expect(PROFILE_RUNS_FIRST_PAGE).toBe(5);
+    expect(getRunLog).toHaveBeenCalledWith(undefined, PROFILE_RUNS_FIRST_PAGE);
   });
 });

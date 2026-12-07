@@ -118,14 +118,19 @@ class MemoryDatabase implements RecorderDatabase {
     const requestedAccount = sql.includes('WHERE id = ?') ? params[1] : params[0];
     if (sql.includes('account_id') && requestedAccount !== this.session?.accountId) return null;
     if (
-      sql.includes("state IN ('active', 'paused', 'resumed', 'finishing')") &&
-      !['active', 'paused', 'resumed', 'finishing'].includes(this.session?.state ?? '')
+      sql.includes('AND state IN') &&
+      !['active', 'paused', 'resumed', 'finishing', 'completed-local'].includes(
+        this.session?.state ?? ''
+      )
     )
       return null;
     return (this.session ?? null) as T | null;
   }
   async getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]> {
-    if (sql.includes('activity_location_samples')) return this.samples as T[];
+    if (sql.includes('activity_location_samples')) {
+      if (sql.includes('EXISTS') && params.at(-1) !== this.session?.accountId) return [];
+      return this.samples as T[];
+    }
     if (
       sql.includes("state NOT IN ('prepare', 'acquiring', 'discarded')") &&
       ['prepare', 'acquiring', 'discarded'].includes(this.session?.state ?? '')
@@ -163,8 +168,7 @@ describe('activity recorder', () => {
     expect(calls.join(' ')).toContain('pause_reason');
     expect(calls.join(' ')).toContain('resume-anchor');
   });
-  it('finishes a v4 upgrade stopped after its first column instead of failing on it', async () => {
-    // remote_id went in, then the app stopped before the version moved.
+  it('restarts a partially completed v4 migration without re-adding remote_id', async () => {
     const database = new MemoryDatabase();
     const calls: string[] = [];
     database.getFirstAsync = async (sql) =>
@@ -172,13 +176,13 @@ describe('activity recorder', () => {
     database.getAllAsync = async (sql) =>
       (sql.includes('recorded_activities')
         ? [{ name: 'id' }, { name: 'remote_id' }]
-        : [{ name: 'activity_id' }]) as never;
-    database.execAsync = async (sql) => {
-      if (sql.includes('ADD COLUMN remote_id')) throw new Error('duplicate column name: remote_id');
-      calls.push(sql);
-    };
+        : [{ name: 'id' }]) as never;
+    database.execAsync = async (sql) => void calls.push(sql);
+
     await createActivityRecorder(database).initialize();
+
     expect(calls.join(' ')).toContain('ADD COLUMN sync_error');
+    expect(calls.join(' ')).not.toContain('ADD COLUMN remote_id');
   });
   it('adds nullable remote status metadata once without backfilling processed activity', async () => {
     const database = new MemoryDatabase();
@@ -240,6 +244,18 @@ describe('activity recorder', () => {
     await expect(recorder.recover('account-a')).resolves.toMatchObject({ id: 'activity-1' });
     await expect(recorder.recover('account-b')).resolves.toBeUndefined();
   });
+  it('keeps a completed local result recoverable after a restart', async () => {
+    const database = new MemoryDatabase();
+    const recorder = createActivityRecorder(database);
+    await recorder.create({ ...base, state: 'completed-local', completedAt: base.updatedAt });
+
+    await expect(
+      recorder.recoverPaused(base.accountId, '2026-08-28T10:02:00Z')
+    ).resolves.toMatchObject({
+      id: base.id,
+      state: 'completed-local'
+    });
+  });
   it('retains weak samples while dropping unknown, negative, and >100m observations', async () => {
     const database = new MemoryDatabase();
     const recorder = createActivityRecorder(database);
@@ -294,6 +310,24 @@ describe('activity recorder', () => {
     const totals = await recorder.get(base.id, base.accountId);
     expect(totals).toMatchObject({ acceptedSamples: 1, durationSeconds: 55 });
     expect(totals?.distanceMeters).toBeCloseTo(22.24, 1);
+  });
+  it('reads incremental route points only for the owning account', async () => {
+    const recorder = createActivityRecorder(new MemoryDatabase());
+    await recorder.create({ ...base, state: 'active' });
+    await recorder.appendSample(base.id, base.accountId, {
+      recordedAt: '2026-08-28T10:00:05Z',
+      latitude: 19.076,
+      longitude: 72.8777,
+      accuracy: 8,
+      altitude: null
+    });
+
+    await expect(
+      recorder.liveSamplesAfter(base.id, 'account-b', '2026-08-28T10:00:00Z')
+    ).resolves.toEqual([]);
+    await expect(
+      recorder.liveSamplesAfter(base.id, base.accountId, '2026-08-28T10:00:00Z')
+    ).resolves.toHaveLength(1);
   });
   it('rejects malformed altitude values before they can enter encrypted storage', async () => {
     const database = new MemoryDatabase();

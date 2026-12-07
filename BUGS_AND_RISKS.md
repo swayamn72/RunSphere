@@ -12,6 +12,46 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### December audit remediation — Prior automated cycle passed; completion follow-up in verification
+
+- **A04/A05/A07/A30/A33/A34:** Recover completed-local results, retain account-scoped offline runs
+  on automatic session expiry, remove local GPS on remote run deletion, retry safety-share discovery,
+  tolerate interrupted recorder upgrades, and serialize startup location cleanup. A32 uses incremental
+  trace pages and immutable renderer chunks; completion adds incremental loop/quest state and cached source serialization. Retained geometry remains linear and needs device profiling.
+- **A13–A19:** Serialize invite/block decisions and consent updates, hide pending erasures from
+  third-party identity surfaces, archive a last-owner club on departure, hash email capabilities before
+  SQL, commit webhook suppression with deduplication, and use consistent account/link lock ordering.
+- **A35–A39:** Keep provider codes server-side behind account-bound completion handles, bind imports
+  to exact grant generations, bound provider time/stream bytes, queue revocations before forgetting
+  credentials, and reject mixed-sport files. Apply migration 083 (written as 081) before running these paths.
+- These notes record implementation, not production deployment or device verification. Wearable,
+  club, ML and H3 launch gates remain unchanged. The prior full cycle passed 2,947 unit and 379 PostGIS tests. Shared-service, dependency and performance follow-ups need their new full cycle.
+
+### Audit A06/A08/A28/A31 — Fixed in code 2026-12-07 — Account-bound sessions
+
+- Mobile credentials use one atomic SecureStore value. Reads migrate the previous layout on the
+  next write; a persistent sign-out tombstone prevents stale legacy keys from restoring a session.
+- Mobile session generations invalidate late refreshes and responses after sign-out/account change.
+  Multi-request activity uploads can carry the original account identifier on every request.
+- Admin requests retain their sign-in generation across refresh/retry and reject actions carrying
+  tokens from another sign-in. Sign-out clears local access immediately and requests server-side
+  refresh-family revocation. An offline revoke cannot be confirmed and is not reported as successful.
+- Targeted storage/client tests pass. Full workspace/integration verification follows the complete
+  remediation batch. Other audit findings remain open until their own fixes and tests complete.
+
+### Audit A01/A02/A03/A29 — Fixed in code 2026-12-07 — Safety blocks, URL privacy and campaign cancellation
+
+- **A01:** Both safety-share recipient readers now check blocks in either direction. An accepted
+  contact loses list/update access after either runner blocks the other. A PostGIS regression
+  starts an accepted share, makes an update available, then tests both block directions.
+- **A02/A03:** The request serializer redacts location query values and invite path capabilities,
+  including repeated/encoded query names. Existing email/OAuth redaction stays in place. These
+  changes protect new log entries; previously written logs require normal retention/access review.
+- **A29:** Admin bodyless mutations no longer declare JSON content. Campaign cancellation can
+  reach Fastify's handler; requests with actual JSON bodies retain their header and serialization.
+- These IDs refer to the December repository audit, not the branch-local B-number sequences.
+  The other audit findings remain open. No product feature gates or staff roles change.
+
 ### B1 — ✅ FIXED 2026-11-20 (single-flight refresh, commit f3f0db3) — Users are logged out when several requests hit an expired access token (S1, Confirmed)
 
 - `apps/mobile/src/api-client.ts` `request()`: on 401 each in-flight request calls `this.refresh()`
@@ -620,6 +660,92 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   challenges. Scoring uses those dates for its Kolkata window, and Play uses the Kolkata date
   for the countdown. Confirm the countdown on a device around Kolkata midnight.
 
+### B78 — Profile listed every counted run twice, and runs past 100 dropped off (S3, fixed 2026-12-06, needs an app build)
+
+- Under the paged Runs log (M9 9.15), Profile still showed the older "Your runs" list. It read
+  every run on the phone plus `GET /v1/activities`, which stops at 100. Each counted run
+  appeared in both lists, and a run older than the newest 100 that wasn't on this phone
+  appeared in neither.
+- "Your runs" is gone. Profile shows the Runs log, which opens on the latest 5
+  (`GET /v1/runs?limit=5`) and loads 20 more per "Show more". Opening Profile still retries
+  runs that haven't uploaded. A run that is unsent or not counted now shows only on its
+  result screen after the run, not on Profile.
+
+### B79 — Home and Map loaded up to 100 runs to find one to claim (S3 cost, fixed 2026-12-06, needs an app build)
+
+- Home and Map each read `GET /v1/activities` (the newest 100 runs, with a GPS read per recent
+  finished run) to find the run the Claim button offers. Home repeated it up to 8 times while a
+  run was checked.
+- Only a run uploaded in this Turf season can claim (B32). They now ask for
+  `GET /v1/activities?season=current`, which returns only runs uploaded since midnight on the
+  1st in Kolkata. A server without `season` drops it and returns the newest 100, as before.
+
+### B80 — A safety contact invitation never reached the invited runner (S2 safety, fixed 2026-12-07, needs an app build)
+
+- `GET /v1/safety-contacts` lists only the invitations you sent, and inviting sent nothing to
+  the invited runner. The app put "Accept invite" on the sender's own pending rows, which the
+  server always refused. The invited runner had no way to find or accept it, so sharing could
+  never start.
+- `GET /v1/safety-contacts/invitations` lists the invitations addressed to you, matched the way
+  accept matches, by inviter display name and handle, never email. Inviting and accepting each
+  add an inbox notice (`SAFETY_INVITE`, `SAFETY_ACCEPTED`, kind `account`, opens Safety), in the
+  same transaction. Nothing is listed or sent while either runner blocks the other, and the
+  invite answers the same either way. The sender's pending rows read "Waiting for them to
+  accept". Tests in `safety-shares-received.integration.test.ts` and `SafetyInvitations`.
+- Follow-up (2026-12-07): the invited runner can **decline** (`POST .../decline`, invitee only,
+  sender not told, the address can't be invited again). Inviting no longer refuses an address
+  with no confirmed runner, which told any confirmed runner which addresses had an account. It
+  is saved as pending and reaches that runner once they join and confirm. Refusals are now
+  only about the sender: unconfirmed (403), inviting yourself (400), or 50 contacts (409).
+
+### B81 — A safety share never sent a location, and leaving Safety lost its stop control (S2 safety, fixed 2026-12-07, needs an app build)
+
+- The server took share updates (`POST /v1/safety-shares/:id/updates`), but the app had no way
+  to send one, so a contact saw an active share that never showed where the runner was. The
+  share's id lived only on the Safety screen, so leaving it (or restarting) lost the stop
+  control while the share ran on until it expired.
+- `GET /v1/safety-shares/active` lists your own running shares. Safety loads it on open and
+  shows each with its own Stop. While a run records, `safety-share-sender.ts` sends to those
+  shares from the run's own location stream (no second GPS session): the first usable fix, then
+  one a minute or on entering a new 500 m tile, skipping fixes worse than 200 m. Offline, only
+  the newest waits. A 404 re-reads the list, because the server answers a repeated update the
+  same way.
+- Sharing sends only while a run records (decision 2026-12-07). Walking home after a run sends
+  nothing; sending outside a run would need background location permission.
+
+### B82 — Safety showed a "Shareable map preview" switch that did nothing (S3, fixed 2026-12-07, needs an app build)
+
+- The switch lived only in screen state: nothing saved it and nothing read it, so turning it
+  off changed no shared route, and it was back on the next time Safety opened.
+- `docs/safety-and-privacy.md` makes this a rule, not a choice ("If trimming leaves too little
+  route to safely share, the activity has no map preview"), so the switch is gone.
+- **Open:** the rule itself isn't enforced. The server keeps any trimmed route with two or more
+  points, and no threshold for "too little" is written down. Suggested default to decide: no
+  preview when under 300 m of route is left after trimming. Check every reader of
+  `shareable_route` (claims, metrics, run log) before nulling it.
+
+### B83 — Privacy zones reached about 400 m, not the 200 m the app states (S3 privacy, fixed 2026-12-07)
+
+- `privacy_zones.geometry` is already the 200 m circle, and trimming, claims and safety updates
+  each measured another 200 m out from it. Runs were trimmed, and claims refused, up to about
+  400 m from a zone's centre.
+- Trimming and claims now measure from `center` within `radius_meters`: the circle the app
+  describes. New runs record `algorithm_version` `m2-canonical-v2`; runs derived before stay
+  trimmed at the wider reach (more private, so not re-derived).
+- Safety updates (B54) were not narrowed. What a contact sees is the 500 m tile, so an update
+  is now dropped when its tile touches a zone, wherever in the tile the point was. The old
+  point check let the home tile through from its far side.
+  Tests in `integration.test.ts` and `safety-shares-received.integration.test.ts`.
+
+### B84 — A non-ASCII token signature made sign-in checks throw (S4, fixed 2026-12-07)
+
+- `verifyAccessClaims` checked the signature's length in characters, then `timingSafeEqual`
+  compared bytes. A signature with multi-byte characters of the right length threw a
+  `RangeError` instead of being refused. It now compares byte lengths first.
+  Test in `auth-token.test.ts`.
+- Reviewed with it: the concurrent-refresh fork was already closed by B51 (one transaction under
+  the session lock, tested with two refreshes at once).
+
 ### Integration run (2026-12-06, isolated PostGIS database)
 
 The PostGIS run passed 222 API tests and 60 worker tests.
@@ -859,14 +985,15 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 
 ## 3. Architectural issues
 
-1. **One worker loop does everything** (B3). There's no job scheduler, no per-job cadence and no
-   isolation. Throughput is one activity per maintenance sweep.
+1. **One worker process still handles all job types** (B3/A23). Per-job cadence and fair queue
+   draining exist in `services/worker/src/worker.ts`; maintenance is not tied to each activity.
+   Long individual handlers can still delay a sweep. The cadence is a soft target, not a deadline.
 2. **The worker depends on the API package** (`@runsphere/api/activity`). Activity validation logic
    lives in the API package and is imported by the worker, which couples their builds and releases.
    It belongs in `packages/domain` or a shared `packages/pipeline`.
-3. **Side effects of a finished activity are scattered and client-triggered**: XP via a client sync
-   that never happens, achievements via a screen visit, claims via a button. There's no
-   `activity.derived` fan-out despite the outbox design in `docs/architecture.md`.
+3. **Finished-activity processing remains coupled**: the worker now synchronizes progression and
+   achievements after derivation. Territory claims remain a deliberate user action. Do not treat
+   the historical lack of worker-triggered XP/achievement processing as an open bug.
 4. **Very large route files** (`territory-claim-routes.ts` 1.9k lines, `club-routes.ts` 1.7k,
    `territory-board-routes.ts` 1.1k) mix SQL, policy and HTTP. ✅ The staff-role lookup, once
    copy-pasted in 8 files, is now one `staffRoles` in `services/api/src/staff-roles.ts` (M7.2).
@@ -875,8 +1002,9 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
    sweep pays for the dormant one's checks, and readers get confused.
 7. **Documentation drift**: Earlier backlog and handoff files have been retired. Architecture
    and README describe a much earlier state. Agents following the docs will do wrong work.
-8. **No deployment path**: no runtime manifest for the API, worker, Postgres or ML, and no secrets
-   management, backups or migration strategy beyond auto-migrate.
+8. **Deployment is documented, not proven by source review alone**: API/worker Dockerfiles and
+   Railway manifests exist; production boot checks pending migrations instead of auto-applying them.
+   Deployment credentials, hosted backups and restore drills still need operator verification.
 9. **Mobile render tests use the deprecated `react-test-renderer`**. There are no device or E2E
    tests (Detox or Maestro).
 
@@ -893,6 +1021,6 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 | Weekly-goal timezone boundary not tested                                                                                                  | B10                                                            |
 | `services/ml` (Python) has zero tests                                                                                                     | Anti-cheat scoring contract is untested                        |
 | No E2E or device test of record → upload → derive → claim                                                                                 | The core loop has never been verified automatically end to end |
-| Admin: 2 test files for a 1.2k-line shell                                                                                                 | Staff actions are largely untested                             |
+| Admin runtime/browser behavior beyond the existing component/helper suites                                                                | Render/unit tests do not prove real staff flows                |
 | No load or perf test of the claim pipeline (synchronous H3 + PostGIS)                                                                     | Cost and latency budget (₹3,000/month)                         |
 | ✅ Closed 2026-11-21: CI builds both images (`images` job)                                                                                | Deploy breakage is undetected                                  |

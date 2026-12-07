@@ -112,6 +112,20 @@ describe('PUT /v1/notifications/preferences', () => {
     });
   });
 
+  it('serializes the read and merge with an unsubscribe on the same preference row', async () => {
+    const db = fakeDatabase(storedRow({ marketing_consent: false }));
+    const response = await update(db, { maxPerDay: 12 });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().marketingConsent).toBe(false);
+    const statements = db.calls.map((call) => call.sql);
+    expect(statements).toContain('BEGIN');
+    expect(statements).toContain('COMMIT');
+    expect(db.calls.find((call) => call.sql.includes('SELECT categories'))?.sql).toContain(
+      'FOR UPDATE'
+    );
+  });
+
   it('stores a quiet-hours window', async () => {
     const db = fakeDatabase(storedRow());
     const response = await update(db, {

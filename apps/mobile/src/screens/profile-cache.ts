@@ -2,6 +2,12 @@ import { ApiFailure, type MobileApiClient } from '../api-client';
 
 const freshForMs = 60_000;
 
+/**
+ * Your profile opens on your latest few runs; "Show more" then loads the rest
+ * 20 at a time, so a long log never loads in one go.
+ */
+export const PROFILE_RUNS_FIRST_PAGE = 5;
+
 export function profileResource<T>(fetchValue: (previous: T | undefined) => Promise<T>) {
   let value: T | undefined;
   let expiresAt = 0;
@@ -52,7 +58,7 @@ export function createProfileCache(api: MobileApiClient) {
     }),
     progression: profileResource(() => api.getProgressionSummary()),
     turf: profileResource(() => api.getTerritoryClaimSummary()),
-    runs: profileResource(() => api.getRunLog())
+    runs: profileResource(() => api.getRunLog(undefined, PROFILE_RUNS_FIRST_PAGE))
   };
 }
 
