@@ -2,6 +2,7 @@ import type { GhostTraceUnavailable } from '@runsphere/contracts';
 import type { Database } from '@runsphere/db';
 import { seasonMonthFor } from '@runsphere/domain';
 import { settingFor, usernameFor } from './privacy-sql.js';
+import { nearPrivacyZoneSql } from './privacy-zone-clip.js';
 
 /**
  * Whether `accountId` may race the ghost of `claimId` (`territory-guide.md`
@@ -17,7 +18,8 @@ import { settingFor, usernameFor } from './privacy-sql.js';
  *   4. The holder hasn't turned Ghost Races off (answered as "no trace").
  *   5. The same region: a city the requester holds ground in this season, or
  *      anywhere if they hold none yet.
- *   6. A trimmed ghost trace exists.
+ *   6. A trimmed ghost trace exists, and none of the holder's current privacy
+ *      zones is near it (answered as "no trace").
  */
 export interface RaceableClaim {
   id: string;
@@ -51,6 +53,7 @@ export const ghostRaceAccess = async (
     Omit<RaceableClaim, 'elapsed_seconds' | 'duration_seconds'> & {
       elapsed_seconds: number[] | null;
       duration_seconds: number | null;
+      near_zone: boolean;
     }
   >(
     `SELECT claim.id, claim.account_id, claim.city_tag, claim.claimed_at,
@@ -59,7 +62,10 @@ export const ghostRaceAccess = async (
        ${settingFor('claim.account_id', 'name_on_ground', false)} AS named,
        ${settingFor('claim.account_id', 'ghost_races', true)} AS ghost_races,
        ST_AsGeoJSON(ghost.path) AS path, ghost.elapsed_seconds,
-       ghost.distance_metres, ghost.duration_seconds, ghost.trim_metres
+       ghost.distance_metres, ghost.duration_seconds, ghost.trim_metres,
+       -- The holder's zones as they are now: one added after the claim
+       -- protects this path too.
+       ${nearPrivacyZoneSql('ghost.path', 'claim.account_id')} AS near_zone
      FROM territory_claims claim
      LEFT JOIN profiles profile ON profile.account_id = claim.account_id
      LEFT JOIN territory_claim_ghost_traces ghost ON ghost.claim_id = claim.id
@@ -117,7 +123,9 @@ export const ghostRaceAccess = async (
       };
   }
 
-  if (!row.path || !row.elapsed_seconds || !row.duration_seconds)
+  // A path near the holder's zone reads the same as no path, so the answer
+  // says nothing about where their zones are.
+  if (!row.path || !row.elapsed_seconds || !row.duration_seconds || row.near_zone)
     return {
       ok: false,
       code: 404,

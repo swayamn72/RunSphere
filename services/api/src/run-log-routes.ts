@@ -14,6 +14,7 @@ import type { Database } from '@runsphere/db';
 import { routeThumbnail, trimRouteEnds } from '@runsphere/domain';
 import { requireAccount } from './auth-routes.js';
 import { sourceResponse } from './activity-routes.js';
+import { zoneClippedRouteSql } from './privacy-zone-clip.js';
 import { PROFILE_SELECT, canSeeProfile, type ProfileRow } from './social-identity-routes.js';
 import { normalizeUsername } from '@runsphere/domain';
 
@@ -190,7 +191,12 @@ export const runLogPage = async (
        -- 2 m before it leaves the database. Trimming the ends afterwards
        -- measures along the simplified line, which is never longer than the
        -- real one, so the trim covers at least as much of the real route.
-       ST_AsGeoJSON(ST_Simplify(derivation.shareable_route, 0.00002, true))::jsonb AS route,
+       -- Then cut by the runner's zones as they are now, after simplifying, so
+       -- a zone added since the run hides it too and no vertex lands in one.
+       ST_AsGeoJSON(${zoneClippedRouteSql(
+         'ST_Simplify(derivation.shareable_route, 0.00002, true)',
+         'submission.account_id'
+       )})::jsonb AS route,
        (SELECT claim.area_sqm FROM territory_claims claim WHERE claim.activity_id = submission.id
          ORDER BY claim.claimed_at LIMIT 1) AS claimed_area_sqm,
        EXISTS (SELECT 1 FROM quest_completions completion

@@ -8,6 +8,7 @@ import {
   runMetricsForContract,
   type RunSource
 } from '@runsphere/domain';
+import { PRIVACY_ZONE_LINE_MARGIN_METRES, zoneClippedRouteSql } from './privacy-zone-clip.js';
 
 type Queryable = Pick<Database, 'query'>;
 
@@ -56,35 +57,47 @@ const maximumMovementMetersPerSecond = 25_000 / 3_600;
  * Builds the activity totals from accepted validation segments. Time while paused,
  * invalid, or separated by a rejected gap never contributes to active duration.
  */
+const isAccurate = (point: TracePoint): boolean =>
+  (point.accuracyMeters ?? maximumAcceptedAccuracyMeters) <= maximumAcceptedAccuracyMeters;
+
+type Step =
+  | { kind: 'counted'; seconds: number; meters: number }
+  | { kind: 'rejected_gap' }
+  | { kind: 'not_counted' };
+
+/**
+ * One step between consecutive points, judged once. Validation totals the
+ * counted steps; the shareable route draws only those, so a line never joins
+ * two points across a pause, a long gap or a jump that the run didn't count.
+ */
+const classifyStep = (prior: TracePoint, current: TracePoint): Step => {
+  // A deliberate pause, not a rejected gap, however short it was.
+  if (current.afterPause) return { kind: 'not_counted' };
+  if (!isAccurate(prior) || !isAccurate(current)) return { kind: 'not_counted' };
+  const seconds = (Date.parse(current.recordedAt) - Date.parse(prior.recordedAt)) / 1_000;
+  const meters = distanceMeters(prior, current);
+  if (
+    !Number.isFinite(seconds) ||
+    seconds <= 0 ||
+    seconds > maximumContinuousGapSeconds ||
+    meters / seconds > maximumMovementMetersPerSecond
+  )
+    return { kind: 'rejected_gap' };
+  return { kind: 'counted', seconds, meters };
+};
+
 export const validateTrace = (points: TracePoint[]): ValidationOutput => {
-  const accepted = points.map(
-    (point) =>
-      (point.accuracyMeters ?? maximumAcceptedAccuracyMeters) <= maximumAcceptedAccuracyMeters
-  );
   let activeDurationSeconds = 0;
   let distance = 0;
   let rejectedGapCount = 0;
   for (let index = 1; index < points.length; index += 1) {
-    const prior = points[index - 1]!;
-    const current = points[index]!;
-    // A deliberate pause, not a rejected gap, however short it was.
-    if (current.afterPause) continue;
-    if (!accepted[index - 1] || !accepted[index]) continue;
-    const seconds = (Date.parse(current.recordedAt) - Date.parse(prior.recordedAt)) / 1_000;
-    const segmentDistance = distanceMeters(prior, current);
-    if (
-      !Number.isFinite(seconds) ||
-      seconds <= 0 ||
-      seconds > maximumContinuousGapSeconds ||
-      segmentDistance / seconds > maximumMovementMetersPerSecond
-    ) {
-      rejectedGapCount += 1;
-      continue;
-    }
-    activeDurationSeconds += seconds;
-    distance += segmentDistance;
+    const step = classifyStep(points[index - 1]!, points[index]!);
+    if (step.kind === 'rejected_gap') rejectedGapCount += 1;
+    if (step.kind !== 'counted') continue;
+    activeDurationSeconds += step.seconds;
+    distance += step.meters;
   }
-  const acceptedPointCount = accepted.filter(Boolean).length;
+  const acceptedPointCount = points.filter(isAccurate).length;
   return {
     activeDurationSeconds,
     distanceMeters: distance,
@@ -93,6 +106,35 @@ export const validateTrace = (points: TracePoint[]): ValidationOutput => {
     rejectedGapCount
   };
 };
+/**
+ * The lines a route may draw: runs of points that survived the privacy trim,
+ * joined only by counted steps. Lines of one point are dropped. Zones still cut
+ * these lines in SQL afterwards (`privacy-zone-clip.ts`), because two counted
+ * points can sit either side of a zone's edge.
+ */
+export const routeSegmentsFor = (
+  points: readonly TracePoint[],
+  kept: ReadonlySet<number>
+): TracePoint[][] => {
+  const segments: TracePoint[][] = [];
+  let current: TracePoint[] = [];
+  const close = () => {
+    if (current.length >= 2) segments.push(current);
+    current = [];
+  };
+  for (const [index, point] of points.entries()) {
+    if (!kept.has(index)) {
+      close();
+      continue;
+    }
+    const prior = points[index - 1];
+    if (current.length > 0 && prior && classifyStep(prior, point).kind !== 'counted') close();
+    current.push(point);
+  }
+  close();
+  return segments;
+};
+
 export const summarize = (points: TracePoint[], validation = validateTrace(points)) => {
   return {
     distanceMeters: validation.distanceMeters,
@@ -228,30 +270,47 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
     ? rawIndexes
     : String(rawIndexes).replace(/[{}]/g, '').split(',').filter(Boolean);
   const keptIndexes = new Set(indexes.map(Number));
-  const segments: TracePoint[][] = [];
-  let current: TracePoint[] = [];
-  for (const [index, point] of points.entries()) {
-    if (keptIndexes.has(index)) current.push(point);
-    else if (current.length > 0) {
-      segments.push(current);
-      current = [];
-    }
-  }
-  if (current.length > 0) segments.push(current);
-  const routeSegments = segments.filter((segment) => segment.length >= 2);
-  const route = routeSegments.length
-    ? JSON.stringify({
-        type: 'MultiLineString',
-        coordinates: routeSegments.map((segment) =>
-          segment.map((point) => [point.longitude, point.latitude])
-        )
-      })
-    : null;
-  const appliedZones = trim.rows[0]?.applied_zones ?? [];
+  const joined = routeSegmentsFor(points, keptIndexes);
+  // Removing points is not enough: a line between two kept points can still
+  // cross a zone. Cut the lines themselves, and record any zone that only a
+  // line came near.
+  const clip = await db.query<{
+    route: string | null;
+    segment_count: number;
+    crossed_zones: ZoneProvenance[];
+  }>(
+    `WITH input AS (SELECT CASE WHEN $1::text IS NULL THEN NULL
+         ELSE ST_SetSRID(ST_GeomFromGeoJSON($1::text), 4326) END AS route),
+      clipped AS (SELECT ${zoneClippedRouteSql('input.route', '$2::uuid')} AS route FROM input)
+     SELECT ST_AsGeoJSON(clipped.route) AS route,
+       coalesce(ST_NumGeometries(clipped.route), 0)::integer AS segment_count,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('id', zone.id, 'geometryVersion', zone.geometry_version))
+         FROM privacy_zones zone, input
+         WHERE zone.account_id = $2::uuid
+           AND ST_DWithin(zone.geometry::geography, input.route::geography,
+             ${PRIVACY_ZONE_LINE_MARGIN_METRES})), '[]'::jsonb) AS crossed_zones
+     FROM clipped`,
+    [
+      joined.length
+        ? JSON.stringify({
+            type: 'MultiLineString',
+            coordinates: joined.map((segment) =>
+              segment.map((point) => [point.longitude, point.latitude])
+            )
+          })
+        : null,
+      activity.rows[0].account_id
+    ]
+  );
+  const route = clip.rows[0]?.route ?? null;
+  const segmentCount = clip.rows[0]?.segment_count ?? 0;
+  const appliedZones = [...(trim.rows[0]?.applied_zones ?? [])];
+  for (const zone of clip.rows[0]?.crossed_zones ?? [])
+    if (!appliedZones.some((applied) => applied.id === zone.id)) appliedZones.push(zone);
   const validation = validateTrace(points);
   const summary = {
     ...summarize(points, validation),
-    privacyTrimmed: keptIndexes.size !== points.length
+    privacyTrimmed: keptIndexes.size !== points.length || appliedZones.length > 0
   };
   await db.query(
     `INSERT INTO activity_derivations (activity_id, shareable_route, source_checksum, route_checksum, policy_version, algorithm_version, applied_zone_ids, applied_zones, removed_point_count, outcome)
@@ -295,7 +354,7 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
       activityId,
       activity.rows[0].source_checksum,
       route ? 'accepted' : 'partial',
-      routeSegments.length,
+      segmentCount,
       validation.rejectedGapCount * maximumContinuousGapSeconds,
       JSON.stringify({
         acceptedPointCount: validation.acceptedPointCount,

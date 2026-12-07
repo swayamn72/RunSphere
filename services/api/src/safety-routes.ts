@@ -569,13 +569,46 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!session) return reply.code(404).send({ message: 'Safety share not found' });
       if (session.status !== 'active')
         return reply.code(403).send({ message: 'Safety share is not active' });
+      // Only tiles remain, so cover their entire possible extent when applying current zones.
       const updates = await database.query<{
         tile_x: number;
         tile_y: number;
         observed_at: Date;
       }>(
-        `SELECT tile_x, tile_y, observed_at FROM safety_share_updates
-         WHERE share_session_id = $1 AND available_at <= now()
+        `WITH tiles AS (
+           SELECT update_row.*, session.account_id,
+             greatest(-90.0, update_row.tile_y * 500.0 / 110574.0) AS south,
+             least(90.0, (update_row.tile_y + 1.0) * 500.0 / 110574.0) AS north
+           FROM safety_share_updates update_row
+           JOIN safety_share_sessions session ON session.id = update_row.share_session_id
+           WHERE update_row.share_session_id = $1 AND update_row.available_at <= now()
+         ), bounds AS (
+           SELECT tiles.*,
+             greatest(0.01, least(cos(radians(south)), cos(radians(north)))) AS min_cos,
+             greatest(0.01, cos(radians(greatest(south, least(north, 0.0))))) AS max_cos
+           FROM tiles
+         ), extents AS (
+           SELECT bounds.*,
+             greatest(-180.0, least(180.0, least(
+               tile_x * 500.0 / (111320.0 * min_cos),
+               tile_x * 500.0 / (111320.0 * max_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * min_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * max_cos)))) AS west,
+             greatest(-180.0, least(180.0, greatest(
+               tile_x * 500.0 / (111320.0 * min_cos),
+               tile_x * 500.0 / (111320.0 * max_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * min_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * max_cos)))) AS east
+           FROM bounds
+         )
+         SELECT tile_x, tile_y, observed_at FROM extents tile
+         WHERE NOT EXISTS (
+           SELECT 1 FROM privacy_zones zone
+           WHERE zone.account_id = tile.account_id
+             AND ST_DWithin(zone.geometry::geography,
+               ST_SetSRID(ST_MakePoint((west + east) / 2, (south + north) / 2), 4326)::geography,
+               200 + 112000 * ((north - south) + (east - west)) / 2)
+         )
          ORDER BY observed_at DESC LIMIT 100`,
         [request.params.shareId]
       );

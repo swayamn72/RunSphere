@@ -256,4 +256,61 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     );
     expect(stored.rows[0]!.count).toBe(1);
   });
+
+  it('hides queued tiles covered by a privacy zone created after the update', async () => {
+    const sharer = await member('latesharer');
+    const contact = await member('latecontact');
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(sharer),
+      payload: { email: contact.email }
+    });
+    const contactId = (invited.json() as { id: string }).id;
+    await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(contact)
+    });
+    const share = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-shares',
+      headers: as(sharer),
+      payload: { safetyContactId: contactId, durationMinutes: 60 }
+    });
+    expect(share.statusCode).toBe(201);
+    const shareId = (share.json() as { id: string }).id;
+    for (const [latitude, age] of [
+      [1, 60000],
+      [1.05, 40000]
+    ]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/v1/safety-shares/${shareId}/updates`,
+        headers: as(sharer),
+        payload: { latitude, longitude: 10, observedAt: new Date(Date.now() - age!).toISOString() }
+      });
+      expect(response.statusCode).toBe(204);
+    }
+    const zone = await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: as(sharer),
+      payload: { name: 'Home', center: { latitude: 1, longitude: 10 } }
+    });
+    expect(zone.statusCode).toBe(201);
+    await db.query(
+      `UPDATE safety_share_updates SET available_at = now() - interval '1 second' WHERE share_session_id = $1`,
+      [shareId]
+    );
+    const response = await app.inject({
+      method: 'GET',
+      url: `/v1/safety-shares/${shareId}/updates`,
+      headers: as(contact)
+    });
+    expect(response.statusCode).toBe(200);
+    const updates = (response.json() as { updates: { tileY: number }[] }).updates;
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.tileY).toBe(Math.floor((1.05 * 110574) / 500));
+  });
 });
