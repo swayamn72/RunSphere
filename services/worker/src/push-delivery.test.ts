@@ -157,7 +157,12 @@ describe('FCM sender', () => {
   it('reports a dead address separately from a transient failure', async () => {
     const results: PushSendResult[] = [];
     for (const [status, body] of [
-      [404, '{}'],
+      [
+        404,
+        JSON.stringify({
+          error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] }
+        })
+      ],
       // FCM's answer for a token that was never valid or has been mangled.
       [
         400,
@@ -180,6 +185,15 @@ describe('FCM sender', () => {
         })
       ],
       [400, JSON.stringify({ error: { status: 'QUOTA_EXCEEDED' } })],
+      // A wrong project id or endpoint is a 404 too, for every device. It
+      // must not revoke them: the app never sends an unchanged token again.
+      [
+        404,
+        JSON.stringify({
+          error: { status: 'NOT_FOUND', message: 'Requested entity was not found.' }
+        })
+      ],
+      [404, '{}'],
       [503, '{}']
     ] as [number, string][]) {
       const send = senderWith(async (url) =>
@@ -193,6 +207,8 @@ describe('FCM sender', () => {
       'unregistered',
       'unregistered',
       'unregistered',
+      'failed',
+      'failed',
       'failed',
       'failed',
       'failed'

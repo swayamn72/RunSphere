@@ -180,12 +180,13 @@ export const createFcmSender = (
       }
     );
     if (response.ok) return 'sent';
-    // 404 UNREGISTERED, and a 400 that says the token itself is bad, both mean
-    // the device is gone for good. Any other 400 is INVALID_ARGUMENT about the
-    // message, which is our bug, not the device's: treating that as
-    // "unregistered" would revoke every device we tried while the bug lasted.
-    if (response.status === 404) return 'unregistered';
-    if (response.status === 400) {
+    // A 404 or 400 whose body says UNREGISTERED, or that the token itself is
+    // bad, means the device is gone for good. Anything else is about our
+    // request: a 404 from a wrong project id or endpoint, or a 400
+    // INVALID_ARGUMENT about the message. Treating those as "unregistered"
+    // would revoke every device we tried while the mistake lasted, and the
+    // app never registers a token it already sent.
+    if (response.status === 404 || response.status === 400) {
       const body = await response.text();
       return isDeadTokenError(body) ? 'unregistered' : 'failed';
     }

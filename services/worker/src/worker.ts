@@ -568,13 +568,20 @@ export const processNextChallengeFinish = async (db: Database): Promise<boolean>
   return true;
 };
 
+/**
+ * Claims runs whatever their status. A run's derivation commits before its
+ * event is marked processed, so a worker stopped between the two left a
+ * derived run behind a pending event; filtering on `validating` meant nothing
+ * claimed it again and it stayed in the queue for good. `processActivity` is a
+ * no-op for a run no longer `validating` (or deleted), so such an event is now
+ * claimed and closed.
+ */
 export const processNextActivity = async (db: Database): Promise<boolean> => {
   const event = await db.query<{ id: string; aggregate_id: string; attempts: number }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
        JOIN activity_submissions submission ON submission.id = event.aggregate_id
        WHERE event.topic = 'activity.finalized' AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $1
-       AND submission.deleted_at IS NULL AND submission.status = 'validating'
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $2::interval)
        ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
