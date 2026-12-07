@@ -6,7 +6,8 @@ The main remediation branch starts from main `a7e8b3a67c0d20a530eda5c48bd14a28e2
 It includes the first four fixes plus the later account, mobile, privacy, claims, worker and wearable fixes.
 It does not merge feature branches, enable launch gates, or deploy production resources.
 Audit IDs A01–A41 are distinct from the older B-number sequences, which collide across branches.
-A32 remains partial. The branch-only repairs remain separate from main. This is not a claim that all 41 findings are closed.
+A32 is implemented, but native performance verification remains open. The branch-only repairs remain separate from main.
+This is not a claim that all 41 findings are closed or that production is ready.
 
 ## Finding status
 
@@ -18,7 +19,7 @@ A32 remains partial. The branch-only repairs remain separate from main. This is 
 | A13–A19                    | Serialized invite/block and preferences, hidden pending erasures, last-owner archival, hashed capabilities, atomic webhooks, consistent email locks              | Unit and real PostGIS account/social checks passed                                                                                 |
 | A21–A27                    | Source-aware relays, topic retry budgets, durable paged push rounds, precise FCM token rejection, crash acknowledgement and visible generic alerts               | Unit and real PostGIS checks passed through production delivery routing; phone receipt/display and load behavior remain unverified |
 | A30                        | Offline safety discovery retry with sender-generation isolation                                                                                                  | Deferred-response tests passed; native connectivity remains unverified                                                             |
-| A32                        | Partial optimization: incremental ownership-checked SQLite reads, no repeated reads when no points arrive                                                        | Full immutable trace merge/render still grows with route length; no device benchmark                                               |
+| A32                        | Committed 256-row paging, immutable route chunks, incremental loop/quest projection, cached map sources                                                          | Host benchmark and model tests passed; total geometry remains linear; native performance remains unverified                        |
 | A35–A39                    | Server-side code redemption and sealed completion handles, consent generation locks, bounded provider streams, durable revokes, mixed-sport refusal              | Unit and real PostGIS grant/delete/replacement/expiry checks passed; provider sandbox remains unverified                           |
 | A40                        | Main uses declared center/radius plus 5 m margin; separate branch-only patch removes the unmerged doubled-radius regression                                      | Main geometry checks passed. Branch patch applicability passed; branch privacy behavior was not executed                           |
 | A41                        | Main retains distinct provider labels; separate branch-only patch repairs the older settings regression                                                          | Isolated branch model passed 3 tests; no live theme/device proof                                                                   |
@@ -76,30 +77,53 @@ Database/parser delays are not a hard global latency guarantee. Real FCM/phone a
 
 ## Verification status
 
-The final automated cycle passed on `ad7b1365d3d167449fd54ceab5974025228e5a94`:
+The prior broad cycle passed 2,947 unit tests and 379 PostGIS tests at `ad7b136`.
+The completion cycle passed on `da2b480`:
 
-- Formatting, migration verification, MapLibre verification, lint, typecheck and production build passed.
-- Workspace units: 2,947 tests passed across 293 files.
+- Frozen installation, formatting, migration verification, MapLibre verification, lint, typecheck and production build passed.
+- Workspace units: 2,966 tests passed across 293 files in 19 workspace tasks.
 - Serial real-PostGIS integration: 379 tests passed across 37 files, using only a fresh isolated loopback database.
-- All 81 migrations applied to that database. A separate disposable fixture proved migration 081 rejects a legacy unfinished import without `grantId`.
-- The branch-only provider-label model passed 3 tests in an isolated detached worktree. This is not branch-wide integration or UI coverage.
-- Initial formatting and `prefer-const` failures were corrected; the full verification sequence then passed.
+- Whole-workspace and production dependency audits both reported zero findings. No audit ignores apply.
+- Expo fingerprint/minimatch and React Hooks/Zod compatibility verifiers passed and now run in CI.
+- Bounded load/race checks produced one activity and 31 idempotent replays from 32 concurrent creates; 100 local health requests passed.
+- API and worker production images built. Worker runtime imports succeeded without the API package or Fastify.
+- The API health smoke passed with a generated local secret; the initial missing-secret smoke correctly refused startup.
 
-Two review rounds identified additional defects. The later fixes addressed the known account, revocation, routing,
-continuation and rival-holder lock blockers. Targeted regressions and the full automated cycle passed afterward.
-No third review ran. The last API/core reviews blocked their reviewed revisions; the follow-up tests do not constitute
-new reviewer approval or a lower whole-branch risk score.
+Final mobile fixes at `10c5d85` received 59 targeted renderer/screen/projection/quest tests, mobile lint and typecheck.
+These narrow fixes did not trigger another full-suite run. They retain a permanent native map anchor,
+release inactive quest queues, and distinguish recorder-write failures from refresh failures.
 
-This final status update changes documentation only after the tested revision.
-Native live/theme/background/notification checks, provider sandbox behavior, production deployment and performance
-benchmarks remain unverified. No browser, emulator, production data or real provider service was used.
+Completion review assessed server scope at 3/10 Low and mobile scope at 5/10 Medium.
+Concrete second-round mobile findings received fixes and targeted tests. No third review or lower risk assessment followed.
+Earlier broad API/core reviews blocked their reviewed revisions; later tests do not constitute new approval of those revisions.
+
+The final debug APK built and installed, but it opened Expo DevLauncher rather than the product.
+A standalone release-style verification APK then built successfully. Product-flow and native performance checks remain pending.
+The emulator and API use isolated sandbox data only. No production data or real provider service was used.
+Native background/notification checks, provider sandbox behavior and production deployment remain unverified.
+
+### Completion architecture and dependencies
+
+Shared operations now live in `@runsphere/application`; API source adapters retain existing public exports.
+The worker keeps API only as a development dependency for integration fixtures, not in its production runtime closure.
+The worker image uses production-only workspace selection and checks that API/Fastify are absent.
+
+Expo remains on SDK 57, with compatible patch updates. React Native 0.86.3, React 19.2.3 and MapLibre 11.3.7 remain unchanged.
+The earlier 42 advisories referred to production dependencies; the fresh whole-workspace baseline contained 54.
+Both scopes now report zero. See `dependency-remediation.md` for scoped overrides and compatibility evidence.
+
+### Production deployment gate
+
+No production change occurred. The documented Railway source is `feat/wearables`, not this main-derived branch.
+That branch includes per-email unsubscribe behavior absent from this branch and has distinct 080/081 migration files.
+A blind replacement can break existing links. Verify live source, schema, queues and backup/restore before selecting a release.
+An exact deployment plan and explicit approval remain required. The draft deployment strategy is not execution authorization.
 
 ## Other audit work and remaining scope
 
 Removed six ignored-but-tracked scratch scripts/manifests. Corrected stale root migration/branch instructions
 and obsolete scheduler/deployment backlog statements. Kept legacy encrypted queue data untouched.
 
-Not included: an architectural worker/API-package split, broad route-module redesign, dependency major-version
-upgrades, ML authentication (ML remains deferred), iOS branch integration/pause-upload schema integration,
+Not included: broad route-module redesign, ML authentication (ML remains deferred), iOS branch integration/pause-upload schema integration,
 Android signing-policy changes, or unmerged landing/UI redesigns. These are not silently treated as fixed.
-The dependency audit's 42 advisories need a separate compatible Expo/tooling upgrade and reachability review.
+Native performance, physical-phone GPS/battery, real FCM receipt and production rollout remain separate verification obligations.
