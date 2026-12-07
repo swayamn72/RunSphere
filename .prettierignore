@@ -3,6 +3,7 @@
 **/build/**
 **/.expo/**
 **/.turbo/**
+**/.astro/**
 **/.gradle/**
 **/.cxx/**
 pnpm-lock.yaml

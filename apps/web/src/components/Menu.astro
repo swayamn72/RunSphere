@@ -1,0 +1,25 @@
+---
+// Small screens have no room for the links in the header, so they fold into this.
+const { links } = Astro.props as { links: readonly (readonly [string, string])[] };
+---
+
+<details class="menu">
+  <summary aria-label="Menu">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+  </summary>
+  <nav aria-label="Page">
+    {links.map(([label, href]) => <a href={href}>{label}</a>)}
+  </nav>
+</details>
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>('details.menu');
+  const close = () => menu?.removeAttribute('open');
+  menu?.querySelector('nav')?.addEventListener('click', close);
+  document.addEventListener('click', (event) => {
+    if (menu && !menu.contains(event.target as Node)) close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
+  });
+</script>

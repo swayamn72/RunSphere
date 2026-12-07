@@ -18,6 +18,7 @@ is: record a run offline (SQLCipher) → chunked checksummed upload → worker v
 - `apps/mobile`: Expo 57 / RN 0.86. Entry `App.tsx`; code in `src/`. Screens in `src/screens/*.tsx`
   with pure logic in `*-model.ts`. `.native.ts` holds platform implementations.
 - `apps/admin`: Vite + React staff console (`src/shell.tsx`, `src/api.ts`, `src/areas.ts`).
+- `apps/web`: Astro one-page public site (see its README). Colours come from `@runsphere/ui`.
 - `services/api`: Fastify. `src/app.ts` registers `*-routes.ts` modules; `src/server.ts` prepares the schema, then listens.
 - `services/worker`: `src/worker.ts` main loop (`runWorker`), with one job per file.
 - `services/ml`: Python FastAPI (`anticheat/server.py`, `recommend/server.py`). Not part of the pnpm workspace.

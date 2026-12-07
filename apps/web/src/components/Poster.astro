@@ -1,0 +1,21 @@
+---
+import { HEX_RADIUS, buildCells, loopPoints } from '../scene/loop-model';
+
+// The still version of the 3D scene: same cells, same loop, claimed. Shown until WebGL draws, and
+// kept for readers who asked for less motion.
+const SQUASH = 0.62;
+const cells = buildCells().sort((a, b) => a.z - b.z);
+const hex = (x: number, z: number) =>
+  Array.from({ length: 6 }, (_, i) => {
+    const angle = (i * Math.PI) / 3;
+    return `${(x + Math.cos(angle) * HEX_RADIUS * 0.92).toFixed(2)},${((z + Math.sin(angle) * HEX_RADIUS * 0.92) * SQUASH).toFixed(2)}`;
+  }).join(' ');
+const route = `M${loopPoints()
+  .map(({ x, z }) => `${x.toFixed(2)} ${(z * SQUASH).toFixed(2)}`)
+  .join('L')}Z`;
+---
+
+<svg class="poster" viewBox="-10 -7 20 14" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  {cells.map((cell) => <polygon points={hex(cell.x, cell.z)} class:list={{ owned: cell.inside }} />)}
+  <path d={route} class="route" />
+</svg>

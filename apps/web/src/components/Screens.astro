@@ -1,0 +1,63 @@
+---
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+import home from '../assets/screens/home.png';
+import map from '../assets/screens/map.png';
+import run from '../assets/screens/run.png';
+
+const screens: { image: ImageMetadata; title: string; line: string }[] = [
+  { image: home, title: 'Home', line: 'Your week, your Turf points and what to run next.' },
+  { image: map, title: 'Turf map', line: 'See who holds the ground around you.' },
+  { image: run, title: 'Run', line: 'Free run, Turf or Quest. Pick and head out.' }
+];
+
+const features = [
+  ['Saved offline', 'No signal? Your run waits on your phone, encrypted, until it can upload.'],
+  ['Flat or tilted', 'Switch the Turf map between 2D and 3D.'],
+  ['Season countdown', 'The map shows how long you have left to hold your ground.'],
+  ['Light or dark', 'The app, map included, follows the look you choose.']
+];
+---
+
+<div class="showcase night" data-reveal>
+  <svg class="hexes" aria-hidden="true">
+    <defs>
+      <pattern id="hex" width="84" height="48.5" patternUnits="userSpaceOnUse">
+        <path d="M0 24.25 14 0h28l14 24.25L42 48.5H14L0 24.25M56 24.25h28"></path>
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#hex)"></rect>
+  </svg>
+  <ul class="phones">
+    {
+      screens.map((screen) => (
+        <li>
+          <div class="fan">
+            <div class="phone" data-tilt>
+              <Image
+                src={screen.image}
+                alt={`TURFR ${screen.title} screen with sample data`}
+                widths={[320, 480, 720]}
+                sizes="(min-width: 800px) 270px, 66vw"
+              />
+            </div>
+          </div>
+          <h3>{screen.title}</h3>
+          <p>{screen.line}</p>
+        </li>
+      ))
+    }
+  </ul>
+</div>
+
+<ul class="features">
+  {
+    features.map(([heading, body]) => (
+      <li data-reveal>
+        <h3>{heading}</h3>
+        <p>{body}</p>
+      </li>
+    ))
+  }
+</ul>
+<p class="note">Screens are from the app with sample data.</p>

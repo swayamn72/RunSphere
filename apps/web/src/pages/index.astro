@@ -1,0 +1,308 @@
+---
+import '@fontsource-variable/inter';
+import '@fontsource-variable/bricolage-grotesque';
+import { appPalette } from '@runsphere/ui';
+import { Image } from 'astro:assets';
+import firstSteps from '../../../mobile/assets/medallions/first-steps.png';
+import levelThree from '../../../mobile/assets/medallions/level-three.png';
+import sevenHour from '../../../mobile/assets/medallions/seven-hour-stride.png';
+import threeDay from '../../../mobile/assets/medallions/three-day-rhythm.png';
+import turfPoints from '../../../mobile/assets/medallions/turf-points.png';
+import rho from '../../../mobile/assets/mascot/crew/crew-rho-dark.svg?url';
+import BetaButton from '../components/BetaButton.astro';
+import Mark from '../components/Mark.astro';
+import Menu from '../components/Menu.astro';
+import Poster from '../components/Poster.astro';
+import Screens from '../components/Screens.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
+import { betaUrl, legalLinks } from '../config';
+import { themeCss } from '../theme';
+import '../styles/site.css';
+
+const title = 'TURFR — Run a loop. Claim your ground.';
+const description =
+  'A running app for Mumbai. Close a loop on real streets and the ground inside is yours until someone runs it faster.';
+
+const favicon = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 33 32"><rect x="-4" y="-4" width="33" height="32" rx="7" fill="${appPalette.ink}"/><path fill="${appPalette.accent}" d="M1 14l4-4h6l4 4v5l-4 4H5l-4-4zm10-10 4-4h6l4 4v5l-4 4h-6l-4-4z"/></svg>`
+)}`;
+
+const links = [
+  ['How it works', '#how'],
+  ['The app', '#app'],
+  ['Privacy', '#privacy'],
+  ['FAQ', '#faq']
+] as const;
+
+const steps = [
+  {
+    name: 'run',
+    title: 'Run',
+    body: 'Record a run on real streets. Lose signal and it stays saved, encrypted, on your phone until it can upload.'
+  },
+  {
+    name: 'close',
+    title: 'Close the loop',
+    body: 'Come back within 60 m of where you passed before. A loop from 5,000 m² to 5 km² can hold ground.'
+  },
+  {
+    name: 'claim',
+    title: 'Claim your ground',
+    body: 'Tap to claim and it shows on the map. Claiming is always your choice, run by run.'
+  }
+];
+
+const game = [
+  [
+    'Faster takes it',
+    'Run through held ground faster and you take the part your loop overlaps. Longer loops get a small head start.'
+  ],
+  [
+    'A fresh map monthly',
+    'Each season is a calendar month. When it ends, the map clears and every street is open again.'
+  ],
+  ['Ghost Races', 'Race a trimmed copy of a loop another runner ran. It never shows where they started.'],
+  ['Run with friends', 'See where you and your friends stand on the week’s board.']
+];
+
+const medals = [
+  [firstSteps, 'First Steps'],
+  [threeDay, 'Three-Day Rhythm'],
+  [levelThree, 'Level Three'],
+  [sevenHour, 'Seven-Hour Stride'],
+  [turfPoints, 'Turf points']
+] as const;
+
+const privacy = [
+  [
+    'Privacy zones',
+    'Mark places like home. The parts of a run near them are cut before anyone else sees it.'
+  ],
+  [
+    'You pick who sees runs',
+    'Friends see your runs by default. Switch to Everyone or Only me, hide maps, or hide start and finish.'
+  ],
+  [
+    'Raw GPS goes after 30 days',
+    'The trimmed route and run summary stay until you delete the run or your account.'
+  ],
+  ['No ad trackers', 'No advertising or analytics trackers, and your data isn’t sold.']
+];
+
+const faq = [
+  ['Where does TURFR work?', 'It’s built for runners in Mumbai.'],
+  ['Which phones?', 'TURFR is built for Android first.'],
+  ['Does walking count?', 'No. TURFR is for running only.'],
+  ['Who can join?', 'Adults, 18 or older, in India.'],
+  [
+    'What does it cost?',
+    'Turf, seasons and challenges are free to play. Ground and XP have no money value.'
+  ]
+];
+---
+
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <!-- Before the first paint, so a dark-mode reader never sees a light flash. -->
+    <script is:inline>
+      try {
+        const saved = localStorage.getItem('turfr-theme');
+        if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
+      } catch {}
+    </script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta name="theme-color" content={appPalette.paper} />
+    <link rel="icon" href={favicon} />
+    <style is:inline set:html={themeCss}></style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="#main"><Mark />TURFR</a>
+        <nav aria-label="Page">
+          {links.map(([label, href]) => <a href={href}>{label}</a>)}
+        </nav>
+        <div class="top-actions">
+          <ThemeToggle />
+          <BetaButton />
+          <Menu links={links} />
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="story wrap">
+        <div class="story-copy">
+          <section class="hero">
+            <p class="overline">Running app · Mumbai</p>
+            <h1>Run a loop.<br /><span>Claim your ground.</span></h1>
+            <p class="lead">
+              Close a loop on real streets and the ground inside is yours, until someone runs it
+              faster.
+            </p>
+            <p class="actions">
+              <BetaButton />
+              <a class="button ghost" href="#how">See how it works</a>
+            </p>
+          </section>
+
+          <section id="how" aria-labelledby="how-title">
+            <h2 id="how-title" class="sr-only">How it works</h2>
+            <ol>
+              {
+                steps.map((step, index) => (
+                  <li class="step" data-step={step.name}>
+                    <span class="number">{index + 1}</span>
+                    <h3>{step.title}</h3>
+                    <p>{step.body}</p>
+                  </li>
+                ))
+              }
+            </ol>
+          </section>
+        </div>
+
+        <div class="stage-column">
+          <div
+            class="stage night"
+            data-stage
+            role="img"
+            aria-label="Illustration: a runner closes a loop and the ground inside lights up."
+          >
+            <Poster />
+            <canvas aria-hidden="true"></canvas>
+            <p class="hud" aria-hidden="true">
+              <span data-for="run">Running the loop</span>
+              <span data-for="close">Loop closed</span>
+              <span data-for="claim">Ground claimed</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <section class="band night" aria-labelledby="game-title">
+        <div class="wrap">
+          <p class="overline" data-reveal>The game</p>
+          <h2 id="game-title" data-reveal>Hold it. Or take it.</h2>
+          <ul class="cards">
+            {
+              game.map(([heading, body]) => (
+                <li data-reveal>
+                  <h3>{heading}</h3>
+                  <p>{body}</p>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section id="app" class="section wrap" aria-labelledby="app-title">
+        <p class="overline" data-reveal>The app</p>
+        <h2 id="app-title" data-reveal>Built for the road.</h2>
+        <Screens />
+      </section>
+
+      <section class="section wrap medals" aria-labelledby="medals-title">
+        <h2 id="medals-title" data-reveal>Medals for showing up.</h2>
+        <ul>
+          {
+            medals.map(([image, name]) => (
+              <li data-reveal>
+                <Image src={image} alt="" width={120} />
+                <span>{name}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </section>
+
+      <section id="privacy" class="section wrap privacy" aria-labelledby="privacy-title">
+        <div>
+          <p class="overline" data-reveal>Privacy</p>
+          <h2 id="privacy-title" data-reveal>Your routes, your call.</h2>
+          <ul>
+            {
+              privacy.map(([heading, body]) => (
+                <li data-reveal>
+                  <h3>{heading}</h3>
+                  <p>{body}</p>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+        <figure class="zone night" data-reveal>
+          <svg viewBox="0 0 320 320" role="img" aria-label="A route with the part near home cut away">
+            <path
+              class="streets"
+              d="M-10 80C80 90 140 40 340 60M-10 250C90 220 200 290 340 250M80 -10C90 100 50 200 80 330M250 -10C230 110 290 200 250 330"
+            ></path>
+            <path
+              class="shown"
+              d="M108 232C70 214 58 150 90 108S178 52 228 84S268 188 232 224S212 240 200 242"
+            ></path>
+            <circle class="fence" cx="154" cy="240" r="46"></circle>
+            <path class="home" d="M142 248v-12l12-10 12 10v12h-8v-8h-8v8z"></path>
+          </svg>
+          <figcaption>The route stops at the edge of your zone.</figcaption>
+        </figure>
+      </section>
+
+      <section id="faq" class="section wrap faq" aria-labelledby="faq-title">
+        <h2 id="faq-title" data-reveal>Questions</h2>
+        {
+          faq.map(([question, answer]) => (
+            <details data-reveal>
+              <summary>{question}</summary>
+              <p>{answer}</p>
+            </details>
+          ))
+        }
+      </section>
+
+      <section id="beta" class="wrap">
+        <div class="join night" data-reveal>
+          <img src={rho} alt="" width="112" height="112" />
+          <h2>Your streets are open.</h2>
+          {
+            betaUrl ? (
+              <>
+                <p>Join the beta and claim your first loop.</p>
+                <BetaButton variant="lime" />
+              </>
+            ) : (
+              <p>Beta sign-ups aren’t open yet. Check back soon.</p>
+            )
+          }
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p class="brand"><Mark />TURFR</p>
+      {
+        legalLinks.length > 0 && (
+          <nav aria-label="Legal">
+            {legalLinks.map((link) => (
+              <a href={link.href}>{link.label}</a>
+            ))}
+          </nav>
+        )
+      }
+      <p class="note">Run safe. Follow traffic rules and stay aware of your surroundings.</p>
+    </footer>
+
+    <script>
+      import '../scripts/main';
+    </script>
+  </body>
+</html>

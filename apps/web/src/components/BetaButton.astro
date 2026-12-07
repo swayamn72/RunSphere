@@ -1,0 +1,7 @@
+---
+import { betaUrl } from '../config';
+
+const { variant = 'primary' } = Astro.props as { variant?: 'primary' | 'lime' };
+---
+
+<a class:list={['button', variant]} href={betaUrl || '#beta'}>Join the beta</a>
