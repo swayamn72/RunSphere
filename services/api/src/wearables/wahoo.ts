@@ -1,6 +1,7 @@
 import {
   boundedResponseBuffer,
   boundedResponseJson,
+  discardProviderResponse,
   providerFetch,
   ProviderHttpError,
   type ProviderTokens,
@@ -102,7 +103,10 @@ export const wahooProvider = (
         ...params
       }).toString()
     });
-    if (!response.ok) throw new ProviderHttpError(response.status);
+    if (!response.ok) {
+      await discardProviderResponse(response);
+      throw new ProviderHttpError(response.status);
+    }
     return tokensFrom(await boundedResponseJson(response), previous);
   };
 
@@ -110,7 +114,10 @@ export const wahooProvider = (
     const response = await providerFetch(fetcher, `${WAHOO_API}${path}`, {
       headers: { authorization: `Bearer ${tokens.accessToken}`, accept: 'application/json' }
     });
-    if (!response.ok) throw new ProviderHttpError(response.status);
+    if (!response.ok) {
+      await discardProviderResponse(response);
+      throw new ProviderHttpError(response.status);
+    }
     return boundedResponseJson(response);
   };
 
@@ -153,7 +160,11 @@ export const wahooProvider = (
         headers: { authorization: `Bearer ${tokens.accessToken}` }
       });
       // 401: the access is already gone, which is what was asked.
-      if (!response.ok && response.status !== 401) throw new ProviderHttpError(response.status);
+      if (!response.ok && response.status !== 401) {
+        await discardProviderResponse(response);
+        throw new ProviderHttpError(response.status);
+      }
+      await discardProviderResponse(response);
     },
 
     fetchRunFile: async (tokens, runId) => {
@@ -169,7 +180,10 @@ export const wahooProvider = (
       // inside a network, and the runner's token is never sent with it.
       if (!isPublicHttps(url)) throw new Error('Wahoo file address is not public https');
       const response = await providerFetch(fetcher, url, { headers: { accept: '*/*' } });
-      if (!response.ok) throw new ProviderHttpError(response.status);
+      if (!response.ok) {
+        await discardProviderResponse(response);
+        throw new ProviderHttpError(response.status);
+      }
       return boundedResponseBuffer(response);
     }
   };

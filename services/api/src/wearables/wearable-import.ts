@@ -42,6 +42,18 @@ export {
 
 export type WearableImportOutcome = 'stored' | 'already' | 'refused' | 'gone' | 'access_lost';
 
+/**
+ * Pre-081 events cannot be bound to a consent generation safely. Letting the
+ * generic delivery retry retain this payload is intentional: operators must
+ * drain them with the pre-migration worker, never attach today's grant.
+ */
+export class LegacyWearableImportPayloadError extends Error {
+  constructor() {
+    super('legacy wearable.import payload has no grantId; drain with the pre-081 worker');
+    this.name = 'LegacyWearableImportPayloadError';
+  }
+}
+
 interface ImportPayload {
   readonly provider: WearableProviderId;
   readonly connectionId: string;
@@ -63,6 +75,19 @@ const payloadFrom = (payload: unknown): ImportPayload | undefined => {
     typeof value.runId === 'string'
     ? (value as ImportPayload)
     : undefined;
+};
+
+const isLegacyPayload = (payload: unknown): boolean => {
+  const value = payload as Partial<Record<keyof ImportPayload, unknown>> | null;
+  return (
+    !!value &&
+    typeof value.provider === 'string' &&
+    PROVIDERS.has(value.provider) &&
+    typeof value.connectionId === 'string' &&
+    typeof value.accountId === 'string' &&
+    typeof value.runId === 'string' &&
+    value.grantId === undefined
+  );
 };
 
 /** The brand won't swap the refresh token: the runner has to connect again. */
@@ -114,6 +139,7 @@ export const importWearableRun = async (
   setup: WearableSetup | undefined
 ): Promise<WearableImportOutcome> => {
   const job = payloadFrom(payload);
+  if (!job && isLegacyPayload(payload)) throw new LegacyWearableImportPayloadError();
   if (!job) return 'refused';
   const brand = setup?.providers.get(job.provider);
   if (!setup || !brand) throw new Error(`worker isn't set up for ${job.provider}`);

@@ -141,13 +141,13 @@ export const boundedResponseBuffer = async (
   timeoutMs = PROVIDER_REQUEST_TIMEOUT_MS
 ): Promise<Buffer> => {
   const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) throw new ProviderResponseTooLarge();
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   const deadline = Date.now() + timeoutMs;
   try {
+    if (Number.isFinite(declared) && declared > maxBytes) throw new ProviderResponseTooLarge();
     while (true) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new ProviderTimeoutError();
@@ -176,6 +176,17 @@ export const boundedResponseBuffer = async (
 
 export const boundedResponseJson = async (response: Response): Promise<unknown> =>
   JSON.parse((await boundedResponseBuffer(response, MAX_PROVIDER_JSON_BYTES)).toString('utf8'));
+
+/** Always settle an unused provider response so its body cannot pin a socket. */
+export const discardProviderResponse = async (response: Response): Promise<void> => {
+  try {
+    await boundedResponseBuffer(response, MAX_PROVIDER_JSON_BYTES);
+  } catch (error) {
+    // The reader is cancelled by boundedResponseBuffer. A huge error body is
+    // still just an HTTP failure to the caller, not a reason to buffer it.
+    if (!(error instanceof ProviderResponseTooLarge)) throw error;
+  }
+};
 
 /** The brand won't connect until the runner does something on its side. */
 export class SignInRefused extends Error {

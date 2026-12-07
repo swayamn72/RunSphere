@@ -7,6 +7,20 @@
 ALTER TABLE wearable_connections
   ADD COLUMN IF NOT EXISTS grant_id uuid NOT NULL DEFAULT gen_random_uuid();
 
+-- Never silently acknowledge an event produced before it carried its consent
+-- generation. Operators must pause producers and drain that queue on the
+-- pre-081 deployment; assigning today's grant would authorise a replacement.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM outbox_events
+    WHERE topic = 'wearable.import' AND processed_at IS NULL
+      AND NOT (payload ? 'grantId')
+  ) THEN
+    RAISE EXCEPTION 'cannot apply 081 while legacy wearable.import events remain; pause producers and drain them first';
+  END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS wearable_connect_completions (
   handle_hash text PRIMARY KEY CHECK (char_length(handle_hash) = 64),
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

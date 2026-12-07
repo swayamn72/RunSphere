@@ -1,6 +1,7 @@
 import {
   boundedResponseBuffer,
   boundedResponseJson,
+  discardProviderResponse,
   providerFetch,
   ProviderHttpError,
   SignInRefused,
@@ -76,7 +77,10 @@ export const polarProvider = (
         redirect_uri: redirectUri
       }).toString()
     });
-    if (!token.ok) throw new ProviderHttpError(token.status);
+    if (!token.ok) {
+      await discardProviderResponse(token);
+      throw new ProviderHttpError(token.status);
+    }
     const body = (await boundedResponseJson(token)) as {
       access_token?: unknown;
       expires_in?: unknown;
@@ -107,8 +111,15 @@ export const polarProvider = (
     });
     // 409: already registered with TURFR's client, e.g. after a disconnect
     // whose revoke didn't reach Polar. The token works either way.
-    if (registered.status === 403) throw new SignInRefused('consent');
-    if (!registered.ok && registered.status !== 409) throw new ProviderHttpError(registered.status);
+    if (registered.status === 403) {
+      await discardProviderResponse(registered);
+      throw new SignInRefused('consent');
+    }
+    if (!registered.ok && registered.status !== 409) {
+      await discardProviderResponse(registered);
+      throw new ProviderHttpError(registered.status);
+    }
+    await discardProviderResponse(registered);
 
     return { providerUserId: String(body.x_user_id), tokens, scopes: [SCOPE] };
   },
@@ -123,7 +134,11 @@ export const polarProvider = (
       }
     );
     // 404: Polar has already forgotten the user.
-    if (!response.ok && response.status !== 404) throw new ProviderHttpError(response.status);
+    if (!response.ok && response.status !== 404) {
+      await discardProviderResponse(response);
+      throw new ProviderHttpError(response.status);
+    }
+    await discardProviderResponse(response);
   },
 
   fetchRunFile: async (tokens, runId) => {
@@ -134,7 +149,10 @@ export const polarProvider = (
         headers: { authorization: `Bearer ${tokens.accessToken}`, accept: '*/*' }
       }
     );
-    if (!response.ok) throw new ProviderHttpError(response.status);
+    if (!response.ok) {
+      await discardProviderResponse(response);
+      throw new ProviderHttpError(response.status);
+    }
     return boundedResponseBuffer(response);
   }
 });

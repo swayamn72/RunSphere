@@ -128,12 +128,17 @@ const connectedRunner = async (expiresAt: Date) => {
     refreshToken: 'old-refresh',
     expiresAt: expiresAt.toISOString()
   };
-  const connection = await db.query<{ id: string }>(
+  const connection = await db.query<{ id: string; grant_id: string }>(
     `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
-     VALUES ($1, 'wahoo', $2, $3) RETURNING id`,
+     VALUES ($1, 'wahoo', $2, $3) RETURNING id, grant_id`,
     [accountId, wahooUser, seal(setup.tokenKey, tokensContext('wahoo', accountId), tokens)]
   );
-  return { accountId, wahooUser, connectionId: connection.rows[0]!.id };
+  return {
+    accountId,
+    wahooUser,
+    connectionId: connection.rows[0]!.id,
+    grantId: connection.rows[0]!.grant_id
+  };
 };
 
 const notice = (wahooUser: string, workoutId: number, typeId = 1, token = WEBHOOK_TOKEN) => ({
@@ -180,6 +185,7 @@ describePostgis('Wahoo’s webhook (ADR-0020 phase 4)', () => {
       {
         provider: 'wahoo',
         connectionId: runner.connectionId,
+        grantId: runner.grantId,
         accountId: runner.accountId,
         runId: '41'
       }
@@ -229,6 +235,7 @@ describePostgis('Wahoo imports with expiring tokens (ADR-0020 phase 4)', () => {
       {
         provider: 'wahoo',
         connectionId: runner.connectionId,
+        grantId: runner.grantId,
         accountId: runner.accountId,
         runId: '51'
       },
@@ -247,6 +254,7 @@ describePostgis('Wahoo imports with expiring tokens (ADR-0020 phase 4)', () => {
       {
         provider: 'wahoo',
         connectionId: runner.connectionId,
+        grantId: runner.grantId,
         accountId: runner.accountId,
         runId: '52'
       },
@@ -264,6 +272,7 @@ describePostgis('Wahoo imports with expiring tokens (ADR-0020 phase 4)', () => {
       {
         provider: 'wahoo',
         connectionId: runner.connectionId,
+        grantId: runner.grantId,
         accountId: runner.accountId,
         runId: '53'
       },
@@ -286,6 +295,7 @@ describePostgis('Wahoo imports with expiring tokens (ADR-0020 phase 4)', () => {
         {
           provider: 'wahoo',
           connectionId: runner.connectionId,
+          grantId: runner.grantId,
           accountId: runner.accountId,
           runId: '54'
         },

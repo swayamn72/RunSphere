@@ -34,7 +34,11 @@ import {
   type WearableSetup
 } from './providers.js';
 import { seal, unseal } from './token-seal.js';
-import { queueBrandRevoke } from './wearable-revoke.js';
+import {
+  lockProviderAuthorization,
+  queueBrandRevoke,
+  queueExpiredCompletionRevokes
+} from './wearable-revoke.js';
 
 /**
  * Connecting watch brands' clouds (ADR-0020, plan phases 3 and 4), shared by
@@ -161,7 +165,7 @@ export const registerWearableRoutes = ({
         // the next connect attempt. A worker maintenance prune is still needed
         // for an otherwise idle deployment (tracked for the worker owner).
         await client.query('DELETE FROM wearable_connect_states WHERE expires_at < now()');
-        await client.query('DELETE FROM wearable_connect_completions WHERE expires_at < now()');
+        await queueExpiredCompletionRevokes(client);
         await client.query(
           `INSERT INTO wearable_connect_states (state_hash, account_id, provider, code_verifier, expires_at)
            VALUES ($1, $2, $3, $4, now() + $5::interval)`,
@@ -221,54 +225,72 @@ export const registerWearableRoutes = ({
       let providerUserId: string | undefined;
       let tokens: Buffer | undefined;
       let scopes: readonly string[] = [];
-      if (attempt.live && !error && code) {
-        try {
-          const codeVerifier = attempt.code_verifier
-            ? (unseal(
-                setup.tokenKey,
-                verifierContext(request.params.provider, attempt.account_id),
-                attempt.code_verifier
-              ) as string)
-            : undefined;
-          const signIn = await brand.finishSignIn({
-            code,
-            redirectUri: callbackUrl(setup.baseUrl, request.params.provider),
-            memberId: randomUUID(),
-            ...(codeVerifier ? { codeVerifier } : {})
-          });
-          result = 'connected';
-          providerUserId = signIn.providerUserId;
-          tokens = seal(
-            setup.tokenKey,
-            tokensContext(request.params.provider, attempt.account_id),
-            signIn.tokens
-          );
-          scopes = signIn.scopes;
-        } catch (caught) {
-          result = caught instanceof SignInRefused ? caught.reason : 'failed';
-          if (result === 'failed')
-            request.log.warn(
-              { provider: request.params.provider, kind: failureKind(caught) },
-              'wearable.sign_in_failed'
-            );
-        }
-      }
       const handle = newConnectState();
-      await database.query(
-        `INSERT INTO wearable_connect_completions
+      let completionSaved = false;
+      await withTransaction(database, async (client) => {
+        // Keep the parent -> provider -> child lock hierarchy while a brand
+        // registration is in flight. Providers revoke by user/permission, so
+        // a queued old revoke cannot cross this pending completion.
+        const account = await client.query(
+          `SELECT 1 FROM accounts
+           WHERE id = $1 AND deleted_at IS NULL AND deletion_requested_at IS NULL
+           FOR UPDATE`,
+          [attempt.account_id]
+        );
+        if (!account.rows[0]) return;
+        else {
+          await lockProviderAuthorization(client, request.params.provider);
+          if (attempt.live && !error && code) {
+            try {
+              const codeVerifier = attempt.code_verifier
+                ? (unseal(
+                    setup.tokenKey,
+                    verifierContext(request.params.provider, attempt.account_id),
+                    attempt.code_verifier
+                  ) as string)
+                : undefined;
+              const signIn = await brand.finishSignIn({
+                code,
+                redirectUri: callbackUrl(setup.baseUrl, request.params.provider),
+                memberId: randomUUID(),
+                ...(codeVerifier ? { codeVerifier } : {})
+              });
+              result = 'connected';
+              providerUserId = signIn.providerUserId;
+              tokens = seal(
+                setup.tokenKey,
+                tokensContext(request.params.provider, attempt.account_id),
+                signIn.tokens
+              );
+              scopes = signIn.scopes;
+            } catch (caught) {
+              result = caught instanceof SignInRefused ? caught.reason : 'failed';
+              if (result === 'failed')
+                request.log.warn(
+                  { provider: request.params.provider, kind: failureKind(caught) },
+                  'wearable.sign_in_failed'
+                );
+            }
+          }
+        }
+        await client.query(
+          `INSERT INTO wearable_connect_completions
            (handle_hash, account_id, provider, result, provider_user_id, tokens, scopes, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, now() + $8::interval)`,
-        [
-          stateHash(handle),
-          attempt.account_id,
-          request.params.provider,
-          result,
-          providerUserId ?? null,
-          tokens ?? null,
-          [...scopes],
-          CONNECT_WINDOW
-        ]
-      );
+          [
+            stateHash(handle),
+            attempt.account_id,
+            request.params.provider,
+            result,
+            providerUserId ?? null,
+            tokens ?? null,
+            [...scopes],
+            CONNECT_WINDOW
+          ]
+        );
+        completionSaved = true;
+      });
+      if (!completionSaved) return returnToApp({ state, error: 'failed' });
       // `code` is now the opaque completion handle, never the provider code.
       return returnToApp({ state, code: handle });
     }
@@ -308,6 +330,7 @@ export const registerWearableRoutes = ({
             [accountId]
           );
           if (!account.rows[0]) return 'failed' as const;
+          await lockProviderAuthorization(client, provider);
           const completed = await client.query<{
             result: ConnectResult;
             provider_user_id: string | null;
