@@ -127,7 +127,10 @@ class MemoryDatabase implements RecorderDatabase {
     return (this.session ?? null) as T | null;
   }
   async getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]> {
-    if (sql.includes('activity_location_samples')) return this.samples as T[];
+    if (sql.includes('activity_location_samples')) {
+      if (sql.includes('EXISTS') && params[2] !== this.session?.accountId) return [];
+      return this.samples as T[];
+    }
     if (
       sql.includes("state NOT IN ('prepare', 'acquiring', 'discarded')") &&
       ['prepare', 'acquiring', 'discarded'].includes(this.session?.state ?? '')
@@ -305,6 +308,24 @@ describe('activity recorder', () => {
     const totals = await recorder.get(base.id, base.accountId);
     expect(totals).toMatchObject({ acceptedSamples: 1, durationSeconds: 55 });
     expect(totals?.distanceMeters).toBeCloseTo(22.24, 1);
+  });
+  it('reads incremental route points only for the owning account', async () => {
+    const recorder = createActivityRecorder(new MemoryDatabase());
+    await recorder.create({ ...base, state: 'active' });
+    await recorder.appendSample(base.id, base.accountId, {
+      recordedAt: '2026-08-28T10:00:05Z',
+      latitude: 19.076,
+      longitude: 72.8777,
+      accuracy: 8,
+      altitude: null
+    });
+
+    await expect(
+      recorder.liveSamplesAfter(base.id, 'account-b', '2026-08-28T10:00:00Z')
+    ).resolves.toEqual([]);
+    await expect(
+      recorder.liveSamplesAfter(base.id, base.accountId, '2026-08-28T10:00:00Z')
+    ).resolves.toHaveLength(1);
   });
   it('rejects malformed altitude values before they can enter encrypted storage', async () => {
     const database = new MemoryDatabase();

@@ -3,7 +3,8 @@ import {
   createDatabase,
   defaultDatabaseUrl,
   migrate,
-  postgisIntegrationEnabled
+  postgisIntegrationEnabled,
+  withTransaction
 } from '@runsphere/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
@@ -175,6 +176,29 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     );
 
     await startConnect(account);
+    expect(
+      (
+        await db.query('SELECT 1 FROM wearable_connect_completions WHERE handle_hash = $1', [
+          stateHash(handle)
+        ])
+      ).rowCount
+    ).toBe(0);
+  });
+
+  it('cascades sealed callback results with account erasure', async () => {
+    const account = await createAccount();
+    const handle = randomUUID();
+    await db.query(
+      `INSERT INTO wearable_connect_completions
+         (handle_hash, account_id, provider, result, provider_user_id, tokens, expires_at)
+       VALUES ($1, $2, 'polar', 'connected', 'erasure-cascade', $3, now() + interval '10 minutes')`,
+      [stateHash(handle), account, Buffer.from('sealed-placeholder')]
+    );
+
+    await withTransaction(db, async (client) => {
+      await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
+      await client.query('DELETE FROM accounts WHERE id = $1', [account]);
+    });
     expect(
       (
         await db.query('SELECT 1 FROM wearable_connect_completions WHERE handle_hash = $1', [

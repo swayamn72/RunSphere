@@ -729,11 +729,19 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       accountId: string,
       after: string
     ): Promise<RecordedLocationSample[]> {
-      if (!(await this.get(id, accountId))) return [];
       const rows = await database.getAllAsync<RecordedLocationSample>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? AND recorded_at > ? ORDER BY recorded_at ASC',
+        `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+                sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
+         FROM activity_location_samples sample
+         WHERE sample.activity_id = ? AND sample.recorded_at > ?
+           AND EXISTS (
+             SELECT 1 FROM recorded_activities activity
+             WHERE activity.id = sample.activity_id AND activity.account_id = ?
+           )
+         ORDER BY sample.recorded_at ASC`,
         id,
-        after
+        after,
+        accountId
       );
       return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
     },

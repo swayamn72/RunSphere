@@ -147,7 +147,16 @@ export const registerWearableRoutes = ({
         return reply.code(404).send({ message: 'This watch can’t be connected yet.' });
       const state = newConnectState();
       const pkce = brand.usesPkce ? newPkcePair() : undefined;
-      await withTransaction(database, async (client) => {
+      const started = await withTransaction(database, async (client) => {
+        // Account is the first lock for imports, source deletion, callback
+        // completion handling, and erasure. It must precede child cleanup.
+        const account = await client.query(
+          `SELECT 1 FROM accounts
+           WHERE id = $1 AND deleted_at IS NULL AND deletion_requested_at IS NULL
+           FOR UPDATE`,
+          [accountId]
+        );
+        if (!account.rows[0]) return false;
         // Old states and completed-but-unclaimed sealed grants are cleared on
         // the next connect attempt. A worker maintenance prune is still needed
         // for an otherwise idle deployment (tracked for the worker owner).
@@ -164,7 +173,9 @@ export const registerWearableRoutes = ({
             CONNECT_WINDOW
           ]
         );
+        return true;
       });
+      if (!started) return reply.code(401).send({ message: 'Unauthorized' });
       return {
         authorizeUrl: brand.authorizeUrl({
           state,
@@ -287,6 +298,16 @@ export const registerWearableRoutes = ({
       if (!setup || !request.body.code) return send(request.body.error ? 'denied' : 'failed');
       try {
         const result = await withTransaction(database, async (client) => {
+          // Take the parent first. Account erasure deletes its callback
+          // completions by FK cascade, so deleting a completion before this
+          // lock could deadlock against that cascade.
+          const account = await client.query(
+            `SELECT 1 FROM accounts
+             WHERE id = $1 AND deleted_at IS NULL AND deletion_requested_at IS NULL
+             FOR UPDATE`,
+            [accountId]
+          );
+          if (!account.rows[0]) return 'failed' as const;
           const completed = await client.query<{
             result: ConnectResult;
             provider_user_id: string | null;
@@ -364,6 +385,13 @@ export const registerWearableRoutes = ({
       // A sealed revoke job commits with deletion, so a transient provider
       // failure cannot discard the only copy of the old grant.
       const outcome = await withTransaction(database, async (client) => {
+        // Match imports, source deletion, reconnects, and account erasure:
+        // parent account before its connection and source-run children.
+        const account = await client.query(
+          'SELECT 1 FROM accounts WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [accountId]
+        );
+        if (!account.rows[0]) return undefined;
         const removed = await client.query<{ provider_user_id: string; tokens: Buffer }>(
           `DELETE FROM wearable_connections WHERE account_id = $1 AND provider = $2
            RETURNING provider_user_id, tokens`,
