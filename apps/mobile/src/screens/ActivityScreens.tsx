@@ -670,7 +670,8 @@ export function ActivityRecording({
             identity.accountId === sessionRef.current.accountId
           )
             setCurrent(fresh);
-          if (mounted.current && generation === refreshGeneration.current) setRefreshError(undefined);
+          if (mounted.current && generation === refreshGeneration.current)
+            setRefreshError(undefined);
         } while (refreshPending.current && mounted.current);
         return result;
       };
