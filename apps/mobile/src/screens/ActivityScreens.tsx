@@ -14,7 +14,9 @@ import { RunShareSheet } from './RunShareSheet';
 import { activityRecorder } from '../activity-recorder.native';
 import {
   canTransition,
+  LIVE_SAMPLE_PAGE_SIZE,
   type ActivitySession,
+  type RecordedLocationSample,
   type RecordingState
 } from '../activity-recorder-core';
 import {
@@ -93,7 +95,6 @@ import {
 } from './live-projection-model';
 import { ROUTE_GUIDE_CAPTION, routeGuideLayers, type RouteGuide } from './route-preview-model';
 import { ghostCard, ghostLayers, type GhostRun } from './ghost-race-model';
-import type { RecordedLocationSample } from '../activity-recorder-core';
 import type { RunStart } from '../run-start';
 import type { QuestDetail } from '@runsphere/contracts';
 import {
@@ -639,7 +640,7 @@ export function ActivityRecording({
                 setStops(questProjection.current.rows);
               }
             }
-            if (rows.length < 256) break;
+            if (rows.length < LIVE_SAMPLE_PAGE_SIZE) break;
             // Recovery can have many pages; yield so location and controls stay responsive.
             await yieldLiveProjectionPage();
           }

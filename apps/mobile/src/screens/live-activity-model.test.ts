@@ -127,6 +127,48 @@ describe('Live activity model', () => {
     }
   });
 
+  it('preserves only valid anchor-to-next edges at a page boundary', () => {
+    const identity = { accountId: 'account-a', activityId: 'run-a', generation: 1 };
+    const trace = Array.from({ length: LIVE_PROJECTION_PAGE_SIZE + 2 }, (_, index) => ({
+      ...sample('usable', index),
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 10, index)).toISOString()
+    }));
+    const edgeCount = (layers: ReturnType<typeof liveRouteLayers>) =>
+      layers.reduce((count, layer) => {
+        const geometry = layer.data.features[0]!.geometry!;
+        if (geometry.type === 'LineString') return count + geometry.coordinates.length - 1;
+        if (geometry.type === 'MultiLineString')
+          return count + geometry.coordinates.reduce((sum, path) => sum + path.length - 1, 0);
+        return count;
+      }, 0);
+    for (const disposition of ['usable', 'gap-anchor', 'resume-anchor'] as const) {
+      const boundary = trace.map((point, index) =>
+        index === LIVE_PROJECTION_PAGE_SIZE - 1
+          ? { ...point, disposition, segmentBreak: disposition !== 'usable' }
+          : point
+      );
+      const projection = appendLiveProjection(createLiveProjection(identity), boundary);
+      expect(edgeCount(projection.routeLayers)).toBe(edgeCount(liveRouteLayers(boundary)));
+    }
+    for (const disposition of ['weak-accuracy', 'impossible-segment'] as const) {
+      const boundary = trace.map((point, index) =>
+        index === LIVE_PROJECTION_PAGE_SIZE - 1
+          ? { ...point, disposition, segmentBreak: true }
+          : point
+      );
+      const projection = appendLiveProjection(createLiveProjection(identity), boundary);
+      expect(edgeCount(projection.routeLayers)).toBe(edgeCount(liveRouteLayers(boundary)));
+    }
+    const nextAnchor = trace.map((point, index) =>
+      index === LIVE_PROJECTION_PAGE_SIZE
+        ? { ...point, disposition: 'gap-anchor' as const, segmentBreak: true }
+        : point
+    );
+    expect(edgeCount(appendLiveProjection(createLiveProjection(identity), nextAnchor).routeLayers)).toBe(
+      edgeCount(liveRouteLayers(nextAnchor))
+    );
+  });
+
   it('matches the full loop verdict incrementally across breaks and prefixes', () => {
     const loop = [
       [72, 19],

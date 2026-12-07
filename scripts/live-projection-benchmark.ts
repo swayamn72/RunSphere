@@ -1,10 +1,10 @@
 import { performance } from 'node:perf_hooks';
 import type { Geometry, Position } from 'geojson';
 import type { RecordedLocationSample } from '../apps/mobile/src/activity-recorder-core.ts';
+import { LIVE_SAMPLE_PAGE_SIZE } from '../apps/mobile/src/activity-recorder-core.ts';
 import {
   appendLiveProjection,
-  createLiveProjection,
-  LIVE_PROJECTION_PAGE_SIZE
+  createLiveProjection
 } from '../apps/mobile/src/screens/live-projection-model.ts';
 import { liveRouteLayers } from '../apps/mobile/src/screens/live-activity-model.ts';
 
@@ -18,10 +18,11 @@ type Report = {
 type Counters = {
   readonly p50Ms: number;
   readonly p95Ms: number;
-  readonly pagesProcessed: number;
+  readonly retainedPages: number;
   readonly changedVertices: number;
   readonly sourceCount: number;
-  readonly serializedBytes: number;
+  readonly totalSerializedBytes: number;
+  readonly changedSerializedBytes: number;
 };
 
 const runs = 31;
@@ -66,10 +67,11 @@ const baseline = (trace: readonly RecordedLocationSample[]): Counters => {
     p50Ms: percentile(elapsed, 0.5),
     p95Ms: percentile(elapsed, 0.95),
     // Baseline rebuild projects every retained raw sample on one append.
-    pagesProcessed: 1,
+    retainedPages: 1,
     changedVertices: trace.length,
     sourceCount: last.length,
-    serializedBytes: Buffer.byteLength(JSON.stringify(data))
+    totalSerializedBytes: Buffer.byteLength(JSON.stringify(data)),
+    changedSerializedBytes: Buffer.byteLength(JSON.stringify(data))
   };
 };
 
@@ -90,16 +92,19 @@ const projection = (trace: readonly RecordedLocationSample[]): Counters => {
     last = appendLiveProjection(current, [trace[split]!]);
     elapsed.push(performance.now() - start);
   }
-  const pagesProcessed = Math.ceil(trace.length / LIVE_PROJECTION_PAGE_SIZE);
+  const retainedPages = Math.ceil(trace.length / LIVE_SAMPLE_PAGE_SIZE);
   const changedVertices = vertices(last.routeLayers.at(-1)?.data.features[0]?.geometry);
   const data = last.routeLayers.map((layer) => layer.data);
   return {
     p50Ms: percentile(elapsed, 0.5),
     p95Ms: percentile(elapsed, 0.95),
-    pagesProcessed,
+    retainedPages,
     changedVertices,
     sourceCount: last.routeLayers.length,
-    serializedBytes: Buffer.byteLength(JSON.stringify(data))
+    totalSerializedBytes: Buffer.byteLength(JSON.stringify(data)),
+    changedSerializedBytes: Buffer.byteLength(
+      JSON.stringify(last.routeLayers.at(-1)?.data)
+    )
   };
 };
 
@@ -117,22 +122,22 @@ console.log(
   'Node synthetic CPU measurement; not a device claim. Coordinates are generated in memory and never output.'
 );
 console.log(
-  `Runs per cell: ${runs}; each measurement appends one point to a prebuilt history; page size: ${LIVE_PROJECTION_PAGE_SIZE}.`
+  `Runs per cell: ${runs}; each measurement appends one point to a prebuilt history; page size: ${LIVE_SAMPLE_PAGE_SIZE}.`
 );
 console.log('');
 console.log(
-  '| points | shape | model | p50 ms | p95 ms | pages processed | changed vertices/update | source count | serialized bytes |'
+  '| points | shape | model | p50 ms | p95 ms | retained pages | changed vertices/update | source count | total serialized bytes | changed serialized bytes |'
 );
-console.log('| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |');
+console.log('| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
 for (const report of reports)
   for (const [model, values] of [
     ['baseline full route', report.baseline],
     ['incremental projection', report.projection]
   ] as const)
     console.log(
-      `| ${report.points} | ${report.shape} | ${model} | ${format(values.p50Ms)} | ${format(values.p95Ms)} | ${values.pagesProcessed} | ${values.changedVertices} | ${values.sourceCount} | ${values.serializedBytes} |`
+      `| ${report.points} | ${report.shape} | ${model} | ${format(values.p50Ms)} | ${format(values.p95Ms)} | ${values.retainedPages} | ${values.changedVertices} | ${values.sourceCount} | ${values.totalSerializedBytes} | ${values.changedSerializedBytes} |`
     );
 console.log('');
 console.log(
-  'Interpretation: each p50/p95 is a single append to an already-built near-final history. The baseline reprojects all retained points; the incremental path changes only an active page (<=257 render vertices including a carry anchor). Retained source count and serialized bytes remain linear for fragmented histories by design.'
+  'Interpretation: each p50/p95 is a single append to an already-built near-final history. Retained pages are history metadata, not pages processed by the timed append. The baseline republishes all retained data; the incremental path publishes one active page (<=257 render vertices including a carry anchor). Total retained sources/bytes remain linear for fragmented histories by design.'
 );

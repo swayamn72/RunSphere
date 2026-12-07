@@ -2,6 +2,7 @@ import type { GeoJsonProperties, Geometry, FeatureCollection, Position } from 'g
 import { DEFAULT_CLAIM_RULE, EARTH_RADIUS_METRES, haversineMetres } from '@runsphere/domain';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 import type { RecordedLocationSample, RecordingState } from '../activity-recorder-core';
+import { LIVE_SAMPLE_PAGE_SIZE } from '../activity-recorder-core';
 import { liveRouteGeometry, type LiveGpsStatus } from './live-activity-model';
 
 /**
@@ -10,7 +11,8 @@ import { liveRouteGeometry, type LiveGpsStatus } from './live-activity-model';
  * Fragmented routes can still retain linear native geometry -- there is no
  * honest fixed bound for an arbitrarily fragmented full history.
  */
-export const LIVE_PROJECTION_PAGE_SIZE = 256;
+/** @deprecated Use LIVE_SAMPLE_PAGE_SIZE; retained for projection callers. */
+export const LIVE_PROJECTION_PAGE_SIZE = LIVE_SAMPLE_PAGE_SIZE;
 
 export type LiveProjectionPageScheduler = (continueRead: () => void) => void;
 
@@ -102,7 +104,9 @@ const loopAfter = (
 };
 
 const canCarryRouteEdge = (sample: RecordedLocationSample | undefined): boolean =>
-  sample?.disposition === 'usable' && !sample.segmentBreak;
+  sample?.disposition === 'usable' ||
+  sample?.disposition === 'gap-anchor' ||
+  sample?.disposition === 'resume-anchor';
 
 const layersOf = (pages: readonly ProjectionPage[]): readonly LocalGeoJsonLayer[] =>
   pages.flatMap((page) => (page.layer ? [page.layer] : []));
