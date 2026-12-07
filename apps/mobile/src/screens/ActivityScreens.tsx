@@ -117,7 +117,7 @@ import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from '
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
-import { WEARABLES_ENABLED } from '../launch-features';
+import { HEART_RATE_STRAP_ENABLED } from '../launch-features';
 import { heartRateStrap, strapStore } from '../heart-rate-strap';
 import { useStrapDuringRun } from '../heart-rate-strap-live';
 import { liveStrapLine } from './heart-rate-strap-screen-model';
@@ -768,7 +768,7 @@ export function ActivityRecording({
   }, [current.state, refresh, showRefreshFailure]);
   // A strap stays connected through a pause; each point takes its latest reading.
   const strap = useStrapDuringRun({
-    enabled: WEARABLES_ENABLED && !session.serverOnly,
+    enabled: HEART_RATE_STRAP_ENABLED && !session.serverOnly,
     active: recording || current.state === 'paused',
     accountId,
     source: heartRateStrap,

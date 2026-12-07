@@ -7,6 +7,7 @@ import { PrimaryButton, Setting, SettingsGroup } from '../components/primitives'
 import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';
 import { failureMessage } from '../failure-copy';
+import { WATCH_BRANDS } from '../launch-features';
 import {
   BRAND_NAMES,
   BRANDS_READS,
@@ -126,7 +127,10 @@ export function WatchBrands({
     }
   };
 
-  const shown = connections?.filter((brand) => brand.available || brand.connected) ?? [];
+  const shown =
+    connections?.filter(
+      (brand) => WATCH_BRANDS.includes(brand.provider) && (brand.available || brand.connected)
+    ) ?? [];
   if (shown.length === 0 && lines.length === 0) return null;
   return (
     <View>

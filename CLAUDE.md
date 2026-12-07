@@ -145,9 +145,11 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   areas get their own component file (e.g. `turf-area.tsx`) with a `renderToStaticMarkup` test.
 - **Held back for v1:** `apps/mobile/src/launch-features.ts`. Clubs are off (`CLUBS_ENABLED`): hidden
   on every screen, but the code and API stay. Gate new club UI on it.
-- **Wearables (ADR-0020, code exists on `main`; unmerged branches also contain changes):** off behind
+- **Wearables (ADR-0020, code exists on `main`; unmerged branches also contain changes):** gated by
   `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
-  while off). Rules per source live in `packages/domain/src/run-source.ts`; file readers live in
+  while off). On `feat/wearables` from app 0.2.1 the app flag is on for Health Connect, "Watches and
+  devices" and Polar only (`WATCH_BRANDS`); the Bluetooth strap stays off (`HEART_RATE_STRAP_ENABLED`)
+  and file import has no entry point. Rules per source live in `packages/domain/src/run-source.ts`; file readers live in
   `packages/application/src/run-import/`, and `POST /v1/activities/import` stays in
   `services/api/src/run-import/` (both server-only, never in `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent
   through the normal `POST /v1/activities` with `source: 'health_connect'` (also gated); the app
