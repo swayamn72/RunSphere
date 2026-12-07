@@ -4,12 +4,14 @@ import {
   defaultDatabaseUrl,
   migrate,
   postgisIntegrationEnabled,
-  requirePostgisInCi
+  requirePostgisInCi,
+  withTransaction
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seasonMonthFor } from '@runsphere/domain';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
+import { deleteSourceRuns } from './activity-routes.js';
 
 /**
  * Territory claims against a real PostGIS (Phase 5).
@@ -588,6 +590,34 @@ describePostgis('territory claims on real PostGIS', () => {
       throw new Error('the claim never waited on the run');
     };
 
+    const waitForClaimReleaseWaiter = async () => {
+      for (let tries = 0; tries < 150; tries += 1) {
+        const waiting = await db.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM pg_stat_activity
+           WHERE datname = current_database()
+             AND query LIKE 'UPDATE territory_claims SET released_at = now()%'
+             AND wait_event_type = 'Lock'`
+        );
+        if (Number(waiting.rows[0]!.count) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('the source deletion never waited on the holder claim');
+    };
+
+    const waitForAccountEraseWaiter = async () => {
+      for (let tries = 0; tries < 150; tries += 1) {
+        const waiting = await db.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM pg_stat_activity
+           WHERE datname = current_database()
+             AND query LIKE 'DELETE FROM accounts WHERE id = $1%'
+             AND wait_event_type = 'Lock'`
+        );
+        if (Number(waiting.rows[0]!.count) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('the account erasure never waited on the holder claim');
+    };
+
     // B4: a run claims at most once (migration 048).
     const claimsFrom = async (activityId: string) =>
       Number(
@@ -639,6 +669,95 @@ describePostgis('territory claims on real PostGIS', () => {
 
       expect((await pending!).statusCode).toBe(404);
       expect(await claimsFrom(activity)).toBe(0);
+    });
+
+    it('does not deadlock a rival claim while the holder source deletion releases its ground', async () => {
+      const holderActivity = await runWithLoop(rival, 400, 600, 53);
+      const holder = await claim(rival, holderActivity);
+      expect(holder.json()).toMatchObject({ claimed: true });
+      await db.query(
+        `UPDATE activity_submissions
+         SET source = 'health_connect', source_activity_id = $2 WHERE id = $1`,
+        [holderActivity, `holder-source-${randomUUID()}`]
+      );
+      const holderClaimId = holder.json<{ claim: { id: string } }>().claim.id;
+      const challengerActivity = await runWithLoop(account, 400, 900, 53);
+      const blocker = await db.connect();
+      let challenging: ReturnType<typeof claim> | undefined;
+      let deleting: Promise<number> | undefined;
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('SELECT 1 FROM territory_claims WHERE id = $1 FOR UPDATE', [
+          holderClaimId
+        ]);
+        challenging = claim(account, challengerActivity);
+        await waitForLockWaiters();
+        deleting = withTransaction(db, (client) =>
+          deleteSourceRuns(client, rival, 'health_connect')
+        );
+        // The delete holds the holder account, then waits on the claim. A
+        // failed challenge must still be able to record its holder FK rather
+        // than making this a source-delete/claim deadlock.
+        await waitForClaimReleaseWaiter();
+        await blocker.query('COMMIT');
+
+        expect((await challenging).statusCode).toBe(200);
+        expect(await deleting).toBe(1);
+        const released = await db.query<{ released: boolean }>(
+          `SELECT released_at IS NOT NULL AS released
+           FROM territory_claims WHERE activity_id = $1`,
+          [holderActivity]
+        );
+        expect(released.rows[0]!.released).toBe(true);
+      } finally {
+        await blocker.query('ROLLBACK').catch(() => undefined);
+        await challenging?.catch(() => undefined);
+        await deleting?.catch(() => undefined);
+        blocker.release();
+      }
+    });
+
+    it('does not deadlock a rival claim while the holder account is physically erased', async () => {
+      const holderAccount = await makeAccount();
+      const holderActivity = await runWithLoop(holderAccount, 400, 600, 53.2);
+      const holder = await claim(holderAccount, holderActivity);
+      expect(holder.json()).toMatchObject({ claimed: true });
+      const holderClaimId = holder.json<{ claim: { id: string } }>().claim.id;
+      const challengerActivity = await runWithLoop(account, 400, 900, 53.2);
+      const blocker = await db.connect();
+      const eraser = await db.connect();
+      let challenging: ReturnType<typeof claim> | undefined;
+      let erasing: ReturnType<typeof eraser.query> | undefined;
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('SELECT 1 FROM territory_claims WHERE id = $1 FOR UPDATE', [
+          holderClaimId
+        ]);
+        await eraser.query('BEGIN');
+        await eraser.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
+        await eraser.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [holderAccount]);
+        erasing = eraser.query('DELETE FROM accounts WHERE id = $1', [holderAccount]);
+        await waitForAccountEraseWaiter();
+
+        // The challenger discovers B, but locks B's parent before any B claim
+        // row. It therefore waits behind erasure rather than forming the old
+        // B-account/A-claim cycle.
+        challenging = claim(account, challengerActivity);
+        await waitForLockWaiters();
+        await blocker.query('COMMIT');
+        await erasing;
+        await eraser.query('COMMIT');
+
+        expect((await challenging).statusCode).toBe(200);
+        expect(await claimsFrom(holderActivity)).toBe(0);
+      } finally {
+        await blocker.query('ROLLBACK').catch(() => undefined);
+        await eraser.query('ROLLBACK').catch(() => undefined);
+        await challenging?.catch(() => undefined);
+        await erasing?.catch(() => undefined);
+        blocker.release();
+        eraser.release();
+      }
     });
 
     it('lets only one of two simultaneous claims from the same run through', async () => {

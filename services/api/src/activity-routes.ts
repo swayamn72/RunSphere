@@ -327,10 +327,11 @@ export const deleteSourceRuns = async (
   source: ConnectedRunSource
 ): Promise<number> => {
   // Keep the lock order aligned with a cloud import: account first, then the
-  // exact connection/grant. An import that downloaded a file before this
-  // deletion either commits before us (and is included below), or waits here,
-  // observes the rotated grant, and refuses its stale payload (A36).
-  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [accountId]);
+  // exact connection/grant. `NO KEY UPDATE` blocks an import's account SHARE
+  // lock but permits the KEY SHARE foreign-key checks a challenger needs for
+  // a rival holder. We do not mutate the account key here, so FOR UPDATE would
+  // only create a holder-delete/claim lock cycle (A36).
+  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [accountId]);
   if (source !== 'health_connect') {
     const connection = await client.query<{ id: string }>(
       `SELECT id FROM wearable_connections

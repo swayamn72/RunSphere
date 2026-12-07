@@ -203,7 +203,7 @@ describePostgis('deleting the runs a disconnected source added (ADR-0020 decisio
     );
     const grant = connection.rows[0]!;
     const sourceActivityId = `delete-race-${randomUUID()}`;
-    let deleting: Promise<Awaited<ReturnType<typeof app.inject>>> | undefined;
+    let deleting: Promise<number> | undefined;
     let importing: Promise<unknown> | undefined;
 
     await withTransaction(db, async (blocker) => {
@@ -220,7 +220,7 @@ describePostgis('deleting the runs a disconnected source added (ADR-0020 decisio
         .poll(async () => {
           const waiting = await db.query<{ count: number }>(
             `SELECT count(*)::integer AS count FROM pg_stat_activity
-             WHERE query LIKE '%FROM accounts WHERE id = $1 FOR UPDATE%' AND wait_event_type = 'Lock'`
+             WHERE query LIKE '%FROM accounts WHERE id = $1 FOR NO KEY UPDATE%' AND wait_event_type = 'Lock'`
           );
           return waiting.rows[0]!.count;
         })
@@ -254,42 +254,6 @@ describePostgis('deleting the runs a disconnected source added (ADR-0020 decisio
       [grant.id]
     );
     expect(current.rows[0]!.grant_id).not.toBe(grant.grant_id);
-  });
-
-  it('locks the account before the run, so source deletion cannot cycle with a claim', async () => {
-    const account = await createAccount();
-    const activity = await run(account, 'health_connect');
-    const claiming = await db.connect();
-    let deleting: Promise<Awaited<ReturnType<typeof app.inject>>> | undefined;
-    try {
-      await claiming.query('BEGIN');
-      // This is the claim route hierarchy: account FK lock, then its run.
-      await claiming.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [account]);
-      deleting = app.inject({
-        method: 'DELETE',
-        url: '/v1/activity-sources/health_connect/runs',
-        headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
-      });
-      await expect
-        .poll(async () => {
-          const waiting = await db.query<{ count: number }>(
-            `SELECT count(*)::integer AS count FROM pg_stat_activity
-             WHERE query LIKE '%FROM accounts WHERE id = $1 FOR UPDATE%' AND wait_event_type = 'Lock'`
-          );
-          return waiting.rows[0]!.count;
-        })
-        .toBeGreaterThan(0);
-      await claiming.query('SELECT 1 FROM activity_submissions WHERE id = $1 FOR SHARE', [
-        activity
-      ]);
-      await claiming.query('COMMIT');
-
-      expect((await deleting).statusCode).toBe(200);
-      expect(await statusOf(activity)).toEqual({ status: 'deleted', deleted: true });
-    } finally {
-      await claiming.query('ROLLBACK').catch(() => undefined);
-      claiming.release();
-    }
   });
 
   it('needs a signed-in runner', async () => {
