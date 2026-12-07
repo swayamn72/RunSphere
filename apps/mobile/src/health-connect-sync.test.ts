@@ -103,7 +103,8 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
         startedAt: '2026-12-03T00:30:00.000Z',
         sourceDevice: 'Test Watch'
       },
-      'hc:a'
+      'hc:a',
+      accountId
     );
     const chunk = api.uploadActivityChunk.mock.calls[0]?.[1];
     expect(chunk?.points[0]?.heartRateBpm).toBe(150);
@@ -218,6 +219,23 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
       now
     });
     expect(summary).toMatchObject({ added: 1, skipped: 1 });
+  });
+
+  it('still reads an older run waiting for its route on the next sync', async () => {
+    // The first sync reads 30 days but can't ask about routes. If it recorded
+    // "synced now", the tap to allow a route would read only 3 days back and
+    // miss this run.
+    const store = memoryStore();
+    await connected(store);
+    const old = run('old', {
+      startTime: '2026-11-20T00:30:00.000Z',
+      endTime: '2026-11-20T01:00:00.000Z',
+      route: { kind: 'ask' }
+    });
+    await syncHealthConnect({ api: fakeApi(), source: fakeSource([old]), store, accountId, now });
+
+    const window = syncWindow(await loadHealthConnectState(store, accountId), now);
+    expect(window.from.getTime()).toBeLessThanOrEqual(Date.parse(old.startTime));
   });
 
   it('reads 30 days on the first sync, then from 3 days before the last one', () => {

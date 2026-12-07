@@ -134,7 +134,8 @@ describe('samplesToChunks altitude (M9 9.9)', () => {
     await createActivitySyncCoordinator(api as never, local as never).sync(recorded);
     expect(api.uploadActivityChunk).toHaveBeenCalledWith(
       'remote-1',
-      samplesToChunks(withAltitude, true)[0]
+      samplesToChunks(withAltitude, true)[0],
+      'account-1'
     );
   });
 });
@@ -174,9 +175,17 @@ describe('activity sync coordinator', () => {
     const local = recorder(stored);
     const result = await createActivitySyncCoordinator(api as never, local as never).sync(session);
 
-    expect(api.recoverActivitySync).toHaveBeenCalledWith('remote-1', 1);
-    expect(api.uploadActivityChunk).toHaveBeenCalledWith('remote-1', samplesToChunks(samples)[0]);
-    expect(api.finalizeActivity).toHaveBeenCalledWith('remote-1', samplesToChunks(samples));
+    expect(api.recoverActivitySync).toHaveBeenCalledWith('remote-1', 1, 'account-1');
+    expect(api.uploadActivityChunk).toHaveBeenCalledWith(
+      'remote-1',
+      samplesToChunks(samples)[0],
+      'account-1'
+    );
+    expect(api.finalizeActivity).toHaveBeenCalledWith(
+      'remote-1',
+      samplesToChunks(samples),
+      'account-1'
+    );
     expect(local.setRemoteStatus).toHaveBeenLastCalledWith('local-1', 'account-1', 'validating');
     expect(result.session).toMatchObject({ state: 'queued', remoteStatus: 'validating' });
   });
@@ -268,7 +277,9 @@ describe('activity sync coordinator', () => {
       'run',
       'local-1',
       verification,
-      session.startedAt
+      session.startedAt,
+      undefined,
+      'account-1'
     );
   });
 
@@ -285,7 +296,14 @@ describe('activity sync coordinator', () => {
       session
     );
 
-    expect(api.createActivity).toHaveBeenCalledWith('run', 'local-1', undefined, session.startedAt);
+    expect(api.createActivity).toHaveBeenCalledWith(
+      'run',
+      'local-1',
+      undefined,
+      session.startedAt,
+      undefined,
+      'account-1'
+    );
   });
 
   describe('run modes (M9 9.5)', () => {
@@ -311,7 +329,8 @@ describe('activity sync coordinator', () => {
         'local-1',
         undefined,
         session.startedAt,
-        { mode: 'quest', questId: 'quest-1' }
+        { mode: 'quest', questId: 'quest-1' },
+        'account-1'
       );
     });
 
@@ -348,7 +367,8 @@ describe('activity sync coordinator', () => {
         'local-1',
         undefined,
         session.startedAt,
-        { mode: to }
+        { mode: to },
+        'account-1'
       );
       expect(result.session).toMatchObject({
         remoteId: 'remote-1',

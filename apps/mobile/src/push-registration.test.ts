@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { coordinateLogout } from './logout-coordinator';
 import {
+  clearPushRegistration,
   createPushRegistrationStore,
   registerForPush,
   revokePushRegistration,
@@ -33,6 +34,59 @@ const api = () => ({
 });
 
 describe('registerForPush', () => {
+  it('clears a registration whose secure store write started before account deletion', async () => {
+    const storage = memoryStore();
+    let finishSave!: () => void;
+    const store = {
+      ...storage,
+      save: vi.fn(async (record: PushRegistrationRecord) => {
+        await new Promise<void>((resolve) => {
+          finishSave = resolve;
+        });
+        await storage.save(record);
+      })
+    };
+    const pending = registerForPush({ api: api(), source: source('granted', 'token-1'), store });
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalledOnce());
+
+    const cleanup = clearPushRegistration(store);
+    finishSave();
+    await Promise.all([pending, cleanup]);
+
+    await expect(store.read()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['deletion', (store: PushRegistrationStore) => clearPushRegistration(store)],
+    ['logout', (store: PushRegistrationStore) => revokePushRegistration({ api: api(), store })]
+  ] as const)(
+    'keeps a late registration from overwriting the next account after %s',
+    async (_, endSession) => {
+      const store = memoryStore();
+      const previousApi = api();
+      let finishRegistration!: (device: { id: string }) => void;
+      previousApi.registerPushDevice.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRegistration = resolve;
+          })
+      );
+      const tokenSource = source('granted', 'token-1');
+      const pending = registerForPush({ api: previousApi, source: tokenSource, store });
+      await vi.waitFor(() => expect(previousApi.registerPushDevice).toHaveBeenCalledOnce());
+
+      await endSession(store);
+      const nextApi = api();
+      await expect(registerForPush({ api: nextApi, source: tokenSource, store })).resolves.toBe(
+        'registered'
+      );
+      finishRegistration({ id: 'previous-device' });
+      await pending;
+
+      await expect(store.read()).resolves.toEqual({ deviceId: 'device-1', token: 'token-1' });
+    }
+  );
+
   it('registers the same device for the next account after logout', async () => {
     const store = memoryStore({ deviceId: 'old-device', token: 'token-1' });
     const oldApi = api();

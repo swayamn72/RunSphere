@@ -134,7 +134,8 @@ import type {
   WeeklyGoalRequest,
   WeeklyGoalResponse
 } from '@runsphere/contracts';
-import type { AuthSession, AuthStorage } from './auth-storage-core';
+import { accountScopeFor } from './account-scope';
+import type { AuthSession, AuthStorage, StoredAuthSession } from './auth-storage-core';
 import { getApiBaseUrl } from './api-config';
 import { ApiReadCache } from './api-read-cache';
 import { canonicalJson, sha256 } from './activity-checksum';
@@ -234,6 +235,12 @@ interface ApiRequest {
   /** Sent as is, as `application/octet-stream`, with the longer upload time limit. */
   file?: ArrayBuffer | Uint8Array;
   empty?: boolean;
+  /**
+   * Only as this account. A run upload takes several requests, and each reads
+   * whichever sign-in is current: without this, signing out and into another
+   * account mid-upload sent the first account's run in under the second.
+   */
+  account?: string;
 }
 
 export class MobileApiClient {
@@ -329,27 +336,46 @@ export class MobileApiClient {
    * otherwise send the same refresh token several times, and the runner would
    * be signed out by their own app. One rotation, awaited by all, avoids that.
    */
-  private refreshInFlight: Promise<AuthSession> | undefined;
+  private refreshInFlight: { generation: number; result: Promise<StoredAuthSession> } | undefined;
 
-  refresh(): Promise<AuthSession> {
-    this.refreshInFlight ??= this.rotate().finally(() => {
-      this.refreshInFlight = undefined;
-    });
-    return this.refreshInFlight;
+  async refresh(): Promise<AuthSession> {
+    const session = await this.auth?.readCurrent();
+    if (!session) throw new AuthFailure('invalid-credentials');
+    const { accessToken, refreshToken, expiresInSeconds } = await this.refreshSession(session);
+    return { accessToken, refreshToken, expiresInSeconds };
   }
 
-  private async rotate(): Promise<AuthSession> {
-    const session = await this.auth?.read();
-    if (!session) throw new Error('No signed-in session is available.');
-    return this.saveSession(
-      (
-        await this.authRequest(
-          '/v1/auth/refresh',
-          { refreshToken: session.refreshToken },
-          'refresh'
-        )
-      ).session
-    );
+  private refreshSession(session: StoredAuthSession): Promise<StoredAuthSession> {
+    this.requireCurrentSession(session);
+    if (this.refreshInFlight?.generation === session.generation) return this.refreshInFlight.result;
+
+    const result = this.rotate(session).finally(() => {
+      if (this.refreshInFlight?.result === result) this.refreshInFlight = undefined;
+    });
+    this.refreshInFlight = { generation: session.generation, result };
+    return result;
+  }
+
+  private requireCurrentSession(session: StoredAuthSession): void {
+    if (!this.auth?.isCurrent(session)) throw new AuthFailure('session-changed');
+  }
+
+  private async rotate(session: StoredAuthSession): Promise<StoredAuthSession> {
+    let rotated: AuthSession;
+    try {
+      ({ session: rotated } = await this.authRequest(
+        '/v1/auth/refresh',
+        { refreshToken: session.refreshToken },
+        'refresh'
+      ));
+    } catch (error) {
+      this.requireCurrentSession(session);
+      throw error;
+    }
+    if (!(await this.auth?.rotate(session, rotated))) throw new AuthFailure('session-changed');
+    this.requireCurrentSession(session);
+    this.clearReadCache();
+    return { ...rotated, generation: session.generation };
   }
   async logout(): Promise<void> {
     this.clearReadCache();
@@ -533,10 +559,12 @@ export class MobileApiClient {
     idempotencyKey: string,
     verification?: RunVerificationPayload,
     startedAt?: string,
-    start?: RunStart
+    start?: RunStart,
+    account?: string
   ): Promise<ActivityStatus> {
     return this.request('/v1/activities', {
       method: 'POST',
+      ...(account ? { account } : {}),
       headers: { 'idempotency-key': idempotencyKey },
       body: {
         movementType,
@@ -554,10 +582,12 @@ export class MobileApiClient {
    */
   async createSyncedActivity(
     run: { sourceActivityId: string; startedAt: string; sourceDevice?: string },
-    idempotencyKey: string
+    idempotencyKey: string,
+    account?: string
   ): Promise<ActivityStatus> {
     return this.request('/v1/activities', {
       method: 'POST',
+      ...(account ? { account } : {}),
       headers: { 'idempotency-key': idempotencyKey },
       body: {
         movementType: 'run',
@@ -568,17 +598,23 @@ export class MobileApiClient {
       }
     });
   }
-  async uploadActivityChunk(id: string, chunk: ActivityChunk): Promise<void> {
+  async uploadActivityChunk(id: string, chunk: ActivityChunk, account?: string): Promise<void> {
     await this.request(`/v1/activities/${id}/chunks`, {
       method: 'PUT',
+      ...(account ? { account } : {}),
       headers: { 'x-chunk-checksum': chunkChecksum(chunk), 'content-encoding': 'identity' },
       body: chunk,
       empty: true
     });
   }
-  async finalizeActivity(id: string, chunks: readonly ActivityChunk[]): Promise<ActivityStatus> {
+  async finalizeActivity(
+    id: string,
+    chunks: readonly ActivityChunk[],
+    account?: string
+  ): Promise<ActivityStatus> {
     return this.request(`/v1/activities/${id}/finalize`, {
       method: 'POST',
+      ...(account ? { account } : {}),
       body: { expectedChunkCount: chunks.length, checksum: aggregateChecksum(chunks) }
     });
   }
@@ -586,10 +622,14 @@ export class MobileApiClient {
   async activityStatus(id: string): Promise<ActivityDetail> {
     return this.request(`/v1/activities/${id}`, { method: 'GET' });
   }
-  async recoverActivitySync(id: string, expectedChunkCount: number): Promise<ActivityStatus> {
+  async recoverActivitySync(
+    id: string,
+    expectedChunkCount: number,
+    account?: string
+  ): Promise<ActivityStatus> {
     return this.request(
       `/v1/activities/${id}/sync?expectedChunkCount=${encodeURIComponent(expectedChunkCount)}`,
-      { method: 'GET' }
+      { method: 'GET', ...(account ? { account } : {}) }
     );
   }
   async listActivities(): Promise<ActivityStatus[]> {
@@ -1260,19 +1300,16 @@ export class MobileApiClient {
     return this.request(`/v1/clubs/${encodeURIComponent(clubId)}/archive`, { method: 'POST' });
   }
 
-  private async request<T>(
-    path: string,
-    request: ApiRequest,
-    authenticated = true,
-    retried = false
-  ): Promise<T> {
+  private async request<T>(path: string, request: ApiRequest, authenticated = true): Promise<T> {
     if (!this.baseUrl) throw new AuthFailure('configuration');
-    const session = authenticated ? await this.auth?.read() : undefined;
+    const session = authenticated ? await this.auth?.readCurrent() : undefined;
     if (authenticated && !session) throw new AuthFailure('invalid-credentials');
-    const send = () => this.sendRequest<T>(path, request, session, retried);
-    return request.method === 'GET' && !retried
-      ? this.reads.read(path, session?.accessToken, send)
-      : send();
+    // Checked against the same session the request is about to send with, so
+    // no sign-in can change in between.
+    if (request.account && session && accountScopeFor(session) !== request.account)
+      throw new AuthFailure('session-changed');
+    const send = () => this.sendRequest<T>(path, request, session);
+    return request.method === 'GET' ? this.reads.read(path, session?.accessToken, send) : send();
   }
 
   clearReadCache() {
@@ -1282,9 +1319,10 @@ export class MobileApiClient {
   private async sendRequest<T>(
     path: string,
     request: ApiRequest,
-    session: AuthSession | undefined,
-    retried: boolean
+    session: StoredAuthSession | undefined,
+    retried = false
   ): Promise<T> {
+    if (session) this.requireCurrentSession(session);
     let response: Response;
     const fetcher = request.file ? this.uploadFetcher : this.fetcher;
     try {
@@ -1310,13 +1348,16 @@ export class MobileApiClient {
     } catch (error) {
       throw classifyTransportFailure(error);
     }
+    if (session) this.requireCurrentSession(session);
     if (response.status === 401 && session && !retried) {
       // Another request may already have rotated the session while this one
       // was on the wire. Its new access token is then in storage, and rotating
       // again would spend a refresh token for nothing; just retry with it.
-      const latest = await this.auth?.read();
-      if (!latest || latest.accessToken === session?.accessToken) await this.refresh();
-      return this.request(path, request, true, true);
+      const latest = await this.auth?.readCurrent();
+      if (latest?.generation !== session.generation) throw new AuthFailure('session-changed');
+      const retrySession =
+        latest.refreshToken === session.refreshToken ? await this.refreshSession(latest) : latest;
+      return this.sendRequest(path, request, retrySession, true);
     }
     // Only a 401 means the session is over. A 403 is the server knowing who
     // this is and refusing the action (your own ground, a Free run claiming, a

@@ -115,7 +115,8 @@ const createRemote = async (
       session.id,
       session.verification,
       session.startedAt,
-      ...(start ? [start] : [])
+      start,
+      session.accountId
     );
   try {
     return await create(session.runStart);
@@ -190,7 +191,7 @@ export const createActivitySyncCoordinator = (
         remoteId = created.id;
         await recorder.setRemote(session.id, session.accountId, remoteId, created.status);
       }
-      const remote = await api.recoverActivitySync(remoteId, chunks.length);
+      const remote = await api.recoverActivitySync(remoteId, chunks.length, session.accountId);
       if (!isKnownRemoteStatus(remote.status)) {
         await recorder.transition(
           session.id,
@@ -209,8 +210,11 @@ export const createActivitySyncCoordinator = (
       const pending = (remote.missingSequences ?? []).filter(
         (sequence) => Number.isInteger(sequence) && sequence >= 0 && sequence < chunks.length
       );
-      for (const sequence of pending) await api.uploadActivityChunk(remoteId, chunks[sequence]!);
-      const finalized = await api.finalizeActivity(remoteId, chunks);
+      // Every request is bound to this run's account, not to whoever is signed
+      // in when it goes out (see `ApiRequest.account`).
+      for (const sequence of pending)
+        await api.uploadActivityChunk(remoteId, chunks[sequence]!, session.accountId);
+      const finalized = await api.finalizeActivity(remoteId, chunks, session.accountId);
       if (!isKnownRemoteStatus(finalized.status)) {
         await recorder.transition(
           session.id,

@@ -18,6 +18,7 @@ describe('native auth storage adapter', () => {
     const { authStorage } = await import('./auth-storage.native.js');
 
     await expect(authStorage.read()).resolves.toBeUndefined();
-    expect(secureStore.getItemAsync).toHaveBeenCalledTimes(3);
+    // The one-value session key, then the three keys of the older layout.
+    expect(secureStore.getItemAsync).toHaveBeenCalledTimes(4);
   });
 });

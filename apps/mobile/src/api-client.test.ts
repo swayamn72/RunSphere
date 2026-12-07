@@ -272,16 +272,17 @@ describe('mobile API auth client', () => {
   it('retries with a token another request already rotated, without refreshing again', async () => {
     const storage = createAuthStorage(new MemorySecureStore());
     await storage.save(session);
+    const rotated = { ...session, refreshToken: 'rotated-refresh', accessToken: 'rotated-access' };
     let refreshCalls = 0;
     const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).endsWith('/v1/auth/refresh')) {
         refreshCalls += 1;
-        return new Response(JSON.stringify({ message: 'unexpected' }), { status: 401 });
+        return Response.json(rotated);
       }
       const authorization = new Headers(init?.headers).get('authorization');
       if (authorization === 'Bearer access-token') {
         // The request is "on the wire" while some other request rotates.
-        await storage.save({ ...session, accessToken: 'already-rotated' });
+        await client.refresh();
         return new Response(null, { status: 401 });
       }
       return new Response(JSON.stringify({ data: [] }));
@@ -289,8 +290,70 @@ describe('mobile API auth client', () => {
     const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
 
     await expect(client.listFriendRequests()).resolves.toBeDefined();
-    expect(refreshCalls).toBe(0);
+    expect(refreshCalls).toBe(1);
   });
+
+  it('never retries an account write with credentials from a new sign-in', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const nextSession = { ...session, refreshToken: 'next-refresh', accessToken: 'next-access' };
+    const fetcher = vi.fn(async () => {
+      await storage.clear();
+      await storage.save(nextSession);
+      return new Response(null, { status: 401 });
+    });
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+
+    await expect(client.updateProfile({ displayName: 'Old profile' })).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await expect(storage.read()).resolves.toEqual(nextSession);
+  });
+
+  it.each([false, true])(
+    'discards a late refresh after logout (new sign-in: %s)',
+    async (signIn) => {
+      const storage = createAuthStorage(new MemorySecureStore());
+      await storage.save(session);
+      let respondToOldRefresh!: (response: Response) => void;
+      const oldResponse = new Promise<Response>((resolve) => {
+        respondToOldRefresh = resolve;
+      });
+      let markOldRefreshStarted!: () => void;
+      const oldStarted = new Promise<void>((resolve) => {
+        markOldRefreshStarted = resolve;
+      });
+      const nextSession = { ...session, refreshToken: 'next-refresh', accessToken: 'next-access' };
+      const nextRotated = {
+        ...nextSession,
+        refreshToken: 'next-rotated',
+        accessToken: 'next-fresh'
+      };
+      const fetcher = async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (JSON.parse(String(init?.body)).refreshToken === session.refreshToken) {
+          markOldRefreshStarted();
+          return oldResponse;
+        }
+        return Response.json(nextRotated);
+      };
+      const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+
+      const oldRefresh = expect(client.refresh()).rejects.toMatchObject({
+        kind: 'session-changed'
+      });
+      await oldStarted;
+      await storage.clear();
+      if (signIn) {
+        await storage.save(nextSession);
+        await expect(client.refresh()).resolves.toEqual(nextRotated);
+      }
+
+      respondToOldRefresh(Response.json({ ...session, refreshToken: 'stale-rotated' }));
+      await oldRefresh;
+      await expect(storage.read()).resolves.toEqual(signIn ? nextRotated : undefined);
+    }
+  );
 });
 
 interface RecordedCall {
@@ -743,5 +806,41 @@ describe('a run synced from Health Connect (ADR-0020 4c)', () => {
       startedAt: '2026-12-01T00:30:00.000Z',
       sourceDevice: 'Watch'
     });
+  });
+});
+
+describe('a run upload bound to its account', () => {
+  const tokenFor = (accountId: string) =>
+    `${globalThis.btoa(JSON.stringify({ sub: accountId }))}.signature`;
+  const signedInAs = (accountId: string) => ({
+    accessToken: tokenFor(accountId),
+    refreshToken: `refresh-${accountId}`,
+    expiresInSeconds: 900
+  });
+  const chunk = { sequence: 0, points: [] };
+
+  it('sends nothing as another account that signed in mid-upload', async () => {
+    // Account A's points are already loaded when A signs out and B signs in.
+    // Each request reads the current sign-in, so without the binding the rest
+    // of A's run went to the server under B.
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(signedInAs('account-a'));
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }));
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+
+    await client.uploadActivityChunk('run-1', chunk, 'account-a');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await storage.save(signedInAs('account-b'));
+    await expect(client.uploadActivityChunk('run-1', chunk, 'account-a')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    await expect(client.finalizeActivity('run-1', [], 'account-a')).rejects.toBeInstanceOf(
+      AuthFailure
+    );
+    await expect(
+      client.createActivity('run', 'key-1', undefined, undefined, undefined, 'account-a')
+    ).rejects.toBeInstanceOf(AuthFailure);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

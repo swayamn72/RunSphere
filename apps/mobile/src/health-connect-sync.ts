@@ -81,6 +81,21 @@ export const syncWindow = (state: HealthConnectState, now: Date): { from: Date; 
   return { from: new Date(from), to: now };
 };
 
+/**
+ * What to record as synced. A run still waiting for its route isn't in yet,
+ * so the next window must still reach it: the record stays early enough that
+ * `syncWindow` starts at the oldest such run, or the runner taps to allow a
+ * route for a run the next sync no longer reads. The 30-day limit still holds.
+ */
+export const syncedThrough = (
+  now: Date,
+  waiting: readonly Pick<HealthConnectSession, 'startTime'>[]
+): string => {
+  const starts = waiting.map((session) => Date.parse(session.startTime)).filter(Number.isFinite);
+  if (starts.length === 0) return now.toISOString();
+  return new Date(Math.min(now.getTime(), Math.min(...starts) + SYNC_OVERLAP_MS)).toISOString();
+};
+
 export interface SyncSummary {
   /** New runs sent (or a part-sent one finished). */
   readonly added: number;
@@ -108,7 +123,9 @@ const sendRun = async (
   source: HealthConnectSource,
   session: HealthConnectSession,
   points: Extract<HealthConnectRoute, { kind: 'route' }>['points'],
-  withHeartRate: boolean
+  withHeartRate: boolean,
+  /** Every request goes only as this account, whoever signs in meanwhile. */
+  accountId: string
 ): Promise<'added' | 'already'> => {
   const heartRate = withHeartRate
     ? await source.heartRate(new Date(session.startTime), new Date(session.endTime))
@@ -120,12 +137,13 @@ const sendRun = async (
       startedAt: new Date(session.startTime).toISOString(),
       ...(session.device ? { sourceDevice: session.device } : {})
     },
-    `hc:${session.id}`.slice(0, 128)
+    `hc:${session.id}`.slice(0, 128),
+    accountId
   );
   // Anything past `received` is already in, or deleted by the runner.
   if (created.status !== 'received') return 'already';
-  for (const chunk of chunks) await api.uploadActivityChunk(created.id, chunk);
-  await api.finalizeActivity(created.id, chunks);
+  for (const chunk of chunks) await api.uploadActivityChunk(created.id, chunk, accountId);
+  await api.finalizeActivity(created.id, chunks, accountId);
   return 'added';
 };
 
@@ -192,7 +210,9 @@ const runSync = async ({
       continue;
     }
     try {
-      if ((await sendRun(api, source, session, route.points, access.heartRate)) === 'added')
+      if (
+        (await sendRun(api, source, session, route.points, access.heartRate, accountId)) === 'added'
+      )
         added += 1;
       settled.add(session.id);
     } catch (error) {
@@ -207,13 +227,10 @@ const runSync = async ({
   }
   // Keep only ids the next window can still see, so the list stays short.
   const seen = new Set(sessions.map((session) => session.id));
+  const synced = stopped ? state.lastSyncedAt : syncedThrough(now, needRoute);
   await saveHealthConnectState(store, accountId, {
     connected: true,
-    ...(stopped
-      ? state.lastSyncedAt
-        ? { lastSyncedAt: state.lastSyncedAt }
-        : {}
-      : { lastSyncedAt: now.toISOString() }),
+    ...(synced ? { lastSyncedAt: synced } : {}),
     settled: [...settled].filter((id) => seen.has(id))
   });
   return { added, needRoute, skipped, ...(stopped ? { stopped: 'offline' as const } : {}) };

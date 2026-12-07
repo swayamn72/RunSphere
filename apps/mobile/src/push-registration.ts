@@ -55,6 +55,34 @@ export type PushRegistrationOutcome =
 
 const registrationKey = 'runsphere.push.registration';
 
+interface RegistrationState {
+  generation: number;
+  pendingWrite: Promise<void>;
+}
+
+const registrationStates = new WeakMap<PushRegistrationStore, RegistrationState>();
+
+const stateFor = (store: PushRegistrationStore): RegistrationState => {
+  const existing = registrationStates.get(store);
+  if (existing) return existing;
+  const state = { generation: 0, pendingWrite: Promise.resolve() };
+  registrationStates.set(store, state);
+  return state;
+};
+
+const writeRegistration = (state: RegistrationState, write: () => Promise<void>): Promise<void> => {
+  const pending = state.pendingWrite.then(write);
+  state.pendingWrite = pending.catch(() => undefined);
+  return pending;
+};
+
+/** Invalidate pending registration attempts and clear any write already in progress. */
+export const clearPushRegistration = (store: PushRegistrationStore): Promise<void> => {
+  const state = stateFor(store);
+  state.generation++;
+  return writeRegistration(state, () => store.clear());
+};
+
 /**
  * SecureStore-backed, because a provider token is a device credential: anything
  * holding it can address pushes at this installation.
@@ -90,12 +118,15 @@ export const registerForPush = async ({
   source,
   store
 }: PushRegistrationDependencies): Promise<PushRegistrationOutcome> => {
+  const state = stateFor(store);
+  const generation = state.generation;
   let permission: PushPermission;
   try {
     permission = await source.ensurePermission();
   } catch {
     return 'failed';
   }
+  if (state.generation !== generation) return 'unavailable';
   if (permission !== 'granted') {
     // A withdrawn permission must reach the server: otherwise it keeps sending
     // to an address the OS will never deliver to.
@@ -112,11 +143,15 @@ export const registerForPush = async ({
   if (!token) return 'unavailable';
 
   const existing = await store.read();
+  if (state.generation !== generation) return 'unavailable';
   if (existing?.token === token) return 'unchanged';
 
   try {
     const device = await api.registerPushDevice(token);
-    await store.save({ deviceId: device.id, token });
+    await writeRegistration(state, async () => {
+      if (state.generation === generation) await store.save({ deviceId: device.id, token });
+    });
+    if (state.generation !== generation) return 'unavailable';
     return 'registered';
   } catch {
     // Keep any existing record: the previous address may still be live, and
@@ -134,6 +169,9 @@ export const revokePushRegistration = async ({
   api,
   store
 }: Pick<PushRegistrationDependencies, 'api' | 'store'>): Promise<void> => {
+  const state = stateFor(store);
+  state.generation++;
+  await state.pendingWrite;
   const existing = await store.read();
   if (!existing) return;
   try {
@@ -141,5 +179,5 @@ export const revokePushRegistration = async ({
   } catch {
     // Best-effort: the server also revokes a token the provider rejects.
   }
-  await store.clear();
+  await writeRegistration(state, () => store.clear());
 };

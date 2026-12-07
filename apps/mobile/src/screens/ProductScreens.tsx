@@ -330,6 +330,7 @@ export function ProfileScreen({
           await clearAccountData(
             activityQueue,
             authStorage,
+            pushRegistrationStore,
             accountId ? { clear: () => clearAccountOnPhone(accountId) } : undefined
           );
           Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
