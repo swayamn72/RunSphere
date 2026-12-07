@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import Module from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +16,22 @@ const minimatchManifest = fingerprintRequire('minimatch/package.json');
 const pathUtils = fingerprintRequire(
   path.join(path.dirname(fingerprintManifestPath), 'build/utils/Path.js')
 );
+
+function loadPathUtilsForPlatform(platform) {
+  const pathUtilsPath = fingerprintRequire.resolve('./build/utils/Path.js');
+  const source = fs
+    .readFileSync(pathUtilsPath, 'utf8')
+    .replace(
+      'const node_process_1 = __importDefault(require("node:process"));',
+      `const node_process_1 = { default: { platform: '${platform}' } };`
+    );
+  const loadedModule = new Module(pathUtilsPath);
+  loadedModule.filename = pathUtilsPath;
+  loadedModule.paths = Module._nodeModulePaths(path.dirname(pathUtilsPath));
+  loadedModule._compile(source, pathUtilsPath);
+
+  return loadedModule.exports;
+}
 
 assert.equal(
   fingerprintManifest.version,
@@ -58,15 +76,9 @@ const fixtures = [
     expected: false
   },
   {
-    name: 'matches a Windows node_modules path after Expo normalizes it to POSIX',
+    name: 'matches a POSIX node_modules path',
     ignorePaths: ['**/node_modules/**'],
     filePath: 'packages/ui/node_modules/dependency/index.js',
-    expected: true
-  },
-  {
-    name: 'matches a Windows Android build path after Expo normalizes it to POSIX',
-    ignorePaths: ['**/build/**'],
-    filePath: 'android/build/generated/app.js',
     expected: true
   }
 ];
@@ -79,6 +91,21 @@ for (const fixture of fixtures) {
   );
 }
 
+const windowsPathUtils = loadPathUtilsForPlatform('win32');
+const windowsPath = 'packages\\ui\\node_modules\\dependency\\index.js';
+const normalizedWindowsPath = windowsPathUtils.toPosixPath(windowsPath);
+
+assert.equal(
+  normalizedWindowsPath,
+  'packages/ui/node_modules/dependency/index.js',
+  'Expo must normalize Windows separators before passing a path to its ignore matcher'
+);
+assert.equal(
+  windowsPathUtils.isIgnoredPath(normalizedWindowsPath, ['**/node_modules/**']),
+  true,
+  'the normalized Windows source path must retain node_modules ignore semantics'
+);
+
 console.log(
-  `Verified @expo/fingerprint ${fingerprintManifest.version} ignore parity with minimatch ${minimatchManifest.version}.`
+  `Verified @expo/fingerprint ${fingerprintManifest.version} ignore parity with minimatch ${minimatchManifest.version}, including its Windows-to-POSIX normalization helper.`
 );

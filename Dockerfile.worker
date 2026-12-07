@@ -37,6 +37,7 @@ RUN rm -rf node_modules packages/*/node_modules services/*/node_modules \
     tsconfig*.json turbo.json packages/ui \
   && find packages services -maxdepth 2 \( -name '*.tsbuildinfo' -o -name 'vitest.config.*' \) -delete \
   && test ! -e services/api \
+  && test ! -e node_modules/fastify \
   && ! find node_modules -path '*/node_modules/fastify' -print -quit | grep -q .
 
 FROM ${NODE_IMAGE} AS runtime

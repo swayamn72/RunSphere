@@ -1,8 +1,7 @@
 # Dependency remediation
 
 This document records the dependency completion work based on the 2026-12-07
-audit evidence in `/code/.generated_artifacts/dependency-completion-audit.md`.
-The lockfile audit, rather than this plan, is the release gate.
+audit evidence. The lockfile audit, rather than this plan, is the release gate.
 
 ## Compatibility boundary
 
@@ -33,9 +32,11 @@ line has two moderate advisories without a patched v10 release. The explicit
 parent-scoped `@expo/fingerprint>minimatch` override selects `11.0.10`; it is
 not a global minimatch override. `pnpm verify:fingerprint-minimatch` verifies
 the installed fingerprint and minimatch versions and exercises its ignore
-matching semantics for parent paths, negation, POSIX paths, and paths emitted
-from Windows after Expo normalizes separators. The initial compatibility probe
-also generated the same mobile fingerprint hash with minimatch 10 and 11.
+matching semantics for parent paths, negation, and POSIX paths. It also loads
+Expo's path helper with its Windows platform branch to verify that a backslash
+path is normalized before ignore matching. This is a helper-level regression
+check, not a claim of native Windows runtime coverage. The initial compatibility
+probe also generated the same mobile fingerprint hash with minimatch 10 and 11.
 
 The compatible minimatch 11 parent lines are constrained to `11.0.10` as
 well. This fixes the patched v11 advisory route used by Expo CLI's glob 14 and
@@ -45,6 +46,10 @@ typescript-eslint without changing minimatch 3 or 10 consumers.
 Its parent-scoped Zod override therefore selects patched `4.6.6` without
 changing Zod consumers elsewhere. Its `zod-validation-error ^3.5.0 || ^4.0.0`
 dependency resolves to the compatible v4 line as well.
+
+CI runs both dependency compatibility verifiers. The React Hooks verifier also
+lints one valid and one intentionally invalid fixture, requiring the latter to
+be rejected by `react-hooks/rules-of-hooks`.
 
 ## Required verification after lock regeneration
 

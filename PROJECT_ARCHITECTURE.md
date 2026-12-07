@@ -59,8 +59,10 @@ pnpm 10 workspace + Turbo 2. Node 22 (CI: 22.21.0). TypeScript 6, ESM everywhere
   └ 90+ tables                       (FCM push / HTTP email provider when configured)
 ```
 
-The worker imports `processActivity` directly from `@runsphere/api/activity`, so the worker
-depends on the API package at build time.
+Update (2026-12-07): `packages/application` owns shared server operations. The worker imports
+`@runsphere/application` subpaths, not the HTTP API. API public subpaths remain compatibility
+adapters. Worker integration tests retain the API as a development dependency; its production
+Docker image excludes the API package and Fastify.
 
 ## 4. Key data flows
 
@@ -90,7 +92,7 @@ depends on the API package at build time.
    missing sequences for resume. Replays are idempotent (204), conflicts 409.
 3. **Finalize** sets status `validating` and writes an `activity.finalized` outbox event.
 4. **Worker** `processNextActivity` claims the event (`FOR UPDATE SKIP LOCKED`, 5 attempts, 5-min stale
-   reclaim) → `processActivity` (`services/api/src/activity.ts`):
+   reclaim) → `processActivity` (`packages/application/src/activity.ts`):
    - drops points within 200 m of the owner's privacy zones (PostGIS `ST_DWithin`),
    - computes distance/duration (accuracy ≤50 m, gaps ≤60 s, speed ≤25 km/h),
    - writes `activity_derivations` (trimmed MultiLineString), `activity_validation_outputs`,
