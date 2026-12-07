@@ -78,6 +78,19 @@ export const createRendererLocalGeoJson = (
 // and its glow must not project/stringify it twice, or again on a clock/style tick.
 // Weak keys release the private renderer-local payload when its snapshot is gone.
 const preparedGeometry = new WeakMap<LocalGeoJsonLayer['data'], string>();
+const TOP_LAYER_ID = 'private-local-overlay-top';
+const EMPTY_OVERLAY_JSON = '{"type":"FeatureCollection","features":[]}';
+
+// MapLibre Android cannot safely reset beforeId from a string to null. This
+// empty, permanent top layer lets conditional overlays change without any
+// retained layer losing its anchor. It contains no location or visible paint.
+const OverlayTop = memo(function OverlayTop() {
+  return (
+    <GeoJSONSource id={`${TOP_LAYER_ID}-source`} data={EMPTY_OVERLAY_JSON}>
+      <Layer id={TOP_LAYER_ID} type="circle" />
+    </GeoJSONSource>
+  );
+});
 const rendererJson = (data: LocalGeoJsonLayer['data']): string => {
   const known = preparedGeometry.get(data);
   if (known !== undefined) return known;
@@ -329,9 +342,10 @@ export function LocalGeoJsonLayers({
           layer={layer}
           tokens={tokens}
           world={world}
-          beforeId={layers[index + 1] ? `${layers[index + 1]!.id}-layer` : undefined}
+          beforeId={layers[index + 1] ? `${layers[index + 1]!.id}-layer` : TOP_LAYER_ID}
         />
       ))}
+      <OverlayTop />
     </>
   );
 }

@@ -66,6 +66,7 @@ const paints = (layers: readonly LocalGeoJsonLayer[]): Record<string, Record<str
   return Object.fromEntries(
     renderer.root
       .findAllByType('Layer' as never)
+      .filter((node) => node.props.id !== 'private-local-overlay-top')
       .map((node) => [String(node.props.id), node.props.paint as Record<string, unknown>])
   );
 };
@@ -111,7 +112,10 @@ describe('the accepted-route guide', () => {
     });
 
     expect(
-      renderer.root.findAllByType('Layer' as never).map((node) => String(node.props.id))
+      renderer.root
+        .findAllByType('Layer' as never)
+        .filter((node) => node.props.id !== 'private-local-overlay-top')
+        .map((node) => String(node.props.id))
     ).toEqual(['guide-layer', 'trace-layer']);
   });
 
@@ -188,7 +192,9 @@ describe('stable renderer-local geometry', () => {
         renderer = create(<LocalGeoJsonLayers layers={[glow, route]} tokens={tokens} />);
       });
       expect(geometryCalls()).toBe(1);
-      const sources = renderer.root.findAllByType('GeoJSONSource' as never);
+      const sources = renderer.root
+        .findAllByType('GeoJSONSource' as never)
+        .filter((node) => node.props.id !== 'private-local-overlay-top-source');
       expect(typeof sources[0]?.props.data).toBe('string');
       expect(sources[0]?.props.data).toBe(sources[1]?.props.data);
       expect(JSON.parse(String(sources[0]?.props.data)).type).toBe('FeatureCollection');
@@ -210,15 +216,27 @@ describe('stable renderer-local geometry', () => {
       act(() => {
         renderer = create(<LocalGeoJsonLayers layers={[loop]} tokens={tokens} />);
       });
-      const sourceData = renderer.root.findByType('GeoJSONSource' as never).props.data;
+      const sourceData = renderer.root
+        .findAllByType('GeoJSONSource' as never)
+        .find((node) => node.props.id !== 'private-local-overlay-top-source')!.props.data;
       const before = stringify.mock.calls.length;
       act(() => {
         renderer.update(
           <LocalGeoJsonLayers layers={[{ ...loop, opacity: 0.5 }]} tokens={tokens} />
         );
       });
-      expect(renderer.root.findByType('GeoJSONSource' as never).props.data).toBe(sourceData);
-      expect(renderer.root.findByType('Layer' as never).props.paint['line-opacity']).toBe(0.5);
+      expect(
+        renderer.root
+          .findAllByType('GeoJSONSource' as never)
+          .find((node) => node.props.id !== 'private-local-overlay-top-source')!.props.data
+      ).toBe(sourceData);
+      expect(
+        renderer.root
+          .findAllByType('Layer' as never)
+          .find((node) => node.props.id !== 'private-local-overlay-top')!.props.paint[
+          'line-opacity'
+        ]
+      ).toBe(0.5);
       expect(
         stringify.mock.calls
           .slice(before)
@@ -259,8 +277,33 @@ describe('native insertion order', () => {
       ['chunk-1-glow-layer', 'chunk-0-layer'],
       ['chunk-0-layer', 'chunk-1-layer'],
       ['chunk-1-layer', 'runner-layer'],
-      ['runner-layer', undefined]
+      ['runner-layer', 'private-local-overlay-top'],
+      ['private-local-overlay-top', undefined]
     ]);
     act(() => renderer.unmount());
   });
+});
+
+it('retains a permanent anchor when the last conditional overlay disappears', () => {
+  const route = line('retained-route', 'line');
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <LocalGeoJsonLayers layers={[route, line('conditional', 'circle')]} tokens={tokens} />
+    );
+  });
+  act(() => {
+    renderer.update(<LocalGeoJsonLayers layers={[route]} tokens={tokens} />);
+  });
+  const painted = renderer.root.findAllByType('Layer' as never);
+  expect(painted.map((node) => [node.props.id, node.props.beforeId])).toEqual([
+    ['retained-route-layer', 'private-local-overlay-top'],
+    ['private-local-overlay-top', undefined]
+  ]);
+  expect(
+    renderer.root
+      .findAllByType('GeoJSONSource' as never)
+      .find((node) => node.props.id === 'private-local-overlay-top-source')?.props.data
+  ).toBe('{"type":"FeatureCollection","features":[]}');
+  act(() => renderer.unmount());
 });
