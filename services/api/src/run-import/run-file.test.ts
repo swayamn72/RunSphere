@@ -91,6 +91,18 @@ describe('GPX', () => {
     });
   });
 
+  it('refuses an export that mixes a running track with another sport', async () => {
+    const points = loop(2);
+    await expect(
+      readRunFile(
+        gpx(
+          `<trk><type>running</type><trkseg>${points.map((p) => trkpt(p)).join('')}</trkseg></trk>` +
+            `<trk><type>cycling</type><trkseg>${points.map((p) => trkpt(p)).join('')}</trkseg></trk>`
+        )
+      )
+    ).resolves.toEqual({ refusal: 'not_a_run' });
+  });
+
   it('does not expand entities', async () => {
     const bomb =
       encode(`<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]>

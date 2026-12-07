@@ -7,6 +7,7 @@ import {
   type ClubRelayRule,
   type ScoredActivity
 } from '@runsphere/domain';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/application/progression';
 
 /**
  * Club relay aggregation (Phase 3, milestone 3.2).
@@ -32,7 +33,7 @@ interface RelayRow {
 interface ActivityRow {
   account_id: string;
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
 
 const asDateString = (value: Date | string): string =>
@@ -74,14 +75,15 @@ export const recomputeRelay = async (
   const weekEnd = new Date(weekStart.getTime() + 7 * 86_400_000);
 
   const activities = await db.query<ActivityRow>(
-    `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+    `SELECT submission.account_id, output.active_duration_seconds,
+       ${ACTIVITY_SCORING_TIME} AS scored_at
      FROM club_memberships membership
      JOIN activity_submissions submission ON submission.account_id = membership.account_id
      JOIN activity_validation_outputs output ON output.activity_id = submission.id
      WHERE membership.club_id = $1 AND membership.left_at IS NULL
        AND submission.status = 'derived' AND submission.deleted_at IS NULL
-       AND submission.processed_at >= $2 AND submission.processed_at < $3
-     ORDER BY submission.account_id, submission.processed_at`,
+       AND ${ACTIVITY_SCORING_TIME} >= $2 AND ${ACTIVITY_SCORING_TIME} < $3
+     ORDER BY submission.account_id, scored_at`,
     [relay.club_id, weekStart, weekEnd]
   );
 
@@ -90,7 +92,7 @@ export const recomputeRelay = async (
     const bucket = byAccount.get(row.account_id) ?? [];
     bucket.push({
       activeDurationSeconds: row.active_duration_seconds,
-      endedAt: row.processed_at
+      endedAt: row.scored_at
     });
     byAccount.set(row.account_id, bucket);
   }

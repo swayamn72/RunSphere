@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aggregateChecksum, chunkChecksum } from './api-client.js';
+import { canonicalJson } from './activity-checksum.js';
 
 describe('activity checksums', () => {
   it('uses sorted-key canonical JSON and stable aggregate sequence order', () => {
@@ -20,5 +21,23 @@ describe('activity checksums', () => {
     expect(aggregateChecksum([{ ...chunk, sequence: 1 }, chunk])).toBe(
       aggregateChecksum([chunk, { ...chunk, sequence: 1 }])
     );
+  });
+
+  it('keeps complete upload payload checksums independent of the live projection pages', () => {
+    const points = Array.from({ length: 257 }, (_, index) => ({
+      latitude: 19 + index / 100_000,
+      longitude: 72 + index / 100_000,
+      recordedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+      accuracyMeters: 8,
+      altitudeMeters: 10
+    }));
+    const complete = { sequence: 0, points };
+    const pageShapedCopies = {
+      sequence: 0,
+      points: [...points.slice(0, 256), ...points.slice(256)]
+    };
+    expect(canonicalJson(pageShapedCopies)).toBe(canonicalJson(complete));
+    expect(chunkChecksum(pageShapedCopies)).toBe(chunkChecksum(complete));
+    expect(aggregateChecksum([pageShapedCopies])).toBe(aggregateChecksum([complete]));
   });
 });

@@ -142,6 +142,7 @@ export const registerGlobalBoardRoutes = ({
            account.profile_visibility AS activity_visibility
          FROM global_board_entries entry
          JOIN accounts account ON account.id = entry.account_id AND account.deleted_at IS NULL
+           AND account.deletion_requested_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = entry.account_id
          WHERE entry.period_start = $1::date AND entry.division = $2
            AND ${notSharingSuspended('entry.account_id')}

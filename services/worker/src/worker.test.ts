@@ -3,13 +3,17 @@ import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
 import {
   convergeAccountDeletion,
+  deliveryRoundsPerCycle,
   expireSanctions,
   globalBoardIntervalMs,
   maintenanceJobs,
   processMaintenance,
+  processNextActivity,
   processNextChallengeFinish,
   processNextDelivery,
+  failExpiredFinalAttempts,
   pruneProcessedOutbox,
+  pruneExpiredWearableConnectCompletions,
   purgeExpiredRawTraces,
   retryDelays,
   longRetryTopics,
@@ -50,6 +54,16 @@ describe('privacy maintenance', () => {
     expect(query.mock.calls[0]![0]).toContain('raw_trace_retention_until <= now()');
     expect(query.mock.calls[0]![0]).toContain('UPDATE raw_trace_objects SET purged_at = now()');
     expect(query.mock.calls[0]![0]).toContain('UPDATE activity_submissions');
+  });
+
+  it('uses the wearable transactional helper to queue revokes before expired completions disappear', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ handle_hash: 'expired-handle' }] });
+    await expect(pruneExpiredWearableConnectCompletions({ query } as never)).resolves.toBe(1);
+
+    expect(query.mock.calls[0]![0]).toContain('INSERT INTO outbox_events');
+    expect(query.mock.calls[0]![0]).toContain('DELETE FROM wearable_connect_completions');
+    expect(query.mock.calls[0]![0]).toContain('FOR UPDATE SKIP LOCKED');
+    expect(query.mock.calls[0]![0]).toContain('LIMIT 500');
   });
 
   it('converges each account deletion in one transaction', async () => {
@@ -206,6 +220,10 @@ describe('privacy maintenance', () => {
           calls.push('activity-follow-up-expiry');
           return { rows: [] };
         }
+        if (sql.includes('wearable_connect_completions')) {
+          calls.push('wearable-connect-completions');
+          return { rows: [] };
+        }
         if (sql.includes('outbox_events')) {
           calls.push('due-challenges');
           return { rows: [] };
@@ -297,6 +315,7 @@ describe('privacy maintenance', () => {
       'abandoned-uploads',
       'activity-follow-up-expiry',
       'delete',
+      'wearable-connect-completions',
       'expire',
       'lapsed-invites',
       'due-challenges',
@@ -327,6 +346,38 @@ describe('privacy maintenance', () => {
   });
 });
 
+describe('outbox retry boundaries', () => {
+  it('keeps a stale wearable job eligible through its longer retry budget', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    await failExpiredFinalAttempts({ query } as never);
+
+    const [sql, values] = query.mock.calls[0]!;
+    expect(sql).toContain('CASE WHEN topic = ANY($3::text[]) THEN $4::int ELSE $1::int END');
+    expect(values).toEqual([5, '300 seconds', longRetryTopics, longRetryAttempts]);
+  });
+
+  it('reclaims an already-derived activity event after an acknowledgement crash', async () => {
+    const process = vi
+      .spyOn(await import('@runsphere/application/activity'), 'processActivity')
+      .mockResolvedValue(undefined);
+    onTestFinished(() => process.mockRestore());
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [{ id: 'event-id', aggregate_id: 'activity-id', attempts: 1 }]
+      })
+      .mockResolvedValue({ rows: [] });
+
+    await expect(processNextActivity({ query } as never)).resolves.toBe(true);
+
+    const claim = query.mock.calls[0]![0];
+    expect(claim).toContain("event.topic = 'activity.finalized'");
+    expect(claim).not.toContain("submission.status = 'validating'");
+    expect(process).toHaveBeenCalledWith(expect.anything(), 'activity-id');
+    expect(query.mock.calls.at(-1)![0]).toContain('SET processed_at = now()');
+  });
+});
+
 describe('processNextDelivery', () => {
   it.each(['quest.completion_requested', 'achievement.sync_requested'])(
     'keeps a failed %s job pending and completes it on a later worker attempt',
@@ -334,10 +385,13 @@ describe('processNextDelivery', () => {
       const complete =
         topic === 'quest.completion_requested'
           ? vi
-              .spyOn(await import('@runsphere/api/quests'), 'completeQuestsForActivity')
+              .spyOn(await import('@runsphere/application/quests'), 'completeQuestsForActivity')
               .mockResolvedValue(['quest-id'])
           : vi
-              .spyOn(await import('@runsphere/api/achievements'), 'syncAchievementsForActivity')
+              .spyOn(
+                await import('@runsphere/application/achievements'),
+                'syncAchievementsForActivity'
+              )
               .mockResolvedValue({ status: 'synced', newlyAwarded: 1 });
       complete.mockRejectedValueOnce(new Error('database temporarily unavailable'));
       onTestFinished(() => {
@@ -412,6 +466,29 @@ describe('processNextDelivery', () => {
     ]);
     expect(query.mock.calls[0]![0]).toContain('topic = ANY($1::text[])');
     expect(query.mock.calls[1]![0]).toContain('SET processed_at = now()');
+  });
+
+  it('requeues an explicit continuation without spending an outbox failure attempt', async () => {
+    const query = vi.fn().mockResolvedValueOnce({
+      rows: [
+        {
+          id: 'event-id',
+          topic: 'notification.created',
+          aggregate_id: 'notification-id',
+          payload: {},
+          attempts: 1
+        }
+      ]
+    });
+
+    await expect(processNextDelivery({ query } as never, async () => 'deferred')).resolves.toBe(
+      true
+    );
+
+    expect(query.mock.calls[1]![0]).toContain('attempts = attempts - 1');
+    expect(query.mock.calls[1]![0]).toContain("last_error = 'delivery deferred: next device page'");
+    expect(query.mock.calls[1]![0]).not.toContain('processed_at = now()');
+    expect(query.mock.calls[1]![1]).toEqual(['event-id', 1]);
   });
 
   it('returns false when no fan-out event is pending', async () => {
@@ -599,6 +676,10 @@ describe('worker loop isolation (B3)', () => {
     expect(globalBoardIntervalMs).toBe(5 * 60_000);
   });
 
+  it('registers transactional cleanup for expired sealed wearable completions', () => {
+    expect(maintenanceJobs.map((job) => job.name)).toContain('wearable_connect_completion_prune');
+  });
+
   it('drains a backlog of activities with a single maintenance sweep', async () => {
     let backlog = 100;
     const maintenance = vi.fn(async () => 0);
@@ -621,6 +702,37 @@ describe('worker loop isolation (B3)', () => {
     expect(backlog).toBe(0);
     expect(result.processed).toBe(100);
     expect(maintenance).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps slow delivery work and runs due maintenance with a fresh clock', async () => {
+    let instant = 60_000;
+    let deliveries = 0;
+    const maintenance = vi.fn(async (_db: Database, _at: Date, _logger: Logger) => 0);
+    const result = await runWorkerCycle(
+      {
+        db: {} as Database,
+        deliver: async () => undefined,
+        logger: quietLogger(),
+        maintenance,
+        clock: () => instant,
+        nextActivity: async () => false,
+        nextChallenge: async () => false,
+        nextDelivery: async () => {
+          deliveries += 1;
+          instant += 10_000;
+          return true;
+        }
+      },
+      { lastMaintenanceAt: 0 },
+      undefined,
+      30_000
+    );
+
+    expect(deliveries).toBe(deliveryRoundsPerCycle);
+    expect(result.processed).toBe(deliveryRoundsPerCycle);
+    // One sweep at cycle entry, then another before a fourth ten-second send.
+    expect(maintenance).toHaveBeenCalledTimes(2);
+    expect(maintenance.mock.calls[1]![1]).toEqual(new Date(90_000));
   });
 
   it('runs maintenance only once its interval has passed', async () => {

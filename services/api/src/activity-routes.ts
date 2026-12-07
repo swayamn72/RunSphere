@@ -41,6 +41,7 @@ import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { requireAccount } from './auth-routes.js';
 import { chunkHash, MAX_RUN_UPLOAD_BYTES } from './activity.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
+import { zoneClippedRouteSql } from './privacy-zone-clip.js';
 
 const rawTraceRetentionInterval = '30 days';
 
@@ -273,6 +274,11 @@ const deleteRun = async (
   activityId: string,
   accountId: string
 ): Promise<boolean> => {
+  // All activity mutations take their account parent before the submission.
+  // A claim takes this same parent before its FOR SHARE submission lock, so a
+  // source delete cannot hold the parent while waiting for a claim-held run
+  // that later needs a foreign-key KEY SHARE on the parent.
+  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [accountId]);
   const result = await client.query<{ id: string }>(
     `UPDATE activity_submissions SET status = 'deleted', deleted_at = coalesce(deleted_at, now()),
      summary = NULL, rejection_reason = NULL, validation_errors = '[]'::jsonb,
@@ -283,6 +289,9 @@ const deleteRun = async (
   if (!result.rows[0]) return false;
   await client.query('DELETE FROM activity_chunks WHERE activity_id = $1', [activityId]);
   await client.query('DELETE FROM activity_derivations WHERE activity_id = $1', [activityId]);
+  // Soft deletion keeps the submission row, so foreign-key cascading cannot
+  // remove derived splits, pace or heart-rate metrics (A12).
+  await client.query('DELETE FROM activity_metrics WHERE activity_id = $1', [activityId]);
   // The ground this run claimed is released, not deleted (ADR-0011
   // amendment, B26): no run backs it any more, but its history stays.
   // A claim a faster loop is taking right now is locked by that claim;
@@ -317,6 +326,25 @@ export const deleteSourceRuns = async (
   accountId: string,
   source: ConnectedRunSource
 ): Promise<number> => {
+  // Keep the lock order aligned with a cloud import: account first, then the
+  // exact connection/grant. `NO KEY UPDATE` blocks an import's account SHARE
+  // lock but permits the KEY SHARE foreign-key checks a challenger needs for
+  // a rival holder. We do not mutate the account key here, so FOR UPDATE would
+  // only create a holder-delete/claim lock cycle (A36).
+  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [accountId]);
+  if (source !== 'health_connect') {
+    const connection = await client.query<{ id: string }>(
+      `SELECT id FROM wearable_connections
+       WHERE account_id = $1 AND provider = $2
+       FOR UPDATE`,
+      [accountId, source]
+    );
+    if (connection.rows[0])
+      await client.query(
+        'UPDATE wearable_connections SET grant_id = gen_random_uuid() WHERE id = $1',
+        [connection.rows[0].id]
+      );
+  }
   const runs = await client.query<{ id: string }>(
     `SELECT id FROM activity_submissions
      WHERE account_id = $1 AND source = $2 AND deleted_at IS NULL
@@ -833,7 +861,8 @@ export const registerActivityRoutes = ({
         `SELECT submission.id, submission.status, submission.summary, submission.rejection_reason,
            submission.validation_errors, submission.expected_chunk_count, submission.movement_type, submission.created_at,
            ${qualifiedVerificationColumns('submission')},
-           ST_AsGeoJSON(derivation.shareable_route)::jsonb AS route, derivation.policy_version,
+           ST_AsGeoJSON(${zoneClippedRouteSql('derivation.shareable_route', 'submission.account_id')})::jsonb
+             AS route, derivation.policy_version,
            derivation.algorithm_version, derivation.removed_point_count, derivation.outcome,
            metrics.metrics
          FROM activity_submissions submission LEFT JOIN activity_derivations derivation ON derivation.activity_id = submission.id

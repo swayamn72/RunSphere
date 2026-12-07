@@ -141,7 +141,8 @@ export const audienceMatchCount = async (
     `SELECT count(*)::text AS count
      FROM notification_preferences preference
      JOIN accounts account ON account.id = preference.account_id
-       AND account.deleted_at IS NULL AND account.email_verified_at IS NOT NULL
+       AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
+       AND account.email_verified_at IS NOT NULL
      WHERE preference.marketing_consent = true
        AND coalesce((preference.categories ->> 'marketing')::boolean, false) = true
        AND coalesce((preference.channels ->> 'email')::boolean, false) = true

@@ -29,8 +29,7 @@ const registeredHandler = notifications.setNotificationHandler.mock.calls[0]?.[0
  * `push-registration.ts` was written with this seam open and its own tests
  * cover the flow around it. What is checked here is the three things only this
  * file decides: which permission answer means what, that the token is the
- * native provider address rather than an Expo one, and that a push renders
- * nothing from its own payload.
+ * native provider address rather than an Expo one, and foreground presentation.
  */
 beforeEach(() => {
   vi.clearAllMocks();
@@ -94,18 +93,18 @@ describe('the device token', () => {
   });
 });
 
-describe('what a push displays by itself', () => {
-  it('displays nothing', async () => {
+describe('foreground push presentation', () => {
+  it('shows the generic FCM alert once while the app is open', async () => {
     expect(registeredHandler).toBeDefined();
     const decision = await registeredHandler!.handleNotification();
 
-    // A data-only message has no title or body — that is the point of the
-    // server-side design — so a handler that tried to render one would show a
-    // blank notification. The app refetches the durable inbox instead.
+    // Background display is owned by FCM. Expo calls this handler in the
+    // foreground only, where it allows the same generic alert rather than
+    // trying to build an alert from the opaque data payload.
     expect(decision).toMatchObject({
-      shouldShowBanner: false,
-      shouldShowList: false,
-      shouldPlaySound: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
       shouldSetBadge: false
     });
   });

@@ -148,12 +148,15 @@ const respond = (sql: string) => {
   if (sql.includes('SELECT friend_account_id FROM friendships'))
     return { rows: (stubs.friends ?? []).map((id) => ({ friend_account_id: id })) };
   if (sql.includes('SELECT kind, statement')) return { rows: stubs.sanctions ?? [] };
+  // The map projection now also has a privacy-zone subquery for ghost
+  // availability. Match its viewport predicate before the standalone zone
+  // check, or this fake would return zone rows in place of claim rows.
+  if (sql.includes('ST_MakeEnvelope')) return { rows: stubs.mapClaims ?? [] };
   if (sql.includes('FROM activity_submissions')) return { rows: stubs.activityOwned ?? [] };
   if (sql.includes('FROM activity_chunks')) return { rows: stubs.chunks ?? [] };
   if (sql.includes('FROM privacy_zones')) return { rows: stubs.privacyZones ?? [] };
   if (sql.includes('count(*)::text AS count FROM territory_claims'))
     return { rows: [{ count: stubs.priorClaims ?? '0' }] };
-  if (sql.includes('ST_MakeEnvelope')) return { rows: stubs.mapClaims ?? [] };
   if (sql.includes('FOR UPDATE')) return { rows: stubs.contested ?? [] };
   if (sql.includes('INSERT INTO territory_claims'))
     return { rows: stubs.inserted ?? [claimRow({ account_id: ME, display_name: null })] };
@@ -631,6 +634,9 @@ describe('POST /v1/territory/claims', () => {
     // only how often it changed hands.
     const attempt = calls.find((call) => call.sql.includes('INSERT INTO territory_claim_attempts'));
     expect(attempt?.sql).toContain('effective_speed_mps');
+    expect(attempt?.sql).toContain('challenger_activity_id');
+    expect(attempt?.sql).toContain('ON CONFLICT (challenger_activity_id, defending_claim_id)');
+    expect(attempt?.values).toContain(ACTIVITY);
     expect(attempt?.values).toContain('slower');
     expect(body.carves[0]).toMatchObject({ carved: false, overlapTooSmall: false });
   });
@@ -677,6 +683,21 @@ describe('POST /v1/territory/claims', () => {
     expect(contest).toBeDefined();
     expect(sql()).toContain('BEGIN');
     expect(sql()).toContain('COMMIT');
+    const accountLock = calls.findIndex((call) =>
+      call.sql.includes('FROM accounts WHERE id = $1 FOR KEY SHARE')
+    );
+    const runLock = calls.findIndex(
+      (call, index) => index > accountLock && call.sql.includes('raw_trace_purged_at IS NULL')
+    );
+    expect(accountLock).toBeGreaterThanOrEqual(0);
+    expect(accountLock).toBeLessThan(runLock);
+    // The shared global gate lets unrelated normal claims continue together;
+    // an oversized fallback takes the same key exclusively (A09).
+    expect(sql()).toContain('pg_advisory_xact_lock_shared');
+    expect(calls.some((call) => call.values?.includes('territory-tile:all'))).toBe(true);
+    // Duplicate settlement holds this account gate too, so it cannot reject a
+    // run after a claim for it commits (A10).
+    expect(calls.some((call) => call.values?.includes(`activity-derivation:${ME}`))).toBe(true);
   });
 
   it('records the two times on the takeover, not just the winner', async () => {

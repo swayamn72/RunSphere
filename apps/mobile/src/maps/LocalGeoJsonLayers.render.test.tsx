@@ -9,11 +9,20 @@ import type { SemanticTokens } from '@runsphere/ui';
 import type { LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { gameWorld } from '../theme/game-world';
 
+const { sourceRenders } = vi.hoisted(() => ({ sourceRenders: new Map<string, number>() }));
+
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
-    GeoJSONSource: ({ children, ...props }: Record<string, unknown>) =>
-      React.createElement('GeoJSONSource' as React.ElementType, props, children as React.ReactNode),
+    GeoJSONSource: ({ children, ...props }: Record<string, unknown>) => {
+      const id = String(props.id);
+      sourceRenders.set(id, (sourceRenders.get(id) ?? 0) + 1);
+      return React.createElement(
+        'GeoJSONSource' as React.ElementType,
+        props,
+        children as React.ReactNode
+      );
+    },
     Layer: (props: Record<string, unknown>) =>
       React.createElement('Layer' as React.ElementType, props)
   };
@@ -57,6 +66,7 @@ const paints = (layers: readonly LocalGeoJsonLayer[]): Record<string, Record<str
   return Object.fromEntries(
     renderer.root
       .findAllByType('Layer' as never)
+      .filter((node) => node.props.id !== 'private-local-overlay-top')
       .map((node) => [String(node.props.id), node.props.paint as Record<string, unknown>])
   );
 };
@@ -102,7 +112,10 @@ describe('the accepted-route guide', () => {
     });
 
     expect(
-      renderer.root.findAllByType('Layer' as never).map((node) => String(node.props.id))
+      renderer.root
+        .findAllByType('Layer' as never)
+        .filter((node) => node.props.id !== 'private-local-overlay-top')
+        .map((node) => String(node.props.id))
     ).toEqual(['guide-layer', 'trace-layer']);
   });
 
@@ -136,4 +149,161 @@ describe('the accepted-route guide', () => {
     expect(painted['cells-layer']).toHaveProperty('fill-color');
     expect(painted['marks-layer']).toHaveProperty('circle-color');
   });
+});
+
+describe('stable renderer-local geometry', () => {
+  it('keeps unchanged sources across new layer arrays and unrelated overlay ticks', () => {
+    sourceRenders.clear();
+    const route = line('stable-trace', 'line');
+    const glow: LocalGeoJsonLayer = { ...route, id: 'stable-glow', kind: 'run-glow' };
+    const ghost = line('moving-ghost', 'ghost');
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<LocalGeoJsonLayers layers={[glow, route, ghost]} tokens={tokens} />);
+    });
+    const before = new Map(sourceRenders);
+    act(() => {
+      renderer.update(
+        <LocalGeoJsonLayers
+          layers={[{ ...glow }, { ...route }, line('moving-ghost', 'ghost')]}
+          tokens={tokens}
+        />
+      );
+    });
+    expect(sourceRenders.get('stable-trace-source')).toBe(before.get('stable-trace-source'));
+    expect(sourceRenders.get('stable-glow-source')).toBe(before.get('stable-glow-source'));
+    expect(sourceRenders.get('moving-ghost-source')).toBe(
+      (before.get('moving-ghost-source') ?? 0) + 1
+    );
+    act(() => renderer.unmount());
+  });
+
+  it('prepares shared line/glow geometry once and reuses its JSON after a style change', () => {
+    const route = line('shared-trace', 'line');
+    const glow: LocalGeoJsonLayer = { ...route, id: 'shared-glow', kind: 'run-glow' };
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const geometryCalls = () =>
+      stringify.mock.calls.filter(
+        ([value]) => (value as { type?: string } | undefined)?.type === 'FeatureCollection'
+      ).length;
+    let renderer!: ReactTestRenderer;
+    try {
+      act(() => {
+        renderer = create(<LocalGeoJsonLayers layers={[glow, route]} tokens={tokens} />);
+      });
+      expect(geometryCalls()).toBe(1);
+      const sources = renderer.root
+        .findAllByType('GeoJSONSource' as never)
+        .filter((node) => node.props.id !== 'private-local-overlay-top-source');
+      expect(typeof sources[0]?.props.data).toBe('string');
+      expect(sources[0]?.props.data).toBe(sources[1]?.props.data);
+      expect(JSON.parse(String(sources[0]?.props.data)).type).toBe('FeatureCollection');
+      act(() => {
+        renderer.update(<LocalGeoJsonLayers layers={[glow, route]} tokens={{ ...tokens }} />);
+      });
+      expect(geometryCalls()).toBe(1);
+    } finally {
+      stringify.mockRestore();
+      act(() => renderer.unmount());
+    }
+  });
+
+  it('updates opacity without reserializing geometry or changing source order', () => {
+    const loop: LocalGeoJsonLayer = { ...line('loop', 'loop-ready'), opacity: 1 };
+    const stringify = vi.spyOn(JSON, 'stringify');
+    let renderer!: ReactTestRenderer;
+    try {
+      act(() => {
+        renderer = create(<LocalGeoJsonLayers layers={[loop]} tokens={tokens} />);
+      });
+      const sourceData = renderer.root
+        .findAllByType('GeoJSONSource' as never)
+        .find((node) => node.props.id !== 'private-local-overlay-top-source')!.props.data;
+      const before = stringify.mock.calls.length;
+      act(() => {
+        renderer.update(
+          <LocalGeoJsonLayers layers={[{ ...loop, opacity: 0.5 }]} tokens={tokens} />
+        );
+      });
+      expect(
+        renderer.root
+          .findAllByType('GeoJSONSource' as never)
+          .find((node) => node.props.id !== 'private-local-overlay-top-source')!.props.data
+      ).toBe(sourceData);
+      expect(
+        renderer.root
+          .findAllByType('Layer' as never)
+          .find((node) => node.props.id !== 'private-local-overlay-top')!.props.paint[
+          'line-opacity'
+        ]
+      ).toBe(0.5);
+      expect(
+        stringify.mock.calls
+          .slice(before)
+          .some(([value]) => (value as { type?: string } | undefined)?.type === 'FeatureCollection')
+      ).toBe(false);
+    } finally {
+      stringify.mockRestore();
+      act(() => renderer.unmount());
+    }
+  });
+});
+
+describe('native insertion order', () => {
+  it('anchors a newly mounted route chunk below existing overlays and every glow below every line', () => {
+    const first = line('chunk-0', 'line');
+    const firstGlow: LocalGeoJsonLayer = { ...first, id: 'chunk-0-glow', kind: 'run-glow' };
+    const marker = line('runner', 'runner-location');
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<LocalGeoJsonLayers layers={[firstGlow, first, marker]} tokens={tokens} />);
+    });
+    const second = line('chunk-1', 'line');
+    const secondGlow: LocalGeoJsonLayer = { ...second, id: 'chunk-1-glow', kind: 'run-glow' };
+    act(() => {
+      renderer.update(
+        <LocalGeoJsonLayers
+          layers={[firstGlow, secondGlow, first, second, marker]}
+          tokens={tokens}
+        />
+      );
+    });
+    expect(
+      renderer.root
+        .findAllByType('Layer' as never)
+        .map((node) => [node.props.id, node.props.beforeId])
+    ).toEqual([
+      ['chunk-0-glow-layer', 'chunk-1-glow-layer'],
+      ['chunk-1-glow-layer', 'chunk-0-layer'],
+      ['chunk-0-layer', 'chunk-1-layer'],
+      ['chunk-1-layer', 'runner-layer'],
+      ['runner-layer', 'private-local-overlay-top'],
+      ['private-local-overlay-top', undefined]
+    ]);
+    act(() => renderer.unmount());
+  });
+});
+
+it('retains a permanent anchor when the last conditional overlay disappears', () => {
+  const route = line('retained-route', 'line');
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <LocalGeoJsonLayers layers={[route, line('conditional', 'circle')]} tokens={tokens} />
+    );
+  });
+  act(() => {
+    renderer.update(<LocalGeoJsonLayers layers={[route]} tokens={tokens} />);
+  });
+  const painted = renderer.root.findAllByType('Layer' as never);
+  expect(painted.map((node) => [node.props.id, node.props.beforeId])).toEqual([
+    ['retained-route-layer', 'private-local-overlay-top'],
+    ['private-local-overlay-top', undefined]
+  ]);
+  expect(
+    renderer.root
+      .findAllByType('GeoJSONSource' as never)
+      .find((node) => node.props.id === 'private-local-overlay-top-source')?.props.data
+  ).toBe('{"type":"FeatureCollection","features":[]}');
+  act(() => renderer.unmount());
 });

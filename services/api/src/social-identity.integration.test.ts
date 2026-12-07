@@ -528,4 +528,62 @@ describePostgis('friend invite links and QR codes (SI.3)', () => {
     });
     expect((await accept(guest, third.token)).statusCode).toBe(404);
   });
+
+  it('leaves no friendship when accepting an invite races a block', async () => {
+    const inviter = await runner('racei');
+    const guest = await runner('raceg');
+    const invite = await createInvite(inviter);
+    const lock = await db.connect();
+    let acceptance: ReturnType<typeof accept> | undefined;
+    let block: ReturnType<typeof app.inject> | undefined;
+    try {
+      await lock.query('BEGIN');
+      // Pause the friendship write after acceptance takes its account-pair
+      // lock; the block then queues on those same accounts. On release it must
+      // remove the accepted friendship before committing.
+      await lock.query('LOCK TABLE friendships IN SHARE MODE');
+      acceptance = accept(guest, invite.token);
+      await delay(50);
+      block = app.inject({
+        method: 'POST',
+        url: '/v1/blocks',
+        headers: as(inviter),
+        payload: { accountId: guest.id }
+      });
+      await delay(50);
+    } finally {
+      await lock.query('ROLLBACK');
+      lock.release();
+    }
+    expect((await acceptance)?.statusCode).toBe(200);
+    expect((await block)?.statusCode).toBe(200);
+    const friendships = await db.query(
+      'SELECT 1 FROM friendships WHERE account_id = ANY($1::uuid[])',
+      [[inviter.id, guest.id]]
+    );
+    expect(friendships.rows).toEqual([]);
+  });
+
+  it('serializes invite rotation with acceptance without a deadlock', async () => {
+    const inviter = await runner('rotatei');
+    const guest = await runner('rotateg');
+    const first = await createInvite(inviter);
+
+    // Both operations now acquire the inviter account before touching invite
+    // rows. Running them together exercises the parent-before-child ordering
+    // and leaves either a successful friendship or an expired old link, never
+    // a 500/deadlock.
+    const [rotation, acceptance] = await Promise.all([
+      app.inject({ method: 'POST', url: '/v1/invites', headers: as(inviter) }),
+      accept(guest, first.token)
+    ]);
+    expect(rotation.statusCode).toBe(201);
+    expect([200, 404]).toContain(acceptance.statusCode);
+    const live = await db.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM friend_invites
+       WHERE account_id = $1 AND revoked_at IS NULL`,
+      [inviter.id]
+    );
+    expect(live.rows[0]?.count).toBe('1');
+  });
 });

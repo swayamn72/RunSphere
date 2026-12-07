@@ -18,6 +18,7 @@ is: record a run offline (SQLCipher) → chunked checksummed upload → worker v
 - `apps/mobile`: Expo 57 / RN 0.86. Entry `App.tsx`; code in `src/`. Screens in `src/screens/*.tsx`
   with pure logic in `*-model.ts`. `.native.ts` holds platform implementations.
 - `apps/admin`: Vite + React staff console (`src/shell.tsx`, `src/api.ts`, `src/areas.ts`).
+- `packages/application`: server-only activity, progression, achievements, quests, imports and wearable operations shared by API/worker.
 - `services/api`: Fastify. `src/app.ts` registers `*-routes.ts` modules; `src/server.ts` prepares the schema, then listens.
 - `services/worker`: `src/worker.ts` main loop (`runWorker`), with one job per file.
 - `services/ml`: Python FastAPI (`anticheat/server.py`, `recommend/server.py`). Not part of the pnpm workspace.
@@ -81,7 +82,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Multi-statement writes go through `withTransaction` from `@runsphere/db`.
 - Async side effects go through `outbox_events` (claimed with `FOR UPDATE SKIP LOCKED`, `attempts`,
   `failed_at`) and are processed by the worker. Make consumers idempotent (dedupe keys or `ON CONFLICT`).
-- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` (next is `073` on `feat/wearables`, which holds `070`–`072`; `070` on `main` until it merges). Never edit an applied
+- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch. Reconcile unmerged branches before choosing the prefix. Never edit an applied
   migration. Use `IF NOT EXISTS`; there are no down-migrations, so document rollback in the file header.
   Run `pnpm verify:migrations`.
 - Domain logic belongs in `packages/domain` (pure, unit-tested). Only `h3-indexer.ts` may import `h3-js`.
@@ -118,9 +119,9 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 
 - **Rate limits:** `services/api/src/rate-limit.ts`, registered in `app.ts`. Off under `NODE_ENV=test`
   (`buildApp({ rateLimits: true })` to test it).
-- **Achievements:** `services/api/src/achievement-core.ts` (`syncAchievements`), shared by the sync route
-  and the worker (`processNextActivity` calls it after each run). Exported as `@runsphere/api/achievements`.
-- **Progression and week close:** `services/api/src/progression-core.ts` (`@runsphere/api/progression`),
+- **Achievements:** `packages/application/src/achievement-core.ts` (`syncAchievements`), shared by the sync route
+  and the worker (`processNextActivity` calls it after each run). Exported as `@runsphere/application/achievements`; API exports remain compatibility adapters.
+- **Progression and week close:** `packages/application/src/progression-core.ts` (`@runsphere/application/progression`),
   run by the worker job `progression_week_close`.
 - **Claims:** `territory-claim-routes.ts`: one claim per run (migration 048), per-run and per-tile
   advisory locks (`claimLockKeys` in `packages/domain`), and the Ghost Race hourly limit.
@@ -144,11 +145,11 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   areas get their own component file (e.g. `turf-area.tsx`) with a `renderToStaticMarkup` test.
 - **Held back for v1:** `apps/mobile/src/launch-features.ts`. Clubs are off (`CLUBS_ENABLED`): hidden
   on every screen, but the code and API stay. Gate new club UI on it.
-- **Wearables (ADR-0020, in progress on `feat/wearables`, not on `main`):** off behind
+- **Wearables (ADR-0020, code exists on `main`; unmerged branches also contain changes):** off behind
   `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
-  while off). Rules per source live in `packages/domain/src/run-source.ts`; file readers and
-  `POST /v1/activities/import` in `services/api/src/run-import/` (server-only, never in
-  `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent
+  while off). Rules per source live in `packages/domain/src/run-source.ts`; file readers live in
+  `packages/application/src/run-import/`, and `POST /v1/activities/import` stays in
+  `services/api/src/run-import/` (both server-only, never in `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent
   through the normal `POST /v1/activities` with `source: 'health_connect'` (also gated); the app
   reads them via `src/health-connect.native.ts` (`react-native-health-connect`, pinned at 4.1.3)
   and sends them from `src/health-connect-sync.ts` (per-account state, cleared through

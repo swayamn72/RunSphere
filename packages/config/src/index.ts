@@ -75,15 +75,36 @@ export const pinoRedactionPaths = [
 ] as const;
 
 /**
- * Email links carry their one-time token in the query string
- * (`/reset-password?token=…`), and Fastify logs every request's URL. Path-based
- * redaction can't reach inside a URL string, so the request serializer runs
- * URLs through this before they are written.
+ * Fastify logs URLs before handlers coarsen location inputs. Pino field paths
+ * cannot redact query values or invite capabilities embedded inside a URL.
  */
 export const redactUrlSecrets = (url: string): string =>
-  // `code` and `state` arrive when a watch brand sends a runner back after
-  // sign-in (ADR-0020): the code is exchangeable for their tokens.
-  url.replace(/([?&](?:token|code|state)=)[^&#]*/gi, '$1[REDACTED]');
+  url
+    .replace(
+      /(^|https?:\/\/[^/?#]+)\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)/i,
+      (path, origin: string, version: string, resource: string) => {
+        try {
+          return decodeURIComponent(version).toLowerCase() === 'v1' &&
+            decodeURIComponent(resource).toLowerCase() === 'invites'
+            ? `${origin}/${version}/${resource}/[REDACTED]`
+            : path;
+        } catch {
+          return path;
+        }
+      }
+    )
+    .replace(/([?&])([^=&#]+)=([^&#]*)/g, (field, separator: string, key: string) => {
+      let name: string;
+      try {
+        name = decodeURIComponent(key.replace(/\+/g, ' ')).toLowerCase();
+      } catch {
+        // Malformed inputs must not cause request logging to throw.
+        return field;
+      }
+      return /^(token|code|state|latitude|longitude|lat|lon|lng)$/.test(name)
+        ? `${separator}${key}=[REDACTED]`
+        : field;
+    });
 
 /** The parts of a Fastify request that its default `req` log line uses. */
 interface LoggedRequest {

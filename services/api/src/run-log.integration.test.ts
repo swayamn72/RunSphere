@@ -374,6 +374,24 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect(hidden.json()).toEqual({ visible: false, data: [], nextCursor: null });
   });
 
+  it('cuts an already-derived route when its owner adds a zone later', async () => {
+    const { owner, friend } = await setup();
+    const zone = await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: { authorization: `Bearer ${owner.token}` },
+      payload: { name: 'Home', center: { latitude: 0.0045, longitude: 0.05 } }
+    });
+    expect(zone.statusCode).toBe(201);
+
+    for (const reader of [friend, owner]) {
+      const route = (await page(reader, owner.username)).data[0]!.route!;
+      expect(route).toHaveLength(2);
+      for (const [, latitude] of route.flat())
+        expect(Math.abs(latitude! - 0.0045) * 111_320).toBeGreaterThan(205);
+    }
+  });
+
   it('marks an imported run for everyone, and names its watch only to its owner (ADR-0020)', async () => {
     const { owner, friend } = await setup();
     await db.query(

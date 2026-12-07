@@ -29,6 +29,14 @@ const setup = (shares: SafetyShareResponse[]) => {
   return { api, sender };
 };
 
+const deferred = <T>() => {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+};
+
 describe('safety share sender', () => {
   it('sends nothing without a running share', async () => {
     const { api, sender } = setup([]);
@@ -98,6 +106,99 @@ describe('safety share sender', () => {
     expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
   });
 
+  it('ignores an old account refresh that finishes after clear and a new refresh', async () => {
+    const oldList = deferred<readonly SafetyShareResponse[]>();
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockReturnValueOnce(oldList.promise)
+        .mockResolvedValueOnce([share('new')]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => NOW);
+
+    const oldRefresh = sender.refresh();
+    sender.observe(fix(0)); // retained only while the old request is current
+    sender.clear();
+    await sender.refresh(); // the next account can read independently
+    oldList.resolve([share('old')]);
+    await oldRefresh;
+
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+    sender.observe(fix(1));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledWith('new', {
+      latitude: 1,
+      longitude: 10,
+      observedAt: fix(1).recordedAt
+    });
+  });
+
+  it('ignores a location callback captured by a recording from before clear', async () => {
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockResolvedValueOnce([share('account-a')])
+        .mockResolvedValueOnce([share('account-b')]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => NOW);
+    await sender.refresh();
+    const accountAObserver = sender.observer();
+
+    sender.clear();
+    await sender.refresh();
+    accountAObserver(fix(0));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+
+    sender.observer()(fix(1));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledWith('account-b', {
+      latitude: 1,
+      longitude: 10,
+      observedAt: fix(1).recordedAt
+    });
+  });
+
+  it('does not flush a weak retained discovery sample once the list arrives', async () => {
+    let current = NOW;
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce([share('s1')]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => current);
+
+    await sender.refresh();
+    sender.observe({ ...fix(0), accuracy: 201 });
+    current += 5_000;
+    await sender.refresh();
+    await sender.settled();
+
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not flush a retained discovery sample to a share that has expired', async () => {
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce([share('s1', -1)]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => NOW);
+
+    await sender.refresh();
+    sender.observe(fix(0));
+    await sender.refresh();
+    await sender.settled();
+
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+  });
+
   it('keeps the last list when it cannot reach the server', async () => {
     const { api, sender } = setup([share('s1')]);
     await sender.refresh();
@@ -106,5 +207,32 @@ describe('safety share sender', () => {
     sender.observe(fix(0));
     await sender.settled();
     expect(api.sendSafetyShareUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries safety-share discovery after an offline run start', async () => {
+    let current = NOW;
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce([share('s1')]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+    };
+    const sender = createSafetyShareSender(api, () => current);
+
+    await sender.refresh();
+    sender.observe(fix(0));
+    await sender.settled();
+    expect(api.listActiveSafetyShares).toHaveBeenCalledOnce();
+
+    current += 5_000;
+    sender.observe(fix(5));
+    await sender.settled();
+    expect(api.listActiveSafetyShares).toHaveBeenCalledTimes(2);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledWith('s1', {
+      latitude: 1,
+      longitude: 10,
+      observedAt: fix(5).recordedAt
+    });
   });
 });

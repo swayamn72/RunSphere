@@ -12,6 +12,46 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### December audit remediation — Prior automated cycle passed; completion follow-up in verification
+
+- **A04/A05/A07/A30/A33/A34:** Recover completed-local results, retain account-scoped offline runs
+  on automatic session expiry, remove local GPS on remote run deletion, retry safety-share discovery,
+  tolerate interrupted recorder upgrades, and serialize startup location cleanup. A32 uses incremental
+  trace pages and immutable renderer chunks; completion adds incremental loop/quest state and cached source serialization. Retained geometry remains linear and needs device profiling.
+- **A13–A19:** Serialize invite/block decisions and consent updates, hide pending erasures from
+  third-party identity surfaces, archive a last-owner club on departure, hash email capabilities before
+  SQL, commit webhook suppression with deduplication, and use consistent account/link lock ordering.
+- **A35–A39:** Keep provider codes server-side behind account-bound completion handles, bind imports
+  to exact grant generations, bound provider time/stream bytes, queue revocations before forgetting
+  credentials, and reject mixed-sport files. Apply migration 081 before running these paths.
+- These notes record implementation, not production deployment or device verification. Wearable,
+  club, ML and H3 launch gates remain unchanged. The prior full cycle passed 2,947 unit and 379 PostGIS tests. Shared-service, dependency and performance follow-ups need their new full cycle.
+
+### Audit A06/A08/A28/A31 — Fixed in code 2026-12-07 — Account-bound sessions
+
+- Mobile credentials use one atomic SecureStore value. Reads migrate the previous layout on the
+  next write; a persistent sign-out tombstone prevents stale legacy keys from restoring a session.
+- Mobile session generations invalidate late refreshes and responses after sign-out/account change.
+  Multi-request activity uploads can carry the original account identifier on every request.
+- Admin requests retain their sign-in generation across refresh/retry and reject actions carrying
+  tokens from another sign-in. Sign-out clears local access immediately and requests server-side
+  refresh-family revocation. An offline revoke cannot be confirmed and is not reported as successful.
+- Targeted storage/client tests pass. Full workspace/integration verification follows the complete
+  remediation batch. Other audit findings remain open until their own fixes and tests complete.
+
+### Audit A01/A02/A03/A29 — Fixed in code 2026-12-07 — Safety blocks, URL privacy and campaign cancellation
+
+- **A01:** Both safety-share recipient readers now check blocks in either direction. An accepted
+  contact loses list/update access after either runner blocks the other. A PostGIS regression
+  starts an accepted share, makes an update available, then tests both block directions.
+- **A02/A03:** The request serializer redacts location query values and invite path capabilities,
+  including repeated/encoded query names. Existing email/OAuth redaction stays in place. These
+  changes protect new log entries; previously written logs require normal retention/access review.
+- **A29:** Admin bodyless mutations no longer declare JSON content. Campaign cancellation can
+  reach Fastify's handler; requests with actual JSON bodies retain their header and serialization.
+- These IDs refer to the December repository audit, not the branch-local B-number sequences.
+  The other audit findings remain open. No product feature gates or staff roles change.
+
 ### B1 — ✅ FIXED 2026-11-20 (single-flight refresh, commit f3f0db3) — Users are logged out when several requests hit an expired access token (S1, Confirmed)
 
 - `apps/mobile/src/api-client.ts` `request()`: on 401 each in-flight request calls `this.refresh()`
@@ -792,14 +832,15 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 
 ## 3. Architectural issues
 
-1. **One worker loop does everything** (B3). There's no job scheduler, no per-job cadence and no
-   isolation. Throughput is one activity per maintenance sweep.
+1. **One worker process still handles all job types** (B3/A23). Per-job cadence and fair queue
+   draining exist in `services/worker/src/worker.ts`; maintenance is not tied to each activity.
+   Long individual handlers can still delay a sweep. The cadence is a soft target, not a deadline.
 2. **The worker depends on the API package** (`@runsphere/api/activity`). Activity validation logic
    lives in the API package and is imported by the worker, which couples their builds and releases.
    It belongs in `packages/domain` or a shared `packages/pipeline`.
-3. **Side effects of a finished activity are scattered and client-triggered**: XP via a client sync
-   that never happens, achievements via a screen visit, claims via a button. There's no
-   `activity.derived` fan-out despite the outbox design in `docs/architecture.md`.
+3. **Finished-activity processing remains coupled**: the worker now synchronizes progression and
+   achievements after derivation. Territory claims remain a deliberate user action. Do not treat
+   the historical lack of worker-triggered XP/achievement processing as an open bug.
 4. **Very large route files** (`territory-claim-routes.ts` 1.9k lines, `club-routes.ts` 1.7k,
    `territory-board-routes.ts` 1.1k) mix SQL, policy and HTTP. ✅ The staff-role lookup, once
    copy-pasted in 8 files, is now one `staffRoles` in `services/api/src/staff-roles.ts` (M7.2).
@@ -808,8 +849,9 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
    sweep pays for the dormant one's checks, and readers get confused.
 7. **Documentation drift**: Earlier backlog and handoff files have been retired. Architecture
    and README describe a much earlier state. Agents following the docs will do wrong work.
-8. **No deployment path**: no runtime manifest for the API, worker, Postgres or ML, and no secrets
-   management, backups or migration strategy beyond auto-migrate.
+8. **Deployment is documented, not proven by source review alone**: API/worker Dockerfiles and
+   Railway manifests exist; production boot checks pending migrations instead of auto-applying them.
+   Deployment credentials, hosted backups and restore drills still need operator verification.
 9. **Mobile render tests use the deprecated `react-test-renderer`**. There are no device or E2E
    tests (Detox or Maestro).
 
@@ -826,6 +868,6 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 | Weekly-goal timezone boundary not tested                                                                                                  | B10                                                            |
 | `services/ml` (Python) has zero tests                                                                                                     | Anti-cheat scoring contract is untested                        |
 | No E2E or device test of record → upload → derive → claim                                                                                 | The core loop has never been verified automatically end to end |
-| Admin: 2 test files for a 1.2k-line shell                                                                                                 | Staff actions are largely untested                             |
+| Admin runtime/browser behavior beyond the existing component/helper suites                                                                | Render/unit tests do not prove real staff flows                |
 | No load or perf test of the claim pipeline (synchronous H3 + PostGIS)                                                                     | Cost and latency budget (₹3,000/month)                         |
 | ✅ Closed 2026-11-21: CI builds both images (`images` job)                                                                                | Deploy breakage is undetected                                  |

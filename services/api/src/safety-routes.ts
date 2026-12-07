@@ -757,6 +757,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          WHERE recipient.id = $1 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
            AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
+           AND ${notBlockedSql('recipient.id', 'sharer.id')}
            AND session.status = 'active' AND session.expires_at > now()
          ORDER BY session.created_at DESC
          LIMIT 50`,
@@ -807,7 +808,8 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          JOIN accounts sharer ON sharer.id = session.account_id
          WHERE session.id = $1 AND recipient.id = $2 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
-           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL`,
+           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
+           AND ${notBlockedSql('recipient.id', 'sharer.id')}`,
         [request.params.shareId, accountId]
       );
       const session = share.rows[0];
@@ -819,8 +821,40 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         tile_y: number;
         observed_at: Date;
       }>(
-        `SELECT tile_x, tile_y, observed_at FROM safety_share_updates
-         WHERE share_session_id = $1 AND available_at <= now()
+        `WITH tiles AS (
+           SELECT update_row.*, session.account_id,
+             greatest(-90.0, update_row.tile_y * 500.0 / 110574.0) AS south,
+             least(90.0, (update_row.tile_y + 1.0) * 500.0 / 110574.0) AS north
+           FROM safety_share_updates update_row
+           JOIN safety_share_sessions session ON session.id = update_row.share_session_id
+           WHERE update_row.share_session_id = $1 AND update_row.available_at <= now()
+         ), bounds AS (
+           SELECT tiles.*,
+             greatest(0.01, least(cos(radians(south)), cos(radians(north)))) AS min_cos,
+             greatest(0.01, cos(radians(greatest(south, least(north, 0.0))))) AS max_cos
+           FROM tiles
+         ), extents AS (
+           SELECT bounds.*,
+             greatest(-180.0, least(180.0, least(
+               tile_x * 500.0 / (111320.0 * min_cos),
+               tile_x * 500.0 / (111320.0 * max_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * min_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * max_cos)))) AS west,
+             greatest(-180.0, least(180.0, greatest(
+               tile_x * 500.0 / (111320.0 * min_cos),
+               tile_x * 500.0 / (111320.0 * max_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * min_cos),
+               (tile_x + 1.0) * 500.0 / (111320.0 * max_cos)))) AS east
+           FROM bounds
+         )
+         SELECT tile_x, tile_y, observed_at FROM extents tile
+         WHERE NOT EXISTS (
+           SELECT 1 FROM privacy_zones zone
+           WHERE zone.account_id = tile.account_id
+             AND ST_DWithin(
+               ST_MakeEnvelope(west, south, east, north, 4326)::geography,
+               zone.center::geography, zone.radius_meters)
+         )
          ORDER BY observed_at DESC LIMIT 100`,
         [request.params.shareId]
       );

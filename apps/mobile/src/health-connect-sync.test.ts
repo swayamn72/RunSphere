@@ -103,7 +103,8 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
         startedAt: '2026-12-03T00:30:00.000Z',
         sourceDevice: 'Test Watch'
       },
-      'hc:a'
+      'hc:a',
+      'account-1'
     );
     const chunk = api.uploadActivityChunk.mock.calls[0]?.[1];
     expect(chunk?.points[0]?.heartRateBpm).toBe(150);

@@ -7,6 +7,15 @@
 
 ## Milestone 0 — Green, trustworthy build ✅ DONE 2026-11-20
 
+December audit follow-up, second batch: A06/A08/A28/A31 account-bound session fixes are implemented
+with targeted regressions. Remaining privacy, offline-recovery, claim, worker and wearable audit
+work is in progress on `vorflux/audit-remediation`; feature gates remain unchanged.
+
+December audit follow-up: A01/A02/A03/A29 are fixed in code on the first remediation branch.
+Safety-share readers enforce symmetric blocks; request logs redact location queries and invite
+capabilities; admin bodyless cancellation omits the JSON content type. Regression tests accompany
+the changes. Other audit findings and unmerged branch integration remain separate work.
+
 Goal: CI is green on `main`, and the PostGIS integration suites run and pass. Every later task
 depends on this signal. Done on branch `fix/m0-green-ci-and-db-tests`: with `CI=true` and the
 PostGIS gate open, format (LF), lint, typecheck, build, migrate and all **2,082 tests pass with 0
@@ -35,7 +44,7 @@ skipped**.
 | M1.7  | ✅ DONE (`achievement-core.ts`, called by `processNextActivity` after each run): Worker consumer: evaluate achievements on `activity.derived` (drop the screen-visit dependency)                         | Same pattern as M1.6                                                                                                                             |
 | M1.8  | ✅ DONE: Restructure the worker loop: drain queues (activity, challenge, delivery) independently of maintenance; run maintenance jobs on per-job intervals; isolate each job with try/catch and log (B3) | Unit test: a throwing maintenance job doesn't prevent activity processing; with 100 queued activities, all derive without 100 maintenance sweeps |
 | M1.9  | ✅ DONE: Weekly goal uses the Asia/Kolkata week (B10)                                                                                                                                                    | Unit test at the Sunday 18:30 UTC boundary                                                                                                       |
-| M1.10 | Move `processActivity` and `validateTrace` out of `services/api` into a shared package so the worker no longer depends on `@runsphere/api`                                                               | `services/worker/package.json` has no `@runsphere/api` dependency; tests pass                                                                    |
+| M1.10 | DONE (2026-12-07): shared `@runsphere/application` owns activity/validation, progression, achievements, quests and wearable operations; worker has no API runtime dependency                             | API remains dev-only for integration tests; worker production image builds/imports without API or Fastify; full completion verification follows  |
 
 ## Milestone 2 — Turf integrity
 

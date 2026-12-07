@@ -13,11 +13,13 @@ import { verifyWebhookSignature } from './email-webhook-routes.js';
  */
 const SECRET = 'email-webhook-test-secret';
 
-let stubs: { accepted?: Record<string, unknown>[] } = {};
+let stubs: { accepted?: Record<string, unknown>[]; suppressionFails?: boolean } = {};
 let calls: { sql: string; values: readonly unknown[] | undefined }[] = [];
 
 const query = vi.fn(async (sql: string, values?: readonly unknown[]) => {
   calls.push({ sql, values });
+  if (stubs.suppressionFails && sql.includes('INSERT INTO email_suppressions'))
+    throw new Error('connection lost');
   if (sql.includes('INSERT INTO email_provider_events'))
     return { rows: stubs.accepted ?? [{ id: 'event-row-1' }] };
   return { rows: [] };
@@ -151,6 +153,20 @@ describe('POST /v1/email/provider-events', () => {
 
     expect(response.statusCode).toBe(204);
     expect(sql()).not.toContain('INSERT INTO email_suppressions');
+  });
+
+  it('rolls back an event when its required suppression fails, preserving provider retry', async () => {
+    stubs = { suppressionFails: true };
+    const response = await post({
+      id: 'e7',
+      type: 'bounce',
+      email: 'dead@example.test',
+      permanent: true
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(calls.map((call) => call.sql)).toEqual(expect.arrayContaining(['BEGIN', 'ROLLBACK']));
+    expect(calls.map((call) => call.sql)).not.toContain('COMMIT');
   });
 
   it('stores the address hashed on the audit row', async () => {
