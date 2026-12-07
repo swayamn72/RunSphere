@@ -1,4 +1,11 @@
-import { ProviderHttpError, type ProviderTokens, type WearableProvider } from './providers.js';
+import {
+  boundedResponseBuffer,
+  boundedResponseJson,
+  providerFetch,
+  ProviderHttpError,
+  type ProviderTokens,
+  type WearableProvider
+} from './providers.js';
 
 /**
  * Wahoo Cloud API (ADR-0020 phase 4), from Wahoo's docs as read on
@@ -83,7 +90,7 @@ export const wahooProvider = (
   fetcher: Fetch = fetch
 ): WearableProvider => {
   const tokenCall = async (params: Record<string, string>, previous?: ProviderTokens) => {
-    const response = await fetcher(`${WAHOO_API}/oauth/token`, {
+    const response = await providerFetch(fetcher, `${WAHOO_API}/oauth/token`, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
@@ -96,15 +103,15 @@ export const wahooProvider = (
       }).toString()
     });
     if (!response.ok) throw new ProviderHttpError(response.status);
-    return tokensFrom(await response.json(), previous);
+    return tokensFrom(await boundedResponseJson(response), previous);
   };
 
   const getJson = async (tokens: ProviderTokens, path: string): Promise<unknown> => {
-    const response = await fetcher(`${WAHOO_API}${path}`, {
+    const response = await providerFetch(fetcher, `${WAHOO_API}${path}`, {
       headers: { authorization: `Bearer ${tokens.accessToken}`, accept: 'application/json' }
     });
     if (!response.ok) throw new ProviderHttpError(response.status);
-    return response.json();
+    return boundedResponseJson(response);
   };
 
   return {
@@ -141,7 +148,7 @@ export const wahooProvider = (
     },
 
     revoke: async ({ tokens }) => {
-      const response = await fetcher(`${WAHOO_API}/v1/permissions`, {
+      const response = await providerFetch(fetcher, `${WAHOO_API}/v1/permissions`, {
         method: 'DELETE',
         headers: { authorization: `Bearer ${tokens.accessToken}` }
       });
@@ -161,9 +168,9 @@ export const wahooProvider = (
       // public https address is taken. The server fetches it, so never one
       // inside a network, and the runner's token is never sent with it.
       if (!isPublicHttps(url)) throw new Error('Wahoo file address is not public https');
-      const response = await fetcher(url, { headers: { accept: '*/*' } });
+      const response = await providerFetch(fetcher, url, { headers: { accept: '*/*' } });
       if (!response.ok) throw new ProviderHttpError(response.status);
-      return Buffer.from(await response.arrayBuffer());
+      return boundedResponseBuffer(response);
     }
   };
 };

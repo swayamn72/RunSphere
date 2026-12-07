@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { MAX_RUN_FILE_BYTES } from '@runsphere/domain';
 import type { WearableProviderId } from '@runsphere/contracts';
 import { tokenKeyFrom, type TokenKey } from './token-seal.js';
 
@@ -94,6 +95,87 @@ export class ProviderHttpError extends Error {
     this.name = 'ProviderHttpError';
   }
 }
+
+/** Provider calls cannot hold the shared delivery worker indefinitely. */
+export const PROVIDER_REQUEST_TIMEOUT_MS = 15_000;
+/** Token and metadata replies are deliberately much smaller than a run file. */
+export const MAX_PROVIDER_JSON_BYTES = 256 * 1024;
+
+export class ProviderTimeoutError extends Error {
+  constructor() {
+    super('provider request timed out');
+    this.name = 'ProviderTimeoutError';
+  }
+}
+
+export class ProviderResponseTooLarge extends Error {
+  constructor() {
+    super('provider response is too large');
+    this.name = 'ProviderResponseTooLarge';
+  }
+}
+
+/** A deadline covers both waiting for headers and receiving a slow body. */
+export const providerFetch = async (
+  fetcher: typeof fetch,
+  input: string | URL | Request,
+  init?: RequestInit,
+  timeoutMs = PROVIDER_REQUEST_TIMEOUT_MS
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetcher(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new ProviderTimeoutError();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/** Stream rather than buffer an untrusted run response past its byte limit. */
+export const boundedResponseBuffer = async (
+  response: Response,
+  maxBytes: number = MAX_RUN_FILE_BYTES,
+  timeoutMs = PROVIDER_REQUEST_TIMEOUT_MS
+): Promise<Buffer> => {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new ProviderResponseTooLarge();
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new ProviderTimeoutError();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let next: Awaited<ReturnType<typeof reader.read>>;
+      try {
+        next = await Promise.race([
+          reader.read(),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(new ProviderTimeoutError()), remaining);
+          })
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (next.done) break;
+      bytes += next.value.byteLength;
+      if (bytes > maxBytes) throw new ProviderResponseTooLarge();
+      chunks.push(next.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return Buffer.concat(chunks, bytes);
+};
+
+export const boundedResponseJson = async (response: Response): Promise<unknown> =>
+  JSON.parse((await boundedResponseBuffer(response, MAX_PROVIDER_JSON_BYTES)).toString('utf8'));
 
 /** The brand won't connect until the runner does something on its side. */
 export class SignInRefused extends Error {

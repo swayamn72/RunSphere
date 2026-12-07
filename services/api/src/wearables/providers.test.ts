@@ -1,8 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  boundedResponseBuffer,
   callbackUrl,
   newPkcePair,
+  providerFetch,
+  ProviderResponseTooLarge,
+  ProviderTimeoutError,
   stateHash,
   wearableSetupFrom,
   type WearableProvider
@@ -74,5 +78,53 @@ describe('watch-brand setup', () => {
   it('keeps only a hash of the sign-in state', () => {
     expect(stateHash('abc')).toMatch(/^[0-9a-f]{64}$/);
     expect(stateHash('abc')).not.toBe(stateHash('abd'));
+  });
+});
+
+describe('bounded provider responses', () => {
+  it('aborts a provider that never returns headers', async () => {
+    const stalled = vi.fn(
+      (_input: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) =>
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError'))
+          )
+        )
+    );
+    await expect(
+      providerFetch(stalled as unknown as typeof fetch, 'https://provider.example', {}, 1)
+    ).rejects.toBeInstanceOf(ProviderTimeoutError);
+  });
+
+  it('stops reading a streamed file as soon as its byte ceiling is exceeded', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8));
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
+    await expect(boundedResponseBuffer(new Response(body), 4)).rejects.toBeInstanceOf(
+      ProviderResponseTooLarge
+    );
+    expect(cancelled).toBe(true);
+  });
+
+  it('cancels a provider body that stalls after headers', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise(() => undefined);
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
+    await expect(boundedResponseBuffer(new Response(body), 1024, 1)).rejects.toBeInstanceOf(
+      ProviderTimeoutError
+    );
+    expect(cancelled).toBe(true);
   });
 });

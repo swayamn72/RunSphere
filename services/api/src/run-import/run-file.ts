@@ -175,8 +175,9 @@ const readGpx = (bytes: Uint8Array): RunFileResult => {
   const tracks = list(gpx.trk as Node[] | undefined);
   if (tracks.length === 0) return { refusal: 'no_route' };
   const typed = tracks.map((track) => text(track.type)?.trim().toLowerCase()).filter(Boolean);
-  if (typed.length > 0 && !typed.some((type) => gpxRunTypes.has(type!)))
-    return { refusal: 'not_a_run' };
+  // Points do not carry a track identity once flattened. A declared non-run
+  // therefore makes the whole multi-track export ambiguous rather than a run.
+  if (typed.some((type) => !gpxRunTypes.has(type!))) return { refusal: 'not_a_run' };
   const raw: RawPoint[] = [];
   for (const track of tracks)
     for (const segment of list(track.trkseg as Node[] | undefined))
@@ -249,6 +250,9 @@ const readFit = async (bytes: Uint8Array): Promise<RunFileResult> => {
   const data = (await new FitParser({ force: false }).parseAsync(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
   )) as FitData;
+  // FIT records have no reliable session foreign key after this parser reads
+  // them. Taking a running first session would silently count later cycling.
+  if ((data.sessions?.length ?? 0) > 1) return { refusal: 'not_a_run' };
   const session = data.sessions?.[0];
   if (session?.sport && session.sport !== 'running') return { refusal: 'not_a_run' };
   if (session?.sub_sport === 'treadmill' || session?.sub_sport === 'indoor_running')

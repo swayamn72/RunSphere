@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Database } from '@runsphere/db';
 import { WearableProviderIdSchema, type WearableProviderId } from '@runsphere/contracts';
 import {
@@ -28,6 +29,32 @@ export const WEARABLE_REVOKE_TOPIC = 'wearable.revoke';
 interface Queryable {
   query(text: string, values?: readonly unknown[]): Promise<unknown>;
 }
+
+/** Keep an old grant sealed until the worker has successfully revoked it. */
+export const queueBrandRevoke = async (
+  client: Queryable,
+  connection: {
+    readonly provider: WearableProviderId;
+    readonly accountId: string;
+    readonly providerUserId: string;
+    readonly tokens: Buffer;
+  }
+): Promise<void> => {
+  await client.query(
+    `INSERT INTO outbox_events (topic, aggregate_id, payload)
+     VALUES ($1, $2, jsonb_build_object(
+       'provider', $3, 'accountId', $4, 'providerUserId', $5,
+       'tokens', encode($6, 'base64'))))`,
+    [
+      WEARABLE_REVOKE_TOPIC,
+      randomUUID(),
+      connection.provider,
+      connection.accountId,
+      connection.providerUserId,
+      connection.tokens
+    ]
+  );
+};
 
 /** In the erasure transaction, before the account row goes. */
 export const queueBrandRevokes = async (client: Queryable, accountId: string): Promise<void> => {

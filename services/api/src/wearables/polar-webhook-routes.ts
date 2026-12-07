@@ -100,8 +100,12 @@ export const registerPolarWebhookRoutes = ({
             : undefined;
         if (!polarUser || !exerciseId) return reply.code(400).send();
 
-        const connection = await database.query<{ id: string; account_id: string }>(
-          `SELECT id, account_id FROM wearable_connections
+        const connection = await database.query<{
+          id: string;
+          grant_id: string;
+          account_id: string;
+        }>(
+          `SELECT id, grant_id, account_id FROM wearable_connections
            WHERE provider = 'polar' AND provider_user_id = $1`,
           [polarUser]
         );
@@ -117,6 +121,7 @@ export const registerPolarWebhookRoutes = ({
             JSON.stringify({
               provider: 'polar',
               connectionId: found.id,
+              grantId: found.grant_id,
               accountId: found.account_id,
               runId: exerciseId
             })

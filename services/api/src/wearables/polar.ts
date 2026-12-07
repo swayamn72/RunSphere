@@ -1,4 +1,7 @@
 import {
+  boundedResponseBuffer,
+  boundedResponseJson,
+  providerFetch,
   ProviderHttpError,
   SignInRefused,
   type ProviderTokens,
@@ -60,7 +63,7 @@ export const polarProvider = (
   finishSignIn: async ({ code, redirectUri, memberId }) => {
     // One attempt, never retried: Polar ends every token of a grant whose
     // code is presented twice.
-    const token = await fetcher(TOKEN_URL, {
+    const token = await providerFetch(fetcher, TOKEN_URL, {
       method: 'POST',
       headers: {
         authorization: polarBasicAuth(credentials),
@@ -74,7 +77,7 @@ export const polarProvider = (
       }).toString()
     });
     if (!token.ok) throw new ProviderHttpError(token.status);
-    const body = (await token.json()) as {
+    const body = (await boundedResponseJson(token)) as {
       access_token?: unknown;
       expires_in?: unknown;
       x_user_id?: unknown;
@@ -93,7 +96,7 @@ export const polarProvider = (
         : {})
     };
 
-    const registered = await fetcher(`${POLAR_API}/users`, {
+    const registered = await providerFetch(fetcher, `${POLAR_API}/users`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${tokens.accessToken}`,
@@ -111,19 +114,27 @@ export const polarProvider = (
   },
 
   revoke: async ({ providerUserId, tokens }) => {
-    const response = await fetcher(`${POLAR_API}/users/${encodeURIComponent(providerUserId)}`, {
-      method: 'DELETE',
-      headers: { authorization: `Bearer ${tokens.accessToken}` }
-    });
+    const response = await providerFetch(
+      fetcher,
+      `${POLAR_API}/users/${encodeURIComponent(providerUserId)}`,
+      {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${tokens.accessToken}` }
+      }
+    );
     // 404: Polar has already forgotten the user.
     if (!response.ok && response.status !== 404) throw new ProviderHttpError(response.status);
   },
 
   fetchRunFile: async (tokens, runId) => {
-    const response = await fetcher(`${POLAR_API}/exercises/${encodeURIComponent(runId)}/fit`, {
-      headers: { authorization: `Bearer ${tokens.accessToken}`, accept: '*/*' }
-    });
+    const response = await providerFetch(
+      fetcher,
+      `${POLAR_API}/exercises/${encodeURIComponent(runId)}/fit`,
+      {
+        headers: { authorization: `Bearer ${tokens.accessToken}`, accept: '*/*' }
+      }
+    );
     if (!response.ok) throw new ProviderHttpError(response.status);
-    return Buffer.from(await response.arrayBuffer());
+    return boundedResponseBuffer(response);
   }
 });

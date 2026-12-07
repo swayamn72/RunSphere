@@ -36,6 +36,16 @@ export interface ImportedRunInput {
    * false for a file the runner chose to add again.
    */
   readonly deletedStaysDeleted: boolean;
+  /** A cloud import may write only while this exact consent grant remains live. */
+  readonly connection?: { readonly id: string; readonly grantId: string };
+}
+
+/** The runner disconnected or replaced their brand grant during a download. */
+export class ImportConsentWithdrawn extends Error {
+  constructor() {
+    super('wearable import consent was withdrawn');
+    this.name = 'ImportConsentWithdrawn';
+  }
 }
 
 /**
@@ -49,7 +59,10 @@ export const storeImportedRun = async (
   database: Database,
   input: ImportedRunInput
 ): Promise<StoredRun> => {
-  const earlier = await existingCopy(database, input);
+  // Cloud imports recheck only after their consent lock is held. A source-run
+  // deletion that won the race is then observed as a tombstone, rather than
+  // being recreated from a stale pre-lock read.
+  const earlier = input.connection ? undefined : await existingCopy(database, input);
   if (earlier) return earlier;
 
   const chunks: ActivityChunkRequest[] = [];
@@ -64,6 +77,24 @@ export const storeImportedRun = async (
   );
 
   const created = await withTransaction(database, async (client) => {
+    if (input.connection) {
+      const account = await client.query(
+        `SELECT 1 FROM accounts
+         WHERE id = $1 AND deleted_at IS NULL AND deletion_requested_at IS NULL
+         FOR SHARE`,
+        [input.accountId]
+      );
+      if (!account.rows[0]) return false;
+      const authorised = await client.query(
+        `SELECT 1 FROM wearable_connections
+         WHERE id = $1 AND grant_id = $2 AND account_id = $3 AND provider = $4
+         FOR SHARE`,
+        [input.connection.id, input.connection.grantId, input.accountId, input.source]
+      );
+      if (!authorised.rows[0]) return false;
+      const deleted = await existingCopy(client, input);
+      if (deleted) return deleted;
+    }
     const inserted = await client.query<{ id: string; status: 'validating' }>(
       `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
          status, source, source_activity_id, source_device, source_checksum, finalized_checksum,
@@ -104,6 +135,8 @@ export const storeImportedRun = async (
     );
     return row;
   });
+  if (created === false) throw new ImportConsentWithdrawn();
+  if (created && 'stored' in created) return created;
   if (created)
     return {
       id: created.id,
@@ -118,7 +151,7 @@ export const storeImportedRun = async (
 
 /** The copy the source gave before, if any: a live one, or a deleted one when deletion sticks. */
 const existingCopy = async (
-  database: Database,
+  database: Pick<Database, 'query'>,
   input: ImportedRunInput
 ): Promise<StoredRun | undefined> => {
   const found = await database.query<{
