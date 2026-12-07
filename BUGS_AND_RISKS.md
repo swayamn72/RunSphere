@@ -12,6 +12,18 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### Audit A06/A08/A28/A31 — Fixed in code 2026-12-07 — Account-bound sessions
+
+- Mobile credentials use one atomic SecureStore value. Reads migrate the previous layout on the
+  next write; a persistent sign-out tombstone prevents stale legacy keys from restoring a session.
+- Mobile session generations invalidate late refreshes and responses after sign-out/account change.
+  Multi-request activity uploads can carry the original account identifier on every request.
+- Admin requests retain their sign-in generation across refresh/retry and reject actions carrying
+  tokens from another sign-in. Sign-out clears local access immediately and requests server-side
+  refresh-family revocation. An offline revoke cannot be confirmed and is not reported as successful.
+- Targeted storage/client tests pass. Full workspace/integration verification follows the complete
+  remediation batch. Other audit findings remain open until their own fixes and tests complete.
+
 ### Audit A01/A02/A03/A29 — Fixed in code 2026-12-07 — Safety blocks, URL privacy and campaign cancellation
 
 - **A01:** Both safety-share recipient readers now check blocks in either direction. An accepted

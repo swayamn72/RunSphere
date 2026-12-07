@@ -36,10 +36,13 @@ interface LoginResponse {
  * because the server revokes the whole session when a refresh token is reused.
  */
 let session: LoginResponse | undefined;
-let refreshInFlight: Promise<boolean> | undefined;
+let generation = 0;
+const sessionTokens = new Set<string>();
+let refreshInFlight: { generation: number; result: Promise<boolean> } | undefined;
 
 const rotate = async (): Promise<boolean> => {
   const rotating = session;
+  const started = generation;
   if (!rotating) return false;
   const response = await fetch(`${apiBaseUrl}/v1/auth/refresh`, {
     method: 'POST',
@@ -49,27 +52,44 @@ const rotate = async (): Promise<boolean> => {
   // Signed out, or signed in as someone else, while this was in flight: the
   // answer belongs to a session that is no longer this console's, so it must
   // neither replace nor clear the current one.
-  if (session !== rotating) return false;
+  if (generation !== started || session !== rotating) return false;
   if (!response.ok) {
     session = undefined;
     return false;
   }
   const next = (await response.json()) as LoginResponse;
-  if (session !== rotating) return false;
+  if (generation !== started || session !== rotating) return false;
   session = next;
+  sessionTokens.add(next.accessToken);
   return true;
 };
 
 const refreshSession = (): Promise<boolean> => {
-  refreshInFlight ??= rotate().finally(() => {
-    refreshInFlight = undefined;
+  if (refreshInFlight?.generation === generation) return refreshInFlight.result;
+  const result = rotate().finally(() => {
+    if (refreshInFlight?.result === result) refreshInFlight = undefined;
   });
-  return refreshInFlight;
+  refreshInFlight = { generation, result };
+  return result;
 };
 
 /** Forget the session, e.g. on sign-out. */
 export const clearStaffSession = (): void => {
+  generation += 1;
   session = undefined;
+  sessionTokens.clear();
+};
+
+/** Invalidate local access immediately, then revoke the captured session family. */
+export const signOutStaff = async (): Promise<void> => {
+  const leaving = session;
+  clearStaffSession();
+  if (!leaving) return;
+  await request('/v1/auth/logout', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ refreshToken: leaving.refreshToken })
+  });
 };
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3001').replace(
@@ -102,17 +122,27 @@ const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
 };
 
 const authed = async <T>(accessToken: string, path: string, init: RequestInit = {}): Promise<T> => {
+  const started = generation;
+  // Callers retain their initial token across rotations, but a token from a
+  // different sign-in must never authorize an action under the current one.
+  if ((session && !sessionTokens.has(accessToken)) || (!session && generation > 0))
+    throw new HttpError(401, 'Your sign-in changed. Try again.');
   const send = (token: string) =>
     request<T>(path, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } });
   const sent = session?.accessToken ?? accessToken;
   try {
-    return await send(sent);
+    const result = await send(sent);
+    if (generation !== started) throw new HttpError(401, 'Your sign-in changed. Try again.');
+    return result;
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 401 || !session) throw error;
+    if (generation !== started || !(error instanceof HttpError) || error.status !== 401 || !session)
+      throw error;
     // Another call may already have rotated while this one was in flight.
     if (session.accessToken === sent && !(await refreshSession())) throw error;
-    if (!session) throw error;
-    return send(session.accessToken);
+    if (!session || generation !== started) throw error;
+    const result = await send(session.accessToken);
+    if (generation !== started) throw new HttpError(401, 'Your sign-in changed. Try again.');
+    return result;
   }
 };
 
@@ -125,11 +155,16 @@ const json = <T>(accessToken: string, path: string, method: string, body?: unkno
   });
 
 export const signIn = async (email: string, password: string) => {
-  session = await request<LoginResponse>('/v1/auth/login', {
+  clearStaffSession();
+  const started = generation;
+  const next = await request<LoginResponse>('/v1/auth/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email, password })
   });
+  if (generation !== started) throw new HttpError(401, 'Your sign-in changed. Try again.');
+  session = next;
+  sessionTokens.add(next.accessToken);
   return session;
 };
 

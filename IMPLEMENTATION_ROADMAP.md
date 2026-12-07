@@ -7,6 +7,10 @@
 
 ## Milestone 0 — Green, trustworthy build ✅ DONE 2026-11-20
 
+December audit follow-up, second batch: A06/A08/A28/A31 account-bound session fixes are implemented
+with targeted regressions. Remaining privacy, offline-recovery, claim, worker and wearable audit
+work is in progress on `vorflux/audit-remediation`; feature gates remain unchanged.
+
 December audit follow-up: A01/A02/A03/A29 are fixed in code on the first remediation branch.
 Safety-share readers enforce symmetric blocks; request logs redact location queries and invite
 capabilities; admin bodyless cancellation omits the JSON content type. Regression tests accompany

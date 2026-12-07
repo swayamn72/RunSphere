@@ -124,9 +124,65 @@ describe('staff session refresh (R11)', () => {
     answerRefresh();
     await expect(pending).rejects.toMatchObject({ status: 401 });
 
-    // The next caller's own token goes out, not the refreshed one.
+    // Stale callers cannot send anything after sign-out.
+    const callsBefore = fetchMock.mock.calls.length;
     await expect(api.getStaffRoles('someone-else')).rejects.toMatchObject({ status: 401 });
-    const last = fetchMock.mock.calls.at(-1)!;
-    expect(new Headers(last[1]?.headers).get('authorization')).toBe('Bearer someone-else');
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+  });
+
+  it('does not replay a delayed account-A mutation under account B', async () => {
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => (release = resolve));
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).endsWith('/v1/auth/login')) {
+        const { email } = JSON.parse(String(init?.body)) as { email: string };
+        return Response.json({ accessToken: email, refreshToken: `refresh-${email}` });
+      }
+      return held;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const api = await import('./api');
+    await api.signIn('staff-a@example.test', 'password');
+    const pending = api.cancelCampaign('staff-a@example.test', 'campaign-a');
+    const rejected = expect(pending).rejects.toMatchObject({ status: 401 });
+    await api.signIn('staff-b@example.test', 'password');
+    release(Response.json({ message: 'Expired' }, { status: 401 }));
+    await rejected;
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/cancel'))).toHaveLength(1);
+    await expect(api.cancelCampaign('staff-a@example.test', 'campaign-a')).rejects.toMatchObject({
+      status: 401
+    });
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/cancel'))).toHaveLength(1);
+  });
+
+  it('revokes the captured refresh-token family on staff sign-out', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith('/v1/auth/login')
+        ? Response.json({ accessToken: 'staff-access', refreshToken: 'staff-refresh' })
+        : new Response(null, { status: 204 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const api = await import('./api');
+    await api.signIn('staff@example.test', 'password');
+    await api.signOutStaff();
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(String(url)).toContain('/v1/auth/logout');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({ refreshToken: 'staff-refresh' });
+    await expect(api.getStaffRoles('staff-access')).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('cannot restore a late sign-in after the user clears the session', async () => {
+    let release!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (release = resolve)))
+    );
+    const api = await import('./api');
+    const pending = api.signIn('staff@example.test', 'password');
+    const rejected = expect(pending).rejects.toMatchObject({ status: 401 });
+    api.clearStaffSession();
+    release(Response.json({ accessToken: 'late-access', refreshToken: 'late-refresh' }));
+    await rejected;
   });
 });
