@@ -1199,7 +1199,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingVertical: space.sm,
       borderRadius: radius.control,
-      minWidth: 86
+      // 86 fit "Connect" only without a border: the outlined one broke as
+      // "Connec / t" on Android.
+      minWidth: 96
     },
     connectionButtonOutlined: {
       backgroundColor: 'transparent',
