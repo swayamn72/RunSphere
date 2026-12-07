@@ -53,7 +53,9 @@ export type NotificationType =
   | 'CHALLENGE_RECEIVED'
   | 'CHALLENGE_WON'
   | 'CHALLENGE_LOST'
-  | 'STREAK';
+  | 'STREAK'
+  | 'SAFETY_INVITE'
+  | 'SAFETY_ACCEPTED';
 
 /** Column limits from `011_gamification_foundations.sql`. */
 export const NOTIFICATION_TITLE_MAX = 120;
@@ -198,6 +200,11 @@ export interface ChallengeResultParams {
 
 export interface StreakParams {
   readonly runs: number;
+}
+
+export interface SafetyNoticeParams {
+  /** The other runner's display name. Never their email: that is how they were invited. */
+  readonly runnerName: string | undefined;
 }
 
 const trim = (value: string, max: number): string =>
@@ -393,6 +400,36 @@ export const streakReached = (params: StreakParams): NotificationCopy =>
   );
 
 /**
+ * Where a safety notice opens: Profile's Safety & privacy screen, where an
+ * invitation is accepted and a share is started.
+ */
+export const SAFETY_DEEP_LINK = 'runsphere://safety';
+
+/**
+ * Somebody asked you to be their safety contact. Not in `screens.md`'s
+ * twelve: without it the invited runner never learns there is anything to
+ * accept, and the inviter can never share (review finding, 2026-12-06).
+ */
+export const safetyInvite = (params: SafetyNoticeParams): NotificationCopy =>
+  copy(
+    'SAFETY_INVITE',
+    'account',
+    'Safety contact invite',
+    `${safeName(params.runnerName)} wants you as their safety contact. Open Safety to accept.`,
+    SAFETY_DEEP_LINK
+  );
+
+/** Your invitation was accepted, so sharing can start. */
+export const safetyAccepted = (params: SafetyNoticeParams): NotificationCopy =>
+  copy(
+    'SAFETY_ACCEPTED',
+    'account',
+    'Safety contact added',
+    `${safeName(params.runnerName)} accepted. You can share your runs with them now.`,
+    SAFETY_DEEP_LINK
+  );
+
+/**
  * Which kind every type writes, as data, so a test can walk the whole
  * catalogue and a reader can see the twelve at once without reading twelve
  * functions.
@@ -409,7 +446,9 @@ export const NOTIFICATION_KIND_BY_TYPE: Readonly<Record<NotificationType, Notifi
   CHALLENGE_RECEIVED: 'challenge_invite',
   CHALLENGE_WON: 'challenge_finished',
   CHALLENGE_LOST: 'challenge_finished',
-  STREAK: 'streak'
+  STREAK: 'streak',
+  SAFETY_INVITE: 'account',
+  SAFETY_ACCEPTED: 'account'
 };
 
 /**

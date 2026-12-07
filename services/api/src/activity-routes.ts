@@ -11,6 +11,7 @@ import {
   ActivityDetailResponseSchema,
   ActivityFinalizeRequestSchema,
   ActivityFinalizeResponseSchema,
+  ActivityListQuerySchema,
   ActivityListResponseSchema,
   ActivityParamsSchema,
   ActivitySyncQuerySchema,
@@ -22,6 +23,7 @@ import {
   type ActivityChunkRequest,
   type ActivityCreateRequest,
   type ActivityFinalizeRequest,
+  type ActivityListQuery,
   type ActivityMetrics,
   type ConnectedRunSource,
   type RunMode
@@ -30,6 +32,7 @@ import {
   assessRunVerification,
   claimSeasonFor,
   isRunSource,
+  seasonMonthFor,
   type RunSource,
   type RunVerification,
   type RunVerificationMethod
@@ -100,6 +103,13 @@ export const claimSeasonEndedFor = (
     valid(row.first_point_at) ?? valid(row.client_started_at) ?? valid(row.created_at);
   return 'refusal' in claimSeasonFor(started, now);
 };
+
+/**
+ * When this Turf season began: midnight on the 1st of this month in Kolkata,
+ * which keeps one offset all year (ADR-0006).
+ */
+export const currentSeasonStart = (now: Date): Date =>
+  new Date(`${seasonMonthFor(now)}-01T00:00:00+05:30`);
 
 /** Where a run came from, for runs not recorded by the app (ADR-0020). */
 export const sourceResponse = (
@@ -264,6 +274,11 @@ const deleteRun = async (
   activityId: string,
   accountId: string
 ): Promise<boolean> => {
+  // All activity mutations take their account parent before the submission.
+  // A claim takes this same parent before its FOR SHARE submission lock, so a
+  // source delete cannot hold the parent while waiting for a claim-held run
+  // that later needs a foreign-key KEY SHARE on the parent.
+  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [accountId]);
   const result = await client.query<{ id: string }>(
     `UPDATE activity_submissions SET status = 'deleted', deleted_at = coalesce(deleted_at, now()),
      summary = NULL, rejection_reason = NULL, validation_errors = '[]'::jsonb,
@@ -311,6 +326,25 @@ export const deleteSourceRuns = async (
   accountId: string,
   source: ConnectedRunSource
 ): Promise<number> => {
+  // Keep the lock order aligned with a cloud import: account first, then the
+  // exact connection/grant. `NO KEY UPDATE` blocks an import's account SHARE
+  // lock but permits the KEY SHARE foreign-key checks a challenger needs for
+  // a rival holder. We do not mutate the account key here, so FOR UPDATE would
+  // only create a holder-delete/claim lock cycle (A36).
+  await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [accountId]);
+  if (source !== 'health_connect') {
+    const connection = await client.query<{ id: string }>(
+      `SELECT id FROM wearable_connections
+       WHERE account_id = $1 AND provider = $2
+       FOR UPDATE`,
+      [accountId, source]
+    );
+    if (connection.rows[0])
+      await client.query(
+        'UPDATE wearable_connections SET grant_id = gen_random_uuid() WHERE id = $1',
+        [connection.rows[0].id]
+      );
+  }
   const runs = await client.query<{ id: string }>(
     `SELECT id FROM activity_submissions
      WHERE account_id = $1 AND source = $2 AND deleted_at IS NULL
@@ -758,13 +792,15 @@ export const registerActivityRoutes = ({
     }
   );
 
-  routes.get(
+  routes.get<{ Querystring: ActivityListQuery }>(
     '/v1/activities',
     {
       schema: {
         headers: ActivityAuthorizationHeadersSchema,
+        querystring: ActivityListQuerySchema,
         response: {
           200: ActivityListResponseSchema,
+          400: ErrorResponseSchema,
           401: ErrorResponseSchema,
           503: ErrorResponseSchema
         }
@@ -774,6 +810,12 @@ export const registerActivityRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
+      const now = new Date();
+      // Home and the map only look for a run that can still claim, and a run
+      // uploaded before this season began can't (B32). Asking for this season
+      // alone keeps their frequent refreshes small however long the history.
+      const since =
+        request.query.season === 'current' ? currentSeasonStart(now).toISOString() : null;
       const activities = await database.query<
         ActivityRow & { territory_claimed: boolean; first_point_at: string | null }
       >(
@@ -790,10 +832,11 @@ export const registerActivityRoutes = ({
              WHERE chunk.activity_id = activity_submissions.id
              ORDER BY chunk.sequence LIMIT 1
            ) END AS first_point_at
-         FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100`,
-        [accountId]
+         FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL
+           AND ($2::timestamptz IS NULL OR created_at >= $2::timestamptz)
+         ORDER BY created_at DESC LIMIT 100`,
+        [accountId, since]
       );
-      const now = new Date();
       return {
         data: await Promise.all(
           activities.rows.map(async (row) => ({

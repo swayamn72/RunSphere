@@ -164,6 +164,17 @@ describe('onboarding after Google sign-in', () => {
       step: 'privacy'
     });
   });
+
+  it('lets an existing account straight in when the phone already allows location', () => {
+    const allowed = { ...filled, location: 'granted' as const };
+    expect(onboardingReducer(allowed, { type: 'googleSucceeded', created: false }).step).toBe(
+      'complete'
+    );
+    // A new account still sees sign-up, whatever the phone allows.
+    expect(onboardingReducer(allowed, { type: 'googleSucceeded', created: true }).step).toBe(
+      'social'
+    );
+  });
 });
 
 describe('deleting a Google-only account', () => {

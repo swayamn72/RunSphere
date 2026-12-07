@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activityHistoryLabel,
-  activityHistoryMetric,
   activityResultPresentation,
   rejectedRunLead,
   calculatedPace,
@@ -37,7 +35,6 @@ describe('activity Results presentation', () => {
   it('does not infer validated Results from local state or an absent server detail', () => {
     expect(activityResultPresentation(undefined)).toEqual({ state: 'pending' });
     expect(activityResultPresentation({ status: 'derived' })).toEqual({ state: 'pending' });
-    expect(activityHistoryLabel(undefined)).toBe('Waiting for run check');
   });
 
   it('renders totals and renderer-local geometry only from a valid derived server response', () => {
@@ -71,23 +68,6 @@ describe('activity Results presentation', () => {
     expect(derivedResultRouteLayers(activityResultPresentation({ status: 'accepted' }))).toEqual(
       []
     );
-  });
-
-  it('keeps local history distance provisional until a fetched derived summary is available', () => {
-    const session = { distanceMeters: 300, remoteStatus: 'derived' as const };
-    expect(activityHistoryMetric(session, undefined)).toEqual({
-      distanceMeters: 300,
-      detail: 'Distance on your phone'
-    });
-    expect(activityHistoryMetric(session, derived)).toEqual({
-      distanceMeters: 1_000,
-      detail: 'Counted distance'
-    });
-  });
-
-  it('labels rejection non-punitively and lifecycle metadata as not-yet-fetched truth', () => {
-    expect(activityHistoryLabel('rejected')).toBe('Saved, but not counted');
-    expect(activityHistoryLabel('derived')).toBe("Counted. Totals refresh when you're online");
   });
 });
 

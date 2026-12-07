@@ -224,6 +224,10 @@ describePostgis('M1 PostGIS activity flow', () => {
       [secondId]
     );
     expect(trimmed.rows[0]?.route).not.toContain('72.8777');
+    // The zone is a 200 m circle: the point ~150 m out is trimmed, the one
+    // ~305 m out is kept (it used to be trimmed too, at about 400 m).
+    expect(trimmed.rows[0]?.route).not.toContain('72.8787');
+    expect(trimmed.rows[0]?.route).toContain('72.8797');
     expect(trimmed.rows[0]?.applied_zones[0]?.id).toBe((zone.json() as { id: string }).id);
     expect(trimmed.rows[0]?.applied_zones[0]?.geometryVersion).toBe(1);
   });

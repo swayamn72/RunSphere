@@ -3,11 +3,13 @@ import {
   createDatabase,
   defaultDatabaseUrl,
   migrate,
-  postgisIntegrationEnabled
+  postgisIntegrationEnabled,
+  withTransaction
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
+import { ImportConsentWithdrawn, storeImportedRun } from './run-import/imported-run.js';
 
 /**
  * ADR-0020 decision 7 against real PostgreSQL: disconnecting a source can
@@ -191,6 +193,93 @@ describePostgis('deleting the runs a disconnected source added (ADR-0020 decisio
     }
     expect(await statusOf(phoneRun)).toEqual({ status: 'derived', deleted: false });
     expect(await statusOf(fileRun)).toEqual({ status: 'derived', deleted: false });
+  });
+
+  it('deletes derived metrics, including heart rate, with soft-deleted runs', async () => {
+    const account = await createAccount();
+    const watchRun = await run(account, 'health_connect');
+    const phoneRun = await run(account, 'phone');
+    for (const activityId of [watchRun, phoneRun])
+      await db.query(
+        `INSERT INTO activity_metrics (activity_id, metrics_version, metrics, moving_seconds)
+         VALUES ($1, 3, '{"heartRate":{"averageBpm":150,"maxBpm":171}}'::jsonb, 600)`,
+        [activityId]
+      );
+
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: '/v1/activity-sources/health_connect/runs',
+      headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
+    });
+    expect(deleted.statusCode).toBe(200);
+
+    const left = await db.query<{ activity_id: string }>(
+      'SELECT activity_id FROM activity_metrics WHERE activity_id = ANY($1::uuid[])',
+      [[watchRun, phoneRun]]
+    );
+    expect(left.rows.map((row) => row.activity_id)).toEqual([phoneRun]);
+  });
+
+  it('waits for an already-downloaded brand import, rotates its grant, and rejects it', async () => {
+    const account = await createAccount();
+    const connection = await db.query<{ id: string; grant_id: string }>(
+      `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
+       VALUES ($1, 'polar', 'source-delete-race', $2) RETURNING id, grant_id`,
+      [account, Buffer.from('sealed-placeholder')]
+    );
+    const grant = connection.rows[0]!;
+    const sourceActivityId = `delete-race-${randomUUID()}`;
+    let deleting: Promise<number> | undefined;
+    let importing: Promise<unknown> | undefined;
+
+    await withTransaction(db, async (blocker) => {
+      // Queue deletion first on the account gate. The importer has already
+      // downloaded and parsed its file, but cannot acquire its account FOR
+      // SHARE lock until deletion rotates the connection grant.
+      await blocker.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [account]);
+      deleting = app.inject({
+        method: 'DELETE',
+        url: '/v1/activity-sources/polar/runs',
+        headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
+      });
+      await expect
+        .poll(async () => {
+          const waiting = await db.query<{ count: number }>(
+            `SELECT count(*)::integer AS count FROM pg_stat_activity
+             WHERE query LIKE '%FROM accounts WHERE id = $1 FOR NO KEY UPDATE%' AND wait_event_type = 'Lock'`
+          );
+          return waiting.rows[0]!.count;
+        })
+        .toBeGreaterThan(0);
+      importing = storeImportedRun(db, {
+        accountId: account,
+        source: 'polar',
+        sourceActivityId,
+        points: [
+          { latitude: 1, longitude: 1, recordedAt: new Date().toISOString() },
+          {
+            latitude: 1.0001,
+            longitude: 1,
+            recordedAt: new Date(Date.now() + 10_000).toISOString()
+          }
+        ],
+        deletedStaysDeleted: true,
+        connection: { id: grant.id, grantId: grant.grant_id }
+      });
+    });
+
+    expect((await deleting!).statusCode).toBe(200);
+    await expect(importing).rejects.toBeInstanceOf(ImportConsentWithdrawn);
+    const persisted = await db.query(
+      'SELECT 1 FROM activity_submissions WHERE account_id = $1 AND source_activity_id = $2',
+      [account, sourceActivityId]
+    );
+    expect(persisted.rows).toEqual([]);
+    const current = await db.query<{ grant_id: string }>(
+      'SELECT grant_id FROM wearable_connections WHERE id = $1',
+      [grant.id]
+    );
+    expect(current.rows[0]!.grant_id).not.toBe(grant.grant_id);
   });
 
   it('needs a signed-in runner', async () => {

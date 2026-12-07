@@ -594,7 +594,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
          JOIN accounts account ON account.id = membership.account_id
          LEFT JOIN profiles profile ON profile.account_id = membership.account_id
          WHERE membership.club_id = $1 AND membership.left_at IS NULL
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          ORDER BY membership.role, membership.joined_at
          LIMIT 500`,
         [request.params.clubId, accountId]
@@ -647,18 +647,42 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const role = await activeRole(database, request.params.clubId, accountId);
-      if (!role) return reply.code(404).send({ message: 'Club not found' });
-      if (!canLeave(role, await liveMemberCount(database, request.params.clubId)))
+      const left = await withTransaction(database, async (client) => {
+        // Joining locks the club row too. This makes the last owner's
+        // departure and archiving/non-joinability one invariant.
+        const club = await client.query<{ id: string }>(
+          'SELECT id FROM clubs WHERE id = $1 AND archived_at IS NULL FOR UPDATE',
+          [request.params.clubId]
+        );
+        if (!club.rows[0]) return false;
+        const membership = await client.query<{ role: ClubRole }>(
+          `SELECT role FROM club_memberships
+           WHERE club_id = $1 AND account_id = $2 AND left_at IS NULL FOR UPDATE`,
+          [request.params.clubId, accountId]
+        );
+        const role = membership.rows[0]?.role;
+        if (!role) return false;
+        const count = await client.query<{ count: string }>(
+          'SELECT count(*)::text AS count FROM club_memberships WHERE club_id = $1 AND left_at IS NULL',
+          [request.params.clubId]
+        );
+        if (!canLeave(role, Number(count.rows[0]?.count ?? 0))) return undefined;
+        if (role === 'owner')
+          await client.query('UPDATE clubs SET archived_at = now() WHERE id = $1', [
+            request.params.clubId
+          ]);
+        await client.query(
+          `UPDATE club_memberships SET left_at = now(), left_reason = 'left'
+           WHERE club_id = $1 AND account_id = $2 AND left_at IS NULL`,
+          [request.params.clubId, accountId]
+        );
+        return true;
+      });
+      if (left === false) return reply.code(404).send({ message: 'Club not found' });
+      if (!left)
         return reply
           .code(409)
           .send({ message: 'Hand the club to someone else or archive it before leaving' });
-
-      await database.query(
-        `UPDATE club_memberships SET left_at = now(), left_reason = 'left'
-         WHERE club_id = $1 AND account_id = $2 AND left_at IS NULL`,
-        [request.params.clubId, accountId]
-      );
       await audit(database, accountId, 'club.left', request.params.clubId);
       return reply.code(204).send();
     }
@@ -996,7 +1020,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
              AS blocked_either_way
          FROM club_memberships membership
          JOIN accounts account ON account.id = membership.account_id
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          JOIN leaderboard_opt_ins optin ON optin.account_id = membership.account_id
            AND optin.scope = 'club' AND optin.revoked_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = membership.account_id
@@ -1502,7 +1526,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
            result.score AS stored_score, result.rank AS stored_rank
          FROM club_challenge_participants participant
          JOIN accounts account ON account.id = participant.account_id
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = participant.account_id
          LEFT JOIN club_challenge_results result ON result.challenge_id = participant.challenge_id
            AND result.account_id = participant.account_id

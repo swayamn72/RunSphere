@@ -12,6 +12,7 @@ import { MILLIS_PER_DAY } from '@runsphere/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { chunkHash, DUPLICATE_RUN_MESSAGE, processActivity } from '../activity.js';
+import { ImportConsentWithdrawn, storeImportedRun } from './imported-run.js';
 import {
   allDerivedActivities,
   currentWeek,
@@ -657,5 +658,107 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
     });
     expect(detail.json()).toMatchObject({ runStartedAt: old.toISOString() });
     expect((detail.json() as { status: string }).status).not.toBe('derived');
+  });
+
+  it('does not commit a downloaded wearable run after that grant is withdrawn', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    const connection = await db.query<{ id: string; grant_id: string }>(
+      `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
+       VALUES ($1, 'polar', 'withdrawn-grant', $2) RETURNING id, grant_id`,
+      [accountId, Buffer.from('sealed-placeholder')]
+    );
+    const grant = connection.rows[0]!;
+    // This is the point at which a concurrent disconnect/replacement commits,
+    // after the remote file download but before the source run can be inserted.
+    await db.query('DELETE FROM wearable_connections WHERE id = $1', [grant.id]);
+
+    await expect(
+      storeImportedRun(db, {
+        accountId,
+        source: 'polar',
+        sourceActivityId: `withdrawn-${randomUUID()}`,
+        points: points(new Date()),
+        deletedStaysDeleted: true,
+        connection: { id: grant.id, grantId: grant.grant_id }
+      })
+    ).rejects.toBeInstanceOf(ImportConsentWithdrawn);
+    const submissions = await db.query(
+      "SELECT 1 FROM activity_submissions WHERE account_id = $1 AND source = 'polar' AND source_device IS NULL",
+      [accountId]
+    );
+    expect(submissions.rows).toEqual([]);
+  });
+
+  it('waits for a concurrent grant replacement, then rejects the stale import', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    const connection = await db.query<{ id: string; grant_id: string }>(
+      `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
+       VALUES ($1, 'polar', 'replacement-race', $2) RETURNING id, grant_id`,
+      [accountId, Buffer.from('sealed-placeholder')]
+    );
+    const grant = connection.rows[0]!;
+    const sourceActivityId = `replacement-${randomUUID()}`;
+    let importing: Promise<unknown> | undefined;
+
+    await withTransaction(db, async (client) => {
+      // Hold the same row a reconnect updates. The import must wait on its
+      // FOR SHARE gate; KEY SHARE would incorrectly let this update through.
+      await client.query('SELECT 1 FROM wearable_connections WHERE id = $1 FOR UPDATE', [grant.id]);
+      importing = storeImportedRun(db, {
+        accountId,
+        source: 'polar',
+        sourceActivityId,
+        points: points(new Date()),
+        deletedStaysDeleted: true,
+        connection: { id: grant.id, grantId: grant.grant_id }
+      });
+      await expect
+        .poll(async () => {
+          const waiting = await db.query<{ count: number }>(
+            `SELECT count(*)::integer AS count FROM pg_stat_activity
+             WHERE query LIKE '%FROM wearable_connections%' AND wait_event_type = 'Lock'`
+          );
+          return waiting.rows[0]!.count;
+        })
+        .toBeGreaterThan(0);
+      await client.query(
+        'UPDATE wearable_connections SET grant_id = gen_random_uuid() WHERE id = $1',
+        [grant.id]
+      );
+    });
+
+    await expect(importing).rejects.toBeInstanceOf(ImportConsentWithdrawn);
+    expect(
+      (
+        await db.query(
+          'SELECT 1 FROM activity_submissions WHERE account_id = $1 AND source_activity_id = $2',
+          [accountId, sourceActivityId]
+        )
+      ).rows
+    ).toEqual([]);
+  });
+
+  it('rejects a wearable import while account erasure is pending', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    const connection = await db.query<{ id: string; grant_id: string }>(
+      `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
+       VALUES ($1, 'polar', 'erasure-pending', $2) RETURNING id, grant_id`,
+      [accountId, Buffer.from('sealed-placeholder')]
+    );
+    await db.query('UPDATE accounts SET deletion_requested_at = now() WHERE id = $1', [accountId]);
+
+    await expect(
+      storeImportedRun(db, {
+        accountId,
+        source: 'polar',
+        sourceActivityId: `erasure-${randomUUID()}`,
+        points: points(new Date()),
+        deletedStaysDeleted: true,
+        connection: { id: connection.rows[0]!.id, grantId: connection.rows[0]!.grant_id }
+      })
+    ).rejects.toBeInstanceOf(ImportConsentWithdrawn);
   });
 });

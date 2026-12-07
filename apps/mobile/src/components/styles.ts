@@ -216,7 +216,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       letterSpacing: -0.6,
       marginTop: space.sm
     },
-    statTileSuffix: { color: t.text.onPaperMuted, fontSize: 12, fontWeight: '700' },
+    // Profile's level and Turf cards sit on `surface`, not paper: `onPaperMuted`
+    // read ~1.9:1 there in dark. Same colour as before in light.
+    statTileSuffix: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
 
     /* ---------------------------------------------------------------- *
      * Progress
@@ -722,17 +724,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       padding: 14
     },
     privateNote: { color: t.text.secondary, fontSize: 12, lineHeight: 18, marginTop: 10 },
-    historyRow: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginBottom: space.sm,
-      padding: 14
-    },
-    history: { marginTop: 22 },
     contactRow: {
       alignItems: 'center',
       borderBottomColor: t.border.subtle,
@@ -1187,6 +1178,7 @@ export const createAppStyles = (t: SemanticTokens) =>
      * Settings
      * ---------------------------------------------------------------- */
 
+    /** "Show more" on the run log, with a spinner beside it while the next page loads. */
     runLoadMore: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1195,9 +1187,6 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     safetyScreenTitle: { color: t.text.primary, fontSize: 24, fontWeight: '600', flexShrink: 1 },
     safetyBody: { color: t.text.secondary, fontSize: 15, lineHeight: 23, marginBottom: space.xl },
-    safetyRowTitle: { color: t.text.primary, fontSize: 15, fontWeight: '600' },
-    safetySecondary: { color: t.text.secondary, fontSize: 14, lineHeight: 20, marginTop: space.xs },
-    safetyPreview: { paddingHorizontal: 0, marginBottom: space.lg },
     safetyFieldLabel: {
       color: t.text.primary,
       fontSize: 15,
@@ -1210,7 +1199,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingVertical: space.sm,
       borderRadius: radius.control,
-      minWidth: 86
+      // 86 fit "Connect" only without a border: the outlined one broke as
+      // "Connec / t" on Android.
+      minWidth: 96
     },
     connectionButtonOutlined: {
       backgroundColor: 'transparent',

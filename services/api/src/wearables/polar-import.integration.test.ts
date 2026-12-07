@@ -16,7 +16,7 @@ import {
   type WearableProvider
 } from './providers.js';
 import { seal } from './token-seal.js';
-import { importWearableRun } from './wearable-import.js';
+import { LegacyWearableImportPayloadError, importWearableRun } from './wearable-import.js';
 import { queueBrandRevokes, revokeErasedConnection } from './wearable-revoke.js';
 
 /**
@@ -127,16 +127,21 @@ const connectedRunner = async () => {
   const accountId = created.rows[0]!.id;
   accounts.push(accountId);
   const polarUser = String(Math.floor(Math.random() * 1e9));
-  const connection = await db.query<{ id: string }>(
+  const connection = await db.query<{ id: string; grant_id: string }>(
     `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
-     VALUES ($1, 'polar', $2, $3) RETURNING id`,
+     VALUES ($1, 'polar', $2, $3) RETURNING id, grant_id`,
     [
       accountId,
       polarUser,
       seal(setup.tokenKey, tokensContext('polar', accountId), { accessToken: 't' })
     ]
   );
-  return { accountId, polarUser, connectionId: connection.rows[0]!.id };
+  return {
+    accountId,
+    polarUser,
+    connectionId: connection.rows[0]!.id,
+    grantId: connection.rows[0]!.grant_id
+  };
 };
 
 const notice = (polarUser: string, exerciseId: string) =>
@@ -201,6 +206,7 @@ describePostgis('Polar’s webhook (ADR-0020 5b)', () => {
       {
         provider: 'polar',
         connectionId: runner.connectionId,
+        grantId: runner.grantId,
         accountId: runner.accountId,
         runId: 'ex-1'
       }
@@ -261,11 +267,24 @@ describePostgis('importing a Polar run (ADR-0020 5b)', () => {
     const job = (runId: string) => ({
       provider: 'polar',
       connectionId: runner.connectionId,
+      grantId: runner.grantId,
       accountId: runner.accountId,
       runId
     });
     expect(await importWearableRun(db, job('ride'), setup)).toBe('refused');
     expect(await importWearableRun(db, job('missing'), setup)).toBe('gone');
+    await expect(
+      importWearableRun(
+        db,
+        {
+          provider: 'polar',
+          connectionId: runner.connectionId,
+          accountId: runner.accountId,
+          runId: 'legacy-visible'
+        },
+        setup
+      )
+    ).rejects.toBeInstanceOf(LegacyWearableImportPayloadError);
     expect(await importWearableRun(db, { nonsense: true }, setup)).toBe('refused');
     await db.query('DELETE FROM wearable_connections WHERE id = $1', [runner.connectionId]);
     exercises.set('late', fitRun());
@@ -283,6 +302,7 @@ describePostgis('importing a Polar run (ADR-0020 5b)', () => {
         {
           provider: 'polar',
           connectionId: runner.connectionId,
+          grantId: runner.grantId,
           accountId: runner.accountId,
           runId: 'revoked'
         },
@@ -308,6 +328,7 @@ describePostgis('importing a Polar run (ADR-0020 5b)', () => {
         {
           provider: 'polar',
           connectionId: runner.connectionId,
+          grantId: runner.grantId,
           accountId: runner.accountId,
           runId: 'busy'
         },
@@ -320,6 +341,7 @@ describePostgis('importing a Polar run (ADR-0020 5b)', () => {
         {
           provider: 'polar',
           connectionId: runner.connectionId,
+          grantId: runner.grantId,
           accountId: runner.accountId,
           runId: 'x'
         },
@@ -369,6 +391,7 @@ describePostgis('telling Polar an erased account is gone (ADR-0012, ADR-0020)', 
   it('tries again later while the brand is down or the worker isn’t set up for it', async () => {
     const runner = await connectedRunner();
     await queueBrandRevokes(db, runner.accountId);
+    await db.query('DELETE FROM accounts WHERE id = $1', [runner.accountId]);
     const job = await revokeJob(runner.connectionId);
     await expect(
       revokeErasedConnection(db, runner.connectionId, job!.payload, undefined)

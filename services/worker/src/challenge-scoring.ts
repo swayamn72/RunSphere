@@ -1,5 +1,5 @@
 import { withTransaction, type Database } from '@runsphere/db';
-import { ACTIVITY_SCORING_TIME } from '@runsphere/api/progression';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/application/progression';
 import {
   CHALLENGE_SCORE_UNIT,
   challengeDrawn,

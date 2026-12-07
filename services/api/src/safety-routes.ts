@@ -11,6 +11,8 @@ import {
   SafetyContactParamsSchema,
   SafetyContactRequestSchema,
   SafetyContactResponseSchema,
+  SafetyInvitationListResponseSchema,
+  SafetyShareListResponseSchema,
   SafetyShareParamsSchema,
   SafetyShareReceivedListResponseSchema,
   SafetyShareReadResponseSchema,
@@ -25,12 +27,33 @@ import {
   type SafetyShareUpdateRequest,
   type VisibilityRequest
 } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
+import { safetyAccepted, safetyInvite, type NotificationCopy } from '@runsphere/domain';
 import { audit, requireAccount } from './auth-routes.js';
 
 const privacyZoneRadiusMeters = 200;
 const safetyShareDelayMinutes = 15;
 const safetyShareTileSizeMeters = 500;
+/** Invitations one runner can hold open or accepted at once; the list returns at most 50. */
+const safetyContactLimit = 50;
+
+/**
+ * The tile `coarseTile` puts a point in, as a lon/lat box. Columns are scaled
+ * by the point's own latitude, as in `coarseTile`, so the box is the one the
+ * contact is shown.
+ */
+export const coarseTileBounds = (latitude: number, longitude: number) => {
+  const { x, y } = coarseTile(latitude, longitude);
+  const scale = Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
+  const lngPerTile = safetyShareTileSizeMeters / (111_320 * scale);
+  const latPerTile = safetyShareTileSizeMeters / 110_574;
+  return {
+    west: x * lngPerTile,
+    south: y * latPerTile,
+    east: (x + 1) * lngPerTile,
+    north: (y + 1) * latPerTile
+  };
+};
 
 export const coarseTile = (latitude: number, longitude: number) => ({
   // Equirectangular tiles deliberately avoid H3 and retain no precise source coordinate.
@@ -40,6 +63,48 @@ export const coarseTile = (latitude: number, longitude: number) => ({
   ),
   y: Math.floor((latitude * 110_574) / safetyShareTileSizeMeters)
 });
+
+/** SQL: neither account blocks the other. `a` and `b` are SQL expressions, never input. */
+const notBlockedSql = (a: string, b: string) => `NOT EXISTS (
+  SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+    AND ((block.blocker_account_id = ${a} AND block.blocked_account_id = ${b})
+      OR (block.blocker_account_id = ${b} AND block.blocked_account_id = ${a})))`;
+
+/**
+ * Tells `recipientId` about a safety invitation or acceptance, named by
+ * `senderId`'s display name (never the email the invitation went to). One
+ * notice per invitation and event. Skipped while either blocks the other; the
+ * caller's answer does not change, so a block is not disclosed.
+ */
+const notifySafety = async (
+  client: Pick<Database, 'query'>,
+  {
+    senderId,
+    recipientId,
+    dedupeKey,
+    render
+  }: {
+    senderId: string;
+    recipientId: string;
+    dedupeKey: string;
+    render: (params: { runnerName: string | undefined }) => NotificationCopy;
+  }
+) => {
+  const sender = await client.query<{ display_name: string | null; blocked: boolean }>(
+    `SELECT profile.display_name, NOT ${notBlockedSql('$1', '$2')} AS blocked
+     FROM accounts sender LEFT JOIN profiles profile ON profile.account_id = sender.id
+     WHERE sender.id = $1`,
+    [senderId, recipientId]
+  );
+  if (!sender.rows[0] || sender.rows[0].blocked) return;
+  const notice = render({ runnerName: sender.rows[0].display_name ?? undefined });
+  await client.query(
+    `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+    [recipientId, notice.kind, notice.title, notice.body, notice.deepLink, dedupeKey]
+  );
+};
 
 export interface SafetyRouteDeps {
   routes: FastifyInstance;
@@ -232,10 +297,66 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         status: 'pending' | 'accepted';
       }>(
         `SELECT id, email, status FROM safety_contacts
-         WHERE account_id = $1 AND status <> 'revoked' ORDER BY created_at DESC`,
+         WHERE account_id = $1 AND status <> 'revoked' ORDER BY created_at DESC LIMIT 50`,
         [accountId]
       );
       return { data: contacts.rows };
+    }
+  );
+
+  /**
+   * Invitations addressed to you, waiting for your answer. The list above is
+   * the ones you sent, so before this the invited runner had nowhere to find
+   * one (review finding, 2026-12-06). Matched the way accept matches: the
+   * invitation's address is yours, and both accounts are verified, trusted
+   * and not deleted, so everything listed here can be accepted. Hidden while
+   * either of you blocks the other.
+   */
+  routes.get(
+    '/v1/safety-contacts/invitations',
+    {
+      schema: {
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          200: SafetyInvitationListResponseSchema,
+          401: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const invitations = await database.query<{
+        id: string;
+        display_name: string | null;
+        username: string;
+        created_at: Date;
+      }>(
+        `SELECT invitation.id, profile.display_name, inviter.username, invitation.created_at
+         FROM safety_contacts invitation
+         JOIN accounts invitee ON invitee.id = $1
+         JOIN accounts inviter ON inviter.id = invitation.account_id
+         LEFT JOIN profiles profile ON profile.account_id = inviter.id
+         WHERE invitation.status = 'pending' AND lower(invitation.email) = lower(invitee.email)
+           AND invitee.email_verified_at IS NOT NULL AND invitee.trust_established_at IS NOT NULL
+           AND invitee.deleted_at IS NULL
+           AND inviter.email_verified_at IS NOT NULL AND inviter.trust_established_at IS NOT NULL
+           AND inviter.deleted_at IS NULL
+           AND ${notBlockedSql('$1', 'inviter.id')}
+         ORDER BY invitation.created_at DESC
+         LIMIT 50`,
+        [accountId]
+      );
+      return {
+        data: invitations.rows.map((row) => ({
+          id: row.id,
+          inviterDisplayName: row.display_name ?? row.username,
+          inviterUsername: row.username,
+          invitedAt: row.created_at.toISOString()
+        }))
+      };
     }
   );
 
@@ -247,6 +368,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         body: SafetyContactRequestSchema,
         response: {
           201: SafetyContactResponseSchema,
+          400: ErrorResponseSchema,
           401: ErrorResponseSchema,
           403: ErrorResponseSchema,
           409: ErrorResponseSchema,
@@ -259,32 +381,56 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
       const email = request.body.email.trim().toLowerCase();
-      const eligible = await database.query<{ id: string }>(
-        `SELECT contact.id FROM accounts owner CROSS JOIN accounts contact
-         WHERE owner.id = $1 AND lower(contact.email) = lower($2) AND contact.id <> owner.id
-           AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
-           AND contact.email_verified_at IS NOT NULL AND contact.trust_established_at IS NOT NULL
-           AND owner.deleted_at IS NULL AND contact.deleted_at IS NULL`,
+      const owner = await database.query<{ own_email: boolean; contacts: number }>(
+        `SELECT lower(owner.email) = $2 AS own_email,
+           (SELECT count(*)::int FROM safety_contacts
+            WHERE account_id = owner.id AND status <> 'revoked') AS contacts
+         FROM accounts owner
+         WHERE owner.id = $1 AND owner.email_verified_at IS NOT NULL
+           AND owner.trust_established_at IS NOT NULL AND owner.deleted_at IS NULL`,
         [accountId, email]
       );
-      if (!eligible.rows[0])
+      if (!owner.rows[0])
         return reply
           .code(403)
-          .send({ message: 'Verified, trusted accounts are required for safety invitations' });
+          .send({ message: 'Confirm your email before inviting a safety contact' });
+      if (owner.rows[0].own_email)
+        return reply.code(400).send({ message: 'A safety contact must be someone else' });
+      if (owner.rows[0].contacts >= safetyContactLimit)
+        return reply.code(409).send({ message: 'Safety contact limit reached' });
+      // Whether the address belongs to a confirmed runner changes who is told,
+      // never the answer: refusing an address with no account told any
+      // confirmed runner which addresses had one (review, 2026-12-07). An
+      // invitation to an address that joins and confirms later shows up in
+      // its runner's list then, because the list and accept match on email.
+      const invitee = await database.query<{ id: string }>(
+        `SELECT id FROM accounts
+         WHERE lower(email) = $1 AND id <> $2 AND email_verified_at IS NOT NULL
+           AND trust_established_at IS NOT NULL AND deleted_at IS NULL`,
+        [email, accountId]
+      );
+      const inviteeId = invitee.rows[0]?.id;
       try {
-        const contact = await database.query<{ id: string; email: string; status: 'pending' }>(
-          `INSERT INTO safety_contacts (account_id, email) VALUES ($1, $2)
-           RETURNING id, email, status`,
-          [accountId, email]
-        );
-        await audit(
-          database,
-          accountId,
-          'safety_contact.invited',
-          'safety_contact',
-          contact.rows[0]!.id
-        );
-        return reply.code(201).send(contact.rows[0]!);
+        const contact = await withTransaction(database, async (client) => {
+          const inserted = await client.query<{ id: string; email: string; status: 'pending' }>(
+            `INSERT INTO safety_contacts (account_id, email) VALUES ($1, $2)
+             RETURNING id, email, status`,
+            [accountId, email]
+          );
+          const row = inserted.rows[0]!;
+          await audit(client, accountId, 'safety_contact.invited', 'safety_contact', row.id);
+          // Without this the invited runner had no way to learn there was
+          // anything to accept (review finding, 2026-12-06).
+          if (inviteeId)
+            await notifySafety(client, {
+              senderId: accountId,
+              recipientId: inviteeId,
+              dedupeKey: `safety_invite:${row.id}`,
+              render: safetyInvite
+            });
+          return row;
+        });
+        return reply.code(201).send(contact);
       } catch (error) {
         if ((error as { code?: string }).code === '23505')
           return reply.code(409).send({ message: 'Safety contact already exists' });
@@ -312,32 +458,35 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const accepted = await database.query<{ id: string }>(
-        // The acceptor's account is recorded, and every read of a share
-        // joins on it (migration 067): matching the address on each read let
-        // whoever held it next inherit the contact.
-        `UPDATE safety_contacts safety_contact SET status = 'accepted', accepted_at = now(), updated_at = now(),
-           contact_account_id = contact.id
-         FROM accounts contact, accounts owner
-         WHERE safety_contact.id = $1 AND lower(safety_contact.email) = lower(contact.email)
-           AND contact.id = $2 AND owner.id = safety_contact.account_id
-           AND safety_contact.status = 'pending' AND contact.email_verified_at IS NOT NULL
-           AND contact.trust_established_at IS NOT NULL AND contact.deleted_at IS NULL
-           AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
-           AND owner.deleted_at IS NULL
-         RETURNING safety_contact.id`,
-        [request.params.safetyContactId, accountId]
-      );
-      if (accepted.rows[0]) {
-        await audit(
-          database,
-          accountId,
-          'safety_contact.accepted',
-          'safety_contact',
-          accepted.rows[0].id
+      const accepted = await withTransaction(database, async (client) => {
+        const updated = await client.query<{ id: string; owner_id: string }>(
+          // The acceptor's account is recorded, and every read of a share
+          // joins on it (migration 067): matching the address on each read let
+          // whoever held it next inherit the contact.
+          `UPDATE safety_contacts safety_contact SET status = 'accepted', accepted_at = now(), updated_at = now(),
+             contact_account_id = contact.id
+           FROM accounts contact, accounts owner
+           WHERE safety_contact.id = $1 AND lower(safety_contact.email) = lower(contact.email)
+             AND contact.id = $2 AND owner.id = safety_contact.account_id
+             AND safety_contact.status = 'pending' AND contact.email_verified_at IS NOT NULL
+             AND contact.trust_established_at IS NOT NULL AND contact.deleted_at IS NULL
+             AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
+             AND owner.deleted_at IS NULL
+           RETURNING safety_contact.id, safety_contact.account_id AS owner_id`,
+          [request.params.safetyContactId, accountId]
         );
-        return { status: 'accepted' as const };
-      }
+        const row = updated.rows[0];
+        if (!row) return undefined;
+        await audit(client, accountId, 'safety_contact.accepted', 'safety_contact', row.id);
+        await notifySafety(client, {
+          senderId: accountId,
+          recipientId: row.owner_id,
+          dedupeKey: `safety_accepted:${row.id}`,
+          render: safetyAccepted
+        });
+        return row;
+      });
+      if (accepted) return { status: 'accepted' as const };
       const existing = await database.query<{ id: string }>(
         'SELECT id FROM safety_contacts WHERE id = $1',
         [request.params.safetyContactId]
@@ -345,6 +494,52 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       return existing.rows[0]
         ? reply.code(403).send({ message: 'Safety contact cannot be accepted' })
         : reply.code(404).send({ message: 'Safety contact not found' });
+    }
+  );
+
+  /**
+   * The invited runner says no. Only the address the invitation went to can
+   * decline it, and only while it is pending. The sender is not told; their
+   * list stops showing it, and the same address can't be invited again.
+   * Anything else answers 404, so this discloses no invitation.
+   */
+  routes.post<{ Params: { safetyContactId: string } }>(
+    '/v1/safety-contacts/:safetyContactId/decline',
+    {
+      schema: {
+        params: SafetyContactParamsSchema,
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          204: { type: 'null' },
+          401: ErrorResponseSchema,
+          404: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const declined = await withTransaction(database, async (client) => {
+        const updated = await client.query<{ id: string }>(
+          `UPDATE safety_contacts invitation
+           SET status = 'revoked', revoked_at = now(), updated_at = now()
+           FROM accounts invitee
+           WHERE invitation.id = $1 AND invitee.id = $2 AND invitee.deleted_at IS NULL
+             AND lower(invitation.email) = lower(invitee.email)
+             AND invitation.status = 'pending'
+           RETURNING invitation.id`,
+          [request.params.safetyContactId, accountId]
+        );
+        const row = updated.rows[0];
+        if (row)
+          await audit(client, accountId, 'safety_contact.declined', 'safety_contact', row.id);
+        return row;
+      });
+      return declined
+        ? reply.code(204).send()
+        : reply.code(404).send({ message: 'Safety invitation not found' });
     }
   );
 
@@ -442,18 +637,22 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!accountId) return;
       // ADR-0002: privacy zones apply before any location is shared, and a
       // contact watching tiles appear would otherwise see the tile of home
-      // every time the run starts or ends there (B54). Same reach as a claim
-      // (200 m from the zone). The update is dropped, not refused: the share
-      // carries on, and the contact sees a gap rather than the place.
+      // every time the run starts or ends there (B54). What the contact sees
+      // is the 500 m tile, so the tile is what is checked: an update is
+      // dropped when its tile touches a zone's 200 m circle, wherever in the
+      // tile the point was. Measuring from the point instead let the home
+      // tile through from its far side (review, 2026-12-07). Dropped, not
+      // refused: the share carries on, and the contact sees a gap.
+      const bounds = coarseTileBounds(request.body.latitude, request.body.longitude);
       const shareActive = await database.query<{ inside_zone: boolean }>(
         `SELECT EXISTS (
            SELECT 1 FROM privacy_zones zone
            WHERE zone.account_id = $2
-             AND ST_DWithin(ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography,
-               zone.geometry::geography, 200)) AS inside_zone
+             AND ST_DWithin(ST_MakeEnvelope($3, $4, $5, $6, 4326)::geography,
+               zone.center::geography, zone.radius_meters)) AS inside_zone
          FROM safety_share_sessions
          WHERE id = $1 AND account_id = $2 AND status = 'active' AND expires_at > now()`,
-        [request.params.shareId, accountId, request.body.latitude, request.body.longitude]
+        [request.params.shareId, accountId, bounds.west, bounds.south, bounds.east, bounds.north]
       );
       if (!shareActive.rows[0])
         return reply.code(404).send({ message: 'Active safety share not found' });
@@ -470,6 +669,52 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       return saved.rows[0]
         ? reply.code(204).send()
         : reply.code(404).send({ message: 'Active safety share not found' });
+    }
+  );
+
+  /**
+   * Your own shares still running. Before this the app held a share's id only
+   * on the Safety screen, so leaving it lost the stop control while the share
+   * ran on, and nothing during a run knew there was a share to send to
+   * (review, 2026-12-07).
+   */
+  routes.get(
+    '/v1/safety-shares/active',
+    {
+      schema: {
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          200: SafetyShareListResponseSchema,
+          401: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      const shares = await database.query<{
+        id: string;
+        safety_contact_id: string;
+        expires_at: Date;
+      }>(
+        `SELECT id, safety_contact_id, expires_at FROM safety_share_sessions
+         WHERE account_id = $1 AND status = 'active' AND expires_at > now()
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [accountId]
+      );
+      return {
+        data: shares.rows.map((row) => ({
+          id: row.id,
+          safetyContactId: row.safety_contact_id,
+          status: 'active' as const,
+          delayMinutes: safetyShareDelayMinutes,
+          tileSizeMeters: safetyShareTileSizeMeters,
+          expiresAt: row.expires_at.toISOString()
+        }))
+      };
     }
   );
 
@@ -512,6 +757,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          WHERE recipient.id = $1 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
            AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
+           AND ${notBlockedSql('recipient.id', 'sharer.id')}
            AND session.status = 'active' AND session.expires_at > now()
          ORDER BY session.created_at DESC
          LIMIT 50`,
@@ -562,14 +808,14 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          JOIN accounts sharer ON sharer.id = session.account_id
          WHERE session.id = $1 AND recipient.id = $2 AND contact.status = 'accepted'
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
-           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL`,
+           AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
+           AND ${notBlockedSql('recipient.id', 'sharer.id')}`,
         [request.params.shareId, accountId]
       );
       const session = share.rows[0];
       if (!session) return reply.code(404).send({ message: 'Safety share not found' });
       if (session.status !== 'active')
         return reply.code(403).send({ message: 'Safety share is not active' });
-      // Only tiles remain, so cover their entire possible extent when applying current zones.
       const updates = await database.query<{
         tile_x: number;
         tile_y: number;
@@ -605,9 +851,9 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          WHERE NOT EXISTS (
            SELECT 1 FROM privacy_zones zone
            WHERE zone.account_id = tile.account_id
-             AND ST_DWithin(zone.geometry::geography,
-               ST_SetSRID(ST_MakePoint((west + east) / 2, (south + north) / 2), 4326)::geography,
-               200 + 112000 * ((north - south) + (east - west)) / 2)
+             AND ST_DWithin(
+               ST_MakeEnvelope(west, south, east, north, 4326)::geography,
+               zone.center::geography, zone.radius_meters)
          )
          ORDER BY observed_at DESC LIMIT 100`,
         [request.params.shareId]

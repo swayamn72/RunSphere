@@ -47,13 +47,6 @@ const parseSession = (raw: string): AuthSession | undefined => {
   }
 };
 
-const finishWrites = async (writes: Promise<void>[]): Promise<void> => {
-  const results = await Promise.allSettled(writes);
-  for (const result of results) {
-    if (result.status === 'rejected') throw result.reason;
-  }
-};
-
 export const createAuthStorage = (store: SecureKeyValueStore) => {
   let generation = 0;
   let pending = Promise.resolve();
@@ -69,7 +62,8 @@ export const createAuthStorage = (store: SecureKeyValueStore) => {
   const read = () =>
     enqueue(async (): Promise<AuthSession | undefined> => {
       const stored = await store.getItemAsync(sessionKey);
-      if (stored) return parseSession(stored);
+      // A signed-out tombstone must win even if deleting an old key failed.
+      if (stored !== null) return parseSession(stored);
 
       const [accessToken, refreshToken, rawMetadata] = await Promise.all(
         legacyKeys.map((key) => store.getItemAsync(key))
@@ -130,7 +124,10 @@ export const createAuthStorage = (store: SecureKeyValueStore) => {
     clear(): Promise<void> {
       generation += 1;
       return enqueue(async () => {
-        await finishWrites([sessionKey, ...legacyKeys].map((key) => store.deleteItemAsync(key)));
+        // Keep an invalid canonical value instead of deleting it. Otherwise a
+        // failed legacy-key deletion can resurrect old credentials on restart.
+        await store.setItemAsync(sessionKey, 'null');
+        await removeLegacy();
       });
     }
   };

@@ -1,7 +1,6 @@
 import { turfPointsLabel, DEFAULT_CLAIM_RULE } from '@runsphere/domain';
 import type { ActivityDetailResponse, ActivityLifecycleStatus } from '@runsphere/contracts';
 import type { FeatureCollection, GeoJsonProperties, Geometry, Position } from 'geojson';
-import type { ActivitySession } from '../activity-recorder-core';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 
 export type SyncActivityStatus = ActivityLifecycleStatus;
@@ -28,15 +27,6 @@ export const activityResultPresentation = (
   if (detail?.status === 'deleted' || remoteStatus === 'deleted') return { state: 'deleted' };
   if (remoteStatus === 'rejected') return { state: 'rejected' };
   return { state: 'pending' };
-};
-
-export const activityHistoryMetric = (
-  session: Pick<ActivitySession, 'distanceMeters' | 'remoteStatus'>,
-  fetchedDetail: ActivityResultDetail | undefined
-): { readonly distanceMeters: number; readonly detail: string } => {
-  if (fetchedDetail?.status === 'derived' && fetchedDetail.summary)
-    return { distanceMeters: fetchedDetail.summary.distanceMeters, detail: 'Counted distance' };
-  return { distanceMeters: session.distanceMeters, detail: 'Distance on your phone' };
 };
 
 const validPosition = (position: unknown): position is Position =>
@@ -128,13 +118,6 @@ export const calculatedPace = (
   if (summary.distanceMeters <= 0) return '—';
   const seconds = Math.round(summary.durationSeconds / (summary.distanceMeters / 1_000));
   return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
-};
-
-export const activityHistoryLabel = (remoteStatus: ActivityLifecycleStatus | undefined): string => {
-  if (remoteStatus === 'derived') return "Counted. Totals refresh when you're online";
-  if (remoteStatus === 'rejected') return 'Saved, but not counted';
-  if (remoteStatus === 'deleted') return 'Deleted on TURFR';
-  return 'Waiting for run check';
 };
 
 export const CLAIM_CHECKLIST = [

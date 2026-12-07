@@ -10,7 +10,7 @@ import {
   type AreaKey
 } from './areas.js';
 import { areaFromSearch, searchForArea } from './area-url.js';
-import { clearStaffSession, getStaffRoles, signIn } from './api.js';
+import { getStaffRoles, signIn, signOutStaff } from './api.js';
 import type { AreaContext } from './area-types.js';
 import { CampaignsArea } from './campaigns-area.js';
 import { CompetitionsArea } from './competitions-area.js';
@@ -155,7 +155,11 @@ export function AdminShell() {
   };
 
   const signOut = () => {
-    clearStaffSession();
+    // Local access ends before the network reply. An offline revoke must not
+    // restore the session or sign out a different staff member who signs in.
+    void signOutStaff().catch(() => {
+      setError('Signed out on this browser. Session revocation could not be confirmed.');
+    });
     setAccessToken(undefined);
     setRoles([]);
     setArea(undefined);

@@ -159,6 +159,75 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     expect(updates.statusCode).toBe(403);
   });
 
+  it('hides shares and their updates after either runner blocks the other', async () => {
+    for (const [blockerRole, blockedRole] of [
+      ['sharer', 'contact'],
+      ['contact', 'sharer']
+    ] as const) {
+      const sharer = await member('blksharer');
+      const contact = await member('blkcontact');
+      const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/v1/safety-contacts/${contactId}/accept`,
+            headers: as(contact)
+          })
+        ).statusCode
+      ).toBe(200);
+      const started = await app.inject({
+        method: 'POST',
+        url: '/v1/safety-shares',
+        headers: as(sharer),
+        payload: { safetyContactId: contactId, durationMinutes: 60 }
+      });
+      expect(started.statusCode).toBe(201);
+      const shareId = (started.json() as { id: string }).id;
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(sharer),
+            payload: { latitude: 1, longitude: 10, observedAt: new Date().toISOString() }
+          })
+        ).statusCode
+      ).toBe(204);
+      await db.query(
+        `UPDATE safety_share_updates SET available_at = now() WHERE share_session_id = $1`,
+        [shareId]
+      );
+      expect(
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(contact)
+          })
+        ).statusCode
+      ).toBe(200);
+
+      const blocker = blockerRole === 'sharer' ? sharer : contact;
+      const blocked = blockedRole === 'sharer' ? sharer : contact;
+      await db.query(
+        'INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
+        [blocker.id, blocked.id]
+      );
+
+      expect(await received(contact)).toEqual([]);
+      expect(
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(contact)
+          })
+        ).statusCode
+      ).toBe(404);
+    }
+  });
+
   it('follows the contact who accepted, not whoever holds their old address', async () => {
     const sharer = await member('movesharer');
     const contact = await member('movecontact');
@@ -249,6 +318,11 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     expect((await update(1.05, 10, new Date(Date.now() - 40_000).toISOString())).statusCode).toBe(
       204
     );
+    // ~420 m out, past any point-based reach, but in a tile that touches the
+    // zone: the contact would still be shown the home tile, so it is dropped.
+    expect((await update(1.0038, 10, new Date(Date.now() - 30_000).toISOString())).statusCode).toBe(
+      204
+    );
 
     const stored = await db.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM safety_share_updates WHERE share_session_id = $1',
@@ -257,16 +331,267 @@ describePostgis('safety shares sent to you (M3.6)', () => {
     expect(stored.rows[0]!.count).toBe(1);
   });
 
-  it('hides queued tiles covered by a privacy zone created after the update', async () => {
-    const sharer = await member('latesharer');
+  it('hides an already-queued tile once its sharer adds a privacy zone', async () => {
+    const sharer = await member('latezone');
     const contact = await member('latecontact');
+    const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
+    await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(contact)
+    });
+    const started = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-shares',
+      headers: as(sharer),
+      payload: { safetyContactId: contactId, durationMinutes: 60 }
+    });
+    const shareId = (started.json() as { id: string }).id;
+    for (const [latitude, age] of [
+      [1, 60_000],
+      [1.05, 40_000]
+    ])
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/v1/safety-shares/${shareId}/updates`,
+            headers: as(sharer),
+            payload: {
+              latitude,
+              longitude: 10,
+              observedAt: new Date(Date.now() - age).toISOString()
+            }
+          })
+        ).statusCode
+      ).toBe(204);
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: as(sharer),
+      payload: { name: 'Home', center: { latitude: 1, longitude: 10 } }
+    });
+    await db.query(
+      `UPDATE safety_share_updates SET available_at = now() - interval '1 second' WHERE share_session_id = $1`,
+      [shareId]
+    );
+    const response = await app.inject({
+      method: 'GET',
+      url: `/v1/safety-shares/${shareId}/updates`,
+      headers: as(contact)
+    });
+    expect(response.statusCode).toBe(200);
+    expect((response.json() as { updates: { tileY: number }[] }).updates).toEqual([
+      expect.objectContaining({ tileY: Math.floor((1.05 * 110574) / 500) })
+    ]);
+  });
+});
+
+const invitationsFor = async (who: Member) =>
+  (
+    (
+      await app.inject({
+        method: 'GET',
+        url: '/v1/safety-contacts/invitations',
+        headers: as(who)
+      })
+    ).json() as { data: { id: string; inviterUsername: string }[] }
+  ).data;
+
+const inbox = async (who: Member, dedupeKey: string) =>
+  (
+    await db.query<{ body: string; deep_link: string; kind: string }>(
+      'SELECT body, deep_link, kind FROM notification_inbox WHERE account_id = $1 AND dedupe_key = $2',
+      [who.id, dedupeKey]
+    )
+  ).rows;
+
+describePostgis('safety contact invitations reach the invited runner', () => {
+  it('lists and notifies the invitee only, who alone can accept', async () => {
+    const inviter = await member('inviter');
+    const invitee = await member('invitee');
+    const outsider = await member('bystander');
+
     const invited = await app.inject({
       method: 'POST',
       url: '/v1/safety-contacts',
-      headers: as(sharer),
-      payload: { email: contact.email }
+      headers: as(inviter),
+      payload: { email: invitee.email }
     });
+    expect(invited.statusCode).toBe(201);
     const contactId = (invited.json() as { id: string }).id;
+    const again = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(inviter),
+      payload: { email: invitee.email }
+    });
+    expect(again.statusCode).toBe(409);
+
+    const waiting = await invitationsFor(invitee);
+    expect(waiting.map((entry) => entry.id)).toEqual([contactId]);
+    expect(waiting[0]!.inviterUsername).toMatch(/^inviter_/);
+    expect(JSON.stringify(waiting)).not.toContain(inviter.email);
+    expect(await invitationsFor(inviter)).toEqual([]);
+    expect(await invitationsFor(outsider)).toEqual([]);
+
+    const notice = await inbox(invitee, `safety_invite:${contactId}`);
+    expect(notice).toHaveLength(1);
+    expect(notice[0]!.kind).toBe('account');
+    expect(notice[0]!.deep_link).toBe('runsphere://safety');
+    expect(notice[0]!.body).not.toContain(inviter.email);
+
+    for (const stranger of [inviter, outsider]) {
+      const refused = await app.inject({
+        method: 'POST',
+        url: `/v1/safety-contacts/${contactId}/accept`,
+        headers: as(stranger)
+      });
+      expect(refused.statusCode).toBe(403);
+    }
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(invitee)
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(await invitationsFor(invitee)).toEqual([]);
+    const sent = await app.inject({
+      method: 'GET',
+      url: '/v1/safety-contacts',
+      headers: as(inviter)
+    });
+    expect((sent.json() as { data: { id: string; status: string }[] }).data).toContainEqual(
+      expect.objectContaining({ id: contactId, status: 'accepted' })
+    );
+    expect(await inbox(inviter, `safety_accepted:${contactId}`)).toHaveLength(1);
+  });
+
+  it('neither lists nor announces an invitation across a block, and says so to nobody', async () => {
+    const inviter = await member('blkinviter');
+    const invitee = await member('blkinvitee');
+    await db.query('INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)', [
+      invitee.id,
+      inviter.id
+    ]);
+
+    const invited = await app.inject({
+      method: 'POST',
+      url: '/v1/safety-contacts',
+      headers: as(inviter),
+      payload: { email: invitee.email }
+    });
+    // Same answer as without the block, so the block is not disclosed.
+    expect(invited.statusCode).toBe(201);
+    const contactId = (invited.json() as { id: string }).id;
+
+    expect(await invitationsFor(invitee)).toEqual([]);
+    expect(await inbox(invitee, `safety_invite:${contactId}`)).toEqual([]);
+  });
+});
+
+const invite = (who: Member, email: string) =>
+  app.inject({
+    method: 'POST',
+    url: '/v1/safety-contacts',
+    headers: as(who),
+    payload: { email }
+  });
+
+describePostgis('who can be invited, and declining', () => {
+  it('answers the same whether or not an address has a confirmed runner', async () => {
+    const inviter = await member('anyinv');
+    const unconfirmed = await member('unconf');
+    await db.query(
+      `UPDATE accounts SET email_verified_at = NULL, trust_established_at = NULL,
+         email_verification_status = 'private_pilot' WHERE id = $1`,
+      [unconfirmed.id]
+    );
+    const nobodyEmail = `nobody-${randomUUID()}@example.test`;
+
+    const toNobody = await invite(inviter, nobodyEmail);
+    const toUnconfirmed = await invite(inviter, unconfirmed.email);
+    expect(toNobody.statusCode).toBe(201);
+    expect(toUnconfirmed.statusCode).toBe(201);
+    const unconfirmedInviteId = (toUnconfirmed.json() as { id: string }).id;
+    // Nobody confirmed to tell yet.
+    expect(await inbox(unconfirmed, `safety_invite:${unconfirmedInviteId}`)).toEqual([]);
+
+    // Once they confirm, the invitation is waiting for them, and they can accept.
+    await db.query(
+      `UPDATE accounts SET email_verified_at = now(), trust_established_at = now(),
+         email_verification_status = 'verified' WHERE id = $1`,
+      [unconfirmed.id]
+    );
+    expect((await invitationsFor(unconfirmed)).map((entry) => entry.id)).toEqual([
+      unconfirmedInviteId
+    ]);
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${unconfirmedInviteId}/accept`,
+      headers: as(unconfirmed)
+    });
+    expect(accepted.statusCode).toBe(200);
+  });
+
+  it('refuses only for reasons about the inviter', async () => {
+    const inviter = await member('selfinv');
+    expect((await invite(inviter, inviter.email.toUpperCase())).statusCode).toBe(400);
+
+    const unconfirmedInviter = await member('uninv');
+    await db.query(
+      `UPDATE accounts SET email_verified_at = NULL, email_verification_status = 'private_pilot'
+       WHERE id = $1`,
+      [unconfirmedInviter.id]
+    );
+    expect((await invite(unconfirmedInviter, `x-${randomUUID()}@example.test`)).statusCode).toBe(
+      403
+    );
+  });
+
+  it('lets only the invited runner decline, quietly, and not be invited again', async () => {
+    const inviter = await member('decinviter');
+    const invitee = await member('decinvitee');
+    const outsider = await member('decoutsider');
+    const contactId = ((await invite(inviter, invitee.email)).json() as { id: string }).id;
+    const decline = (who: Member) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/safety-contacts/${contactId}/decline`,
+        headers: as(who)
+      });
+
+    expect((await decline(outsider)).statusCode).toBe(404);
+    expect((await decline(inviter)).statusCode).toBe(404);
+    expect((await decline(invitee)).statusCode).toBe(204);
+    expect((await decline(invitee)).statusCode).toBe(404);
+
+    expect(await invitationsFor(invitee)).toEqual([]);
+    const sent = await app.inject({
+      method: 'GET',
+      url: '/v1/safety-contacts',
+      headers: as(inviter)
+    });
+    expect((sent.json() as { data: { id: string }[] }).data.map((row) => row.id)).not.toContain(
+      contactId
+    );
+    expect((await invite(inviter, invitee.email)).statusCode).toBe(409);
+    const accept = await app.inject({
+      method: 'POST',
+      url: `/v1/safety-contacts/${contactId}/accept`,
+      headers: as(invitee)
+    });
+    expect(accept.statusCode).toBe(403);
+  });
+});
+
+describePostgis('your own active shares', () => {
+  it('lists a running share for its sharer only, until it is stopped', async () => {
+    const sharer = await member('actsharer');
+    const contact = await member('actcontact');
+    const contactId = ((await invite(sharer, contact.email)).json() as { id: string }).id;
     await app.inject({
       method: 'POST',
       url: `/v1/safety-contacts/${contactId}/accept`,
@@ -278,39 +603,24 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       headers: as(sharer),
       payload: { safetyContactId: contactId, durationMinutes: 60 }
     });
-    expect(share.statusCode).toBe(201);
     const shareId = (share.json() as { id: string }).id;
-    for (const [latitude, age] of [
-      [1, 60000],
-      [1.05, 40000]
-    ]) {
-      const response = await app.inject({
-        method: 'POST',
-        url: `/v1/safety-shares/${shareId}/updates`,
-        headers: as(sharer),
-        payload: { latitude, longitude: 10, observedAt: new Date(Date.now() - age!).toISOString() }
-      });
-      expect(response.statusCode).toBe(204);
-    }
-    const zone = await app.inject({
-      method: 'POST',
-      url: '/v1/privacy-zones',
-      headers: as(sharer),
-      payload: { name: 'Home', center: { latitude: 1, longitude: 10 } }
+    const active = async (who: Member) =>
+      (
+        (
+          await app.inject({ method: 'GET', url: '/v1/safety-shares/active', headers: as(who) })
+        ).json() as { data: { id: string; safetyContactId: string }[] }
+      ).data;
+
+    expect(await active(sharer)).toEqual([
+      expect.objectContaining({ id: shareId, safetyContactId: contactId, status: 'active' })
+    ]);
+    expect(await active(contact)).toEqual([]);
+
+    await app.inject({
+      method: 'DELETE',
+      url: `/v1/safety-shares/${shareId}`,
+      headers: as(sharer)
     });
-    expect(zone.statusCode).toBe(201);
-    await db.query(
-      `UPDATE safety_share_updates SET available_at = now() - interval '1 second' WHERE share_session_id = $1`,
-      [shareId]
-    );
-    const response = await app.inject({
-      method: 'GET',
-      url: `/v1/safety-shares/${shareId}/updates`,
-      headers: as(contact)
-    });
-    expect(response.statusCode).toBe(200);
-    const updates = (response.json() as { updates: { tileY: number }[] }).updates;
-    expect(updates).toHaveLength(1);
-    expect(updates[0]!.tileY).toBe(Math.floor((1.05 * 110574) / 500));
+    expect(await active(sharer)).toEqual([]);
   });
 });

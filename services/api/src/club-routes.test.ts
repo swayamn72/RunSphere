@@ -96,7 +96,10 @@ const fakeDatabase = (stubs: Stubs = {}) => {
   const calls: { sql: string; values: readonly unknown[] | undefined }[] = [];
   let roleLookups = 0;
   const respond = (sql: string, values?: readonly unknown[]) => {
-    if (sql.includes('SELECT membership.role FROM club_memberships')) {
+    if (
+      sql.includes('SELECT membership.role FROM club_memberships') ||
+      sql.includes('SELECT role FROM club_memberships')
+    ) {
       // The routes look the caller up first, then the target.
       roleLookups += 1;
       const role = roleLookups === 1 ? stubs.myRole : stubs.targetRole;
@@ -157,6 +160,7 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     if (sql.includes('count(*)::text AS count')) {
       return { rows: [{ count: String(stubs.memberCount ?? 1) }] };
     }
+    if (sql.includes('SELECT id FROM clubs WHERE id = $1')) return { rows: [{ id: CLUB }] };
     if (sql.includes('FROM clubs club')) return { rows: stubs.clubs ?? [] };
     if (sql.includes("kind = 'club'"))
       return {
@@ -513,9 +517,16 @@ describe('DELETE /v1/clubs/:clubId/membership', () => {
     expect(db.sql()).not.toContain('UPDATE club_memberships SET left_at');
   });
 
-  it('lets the last remaining owner leave', async () => {
+  it('archives the club before its last owner leaves, so no joinable ownerless club remains', async () => {
     const db = fakeDatabase({ myRole: 'owner', memberCount: 1 });
     expect((await leave(db)).statusCode).toBe(204);
+    const archive = db.calls.find((call) => call.sql.includes('UPDATE clubs SET archived_at'));
+    const departure = db.calls.find((call) =>
+      call.sql.includes('UPDATE club_memberships SET left_at')
+    );
+    expect(archive).toBeDefined();
+    expect(departure).toBeDefined();
+    expect(db.calls.indexOf(archive!)).toBeLessThan(db.calls.indexOf(departure!));
   });
 
   it('answers 404 when the caller is not an active member', async () => {

@@ -9,7 +9,7 @@ import type { RunLogItem } from '@runsphere/contracts';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
-import { runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
+import { runCard, runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
 import type { Rect } from './run-detail-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
@@ -24,16 +24,24 @@ export interface RunLogPage {
  * The Runs section of a profile (M9 9.15), yours or someone else's. Cards are
  * grouped by week and draw the route as a small SVG line, not a map per row,
  * so a long log stays light. "Show more" loads the next 20.
+ *
+ * With `preview` (your own Profile) it opens as "Recent runs": the latest
+ * five in one list, no week headings, and "See more" opens the full log.
  */
+const PREVIEW_RUNS = 5;
+
 export function RunLogSection({
   load,
   initialPage,
   owner,
+  preview = false,
   onOpenRun
 }: {
   load: (cursor?: string) => Promise<RunLogPage>;
   initialPage?: RunLogPage | undefined;
   owner: boolean;
+  /** Opens on the latest five as "Recent runs" until "See more" is tapped. */
+  preview?: boolean;
   /**
    * Opens the run's detail (9.16), with where the card is on screen so the
    * detail can grow out of it (9.17). Without it, cards aren't tappable.
@@ -88,11 +96,37 @@ export function RunLogSection({
   const weeks = useMemo(() => runWeeks(items), [items]);
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
+  const [expanded, setExpanded] = useState(!preview);
+  const collapsed = preview && !expanded;
+  const recent = useMemo(
+    () => (collapsed ? items.slice(0, PREVIEW_RUNS).map((item) => runCard(item)) : []),
+    [collapsed, items]
+  );
+  const seeMore = () => {
+    setExpanded(true);
+    // The first page may hold only the five already shown.
+    if (cursor && items.length <= PREVIEW_RUNS) void fetchPage(cursor);
+  };
+  const renderCard = (card: RunCard) => (
+    <RunLogCard
+      key={card.id}
+      card={card}
+      {...(onOpenRun
+        ? {
+            onPress: (origin, measure) =>
+              onOpenRun(byId.get(card.id)!, origin, measure, () =>
+                setItems((previous) => previous.filter((item) => item.id !== card.id))
+              )
+          }
+        : {})}
+    />
+  );
+
   return (
     <View accessibilityLabel="Runs">
       <View style={styles.sectionHeader}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Runs
+          {preview ? 'Recent runs' : 'Runs'}
         </Text>
       </View>
       {state === 'loading' && items.length === 0 ? <RunCardSkeleton /> : null}
@@ -110,28 +144,23 @@ export function RunLogSection({
       {state === 'ready' && items.length === 0 ? (
         <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
       ) : null}
-      {weeks.map((week) => (
-        <View key={week.weekStart}>
-          <Text accessibilityRole="header" style={styles.runWeekTitle}>
-            {week.title.toUpperCase()}
-          </Text>
-          {week.cards.map((card) => (
-            <RunLogCard
-              key={card.id}
-              card={card}
-              {...(onOpenRun
-                ? {
-                    onPress: (origin, measure) =>
-                      onOpenRun(byId.get(card.id)!, origin, measure, () =>
-                        setItems((previous) => previous.filter((item) => item.id !== card.id))
-                      )
-                  }
-                : {})}
-            />
+      {collapsed ? recent.map(renderCard) : null}
+      {collapsed && (items.length > PREVIEW_RUNS || cursor) && state !== 'loading' ? (
+        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={seeMore}>
+          <Text style={styles.textButton}>See more</Text>
+        </Pressable>
+      ) : null}
+      {collapsed
+        ? null
+        : weeks.map((week) => (
+            <View key={week.weekStart}>
+              <Text accessibilityRole="header" style={styles.runWeekTitle}>
+                {week.title.toUpperCase()}
+              </Text>
+              {week.cards.map(renderCard)}
+            </View>
           ))}
-        </View>
-      ))}
-      {cursor && state !== 'loading' ? (
+      {!collapsed && cursor && state !== 'loading' ? (
         <Pressable
           hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
@@ -140,12 +169,14 @@ export function RunLogSection({
           accessibilityState={{ disabled: state === 'more', busy: state === 'more' }}
           onPress={() => void fetchPage(cursor)}
         >
+          {/* Also where "See more" shows its wait: it expands the list and loads
+              the next page here. */}
           <View style={styles.runLoadMore}>
             {state === 'more' ? (
               <ActivityIndicator size="small" color={tokens.text.accent} />
             ) : null}
             <Text style={styles.textButton}>
-              {state === 'more' ? 'Loading more runs...' : 'Show more'}
+              {state === 'more' ? 'Loading more runs…' : 'Show more'}
             </Text>
           </View>
         </Pressable>

@@ -1,0 +1,80 @@
+{
+  "name": "@runsphere/application",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./activity": {
+      "types": "./dist/activity.d.ts",
+      "default": "./dist/activity.js"
+    },
+    "./privacy-zone-clip": {
+      "types": "./dist/privacy-zone-clip.d.ts",
+      "default": "./dist/privacy-zone-clip.js"
+    },
+    "./progression": {
+      "types": "./dist/progression-core.d.ts",
+      "default": "./dist/progression-core.js"
+    },
+    "./quests": {
+      "types": "./dist/quest-core.d.ts",
+      "default": "./dist/quest-core.js"
+    },
+    "./achievements": {
+      "types": "./dist/achievement-core.d.ts",
+      "default": "./dist/achievement-core.js"
+    },
+    "./wearables": {
+      "types": "./dist/wearables/wearable-import.d.ts",
+      "default": "./dist/wearables/wearable-import.js"
+    },
+    "./run-import/imported-run": {
+      "types": "./dist/run-import/imported-run.d.ts",
+      "default": "./dist/run-import/imported-run.js"
+    },
+    "./run-import/run-file": {
+      "types": "./dist/run-import/run-file.d.ts",
+      "default": "./dist/run-import/run-file.js"
+    },
+    "./wearables/configured": {
+      "types": "./dist/wearables/configured.d.ts",
+      "default": "./dist/wearables/configured.js"
+    },
+    "./wearables/providers": {
+      "types": "./dist/wearables/providers.d.ts",
+      "default": "./dist/wearables/providers.js"
+    },
+    "./wearables/token-seal": {
+      "types": "./dist/wearables/token-seal.d.ts",
+      "default": "./dist/wearables/token-seal.js"
+    },
+    "./wearables/wearable-revoke": {
+      "types": "./dist/wearables/wearable-revoke.d.ts",
+      "default": "./dist/wearables/wearable-revoke.js"
+    },
+    "./wearables/polar": {
+      "types": "./dist/wearables/polar.d.ts",
+      "default": "./dist/wearables/polar.js"
+    },
+    "./wearables/wahoo": {
+      "types": "./dist/wearables/wahoo.d.ts",
+      "default": "./dist/wearables/wahoo.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b --force",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@runsphere/contracts": "workspace:*",
+    "@runsphere/db": "workspace:*",
+    "@runsphere/domain": "workspace:*",
+    "fast-xml-parser": "5.12.1",
+    "fit-file-parser": "6.2.10"
+  },
+  "devDependencies": {
+    "vitest": "4.1.12"
+  }
+}

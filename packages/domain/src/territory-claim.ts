@@ -781,8 +781,10 @@ export const CLAIM_REFUSAL_MESSAGE: Readonly<Record<ClaimRefusal, string>> = {
  * claims whose areas could overlap, while claims in different neighbourhoods
  * never wait on each other. Keys are sorted, so two transactions always take
  * shared tiles in the same order and cannot deadlock. A loop spanning more
- * than `maxTiles` tiles (far beyond the 5 km² cap) falls back to one global
- * key, which is still correct, only slower.
+ * than `maxTiles` tiles (far beyond the 5 km² cap) uses the global key. The
+ * route takes that key exclusively, while every ordinary claim takes it in
+ * shared mode before its tiles: the fallback therefore also excludes ordinary
+ * claims without serialising ordinary claims with each other.
  */
 export const claimLockKeys = (
   ring: ReadonlyArray<readonly [number, number] | readonly number[]>,

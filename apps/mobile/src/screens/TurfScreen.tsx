@@ -475,7 +475,7 @@ export function TurfScreen({
         api.getTerritoryClaimSummary(),
         // Claiming is something a person does, not something that happens to
         // them: a run only reaches the map when they say so (ADR-0011).
-        api.listActivities().catch(() => []),
+        api.listActivities('current').catch(() => []),
         api.getTerritoryEvents().catch(() => ({ data: [] }))
       ]);
       if (!mounted.current) return;

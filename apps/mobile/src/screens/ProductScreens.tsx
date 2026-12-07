@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { failureMessage } from '../failure-copy';
 import { PrivacyZoneList } from './PrivacyZoneList';
 import { SharedWithYou } from './SharedWithYou';
+import { SafetyInvitations } from './SafetyInvitations';
+import { inviteFailureMessage, sentInvitationStatus } from './safety-invitations-model';
+import { activeShareLabel, withShare } from './safety-shares-model';
 import { PrivacySettingsScreen } from './PrivacySettingsScreen';
 import { legalLinks } from './legal-model';
 import {
@@ -11,16 +14,7 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import {
-  Alert,
-  AppState,
-  BackHandler,
-  Linking,
-  Pressable,
-  Share,
-  Switch,
-  View
-} from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Pressable, Share, View } from 'react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -28,6 +22,7 @@ import type {
   Sanction,
   PrivacyZoneResponse,
   SafetyContactResponse,
+  SafetyShareResponse,
   WeeklyGoalResponse
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
@@ -46,7 +41,7 @@ import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
-import { CLUBS_ENABLED, WEARABLES_ENABLED } from '../launch-features';
+import { CLUBS_ENABLED, HEART_RATE_STRAP_ENABLED, WEARABLES_ENABLED } from '../launch-features';
 import { healthConnect } from '../health-connect';
 import { healthConnectStore } from '../account-on-phone';
 import { WatchesScreen } from './WatchesScreen';
@@ -195,8 +190,6 @@ export function ProfileScreen({
   onSessionExpired,
   onReplayTour,
   onNavigate,
-  history,
-  onRunsDeleted,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
@@ -208,11 +201,6 @@ export function ProfileScreen({
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
   onNavigate?: (target: NotificationTarget) => void;
-  /** The level and XP chip, shown on the overview only (component plan §4.1). */
-  /** The on-this-phone activity list, shown under the overview only, not under every sub-screen. */
-  history?: React.ReactNode;
-  /** Runs went all at once (a watch disconnected, ADR-0020): `history` should load again. */
-  onRunsDeleted?: () => void;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -372,6 +360,11 @@ export function ProfileScreen({
         api={api}
         onBack={() => setScreen('profile')}
         onOpenTarget={(target) => {
+          // Safety & privacy is a screen here on Profile, not another tab.
+          if (target === 'safety') {
+            setScreen('safety');
+            return;
+          }
           setScreen('profile');
           onNavigate?.(target);
         }}
@@ -396,12 +389,11 @@ export function ProfileScreen({
         accountId={accountId}
         source={healthConnect}
         store={healthConnectStore}
-        {...(strapSupported ? { strap: { source: heartRateStrap, store: strapStore } } : {})}
+        {...(HEART_RATE_STRAP_ENABLED && strapSupported
+          ? { strap: { source: heartRateStrap, store: strapStore } }
+          : {})}
         onBack={() => setScreen('settings')}
-        onRunsDeleted={() => {
-          resources.runs.invalidate();
-          onRunsDeleted?.();
-        }}
+        onRunsDeleted={() => resources.runs.invalidate()}
       />
     );
   if (screen === 'clubs' && CLUBS_ENABLED)
@@ -565,6 +557,7 @@ export function ProfileScreen({
         load={loadRunLog}
         initialPage={resources.runs.peek()}
         owner
+        preview
         {...(openRun
           ? {
               onOpenRun: (item, origin, measureOrigin, onDeleted) =>
@@ -588,7 +581,6 @@ export function ProfileScreen({
             }
           : {})}
       />
-      {history}
     </>
   );
 }
@@ -814,12 +806,11 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   const [section, setSection] = useState<'overview' | 'zones' | 'contacts' | 'permissions'>(
     'overview'
   );
-  const [mapPreview, setMapPreview] = useState(true);
   const [zonesLoaded, setZonesLoaded] = useState(false);
   const [zoneName, setZoneName] = useState('Home');
   const [zoneStatus, setZoneStatus] = useState('');
   const [zones, setZones] = useState<readonly PrivacyZoneResponse[]>([]);
-  const [activeShareId, setActiveShareId] = useState<string>();
+  const [activeShares, setActiveShares] = useState<readonly SafetyShareResponse[]>([]);
   const [contactEmail, setContactEmail] = useState('');
   const [contacts, setContacts] = useState<readonly SafetyContactResponse[]>([]);
   const [state, setState] = useState<RemoteState>('loading');
@@ -836,6 +827,13 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   useEffect(() => {
     void loadContacts();
   }, [loadContacts]);
+  useEffect(() => {
+    // From the server, so a share started earlier can still be stopped here.
+    void api
+      .listActiveSafetyShares()
+      .then(setActiveShares)
+      .catch(() => undefined);
+  }, [api]);
   const loadZones = useCallback(async () => {
     try {
       setZones(await api.listPrivacyZones());
@@ -895,21 +893,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       setContactEmail('');
       setState('ready');
     } catch (error) {
-      Alert.alert(
-        'Invitation unavailable',
-        failureMessage(error, 'Both accounts must be verified and trusted.')
-      );
-    }
-  };
-  const acceptContact = async (contact: SafetyContactResponse) => {
-    try {
-      await api.acceptSafetyContact(contact.id);
-      await loadContacts();
-    } catch (error) {
-      Alert.alert(
-        'Acceptance unavailable',
-        failureMessage(error, 'Open the invitation while signed in to the invited account.')
-      );
+      Alert.alert("Couldn't invite", inviteFailureMessage(error));
     }
   };
   const startShare = async (contact: SafetyContactResponse) => {
@@ -918,10 +902,8 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         safetyContactId: contact.id,
         durationMinutes: 60
       });
-      setActiveShareId(share.id);
-      setShareStatus(
-        `Active for 60 min · ${share.delayMinutes} min delay · ${share.tileSizeMeters} m tiles`
-      );
+      setActiveShares((current) => withShare(current, share));
+      setShareStatus('Sharing for 60 min. Your runs send updates while it lasts');
     } catch (error) {
       Alert.alert(
         'Share unavailable',
@@ -929,11 +911,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       );
     }
   };
-  const stopShare = async () => {
-    if (!activeShareId) return;
+  const stopShare = async (share: SafetyShareResponse) => {
     try {
-      await api.stopSafetyShare(activeShareId);
-      setActiveShareId(undefined);
+      await api.stopSafetyShare(share.id);
+      setActiveShares((current) => current.filter((item) => item.id !== share.id));
       setShareStatus('Sharing stopped');
     } catch (error) {
       Alert.alert("Couldn't stop sharing", failureMessage(error, 'Try again in a moment.'));
@@ -958,18 +939,6 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       {section === 'overview' ? (
         <>
           <Text style={styles.safetyBody}>Control your privacy and who you share runs with.</Text>
-          <View style={[styles.setting, styles.safetyPreview]}>
-            <View style={styles.flexCopy}>
-              <Text style={styles.safetyRowTitle}>Shareable map preview</Text>
-              <Text style={styles.safetySecondary}>Hide if trimming leaves too little route</Text>
-            </View>
-            <Switch
-              accessibilityLabel="Shareable map preview"
-              value={mapPreview}
-              onValueChange={setMapPreview}
-              trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
-            />
-          </View>
           <SettingsGroup title="Privacy & safety">
             <Setting
               label="Privacy zones"
@@ -985,7 +954,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
             <Setting
               label="Safety contacts"
               value={
-                activeShareId
+                activeShares.length
                   ? 'Sharing active'
                   : state === 'loading'
                     ? 'Loading...'
@@ -1031,10 +1000,12 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       ) : section === 'contacts' ? (
         <>
           <SettingsGroup title="Verified safety contact">
+            <SafetyInvitations api={api} />
             <SharedWithYou api={api} />
             <Text style={styles.settingsHint}>
-              Safety invitations require verified, trusted accounts. A contact never receives exact
-              coordinates, exact route, or access to past runs.
+              Invite anyone by email. If they're not on TURFR yet, the invite waits until they join
+              and confirm their email. A contact never receives exact coordinates, exact route, or
+              access to past runs.
             </Text>
             <View style={styles.settingStack}>
               <TextInput
@@ -1059,12 +1030,9 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
               <View key={contact.id} style={styles.contactRow}>
                 <View style={styles.flexCopy}>
                   <Text style={styles.rowTitle}>{contact.email}</Text>
-                  <Text style={styles.rowDetail}>
-                    {contact.status === 'accepted'
-                      ? 'Verified contact accepted'
-                      : 'Invitation pending acceptance'}
-                  </Text>
+                  <Text style={styles.rowDetail}>{sentInvitationStatus(contact)}</Text>
                 </View>
+                {/* Accepting is the invited runner's to do (`SafetyInvitations`). */}
                 {contact.status === 'accepted' ? (
                   <Pressable
                     hitSlop={TEXT_TAP_SLOP}
@@ -1073,15 +1041,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                   >
                     <Text style={styles.link}>Start share</Text>
                   </Pressable>
-                ) : (
-                  <Pressable
-                    hitSlop={TEXT_TAP_SLOP}
-                    accessibilityRole="button"
-                    onPress={() => void acceptContact(contact)}
-                  >
-                    <Text style={styles.link}>Accept invite</Text>
-                  </Pressable>
-                )}
+                ) : null}
               </View>
             ))}
             <View style={styles.notice}>
@@ -1094,16 +1054,21 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                 </Text>
               </View>
             </View>
-            {activeShareId ? (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                accessibilityLabel="Stop sharing"
-                onPress={() => void stopShare()}
-              >
-                <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
-              </Pressable>
-            ) : null}
+            {activeShares.map((share) => (
+              <View key={share.id} style={styles.contactRow}>
+                <Text style={[styles.rowDetail, styles.flexCopy]}>
+                  {activeShareLabel(share, contacts)}
+                </Text>
+                <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel="Stop sharing"
+                  onPress={() => void stopShare(share)}
+                >
+                  <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
+                </Pressable>
+              </View>
+            ))}
           </SettingsGroup>
           <Text style={styles.safetyFooter}>
             TURFR is not an emergency service. Contact local services if you are in immediate

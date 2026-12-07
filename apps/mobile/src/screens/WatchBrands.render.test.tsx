@@ -108,6 +108,14 @@ describe('watch accounts (ADR-0020 5c)', () => {
     expect(renderer.toJSON()).toBeNull();
   });
 
+  it('offers only the brands the app launches with, whatever the server has', async () => {
+    const renderer = await mount(
+      fakeApi([polar(), { provider: 'wahoo', connected: false, available: true }])
+    );
+    expect(find(renderer, 'Primary', 'Connect Polar')).toHaveLength(1);
+    expect(find(renderer, 'Primary', 'Connect Wahoo')).toHaveLength(0);
+  });
+
   it('opens the brand’s sign-in in the browser when the runner taps Connect', async () => {
     const api = fakeApi([polar()]);
     const openUrl = vi.fn(async () => undefined);

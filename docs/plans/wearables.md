@@ -16,6 +16,14 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
 
 A fresh session should read this block, then the details further down as needed.
 
+- **2026-12-07, app 0.2.1 turns it on (owner's call):** `WEARABLES_ENABLED = true` in the app
+  for Health Connect, "Watches and devices" and Polar. `WATCH_BRANDS = ['polar']` keeps other
+  brands out even if the server gets their keys; `HEART_RATE_STRAP_ENABLED = false` keeps the
+  strap section and its use during runs off until a real strap is tried. File import has no
+  entry point since `293c79a`. Before a Play upload: the Health Connect declaration approved,
+  the privacy policy and Data safety form covering watch and heart-rate data, and the phone
+  check in "Waiting on the owner" item 2 (Polar, Health Connect, the "why" link).
+
 - **Branch and deploy:** all work is on `feat/wearables` (head `6654436` or later), pushed.
   Railway production's API and worker **deploy from `feat/wearables`** with
   `WEARABLES_ENABLED=true` and the Polar settings; the closed test has no runners yet. When the

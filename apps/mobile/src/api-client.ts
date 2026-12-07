@@ -79,6 +79,8 @@ import type {
   LegalConsentStatus,
   RunLogResponse,
   QuestAcceptResponse,
+  SafetyInvitation,
+  SafetyInvitationListResponse,
   SafetyShareReceived,
   SafetyShareReceivedListResponse,
   UsernameAvailability,
@@ -103,8 +105,10 @@ import type {
   SafetyContactRequest,
   SafetyContactResponse,
   SafetyShareReadResponse,
+  SafetyShareListResponse,
   SafetyShareRequest,
   SafetyShareResponse,
+  SafetyShareUpdateRequest,
   TerritoryEnrollmentRequest,
   TerritoryClaimActivityResponse,
   TerritoryClaimBounds,
@@ -458,6 +462,14 @@ export class MobileApiClient {
   async requestEmailVerification(): Promise<void> {
     await this.request('/v1/account/email-verification', { method: 'POST', body: {} });
   }
+  /** Invitations other runners sent you, waiting for your answer. */
+  async listSafetyInvitations(): Promise<readonly SafetyInvitation[]> {
+    return (
+      await this.request<SafetyInvitationListResponse>('/v1/safety-contacts/invitations', {
+        method: 'GET'
+      })
+    ).data;
+  }
   async listSafetyContacts(): Promise<readonly SafetyContactResponse[]> {
     return (
       await this.request<{ data: SafetyContactResponse[] }>('/v1/safety-contacts', {
@@ -468,6 +480,14 @@ export class MobileApiClient {
   async inviteSafetyContact(contact: SafetyContactRequest): Promise<SafetyContactResponse> {
     return this.request('/v1/safety-contacts', { method: 'POST', body: contact });
   }
+  /** Say no to an invitation sent to you. The sender isn't told. */
+  async declineSafetyContact(id: string): Promise<void> {
+    await this.request(`/v1/safety-contacts/${encodeURIComponent(id)}/decline`, {
+      method: 'POST',
+      body: {},
+      empty: true
+    });
+  }
   async acceptSafetyContact(id: string): Promise<void> {
     await this.request(`/v1/safety-contacts/${encodeURIComponent(id)}/accept`, {
       method: 'POST',
@@ -476,6 +496,20 @@ export class MobileApiClient {
   }
   async startSafetyShare(share: SafetyShareRequest): Promise<SafetyShareResponse> {
     return this.request('/v1/safety-shares', { method: 'POST', body: share });
+  }
+  /** Your own shares still running, so stopping one works after leaving Safety. */
+  async listActiveSafetyShares(): Promise<readonly SafetyShareResponse[]> {
+    return (
+      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', { method: 'GET' })
+    ).data;
+  }
+  /** One position for a share. The server coarsens it to a tile and holds it back 15 minutes. */
+  async sendSafetyShareUpdate(id: string, update: SafetyShareUpdateRequest): Promise<void> {
+    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}/updates`, {
+      method: 'POST',
+      body: update,
+      empty: true
+    });
   }
   async stopSafetyShare(id: string): Promise<void> {
     await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {
@@ -632,12 +666,20 @@ export class MobileApiClient {
       { method: 'GET', ...(account ? { account } : {}) }
     );
   }
-  async listActivities(): Promise<ActivityStatus[]> {
-    return (await this.request<{ data: ActivityStatus[] }>('/v1/activities', { method: 'GET' }))
-      .data;
+  /**
+   * Your newest runs, with their claim state. `'current'` asks only for this
+   * Turf season's: the only runs that can still claim.
+   */
+  async listActivities(season?: 'current'): Promise<ActivityStatus[]> {
+    const path = season ? `/v1/activities?season=${season}` : '/v1/activities';
+    return (await this.request<{ data: ActivityStatus[] }>(path, { method: 'GET' })).data;
   }
-  async deleteActivity(id: string): Promise<void> {
-    await this.request(`/v1/activities/${id}`, { method: 'DELETE', empty: true });
+  async deleteActivity(id: string, account?: string): Promise<void> {
+    await this.request(`/v1/activities/${id}`, {
+      method: 'DELETE',
+      empty: true,
+      ...(account ? { account } : {})
+    });
   }
   /**
    * Adds a run from a GPX, TCX or FIT file (ADR-0020). The body is the file
@@ -718,11 +760,13 @@ export class MobileApiClient {
   async acceptLegalPolicy(policyVersion: string): Promise<LegalConsentStatus> {
     return this.request('/v1/legal/consent', { method: 'POST', body: { policyVersion } });
   }
-  /** Your counted runs, newest first, 20 a page (M9 9.13). */
-  async getRunLog(cursor?: string): Promise<RunLogResponse> {
-    return this.request(`/v1/runs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, {
-      method: 'GET'
-    });
+  /** Your counted runs, newest first, 20 a page unless `limit` asks for fewer (M9 9.13). */
+  async getRunLog(cursor?: string, limit?: number): Promise<RunLogResponse> {
+    const query = new URLSearchParams();
+    if (cursor) query.set('cursor', cursor);
+    if (limit !== undefined) query.set('limit', String(limit));
+    const search = query.toString();
+    return this.request(`/v1/runs${search ? `?${search}` : ''}`, { method: 'GET' });
   }
   /** A runner's runs, as their settings let you see them (M9 9.14). */
   async getRunnerRuns(username: string, cursor?: string): Promise<ProfileRunsResponse> {
@@ -1367,7 +1411,9 @@ export class MobileApiClient {
     if (response.status === 401) throw new AuthFailure('invalid-credentials', response.status);
     if (!response.ok) throw new ApiFailure(response.status, await responseMessage(response, path));
     if (request.method !== 'GET') this.reads.afterWrite(path);
-    return (request.empty ? (undefined as T) : await jsonBody<T>(response, path)) as T;
+    const result = request.empty ? (undefined as T) : await jsonBody<T>(response, path);
+    if (session) this.requireCurrentSession(session);
+    return result;
   }
 
   private async authRequest(

@@ -93,6 +93,22 @@ describe('onboarding state machine', () => {
     expect(signedIn.step).toBe('privacy');
   });
 
+  it('skips the run-map step on sign-in when location is already allowed', () => {
+    for (const location of ['granted', 'idle', 'denied', 'blocked'] as const) {
+      const signedIn = onboardingReducer(
+        { ...initialOnboardingState, accountMode: 'login', step: 'account', location },
+        { type: 'authenticationSucceeded' }
+      );
+      expect(signedIn.step).toBe(location === 'granted' ? 'complete' : 'privacy');
+    }
+    // Sign-up keeps every step: the run-map choices are new to that runner.
+    const registered = onboardingReducer(
+      { ...initialOnboardingState, accountMode: 'register', step: 'account', location: 'granted' },
+      { type: 'authenticationSucceeded' }
+    );
+    expect(registered.step).toBe('social');
+  });
+
   it('permits password-based login without registration-only fields', () => {
     expect(
       canSubmitAccount({

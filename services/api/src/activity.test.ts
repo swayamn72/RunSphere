@@ -9,46 +9,43 @@ import {
   type TracePoint
 } from './activity.js';
 
-describe('the lines a shareable route draws', () => {
-  // About 30 m a step every 10 s: an easy run. Positions are synthetic.
-  const at = (step: number, seconds: number, extra: Partial<TracePoint> = {}): TracePoint => ({
-    latitude: step * 0.00027,
+describe('shareable route segments', () => {
+  const point = (index: number, seconds: number, extra: Partial<TracePoint> = {}): TracePoint => ({
+    latitude: index * 0.00027,
     longitude: 0,
     recordedAt: new Date(Date.UTC(2026, 0, 1, 6) + seconds * 1_000).toISOString(),
     ...extra
   });
   const all = (count: number) => new Set(Array.from({ length: count }, (_, index) => index));
 
-  it('joins counted steps into one line', () => {
-    const trace = [at(0, 0), at(1, 10), at(2, 20)];
-    expect(routeSegmentsFor(trace, all(3))).toEqual([trace]);
-  });
+  it('does not draw across an uncounted gap, pause, jump, or removed point', () => {
+    const gap = [point(0, 0), point(1, 10), point(40, 400), point(41, 410)];
+    expect(routeSegmentsFor(gap, all(4))).toEqual([gap.slice(0, 2), gap.slice(2)]);
 
-  it('never draws across a GPS gap the run did not count', () => {
-    // Two kept points either side of a long gap could sit either side of a
-    // privacy zone; a straight line between them would cross it.
-    const trace = [at(0, 0), at(1, 10), at(40, 400), at(41, 410)];
-    expect(routeSegmentsFor(trace, all(4))).toEqual([trace.slice(0, 2), trace.slice(2)]);
-  });
-
-  it('breaks at a pause and at a jump too fast to be running', () => {
-    const paused = [at(0, 0), at(1, 10), at(2, 20, { afterPause: true }), at(3, 30)];
+    const paused = [point(0, 0), point(1, 10), point(2, 20, { afterPause: true }), point(3, 30)];
     expect(routeSegmentsFor(paused, all(4))).toEqual([paused.slice(0, 2), paused.slice(2)]);
-    const jump = [at(0, 0), at(1, 10), at(200, 20), at(201, 30)];
+
+    const trimmed = [point(0, 0), point(1, 10), point(2, 20), point(3, 30), point(4, 40)];
+    expect(routeSegmentsFor(trimmed, new Set([0, 1, 3, 4]))).toEqual([
+      trimmed.slice(0, 2),
+      trimmed.slice(3)
+    ]);
+  });
+
+  it('breaks at a jump too fast to be running', () => {
+    const jump = [point(0, 0), point(1, 10), point(200, 20), point(201, 30)];
     expect(routeSegmentsFor(jump, all(4))).toEqual([jump.slice(0, 2), jump.slice(2)]);
   });
 
   it('drops an inaccurate fix and leaves no single-point lines', () => {
-    const trace = [at(0, 0), at(1, 10), at(2, 20, { accuracyMeters: 120 }), at(3, 30), at(4, 40)];
+    const trace = [
+      point(0, 0),
+      point(1, 10),
+      point(2, 20, { accuracyMeters: 120 }),
+      point(3, 30),
+      point(4, 40)
+    ];
     expect(routeSegmentsFor(trace, all(5))).toEqual([trace.slice(0, 2), trace.slice(3)]);
-  });
-
-  it('breaks where the privacy trim removed points', () => {
-    const trace = [at(0, 0), at(1, 10), at(2, 20), at(3, 30), at(4, 40)];
-    expect(routeSegmentsFor(trace, new Set([0, 1, 3, 4]))).toEqual([
-      trace.slice(0, 2),
-      trace.slice(3)
-    ]);
   });
 });
 

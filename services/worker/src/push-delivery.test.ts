@@ -5,6 +5,7 @@ import type { Logger } from '@runsphere/observability';
 import {
   createFcmSender,
   createPushDelivery,
+  pushDevicePageSize,
   readFcmCredentials,
   signServiceAccountJwt,
   type FetchLike,
@@ -38,6 +39,7 @@ interface FakeRows {
   preferences?: Record<string, unknown>[];
   devices?: Record<string, unknown>[];
   sentToday?: number;
+  failedThisRound?: number;
 }
 
 const fakeDatabase = (rows: FakeRows = {}) => {
@@ -55,11 +57,12 @@ const fakeDatabase = (rows: FakeRows = {}) => {
           }
         ]
       };
-    if (sql.includes('SELECT notification_id FROM push_dispatches'))
-      return { rows: rows.dispatch ?? [] };
+    if (sql.includes('SELECT decision FROM push_dispatches')) return { rows: rows.dispatch ?? [] };
     if (sql.includes('FROM notification_preferences')) return { rows: rows.preferences ?? [] };
     if (sql.includes('FROM push_devices'))
       return { rows: rows.devices ?? [{ id: 'device-1', token: 'token-1' }] };
+    if (sql.includes("outcome = 'failed'"))
+      return { rows: [{ count: String(rows.failedThisRound ?? 0) }] };
     if (sql.includes('count(*)')) return { rows: [{ count: String(rows.sentToday ?? 0) }] };
     return { rows: [] };
   });
@@ -114,7 +117,7 @@ describe('FCM sender', () => {
       now: () => new Date('2026-09-04T09:00:00.000Z')
     });
 
-  it('sends a data-only message carrying no title, body, or score', async () => {
+  it('sends an opaque inbox id with only a generic visible FCM alert', async () => {
     const calls: { url: string; body: string }[] = [];
     const send = senderWith(async (url, init) => {
       calls.push({ url, body: init.body });
@@ -135,8 +138,11 @@ describe('FCM sender', () => {
       notificationId: 'n-1',
       deepLink: 'runsphere://play'
     });
-    expect(message.message).not.toHaveProperty('notification');
-    expect(calls[1]!.body).not.toContain('title');
+    expect(message.message.notification).toEqual({
+      title: 'TURFR',
+      body: 'You have a new TURFR update'
+    });
+    expect(calls[1]!.body).not.toContain('challenge_invite');
   });
 
   it('reuses one access token across sends and only exchanges once', async () => {
@@ -287,11 +293,296 @@ describe('push delivery handler', () => {
     const dispatch = database.statements.find((statement) =>
       statement.sql.includes('INSERT INTO push_dispatches')
     );
-    expect(dispatch?.values).toEqual(['notification-1', 'account-1', 'sent', 'ok', 2]);
+    expect(dispatch?.values).toEqual(['notification-1', 'account-1', 2]);
+  });
+
+  it('defers after a bounded device page without treating the page as a failure', async () => {
+    const database = fakeDatabase({
+      devices: Array.from({ length: pushDevicePageSize + 1 }, (_, index) => ({
+        id: `device-${index + 1}`,
+        token: `token-${index + 1}`
+      }))
+    });
+    const sender = vi.fn(async (): Promise<PushSendResult> => 'sent');
+
+    await expect(
+      createPushDelivery({ db: database.db, sender, logger: logger() })(
+        'notification.created',
+        'notification-1',
+        {}
+      )
+    ).resolves.toBe('deferred');
+
+    expect(sender).toHaveBeenCalledTimes(pushDevicePageSize);
+    const page = database.statements.find((statement) =>
+      statement.sql.includes('FROM push_devices')
+    );
+    expect(page?.sql).toContain('ORDER BY device.created_at, device.id');
+    expect(page?.values).toEqual(['account-1', 'notification-1', 1, pushDevicePageSize + 1]);
+    expect(database.sql()).toContain('push_dispatch_device_outcomes');
+  });
+
+  it('tries a healthy tail after more than five throwing pages before spending one retry round', async () => {
+    let page = 0;
+    const query = vi.fn(async (sql: string, _values: readonly unknown[] = []) => {
+      if (sql.includes('FROM notification_inbox'))
+        return {
+          rows: [
+            {
+              id: 'notification-1',
+              account_id: 'account-1',
+              kind: 'challenge_invite',
+              deep_link: null
+            }
+          ]
+        };
+      if (sql.includes('SELECT decision FROM push_dispatches')) return { rows: [] };
+      if (sql.includes('FROM push_devices device')) {
+        page += 1;
+        if (page <= 5)
+          return {
+            rows: Array.from({ length: pushDevicePageSize + 1 }, (_, index) => ({
+              id: `bad-${page}-${index}`,
+              token: `bad-${page}-${index}`
+            }))
+          };
+        return { rows: [{ id: 'tail', token: 'tail' }] };
+      }
+      if (sql.includes('FROM notification_preferences')) return { rows: [] };
+      if (sql.includes("outcome = 'failed'")) return { rows: [{ count: '15' }] };
+      if (sql.includes('count(*)')) return { rows: [{ count: '0' }] };
+      return { rows: [] };
+    });
+    const sender = vi.fn(async (message: PushMessage): Promise<PushSendResult> => {
+      if (message.token === 'tail') return 'sent';
+      throw new Error('provider transport failure');
+    });
+    const deliver = createPushDelivery({
+      db: { query } as unknown as Database,
+      sender,
+      logger: logger()
+    });
+
+    for (let currentPage = 0; currentPage < 5; currentPage += 1)
+      await expect(
+        deliver('notification.created', 'notification-1', {}, { attempt: 1 })
+      ).resolves.toBe('deferred');
+    await expect(
+      deliver('notification.created', 'notification-1', {}, { attempt: 1 })
+    ).rejects.toThrow('push delivery failed for 15 device(s) in round 1');
+
+    expect(sender.mock.calls.map(([message]) => message.token)).toContain('tail');
+    const deviceQueries = query.mock.calls.filter(([sql]) =>
+      sql.includes('FROM push_devices device')
+    );
+    expect(deviceQueries).toHaveLength(6);
+    expect(deviceQueries.every(([, values]) => values?.[2] === 1)).toBe(true);
+  });
+
+  it('does not suppress an unregistered final page when earlier sender failures remain', async () => {
+    const statements: string[] = [];
+    let page = 0;
+    const query = vi.fn(async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes('FROM notification_inbox'))
+        return {
+          rows: [
+            {
+              id: 'notification-1',
+              account_id: 'account-1',
+              kind: 'challenge_invite',
+              deep_link: null
+            }
+          ]
+        };
+      if (sql.includes('SELECT decision FROM push_dispatches')) return { rows: [] };
+      if (sql.includes('FROM push_devices device')) {
+        page += 1;
+        return page === 1
+          ? {
+              rows: Array.from({ length: pushDevicePageSize + 1 }, (_, index) => ({
+                id: `failed-${index}`,
+                token: `failed-${index}`
+              }))
+            }
+          : { rows: [{ id: 'expired', token: 'expired' }] };
+      }
+      if (sql.includes('FROM notification_preferences')) return { rows: [] };
+      if (sql.includes("outcome = 'failed'")) return { rows: [{ count: '3' }] };
+      if (sql.includes('count(*)')) return { rows: [{ count: '0' }] };
+      return { rows: [] };
+    });
+    const sender = vi.fn(async (message: PushMessage): Promise<PushSendResult> => {
+      if (message.token === 'expired') return 'unregistered';
+      throw new Error('provider transport failure');
+    });
+    const deliver = createPushDelivery({
+      db: { query } as unknown as Database,
+      sender,
+      logger: logger()
+    });
+
+    await expect(
+      deliver('notification.created', 'notification-1', {}, { attempt: 1 })
+    ).resolves.toBe('deferred');
+    await expect(
+      deliver('notification.created', 'notification-1', {}, { attempt: 1 })
+    ).rejects.toThrow('push delivery failed for 3 device(s) in round 1');
+
+    expect(statements.join('\n')).not.toContain("'suppressed', 'no_devices'");
+  });
+
+  it.each(['push is disabled', 'quiet hours begin'])(
+    'stops remaining pages when %s after a partial success',
+    async (policy) => {
+      let dispatchSent = false;
+      let preferencesRead = 0;
+      const query = vi.fn(async (sql: string) => {
+        if (sql.includes('FROM notification_inbox'))
+          return {
+            rows: [
+              {
+                id: 'notification-1',
+                account_id: 'account-1',
+                kind: 'challenge_invite',
+                deep_link: null
+              }
+            ]
+          };
+        if (sql.includes('SELECT decision FROM push_dispatches'))
+          return { rows: dispatchSent ? [{ decision: 'sent' }] : [] };
+        if (sql.includes('SELECT 1 AS one FROM push_dispatch_device_outcomes'))
+          return { rows: [{ one: 1 }] };
+        if (sql.includes('FROM push_devices device'))
+          return {
+            rows: dispatchSent
+              ? [{ id: 'device-2', token: 'token-2' }]
+              : [
+                  { id: 'device-1', token: 'token-1' },
+                  { id: 'device-2', token: 'token-2' }
+                ]
+          };
+        if (sql.includes('FROM notification_preferences')) {
+          preferencesRead += 1;
+          return {
+            rows: [
+              {
+                categories: {
+                  friends: true,
+                  challenges: preferencesRead === 1 || policy === 'quiet hours begin',
+                  clubs: true,
+                  competitions: true,
+                  account: true,
+                  marketing: false
+                },
+                quiet_hours:
+                  preferencesRead === 1 || policy === 'push is disabled'
+                    ? null
+                    : { start: '00:00', end: '23:59', timezone: 'UTC' },
+                max_per_day: 50,
+                channels: {
+                  push: preferencesRead === 1 || policy === 'quiet hours begin',
+                  email: false
+                }
+              }
+            ]
+          };
+        }
+        if (sql.includes('count(*)')) return { rows: [{ count: '0' }] };
+        if (sql.includes('INSERT INTO push_dispatches')) dispatchSent = true;
+        return { rows: [] };
+      });
+      const results: PushSendResult[] = ['sent', 'failed'];
+      const sender = vi.fn(async (): Promise<PushSendResult> => results.shift() ?? 'sent');
+      const deliver = createPushDelivery({
+        db: { query } as unknown as Database,
+        sender,
+        logger: logger()
+      });
+
+      await expect(
+        deliver('notification.created', 'notification-1', {}, { attempt: 1 })
+      ).rejects.toThrow('push delivery failed for 1 device(s)');
+      await expect(
+        deliver('notification.created', 'notification-1', {}, { attempt: 2 })
+      ).resolves.toBeUndefined();
+
+      expect(preferencesRead).toBe(2);
+      expect(sender).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('retries only the transiently failed device after a sibling succeeds', async () => {
+    const statements: { sql: string; values: readonly unknown[] }[] = [];
+    let firstAttempt = true;
+    let hasSentDispatch = false;
+    const query = vi.fn(async (sql: string, values: readonly unknown[] = []) => {
+      statements.push({ sql, values });
+      if (sql.includes('FROM notification_inbox'))
+        return {
+          rows: [
+            {
+              id: 'notification-1',
+              account_id: 'account-1',
+              kind: 'challenge_invite',
+              deep_link: null
+            }
+          ]
+        };
+      if (sql.includes('SELECT decision FROM push_dispatches'))
+        return { rows: hasSentDispatch ? [{ decision: 'sent' }] : [] };
+      if (sql.includes('SELECT 1 AS one FROM push_dispatch_device_outcomes'))
+        return { rows: hasSentDispatch ? [{ one: 1 }] : [] };
+      if (sql.includes('FROM push_devices'))
+        return {
+          rows: firstAttempt
+            ? [
+                { id: 'device-1', token: 'token-1' },
+                { id: 'device-2', token: 'token-2' }
+              ]
+            : [{ id: 'device-2', token: 'token-2' }]
+        };
+      if (sql.includes('FROM notification_preferences')) return { rows: [] };
+      if (sql.includes('count(*)')) return { rows: [{ count: '0' }] };
+      if (sql.includes('INSERT INTO push_dispatches')) hasSentDispatch = true;
+      return { rows: [] };
+    });
+    const results: PushSendResult[] = ['sent', 'failed', 'sent'];
+    const sender = vi.fn(async (_message: PushMessage): Promise<PushSendResult> =>
+      results.shift()!
+    );
+    const deliver = createPushDelivery({
+      db: { query } as unknown as Database,
+      sender,
+      logger: logger()
+    });
+
+    await expect(deliver('notification.created', 'notification-1', {})).rejects.toThrow(
+      'push delivery failed for 1 device(s)'
+    );
+    firstAttempt = false;
+    await expect(
+      deliver('notification.created', 'notification-1', {}, { attempt: 2 })
+    ).resolves.toBeUndefined();
+
+    expect(sender.mock.calls.map(([message]) => message.token)).toEqual([
+      'token-1',
+      'token-2',
+      'token-2'
+    ]);
+    expect(
+      statements
+        .filter((statement) => statement.sql.includes('INSERT INTO push_dispatch_device_outcomes'))
+        .map((statement) => statement.values)
+    ).toEqual([
+      ['notification-1', 'device-1', 1],
+      ['notification-1', 'device-2', 1],
+      ['notification-1', 'device-2', 2]
+    ]);
   });
 
   it('does not push a second time for a notification already dispatched', async () => {
-    const database = fakeDatabase({ dispatch: [{ notification_id: 'notification-1' }] });
+    const database = fakeDatabase({ dispatch: [{ decision: 'sent' }] });
     const sender = vi.fn(async (): Promise<PushSendResult> => 'sent');
     await createPushDelivery({ db: database.db, sender, logger: logger() })(
       'notification.created',
@@ -408,7 +699,7 @@ describe('push delivery handler', () => {
   });
 
   it('throws on a transient failure so the outbox retries, writing no dispatch row', async () => {
-    const database = fakeDatabase();
+    const database = fakeDatabase({ failedThisRound: 1 });
     const sender = vi.fn(async (): Promise<PushSendResult> => 'failed');
     await expect(
       createPushDelivery({ db: database.db, sender, logger: logger() })(
@@ -444,7 +735,9 @@ describe('push delivery handler', () => {
       logger: logger(),
       now: () => new Date('2026-09-04T09:00:00.000Z')
     })('notification.created', 'notification-1', {});
-    const counted = database.statements.find((statement) => statement.sql.includes('count(*)'));
+    const counted = database.statements.find((statement) =>
+      statement.sql.includes('count(*)::text AS count FROM push_dispatches')
+    );
     expect(counted?.values[1]).toBe('2026-09-04T00:00:00.000Z');
   });
 

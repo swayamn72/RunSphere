@@ -17,6 +17,8 @@ import {
   questAvailable,
   questComplete,
   safeName,
+  safetyAccepted,
+  safetyInvite,
   seasonEnded,
   seasonEnding,
   streakReached,
@@ -82,15 +84,17 @@ const everyType: Readonly<Record<NotificationType, NotificationCopy>> = {
     theirScore: 210,
     unit: 'min'
   }),
-  STREAK: streakReached({ runs: 12 })
+  STREAK: streakReached({ runs: 12 }),
+  SAFETY_INVITE: safetyInvite({ runnerName: 'Mira' }),
+  SAFETY_ACCEPTED: safetyAccepted({ runnerName: 'Coda' })
 };
 
 const types = Object.keys(everyType) as NotificationType[];
 
-describe('the catalogue covers all twelve types', () => {
-  it('has exactly the twelve types screens.md names', () => {
-    expect(types).toHaveLength(12);
-    expect(new Set(types).size).toBe(12);
+describe('the catalogue covers every type', () => {
+  it("has screens.md's twelve types and the two safety-contact notices", () => {
+    expect(types).toHaveLength(14);
+    expect(new Set(types).size).toBe(14);
   });
 
   it('renders each one with a title, a body, and somewhere to go', () => {
@@ -155,6 +159,14 @@ describe('what a body may never contain', () => {
 
     expect(rendered.body).toContain(NOTIFICATION_NAME_FALLBACK);
     expect(rendered.body).not.toContain('mira@example.com');
+  });
+
+  it('never names a safety contact by the email they were invited with', () => {
+    const rendered = safetyInvite({ runnerName: 'mira@example.com' });
+
+    expect(rendered.body).toContain(NOTIFICATION_NAME_FALLBACK);
+    expect(rendered.body).not.toContain('mira@example.com');
+    expect(rendered.deepLink).toBe('runsphere://safety');
   });
 
   it('replaces a phone number passed as a name', () => {

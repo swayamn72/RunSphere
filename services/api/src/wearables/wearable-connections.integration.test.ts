@@ -3,12 +3,13 @@ import {
   createDatabase,
   defaultDatabaseUrl,
   migrate,
-  postgisIntegrationEnabled
+  postgisIntegrationEnabled,
+  withTransaction
 } from '@runsphere/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { createAccessToken } from '../auth.js';
-import { SignInRefused, wearableSetupFrom, type WearableProvider } from './providers.js';
+import { SignInRefused, stateHash, wearableSetupFrom, type WearableProvider } from './providers.js';
 
 /**
  * Connecting a watch brand's cloud (ADR-0020 phases 3 and 4) against real
@@ -114,7 +115,7 @@ const callback = (query: Record<string, string>) =>
     url: `/v1/wearables/polar/callback?${new URLSearchParams(query).toString()}`
   });
 
-/** What the callback hands the app, read from where it sends the browser. */
+/** The callback gives the app an opaque completion handle, never a provider code. */
 const handedToApp = (location: string) => {
   expect(location.startsWith('runsphere://wearables/polar?')).toBe(true);
   return Object.fromEntries(new URL(location).searchParams) as {
@@ -136,7 +137,7 @@ const finish = async (account: string, body: Record<string, string | undefined>)
   return response.json<{ result: string }>().result;
 };
 
-/** The whole sign-in: start, the brand's redirect, the app finishing it. */
+/** The whole sign-in: start, server callback, then authenticated completion. */
 const connect = async (account: string, brandUser: string) => {
   const { state } = await startConnect(account);
   const code = randomUUID();
@@ -164,6 +165,80 @@ const isDeleted = async (id: string) =>
   ).rows[0]!.deleted;
 
 describePostgis('connecting a watch brand (ADR-0020)', () => {
+  it('prunes an expired unclaimed callback result when a new connect starts', async () => {
+    const account = await createAccount();
+    const handle = randomUUID();
+    await db.query(
+      `INSERT INTO wearable_connect_completions
+         (handle_hash, account_id, provider, result, provider_user_id, tokens, expires_at)
+       VALUES ($1, $2, 'polar', 'connected', 'unclaimed', $3, now() - interval '1 minute')`,
+      [stateHash(handle), account, Buffer.from('sealed-placeholder')]
+    );
+
+    await startConnect(account);
+    expect(
+      (
+        await db.query('SELECT 1 FROM wearable_connect_completions WHERE handle_hash = $1', [
+          stateHash(handle)
+        ])
+      ).rowCount
+    ).toBe(0);
+  });
+
+  it('cascades sealed callback results with account erasure', async () => {
+    const account = await createAccount();
+    const handle = randomUUID();
+    await db.query(
+      `INSERT INTO wearable_connect_completions
+         (handle_hash, account_id, provider, result, provider_user_id, tokens, expires_at)
+       VALUES ($1, $2, 'polar', 'connected', 'erasure-cascade', $3, now() + interval '10 minutes')`,
+      [stateHash(handle), account, Buffer.from('sealed-placeholder')]
+    );
+
+    await withTransaction(db, async (client) => {
+      await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
+      await client.query('DELETE FROM accounts WHERE id = $1', [account]);
+    });
+    expect(
+      (
+        await db.query('SELECT 1 FROM wearable_connect_completions WHERE handle_hash = $1', [
+          stateHash(handle)
+        ])
+      ).rowCount
+    ).toBe(0);
+  });
+
+  it('queues a sealed revoke when a successful callback completion expires before finish', async () => {
+    const account = await createAccount();
+    const { state } = await startConnect(account);
+    const providerCode = randomUUID();
+    const providerUser = `expired-${account}`;
+    signIns.set(providerCode, providerUser);
+    const completion = handedToApp(
+      (await callback({ state, code: providerCode })).headers.location as string
+    );
+    await db.query(
+      `UPDATE wearable_connect_completions SET expires_at = now() - interval '1 minute'
+       WHERE handle_hash = $1`,
+      [stateHash(completion.code!)]
+    );
+
+    expect(await finish(account, completion)).toBe('expired');
+    expect(
+      (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [account])).rows
+    ).toEqual([]);
+    const revoke = await db.query<{ payload: Record<string, string> }>(
+      `SELECT payload FROM outbox_events WHERE topic = 'wearable.revoke'
+       AND payload->>'providerUserId' = $1`,
+      [providerUser]
+    );
+    expect(revoke.rows[0]?.payload).toMatchObject({
+      provider: 'polar',
+      providerUserId: providerUser
+    });
+    expect(revoke.rows[0]?.payload.tokens).not.toContain('access-');
+  });
+
   it('signs in through the brand and keeps its tokens sealed', async () => {
     const account = await createAccount();
     const before = await app.inject({
@@ -181,10 +256,13 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     signIns.set(code, `brand-${account}`);
     const passed = await callback({ code, state });
     expect(passed.statusCode).toBe(302);
-    // The callback decides nothing: it hands the brand's answer to the app.
-    expect(handedToApp(passed.headers.location as string)).toEqual({ state, code });
-    expect(brand.finishSignIn).not.toHaveBeenCalled();
-    expect(await finish(account, { state, code })).toBe('connected');
+    // The callback exchanges the provider code server-side. The app receives
+    // only a distinct opaque handle that the initiating account must finish.
+    const completion = handedToApp(passed.headers.location as string);
+    expect(completion).toMatchObject({ state, code: expect.any(String) });
+    expect(completion.code).not.toBe(code);
+    expect(brand.finishSignIn).toHaveBeenCalledTimes(1);
+    expect(await finish(account, completion)).toBe('connected');
 
     // PKCE: the verifier given to the brand matches the challenge it was shown.
     const { codeVerifier } = brand.finishSignIn.mock.calls[0]![0];
@@ -213,7 +291,7 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     const declined = await startConnect(account);
     const passed = await callback({ state: declined.state, error: 'access_denied' });
     const answer = handedToApp(passed.headers.location as string);
-    expect(answer).toEqual({ state: declined.state, error: 'denied' });
+    expect(answer).toMatchObject({ state: declined.state, code: expect.any(String) });
     expect(await finish(account, answer)).toBe('denied');
 
     const late = await startConnect(account);
@@ -222,7 +300,10 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
        WHERE account_id = $1`,
       [account]
     );
-    expect(await finish(account, { state: late.state, code: 'x' })).toBe('expired');
+    const expired = handedToApp(
+      (await callback({ state: late.state, code: 'x' })).headers.location as string
+    );
+    expect(await finish(account, expired)).toBe('expired');
     expect(brand.finishSignIn).not.toHaveBeenCalled();
     expect(
       (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [account]))
@@ -251,7 +332,7 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
 
     // The runner's app can't finish it: the sign-in isn't theirs.
     expect(await finish(runner, answer)).toBe('failed');
-    expect(brand.finishSignIn).not.toHaveBeenCalled();
+    expect(brand.finishSignIn).toHaveBeenCalledWith(expect.objectContaining({ code }));
     expect(
       (
         await db.query('SELECT 1 FROM wearable_connections WHERE account_id = ANY($1::uuid[])', [
@@ -270,11 +351,16 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     expect(await connect(runner, oldUser)).toBe('connected');
     expect(brand.revoke).not.toHaveBeenCalled();
     expect(await connect(runner, newUser)).toBe('connected');
-    expect(brand.revoke).toHaveBeenCalledTimes(1);
-    expect(brand.revoke).toHaveBeenCalledWith({
-      providerUserId: oldUser,
-      tokens: { accessToken: `access-${oldUser}`, refreshToken: `refresh-${oldUser}` }
-    });
+    expect(brand.revoke).not.toHaveBeenCalled();
+    expect(
+      (
+        await db.query<{ payload: Record<string, string> }>(
+          `SELECT payload FROM outbox_events WHERE topic = 'wearable.revoke'
+           AND payload->>'providerUserId' = $1`,
+          [oldUser]
+        )
+      ).rows[0]?.payload
+    ).toMatchObject({ providerUserId: oldUser });
     const stored = await db.query<{ provider_user_id: string }>(
       'SELECT provider_user_id FROM wearable_connections WHERE account_id = $1',
       [runner]
@@ -307,10 +393,16 @@ describePostgis('connecting a watch brand (ADR-0020)', () => {
     });
     expect(response.json()).toEqual({ provider: 'polar', deleted: 0 });
     expect(await isDeleted(brandRun)).toBe(false);
-    expect(brand.revoke).toHaveBeenCalledWith({
-      providerUserId: `keep-${account}`,
-      tokens: { accessToken: `access-keep-${account}`, refreshToken: `refresh-keep-${account}` }
-    });
+    expect(brand.revoke).not.toHaveBeenCalled();
+    expect(
+      (
+        await db.query<{ payload: Record<string, string> }>(
+          `SELECT payload FROM outbox_events WHERE topic = 'wearable.revoke'
+           AND payload->>'providerUserId' = $1`,
+          [`keep-${account}`]
+        )
+      ).rows[0]?.payload
+    ).toMatchObject({ providerUserId: `keep-${account}` });
     expect(
       (await db.query('SELECT 1 FROM wearable_connections WHERE account_id = $1', [account]))
         .rowCount

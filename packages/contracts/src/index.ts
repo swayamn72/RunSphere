@@ -304,6 +304,23 @@ export const SafetyContactListResponseSchema = Type.Object(
   { data: Type.Array(SafetyContactResponseSchema, { maxItems: 50 }) },
   { $id: 'SafetyContactListResponse' }
 );
+/**
+ * An invitation addressed to you: someone asked you to be their safety
+ * contact. Who asked, by name and handle, never their email.
+ */
+export const SafetyInvitationSchema = Type.Object(
+  {
+    id: UuidSchema,
+    inviterDisplayName: Type.String(),
+    inviterUsername: Type.String(),
+    invitedAt: Type.String({ format: 'date-time' })
+  },
+  { $id: 'SafetyInvitation' }
+);
+export const SafetyInvitationListResponseSchema = Type.Object(
+  { data: Type.Array(SafetyInvitationSchema, { maxItems: 50 }) },
+  { $id: 'SafetyInvitationListResponse' }
+);
 export const EmailVerificationCompleteRequestSchema = Type.Object(
   { token: Type.String({ minLength: 32, maxLength: 1024 }) },
   { ...Strict, $id: 'EmailVerificationCompleteRequest' }
@@ -338,6 +355,11 @@ export const SafetyShareResponseSchema = Type.Object(
     expiresAt: Type.String({ format: 'date-time' })
   },
   { $id: 'SafetyShareResponse' }
+);
+/** Your own shares still running, so a stop control and the sender survive leaving the screen. */
+export const SafetyShareListResponseSchema = Type.Object(
+  { data: Type.Array(SafetyShareResponseSchema, { maxItems: 50 }) },
+  { $id: 'SafetyShareListResponse' }
 );
 /**
  * Shares other runners are sending you (M3.6). Who and until when, never a
@@ -875,6 +897,16 @@ export const ActivityDetailResponseSchema = Type.Object(
   },
   { $id: 'ActivityDetailResponse' }
 );
+/**
+ * `season=current` keeps only runs uploaded in this Turf season (the Kolkata
+ * calendar month): the only ones that can still claim. Without it, the newest
+ * 100 runs.
+ */
+export const ActivityListQuerySchema = Type.Object(
+  { season: Type.Optional(Type.Literal('current')) },
+  { ...Strict, $id: 'ActivityListQuery' }
+);
+export type ActivityListQuery = Static<typeof ActivityListQuerySchema>;
 export const ActivityListResponseSchema = Type.Object(
   { data: Type.Array(ActivityStatusResponseSchema, { maxItems: 100 }) },
   { $id: 'ActivityListResponse' }
@@ -933,7 +965,11 @@ export const RunLogItemSchema = Type.Object(
   Strict
 );
 export const RunLogQuerySchema = Type.Object(
-  { cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) },
+  {
+    cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    /** A shorter page, such as your profile's first few runs; 20 without it. */
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RUN_LOG_PAGE_SIZE }))
+  },
   { ...Strict, $id: 'RunLogQuery' }
 );
 export const RunLogResponseSchema = Type.Object(
@@ -1139,6 +1175,9 @@ export type VisibilityRequest = Static<typeof VisibilityRequestSchema>;
 export type VisibilityResponse = Static<typeof VisibilityResponseSchema>;
 export type SafetyContactRequest = Static<typeof SafetyContactRequestSchema>;
 export type SafetyContactResponse = Static<typeof SafetyContactResponseSchema>;
+export type SafetyInvitation = Static<typeof SafetyInvitationSchema>;
+export type SafetyShareListResponse = Static<typeof SafetyShareListResponseSchema>;
+export type SafetyInvitationListResponse = Static<typeof SafetyInvitationListResponseSchema>;
 export type EmailVerificationCompleteRequest = Static<
   typeof EmailVerificationCompleteRequestSchema
 >;
