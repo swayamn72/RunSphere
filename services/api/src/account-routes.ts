@@ -22,7 +22,7 @@ import {
   type PublicDeletionRequest,
   type StaffRolesResponse
 } from '@runsphere/contracts';
-import { withTransaction, type Database } from '@runsphere/db';
+import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { hashPassword, verifyAccessToken } from './auth.js';
 import { allowAuthAttempt } from './auth-routes.js';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
@@ -270,10 +270,10 @@ export const registerAccountLifecycleRoutes = ({
         await cancelPendingEmailChanges(client, accountId);
         return client.query<{ id: string }>(
           `INSERT INTO email_change_requests (account_id, old_email, new_email, token_hash, expires_at)
-           SELECT $1, email, $2, encode(digest($3, 'sha256'), 'hex'), now() + $4::interval
+           SELECT $1, email, $2, $3, now() + $4::interval
            FROM accounts WHERE id = $1 AND deleted_at IS NULL
            RETURNING id`,
-          [accountId, newEmail, randomBytes(32).toString('base64url'), emailChangeLifetime]
+          [accountId, newEmail, sha256(randomBytes(32).toString('base64url')), emailChangeLifetime]
         );
       });
       await audit(database, accountId, 'email_change.requested', 'account', created.rows[0]!.id, {
@@ -305,16 +305,29 @@ export const registerAccountLifecycleRoutes = ({
       let row: { account_id: string; old_email: string; new_email: string } | undefined;
       try {
         row = await withTransaction(database, async (client) => {
+          const tokenHash = sha256(request.body.token);
+          // The account first, then its request: the order a password reset
+          // takes them in. Locking the request first let the two wait on
+          // each other until PostgreSQL aborted one as a deadlock.
+          const owner = await client.query<{ account_id: string }>(
+            `SELECT account_id FROM email_change_requests
+             WHERE token_hash = $1 AND status = 'pending' AND expires_at > now()`,
+            [tokenHash]
+          );
+          if (!owner.rows[0]) return undefined;
+          await client.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [
+            owner.rows[0].account_id
+          ]);
           const verified = await client.query<{
             account_id: string;
             old_email: string;
             new_email: string;
           }>(
             `UPDATE email_change_requests SET status = 'verified', verified_at = now()
-             WHERE token_hash = encode(digest($1, 'sha256'), 'hex') AND status = 'pending'
+             WHERE token_hash = $1 AND status = 'pending'
                AND expires_at > now()
              RETURNING account_id, old_email, new_email`,
-            [request.body.token]
+            [tokenHash]
           );
           const found = verified.rows[0];
           if (!found) return undefined;
@@ -374,8 +387,13 @@ export const registerAccountLifecycleRoutes = ({
         await database.query(
           `INSERT INTO public_deletion_requests (email, account_id, verification_token_hash,
              expires_at)
-           VALUES (lower($1), $2, encode(digest($3, 'sha256'), 'hex'), now() + $4::interval)`,
-          [email, account.rows[0].id, randomBytes(32).toString('base64url'), deletionLifetime]
+           VALUES (lower($1), $2, $3, now() + $4::interval)`,
+          [
+            email,
+            account.rows[0].id,
+            sha256(randomBytes(32).toString('base64url')),
+            deletionLifetime
+          ]
         );
       }
       return reply.code(202).send({ status: 'requested' });
@@ -406,10 +424,10 @@ export const registerAccountLifecycleRoutes = ({
       const scheduled = await withTransaction(database, async (client) => {
         const spent = await client.query<{ email: string; account_id: string | null }>(
           `UPDATE public_deletion_requests SET status = 'verified', completed_at = now()
-           WHERE verification_token_hash = encode(digest($1, 'sha256'), 'hex')
+           WHERE verification_token_hash = $1
              AND status = 'requested' AND expires_at > now()
            RETURNING email, account_id`,
-          [request.body.token]
+          [sha256(request.body.token)]
         );
         const found = spent.rows[0];
         if (!found?.account_id) return false;
@@ -423,8 +441,8 @@ export const registerAccountLifecycleRoutes = ({
         if (!account.rows[0]) {
           await client.query(
             `UPDATE public_deletion_requests SET status = 'cancelled'
-             WHERE verification_token_hash = encode(digest($1, 'sha256'), 'hex')`,
-            [request.body.token]
+             WHERE verification_token_hash = $1`,
+            [sha256(request.body.token)]
           );
           return false;
         }
