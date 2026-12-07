@@ -502,6 +502,12 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 - Fix: an update within 200 m of one of the sharer's zones (the claim rule's reach) is dropped
   with 204; the share carries on. Test in `safety-shares-received.integration.test.ts`.
 
+### Safety-share tiles queued before a new privacy zone (S2 privacy, fixed 2026-12-06)
+
+- A location queued before a zone was created could become visible after the delay. Reads now
+  conservatively exclude tiles that could overlap a current zone or its 200 m safety margin.
+  Covered by `safety-shares-received.integration.test.ts`.
+
 ### B55 — Challenges carried on across a block (S2 safety, fixed 2026-12-06)
 
 - Blocking ended friendships and friend requests but not challenges: a blocked runner could
@@ -678,6 +684,153 @@ matching still uses accurate points. PostGIS coverage exercises an inaccurate fi
 Starting a quest run checked acceptance but not publication, while completion only checks
 published quests. New starts now require the quest to remain published and available. Existing
 idempotent retries retain their previous behavior. PostGIS coverage checks an unpublished quest.
+
+### B78 — A new privacy zone didn't hide older routes (S2 privacy, fixed 2026-12-07)
+
+The shareable route was trimmed once, at derivation, so a zone added later never touched runs
+already shown on a profile, and a held claim's ghost path ignored it too. Routes are now cut by the
+runner's current zones on every read (`privacy-zone-clip.ts`, used by the run log and run detail),
+and a ghost path near a current zone answers "no trace". Covered in `run-log.integration.test.ts`
+and `activity-processing.integration.test.ts`. Claim boundaries on the map are still checked only
+when claimed; hiding a held claim later is a product decision, left open.
+
+### B79 — A shared route could draw a line through a privacy zone (S2 privacy, fixed 2026-12-07)
+
+Trimming removed points near a zone, then joined every remaining neighbour into a line, across GPS
+gaps, pauses and rejected jumps. Two kept points either side of a zone drew straight through it.
+The route now joins only steps the run counted (`routeSegmentsFor`, sharing validation's rule),
+and the lines themselves are cut by the zones in SQL. Unit and PostGIS coverage.
+
+### B80 — A provider setup error suppressed real addresses (S2, fixed 2026-12-07)
+
+Every 4xx except 429 from the email provider marked the recipient bounced, so a bad key could
+suppress every address, password resets included, and fixing the key didn't undo it. Only a 422
+now gives up on one message, and no send error suppresses an address; the bounce webhook does
+that. Suppressions already made this way can't be told from real bounces: review any `bounce`
+rows created while the provider was misconfigured.
+
+### B81 — Campaign emails after the first had no unsubscribe link (S2 compliance, fixed 2026-12-07)
+
+The single per-account token was stored only as a hash, so only the first campaign (or first
+attempt) could carry the link. Each send now mints its own token (`080_email_unsubscribe_links`),
+older links keep working, and the link also goes at the foot of the body.
+
+### B82 — A failed webhook write could lose a bounce or complaint (S2, fixed 2026-12-07)
+
+The provider event id was recorded before the suppression, outside a transaction, so a failed
+suppression turned the provider's retry into a no-op. Both writes now commit together.
+
+### B83 — A synced run dated in the future passed the 72-hour claim window (S3, fixed 2026-12-07)
+
+The window checked only `receivedAt - endedAt > 72 h`, so an end later than arrival gave a
+negative gap and passed. A synced run that says it ended more than 10 minutes after it arrived is
+now refused (`synced_ends_later`), with a message that points at the watch's clock.
+
+### B84 — Heart rate was missing from the account export (S2 privacy, fixed 2026-12-07)
+
+The run detail shows average and maximum heart rate, but the export didn't. Each exported run now
+carries `heartRate` (null without readings), as ADR-0020 decision 6 requires.
+
+### B85 — A failed write could leave a mixed sign-in on the phone (S3, fixed 2026-12-07)
+
+The access token, refresh token and expiry were three SecureStore writes; one failing after
+another succeeded left a session whose parts didn't belong together. The session is now one value
+(`runsphere.auth.session`), so a write lands whole or not at all. Sessions saved in the older
+three-key layout are still read, and replaced on the next save.
+
+### B86 — Deleting a run kept its metrics and heart rate (S2 privacy, fixed 2026-12-07)
+
+Deleting is soft, and `activity_metrics` only cascades when the submission row goes, so splits,
+pace and heart rate stayed for every deleted run, source deletions included. `deleteRun` now
+removes them, and `081_delete_metrics_of_deleted_runs` clears the rows left from before.
+
+### B87 — Older Health Connect runs waiting for a route dropped out of sync (S3, fixed 2026-12-07)
+
+The quiet first sync reads 30 days but can't ask about routes, and recorded "synced now" anyway,
+so the next sync read only 3 days back and missed the runs it had just listed. With runs still
+waiting, the sync now records a time that keeps the oldest of them in the next window.
+
+### B88 — A changed Health Connect run was abandoned mid-upload (S3, fixed 2026-12-07)
+
+The app rebuilds a synced run on each try. If its readings changed after some chunks were stored,
+the server answered 409 and the app settled the run for good. Before finalize, a synced run's
+changed chunk now replaces it and every later one, and finalize drops chunks past the declared
+count. Phone runs keep the strict conflict check.
+
+### B89 — Live email-change and deletion tokens reached PostgreSQL in plaintext (S2, fixed 2026-12-07)
+
+Completing an email change, a deletion or an email verification hashed the token in SQL
+(`digest($1, 'sha256')`), so the live token was a bind parameter, and `log_min_duration_statement`
+logs the parameters of any slow statement. The API now hashes in Node (`sha256` from
+`@runsphere/db`, the same digest), as the worker already did; the stored hashes are unchanged, so
+links already sent still work. The placeholder tokens written when a request is made go the same
+way.
+
+### B90 — Any FCM 404 revoked the device for good (S2, fixed 2026-12-07)
+
+A 404 from a wrong project id or endpoint would revoke every device it was tried on, and the app
+never re-sends a token it already registered. Only a 404 or 400 whose body says the token is dead
+(`UNREGISTERED`, or not a valid registration token) revokes now; any other answer is a failure the
+outbox retries.
+
+### B91 — Pushes show nothing on the phone (S2, open, before FCM goes live)
+
+The worker sends data-only messages (inbox id and deep link), the app's handler hides banners and
+list entries, and nothing listens for a message or posts a local notification. Every push
+arrives silently; the inbox still works when opened. Decided fix: send a generic visible
+notification ("You have a new TURFR update") with no content, so the provider still never sees
+the text. Do it with the FCM setup, and confirm on a device with a staging push.
+
+### B92 — A device that failed isn't retried once another succeeded (S3, open)
+
+Push records one dispatch per notification as soon as any device takes it, and a retry stops at
+that record, so a second phone that hit a transient error misses that push (the inbox still has
+it). Fixing it needs per-device delivery records so a retry reaches only the devices still
+missing. Deferred: it needs two signed-in phones and a transient failure at once.
+
+### B93 — A run upload could finish under another account (S2, fixed 2026-12-07)
+
+A run upload is several requests (create, chunks, finalize), and each read whichever sign-in was
+current. Signing out and into another account mid-upload sent the rest of the first account's run
+in under the second. Phone and Health Connect uploads now pass the run's account to every request,
+and the client refuses one whose current sign-in belongs to someone else (`session-changed`).
+
+### B94 — Password reset and email-change confirmation could deadlock (S3, fixed 2026-12-07)
+
+Reset locked the account and then the account's email-change rows; confirmation locked its
+request row and then the account. Run together, PostgreSQL aborted one. Confirmation now locks
+the account first, as reset does, then re-checks its request.
+
+### B95 — An interrupted upgrade from before local schema v5 broke the run store (S2, fixed 2026-12-07)
+
+The v5 step added two columns in one statement with no check, so an app stopped between them
+failed on a duplicate column at every later launch. It now checks each column first, like every
+later step.
+
+### B96 — A worker stopped mid-run left its event queued for good (S3, fixed 2026-12-07)
+
+The derivation commits before its `activity.finalized` event is marked processed, and the claim
+only took runs still `validating`, so nothing reclaimed that event. The claim now takes it anyway;
+`processActivity` is a no-op for a run already derived or deleted, and the event is closed.
+
+### B97 — Startup cleanup could stop a run's location service (S2, fixed 2026-12-07)
+
+The leftover-service check read the listener count, then awaited Android before stopping; a run
+starting in between lost its service while the shared stream still thought it ran. The check now
+runs on the stream's own start/stop queue (`stopLeftover`). Confirm on a device.
+
+### B98 — The live run reread the whole route on every fix (S3, partly fixed 2026-12-07)
+
+Each GPS point and each 5-second heartbeat reread every saved point of the run, so a refresh cost
+more the longer the run went. The screen now reads only the points after the last one it has
+(`liveSamplesAfter`), and the whole route on a state change, a tap, or once a minute. Still
+open: the map's route layers are rebuilt from the full list on each new point. Measure frame
+time, memory and battery on a long run on a device before deciding whether that needs work.
+
+Not changed: a client can label any upload `health_connect` (reported 2026-12-07). Origin can't
+be proven, but the label buys nothing: a phone run, also unproven, is allowed more than a synced
+one (claims at any time, XP in the upload week), so a file sent as either gains nothing it couldn't
+already have.
 
 ## 2. Security risks
 
