@@ -85,11 +85,10 @@ export const publishRunLocations = (locations: readonly Location.LocationObject[
  */
 export const markRunLocationTaskReady = (): void => {
   runLocationTaskReady = true;
-  void (async () => {
-    if (runLocationUpdates.listenerCount > 0) return;
-    if (await Location.hasStartedLocationUpdatesAsync(RUN_LOCATION_TASK))
-      await Location.stopLocationUpdatesAsync(RUN_LOCATION_TASK);
-  })().catch(() => undefined);
+  // Through the shared stream's queue: checking for listeners here and then
+  // stopping after the native calls returned could stop the service of a run
+  // that subscribed in between, while the stream still thought it was running.
+  void runLocationUpdates.stopLeftover().catch(() => undefined);
 };
 
 /**

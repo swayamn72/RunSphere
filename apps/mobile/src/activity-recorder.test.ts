@@ -163,6 +163,23 @@ describe('activity recorder', () => {
     expect(calls.join(' ')).toContain('pause_reason');
     expect(calls.join(' ')).toContain('resume-anchor');
   });
+  it('finishes a v4 upgrade stopped after its first column instead of failing on it', async () => {
+    // remote_id went in, then the app stopped before the version moved.
+    const database = new MemoryDatabase();
+    const calls: string[] = [];
+    database.getFirstAsync = async (sql) =>
+      sql === 'PRAGMA user_version' ? ({ user_version: 4 } as never) : null;
+    database.getAllAsync = async (sql) =>
+      (sql.includes('recorded_activities')
+        ? [{ name: 'id' }, { name: 'remote_id' }]
+        : [{ name: 'activity_id' }]) as never;
+    database.execAsync = async (sql) => {
+      if (sql.includes('ADD COLUMN remote_id')) throw new Error('duplicate column name: remote_id');
+      calls.push(sql);
+    };
+    await createActivityRecorder(database).initialize();
+    expect(calls.join(' ')).toContain('ADD COLUMN sync_error');
+  });
   it('adds nullable remote status metadata once without backfilling processed activity', async () => {
     const database = new MemoryDatabase();
     const calls: string[] = [];

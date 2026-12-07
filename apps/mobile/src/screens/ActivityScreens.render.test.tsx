@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   recorder: {
     get: vi.fn(),
     liveSamples: vi.fn(),
+    liveSamplesAfter: vi.fn().mockResolvedValue([]),
     heartbeat: vi.fn(),
     transition: vi.fn(),
     appendSample: vi.fn(),

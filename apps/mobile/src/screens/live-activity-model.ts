@@ -269,3 +269,44 @@ export const provisionalPace = (
         return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
       })()
     : '—';
+
+/**
+ * How often the live screen rereads the whole route anyway. Between full
+ * reads it fetches only the points after the last one it has. The full read
+ * picks up the rare point saved and then taken back out by a pause landing in
+ * between (`appendSampleInOrder`).
+ */
+export const LIVE_FULL_REREAD_MS = 60_000;
+
+export type LiveTraceRead = { kind: 'full' } | { kind: 'after'; after: string };
+
+/** What the next refresh of the live route should read. */
+export const liveTraceRead = ({
+  trace,
+  lastFullReadAt,
+  now,
+  full = false
+}: {
+  trace: readonly RecordedLocationSample[];
+  lastFullReadAt: number | undefined;
+  now: number;
+  full?: boolean;
+}): LiveTraceRead => {
+  const last = trace.at(-1);
+  if (full || !last || lastFullReadAt === undefined || now - lastFullReadAt >= LIVE_FULL_REREAD_MS)
+    return { kind: 'full' };
+  return { kind: 'after', after: last.recordedAt };
+};
+
+/**
+ * The route with the points read after it added. The same array when nothing
+ * is new, so a refresh with no new fix doesn't redraw the route.
+ */
+export const withNewSamples = (
+  trace: readonly RecordedLocationSample[],
+  added: readonly RecordedLocationSample[]
+): readonly RecordedLocationSample[] => {
+  const last = trace.at(-1)?.recordedAt;
+  const fresh = last === undefined ? added : added.filter((sample) => sample.recordedAt > last);
+  return fresh.length === 0 ? trace : [...trace, ...fresh];
+};

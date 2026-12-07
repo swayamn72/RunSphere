@@ -131,6 +131,19 @@ const replay = async () => {
 };
 
 describe('a run replayed on a real database', () => {
+  it('reads the points after any one of them exactly as the whole route has them', async () => {
+    // The live screen adds these to what it already shows instead of rereading
+    // the route on every fix.
+    const { recorder } = await replay();
+    const route = await recorder.liveSamples(ID, ACCOUNT);
+    expect(route.length).toBeGreaterThan(2);
+    for (const index of [0, Math.floor(route.length / 2), route.length - 1])
+      await expect(
+        recorder.liveSamplesAfter(ID, ACCOUNT, route[index]!.recordedAt)
+      ).resolves.toEqual(route.slice(index + 1));
+    await expect(recorder.liveSamplesAfter(ID, 'someone-else', at(0))).resolves.toEqual([]);
+  });
+
   it('keeps the same totals the server credits', async () => {
     const { recorder } = await replay();
     const session = (await recorder.get(ID, ACCOUNT))!;

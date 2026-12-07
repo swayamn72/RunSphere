@@ -335,10 +335,18 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     async initialize(): Promise<void> {
       const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
       const current = version?.user_version ?? 0;
-      if (current > 0 && current < 5)
-        await database.execAsync(
-          'ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT; ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;'
+      if (current > 0 && current < 5) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
         );
+        // Metadata-checked like the later steps. An app stopped after the first
+        // column but before the version moved retried both, failed on the
+        // duplicate, and couldn't open the runs on the phone again.
+        if (!activityColumns.some((column) => column.name === 'remote_id'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT;');
+        if (!activityColumns.some((column) => column.name === 'sync_error'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;');
+      }
       if (current > 0 && current < 7) {
         const sampleColumns = await database.getAllAsync<{ name: string }>(
           'PRAGMA table_info(activity_location_samples)'
@@ -712,6 +720,26 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const rows = await database.getAllAsync<RecordedLocationSample>(
         'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
+      );
+      return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+    },
+    /**
+     * Only the points saved after `after`, for the live run screen. Points are
+     * written strictly in time order and never changed (`appendSampleInOrder`),
+     * so these are exactly what a full read would add. Rereading the whole
+     * route on every fix made each refresh cost more the longer the run went.
+     */
+    async liveSamplesAfter(
+      id: string,
+      accountId: string,
+      after: string
+    ): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
+      const rows = await database.getAllAsync<RecordedLocationSample>(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? AND recorded_at > ? ORDER BY recorded_at ASC',
+        id,
+        after
       );
       return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
     },

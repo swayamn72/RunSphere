@@ -7,7 +7,10 @@ import {
   panelOpenAfterSwipe,
   liveLoopFeedback,
   liveRouteGeometry,
-  liveRouteLayers
+  liveRouteLayers,
+  liveTraceRead,
+  LIVE_FULL_REREAD_MS,
+  withNewSamples
 } from './live-activity-model.js';
 import type { RecordedLocationSample } from '../activity-recorder-core.js';
 
@@ -174,5 +177,39 @@ describe('the run clock', () => {
         now: at('2026-08-28T10:01:05Z')
       })
     ).toBe(65);
+  });
+});
+
+describe('reading the live route a piece at a time', () => {
+  const route = [sample('usable', 1), sample('usable', 2)];
+
+  it('reads only the points after the last one, and the whole route once a minute', () => {
+    expect(liveTraceRead({ trace: route, lastFullReadAt: 0, now: 5_000 })).toEqual({
+      kind: 'after',
+      after: route[1]!.recordedAt
+    });
+    expect(liveTraceRead({ trace: route, lastFullReadAt: 0, now: LIVE_FULL_REREAD_MS })).toEqual({
+      kind: 'full'
+    });
+  });
+
+  it('reads the whole route when asked, before any full read, or with no points yet', () => {
+    expect(liveTraceRead({ trace: route, lastFullReadAt: 0, now: 1, full: true })).toEqual({
+      kind: 'full'
+    });
+    expect(liveTraceRead({ trace: route, lastFullReadAt: undefined, now: 1 })).toEqual({
+      kind: 'full'
+    });
+    expect(liveTraceRead({ trace: [], lastFullReadAt: 0, now: 1 })).toEqual({ kind: 'full' });
+  });
+
+  it('adds new points once and keeps the same route when nothing is new', () => {
+    expect(withNewSamples(route, [])).toBe(route);
+    // A point already on screen, as two overlapping reads can both return it.
+    expect(withNewSamples(route, [route[1]!])).toBe(route);
+    expect(withNewSamples(route, [route[1]!, sample('usable', 3)])).toEqual([
+      ...route,
+      sample('usable', 3)
+    ]);
   });
 });
