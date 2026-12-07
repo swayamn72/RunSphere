@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Database } from '@runsphere/db';
 
 const processActivity = vi.fn(async () => undefined);
-vi.mock('@runsphere/api/activity', () => ({ processActivity }));
+vi.mock('@runsphere/application/activity', () => ({ processActivity }));
 
 const { processNextActivity } = await import('./worker.js');
 
