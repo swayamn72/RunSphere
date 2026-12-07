@@ -182,6 +182,14 @@ export const accountProblem = (state: OnboardingState, today?: string): string |
 export const canSubmitAccount = (state: OnboardingState, today?: string): boolean =>
   accountProblem(state, today) === undefined;
 
+/**
+ * Where signing in to an existing account goes. The run-map step is there to
+ * ask for location, so a phone that already allows it goes straight in; the
+ * start/finish choice lives in Privacy & visibility for a returning runner.
+ */
+const afterSignIn = (state: OnboardingState): OnboardingStep =>
+  state.location === 'granted' ? 'complete' : 'privacy';
+
 export const onboardingReducer = (
   state: OnboardingState,
   action: OnboardingAction
@@ -201,12 +209,15 @@ export const onboardingReducer = (
         ...(action.birthYear !== undefined ? { birthYear: action.birthYear } : {})
       };
     case 'authenticationSucceeded':
-      return { ...state, step: state.accountMode === 'register' ? 'social' : 'privacy' };
+      return {
+        ...state,
+        step: state.accountMode === 'register' ? 'social' : afterSignIn(state)
+      };
     case 'googleSucceeded':
       return {
         ...state,
         accountMode: action.created ? 'register' : 'login',
-        step: action.created ? 'social' : 'privacy',
+        step: action.created ? 'social' : afterSignIn(state),
         password: ''
       };
     case 'setAcceptedLegal':

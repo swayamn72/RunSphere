@@ -140,6 +140,9 @@ export function Onboarding({
       // username already stands in until it's saved.
       if (state.accountMode === 'register' && state.name.trim())
         await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+      // A sign-in skips the run-map step when location is already allowed, so
+      // read it now rather than trust a check from when the screen opened.
+      if (state.accountMode === 'login') await reconcileLocationPermission().catch(() => undefined);
       dispatch({ type: 'authenticationSucceeded' });
     } catch (error) {
       if (error instanceof AuthFailure) {
@@ -186,6 +189,7 @@ export function Onboarding({
     onAuthenticated(session);
     if (created && state.name.trim())
       await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+    if (!created) await reconcileLocationPermission().catch(() => undefined);
     // Clear the token and move on in the same render. Clearing it first put
     // the email sign-up form on screen while the name saved.
     setGoogleToken(undefined);
