@@ -679,6 +679,22 @@ describe('POST /v1/territory/claims', () => {
     expect(sql()).toContain('COMMIT');
   });
 
+  it('takes its locks in a fixed order, so two claims cannot deadlock', async () => {
+    runnable(300, { contested: [heldRow()] });
+    await claim();
+
+    // Held claims in id order, and tiles in order of the hashed value that is
+    // actually locked (sorting the key strings did not order the hashes).
+    const contest = calls.find((call) => call.sql.includes('FOR UPDATE'));
+    expect(contest?.sql).toMatch(/ORDER BY claim\.id\s+FOR UPDATE/);
+    const tileLocks = calls.filter((call) => call.sql.includes('unnest($1::text[]) AS key'));
+    expect(tileLocks).toHaveLength(1);
+    expect(tileLocks[0]?.sql).toContain('ORDER BY lock_key');
+    expect(tileLocks[0]?.values?.[0]).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^territory-tile:/)])
+    );
+  });
+
   it('records the two times on the takeover, not just the winner', async () => {
     runnable(300, { contested: [heldRow()] });
     await claim();

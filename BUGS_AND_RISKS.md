@@ -832,6 +832,17 @@ be proven, but the label buys nothing: a phone run, also unproven, is allowed mo
 one (claims at any time, XP in the upload week), so a file sent as either gains nothing it couldn't
 already have.
 
+### B99 — Two claims could deadlock on their locks (S4, fixed 2026-12-09)
+
+The tile locks (B5) were taken in the order of the sorted key strings, but the lock is on
+`hashtext(key)`, so two claims sharing tiles whose hashes sort the other way round could take them in
+opposite orders. Separately, the `FOR UPDATE` on held claims had no `ORDER BY`, so two loops sharing
+no tile but overlapping the same two claims could lock those rows in opposite orders. Postgres
+detected either case and failed one request (40P01), so no claim was ever decided wrongly, only
+refused once. Tiles are now locked in one statement ordered by the hashed value, and held claims
+`ORDER BY claim.id` (`territory-claim-routes.ts`). Found while reviewing the claim path, not seen in
+production.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

@@ -1120,13 +1120,27 @@ export const registerTerritoryClaimRoutes = ({
         // already exist, so two runs on *empty* ground used to both see nothing
         // and both claim the same cells. Locking the coarse tiles under this
         // loop serialises any two claims that could overlap; the second then
-        // sees the first's claim and contests it like any other. Sorted keys,
-        // so shared tiles are always taken in the same order (no deadlock).
-        for (const key of claimLockKeys(boundary))
-          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+        // sees the first's claim and contests it like any other.
+        //
+        // Taken in the order of the lock values themselves, in one statement.
+        // The lock is on `hashtext(key)`, not the key, so sorting the strings
+        // didn't fix the order: two tiles whose hashes sort the other way round
+        // could be taken in opposite orders by two claims and deadlock. Sorting
+        // on the hash removes that, and one round trip replaces one per tile.
+        await client.query(
+          `SELECT pg_advisory_xact_lock(ordered.lock_key)
+           FROM (SELECT DISTINCT hashtext(key) AS lock_key
+                 FROM unnest($1::text[]) AS key ORDER BY lock_key) ordered`,
+          [claimLockKeys(boundary)]
+        );
 
         // Lock every claim this loop could contest before deciding anything, so
         // two runners finishing together cannot both be told they won.
+        //
+        // In id order. Two loops that share no tile can still overlap the same
+        // two held claims, and without an order they could lock them in
+        // opposite orders and deadlock. `carveOutcome` doesn't depend on row
+        // order, so this changes no result.
         //
         // Two overlap tests, deliberately. `h3_cell_set &&` is the real one and
         // uses the GIN index from `036`. `boundary &&` is there for claims
@@ -1155,6 +1169,7 @@ export const registerTerritoryClaimRoutes = ({
              AND claim.season_month = $3
              AND (claim.h3_cell_set && $1::text[]
                   OR claim.boundary && ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))
+           ORDER BY claim.id
            FOR UPDATE`,
           [candidateCells, boundaryJson, seasonMonth]
         );

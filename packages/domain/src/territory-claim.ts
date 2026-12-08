@@ -779,8 +779,9 @@ export const CLAIM_REFUSAL_MESSAGE: Readonly<Record<ClaimRefusal, string>> = {
  * to see an empty map and both claimed the same cells. Locking coarse tiles
  * (~1.1 km at 0.01°) covering the loop's bounding box serialises any two
  * claims whose areas could overlap, while claims in different neighbourhoods
- * never wait on each other. Keys are sorted, so two transactions always take
- * shared tiles in the same order and cannot deadlock. A loop spanning more
+ * never wait on each other. Keys are sorted so the list is deterministic; the
+ * claim route takes the locks in order of their hashed values, which is what
+ * keeps two transactions from taking shared tiles in opposite orders. A loop spanning more
  * than `maxTiles` tiles (far beyond the 5 km² cap) falls back to one global
  * key, which is still correct, only slower.
  */
