@@ -173,6 +173,8 @@ export interface ActivityPoint {
   altitudeMeters?: number;
   /** From a watch or a Bluetooth strap (ADR-0020); only for the runner, never scored. */
   heartRateBpm?: number;
+  /** Android marked this fix as mock location (B100). Sent only when true. */
+  mocked?: boolean;
 }
 export interface ActivityChunk {
   sequence: number;

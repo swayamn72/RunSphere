@@ -102,6 +102,20 @@ describe('samplesToChunks heart rate (ADR-0020 6b)', () => {
   });
 });
 
+describe('samplesToChunks mock location (B100)', () => {
+  it('marks only the points Android flagged', () => {
+    const points = samplesToChunks([{ ...samples[0]!, mocked: true }, samples[1]!])[0]!.points;
+    expect(points[0]).toMatchObject({ mocked: true });
+    expect(points[1]).not.toHaveProperty('mocked');
+  });
+  it('leaves a run with no flagged point byte for byte as before', () => {
+    const read = samples.map((sample) => ({ ...sample, mocked: false }));
+    expect(JSON.stringify(samplesToChunks(read, true))).toBe(
+      JSON.stringify(samplesToChunks(samples, true))
+    );
+  });
+});
+
 describe('samplesToChunks altitude (M9 9.9)', () => {
   const withAltitude = [
     { ...samples[0]!, altitude: 12.5 },

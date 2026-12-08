@@ -533,6 +533,7 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
       longitude?: unknown;
       recordedAt?: unknown;
       accuracyMeters?: unknown;
+      mocked?: unknown;
     };
     if (
       typeof raw.latitude !== 'number' ||
@@ -542,7 +543,9 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
       return [];
     // A weak fix (the phone keeps them up to 100 m) is left out, as the run
     // check leaves it out (B66): one point 80 m off could bend the boundary
-    // or trip the integrity checks into a false refusal.
+    // or trip the integrity checks into a false refusal. A mock-location app
+    // that also reports a weak fix is left out with it, so that one fix isn't
+    // flagged; such apps report a tight accuracy, so that is the rare case.
     if (
       typeof raw.accuracyMeters === 'number' &&
       raw.accuracyMeters > maximumAcceptedAccuracyMeters
@@ -551,7 +554,15 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
     const at = new Date(raw.recordedAt);
     return Number.isNaN(at.getTime())
       ? []
-      : [{ latitude: raw.latitude, longitude: raw.longitude, at }];
+      : [
+          {
+            latitude: raw.latitude,
+            longitude: raw.longitude,
+            at,
+            // Read by the integrity check only (B100): a review signal.
+            ...(raw.mocked === true ? { mocked: true } : {})
+          }
+        ];
   });
 };
 

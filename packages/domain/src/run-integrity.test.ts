@@ -136,6 +136,38 @@ describe('traces that only look odd', () => {
   });
 });
 
+describe('a run whose phone reported mock locations', () => {
+  const honest = () => steadyRun(3, 60, 5, { jitter: 0.00002 });
+
+  it('sends an otherwise ordinary run to review, not to refusal', () => {
+    const points = honest().map((point, index) =>
+      index === 30 ? { ...point, mocked: true } : point
+    );
+    const assessment = assessRunIntegrity(points);
+
+    // A flag a modified client can leave off, and Android can set on a real
+    // fix, is something for a person to look at, never a refusal on its own.
+    expect(assessment.findings).toEqual(['mock_location']);
+    expect(assessment.verdict).toBe('review');
+  });
+
+  it('says nothing when no point was marked', () => {
+    const points = honest().map((point) => ({ ...point, mocked: false }));
+
+    expect(assessRunIntegrity(points).verdict).toBe('clean');
+  });
+
+  it('still refuses what the physics rules refuse', () => {
+    const points = steadyRun(15).map((point) => ({ ...point, mocked: true }));
+    const assessment = assessRunIntegrity(points);
+
+    expect(assessment.verdict).toBe('rejected');
+    expect(assessment.findings).toEqual(
+      expect.arrayContaining(['impossible_speed', 'mock_location'])
+    );
+  });
+});
+
 describe('what the system does with a finding', () => {
   it('never accuses, because bad GPS looks the same as cheating', () => {
     for (const message of Object.values(RUN_INTEGRITY_MESSAGE)) {

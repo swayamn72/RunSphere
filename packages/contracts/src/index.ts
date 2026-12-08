@@ -677,7 +677,14 @@ const PointSchema = Type.Object(
      * Heart rate at this point, from a watch or strap (ADR-0020). Only imported
      * runs carry it so far. The runner's own: it never scores (ADR-0005).
      */
-    heartRateBpm: Type.Optional(Type.Integer({ minimum: 25, maximum: 250 }))
+    heartRateBpm: Type.Optional(Type.Integer({ minimum: 25, maximum: 250 })),
+    /**
+     * Android said this fix came from a mock-location app (B100). Sent only
+     * when true, so no run recorded without it changes a byte and a
+     * part-uploaded run still finalizes. A review signal for the claim check,
+     * never a refusal on its own (`run-integrity.ts`).
+     */
+    mocked: Type.Optional(Type.Boolean())
   },
   Strict
 );

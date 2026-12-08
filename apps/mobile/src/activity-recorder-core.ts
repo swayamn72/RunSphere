@@ -37,6 +37,12 @@ export interface LocationSample {
    * exactly as before.
    */
   heartRateBpm?: number | null;
+  /**
+   * Android said this fix came from a mock-location app (B100). Kept only
+   * when true, and uploaded only when true, so an older run's chunks upload
+   * exactly as before.
+   */
+  mocked?: boolean;
 }
 
 export type SampleDisposition =
@@ -171,7 +177,9 @@ export const activityRecorderSchema = `
     disposition TEXT NOT NULL DEFAULT 'usable' CHECK (disposition IN ('usable', 'weak-accuracy', 'gap-anchor', 'resume-anchor', 'impossible-segment')),
     segment_break INTEGER NOT NULL DEFAULT 0,
     -- A strap's reading for this point (ADR-0020 plan 6b); see LocationSample.heartRateBpm.
-    heart_rate_bpm INTEGER
+    heart_rate_bpm INTEGER,
+    -- 1 when Android marked the fix as mock location, else null (B100).
+    mocked INTEGER
   );
   CREATE INDEX IF NOT EXISTS activity_samples_by_activity ON activity_location_samples(activity_id, recorded_at);
   CREATE UNIQUE INDEX IF NOT EXISTS unique_activity_sample ON activity_location_samples(activity_id, recorded_at, latitude, longitude);
@@ -456,6 +464,11 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           await database.execAsync(
             'ALTER TABLE activity_location_samples ADD COLUMN heart_rate_bpm INTEGER;'
           );
+        // Same reason, same check (B100).
+        if (!sampleColumns.some((column) => column.name === 'mocked'))
+          await database.execAsync(
+            'ALTER TABLE activity_location_samples ADD COLUMN mocked INTEGER;'
+          );
       }
       await database.execAsync(activityRecorderSchema);
       // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
@@ -674,8 +687,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       // never joins a paused or finished run.
       const inserted = await database.runAsync(
         `INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude,
-           accuracy, altitude, disposition, segment_break, heart_rate_bpm)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM recorded_activities
+           accuracy, altitude, disposition, segment_break, heart_rate_bpm, mocked)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM recorded_activities
            WHERE id = ? AND account_id = ? AND state IN ('active', 'resumed'))`,
         id,
         sample.recordedAt,
@@ -686,6 +699,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         disposition,
         segmentBreak ? 1 : 0,
         storedHeartRate(sample.heartRateBpm),
+        sample.mocked === true ? 1 : null,
         id,
         accountId
       );
@@ -746,9 +760,15 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
       if (!session) return [];
-      return database.getAllAsync<LocationSample>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, heart_rate_bpm AS heartRateBpm FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+      const rows = await database.getAllAsync<
+        Omit<LocationSample, 'mocked'> & { mocked: number | null }
+      >(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, heart_rate_bpm AS heartRateBpm, mocked FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
+      );
+      // `mocked` only when set, so a sample reads exactly as it did before.
+      return rows.map(({ mocked, ...sample }) =>
+        mocked === 1 ? { ...sample, mocked: true } : sample
       );
     },
     async list(accountId: string): Promise<ActivitySession[]> {

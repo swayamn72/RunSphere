@@ -56,7 +56,15 @@ export type RunIntegrityFinding =
   | 'impossible_acceleration'
   | 'teleport'
   | 'unnaturally_straight'
-  | 'no_movement';
+  | 'no_movement'
+  /**
+   * Android marked at least one fix as coming from a mock-location app. A
+   * review finding, not a rejecting one: developers and testers turn mock
+   * location on, a modified client can simply not send the flag, and Android
+   * has been known to mark a real fix. It puts the run in front of a person;
+   * the physics checks above still decide what a run can't do.
+   */
+  | 'mock_location';
 
 /**
  * `clean` claims normally. `review` claims and is recorded for a human.
@@ -154,6 +162,7 @@ export const assessRunIntegrity = (
   const averageSpeedMps = totalSeconds > 0 ? distanceMetres / totalSeconds : 0;
   if (averageSpeedMps > rule.maxSustainedSpeedMps) findings.add('vehicle_like_pace');
   if (distanceMetres === 0) findings.add('no_movement');
+  if (usable.some((point) => point.mocked === true)) findings.add('mock_location');
 
   const straightness = straightnessOf(usable, distanceMetres);
   if (distanceMetres >= rule.straightnessMinMetres && straightness > rule.straightnessCeiling)
@@ -181,5 +190,7 @@ export const RUN_INTEGRITY_MESSAGE: Readonly<Record<RunIntegrityFinding, string>
     'This run jumps between distant points, which usually means the GPS lost its fix. It cannot take territory.',
   unnaturally_straight:
     'This route is too straight over too long a distance to be a run. It is saved, but it cannot take territory.',
-  no_movement: 'This run did not move, so there is nothing to claim.'
+  no_movement: 'This run did not move, so there is nothing to claim.',
+  mock_location:
+    'Your phone said an app was setting its location during this run. The run is saved and someone will take a look.'
 };

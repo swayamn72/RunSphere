@@ -843,6 +843,18 @@ refused once. Tiles are now locked in one statement ordered by the hashed value,
 `ORDER BY claim.id` (`territory-claim-routes.ts`). Found while reviewing the claim path, not seen in
 production.
 
+### B100 — A fake-GPS app went unnoticed (S3 integrity, partly fixed 2026-12-09)
+
+Android marks a fix that comes from a mock-location app, and the app threw that away, so a route
+played from a fake-GPS app at running pace passed every check. The app now keeps the mark
+(`location-adapter.ts`, a `mocked` sample column added like the strap's, no schema version) and
+uploads `mocked: true` on those points only, so no other run's chunks change. The claim check adds
+a `mock_location` finding (`run-integrity.ts`), which records the run in `run_integrity_flags` for
+review and still lets it claim: developers turn mock location on, and Android has marked real fixes.
+Still open: a modified app can simply not send the mark, and a run that never claims isn't checked.
+Closing that needs Play Integrity on run upload (before public launch). Needs a new app build to take
+effect.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

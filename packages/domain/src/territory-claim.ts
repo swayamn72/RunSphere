@@ -38,6 +38,12 @@ export interface ClaimPoint {
   latitude: number;
   longitude: number;
   at: Date;
+  /**
+   * Android said this fix came from a mock-location app rather than the GPS.
+   * Absent when it didn't, and on every older or imported run. Only
+   * `run-integrity.ts` reads it.
+   */
+  mocked?: boolean;
 }
 
 /** A closed boundary as `[longitude, latitude]` pairs, GeoJSON winding order. */

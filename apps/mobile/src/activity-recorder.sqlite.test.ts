@@ -257,6 +257,57 @@ describe('a run replayed on a real database', () => {
     expect((await recorder.samples(ID, ACCOUNT))[0]).toMatchObject({ heartRateBpm: null });
     expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
   });
+
+  it('keeps the mock-location mark on a flagged point only (B100)', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(1));
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(5), mocked: true });
+    const saved = await recorder.samples(ID, ACCOUNT);
+    expect(saved[0]).not.toHaveProperty('mocked');
+    expect(saved[1]).toMatchObject({ mocked: true });
+  });
+
+  it('adds the mock-location column to a database from before it, keeping its points', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema.replace(/,\s*-- 1 when Android marked[^\n]*\n\s*mocked INTEGER/, '')
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at)
+         VALUES (?, ?, 'run', 'queued', ?, ?, 0, 0, 0, ?)`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    sqlite
+      .prepare(
+        `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude)
+         VALUES (?, ?, 10, 20, 8, 10)`
+      )
+      .run(ID, at(1));
+    const columns = () =>
+      sqlite
+        .prepare('PRAGMA table_info(activity_location_samples)')
+        .all()
+        .map((column) => column['name']);
+    expect(columns()).not.toContain('mocked');
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    await recorder.initialize();
+    expect(columns()).toContain('mocked');
+    const [point] = await recorder.samples(ID, ACCOUNT);
+    expect(point).toMatchObject({ latitude: 10, longitude: 20 });
+    expect(point).not.toHaveProperty('mocked');
+  });
 });
 
 describe('discarding a run', () => {
