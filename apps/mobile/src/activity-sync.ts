@@ -1,6 +1,7 @@
 import type { ActivityRecorder, ActivitySession, LocationSample } from './activity-recorder-core';
 import {
   ApiFailure,
+  prepareUploadChunk,
   type ActivityChunk,
   type ActivityDetail,
   type ActivityStatus,
@@ -215,7 +216,16 @@ export const createActivitySyncCoordinator = (
       // Every request is bound to this run's account, not to whoever is signed
       // in when it goes out (see `ApiRequest.account`).
       for (const sequence of pending)
-        await api.uploadActivityChunk(remoteId, chunks[sequence]!, session.accountId);
+        await api.uploadActivityChunk(
+          remoteId,
+          prepareUploadChunk(chunks[sequence]!),
+          session.accountId
+        );
+      // On resume the server already has some chunks. Only now do we need
+      // their checksums. The chunks just sent already have a digest.
+      if (pending.length < chunks.length) {
+        for (const chunk of chunks) prepareUploadChunk(chunk);
+      }
       const finalized = await api.finalizeActivity(remoteId, chunks, session.accountId);
       if (!isKnownRemoteStatus(finalized.status)) {
         await recorder.transition(
