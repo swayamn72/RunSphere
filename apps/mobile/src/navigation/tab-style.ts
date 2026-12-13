@@ -1,9 +1,9 @@
 import type { Tab } from './types';
 
 /**
- * Tabs rendered at reduced emphasis. Empty today: every tab in the five-tab
- * bar leads to a surface backed by real data, so none of them needs to be
- * visually hedged.
+ * Tabs rendered at reduced emphasis. Empty today: every tab in the bar leads
+ * to a surface backed by real data, so none of them needs to be visually
+ * hedged.
  */
 export const quietTabs: readonly Tab[] = [];
 
@@ -19,7 +19,6 @@ export const tabEmphasis = (tab: Tab): 'primary' | 'quiet' =>
 export const tabIcons: Record<Tab, string> = {
   Home: '⌂',
   Map: '⬢',
-  Run: '▷',
   Social: '◎',
   Profile: '◉'
 };

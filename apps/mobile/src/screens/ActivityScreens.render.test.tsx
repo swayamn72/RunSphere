@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   runSubscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
+    create: vi.fn(),
     get: vi.fn(),
     liveSamples: vi.fn(),
     liveSamplePage: vi.fn(),
@@ -180,9 +181,6 @@ describe('activity render lifecycle regressions', () => {
           />
         );
       });
-      await act(async () => {
-        renderer.root.findByType('PrimaryButton' as React.ElementType).props.onPress();
-      });
       expect(mocks.warmUp).toHaveBeenCalledTimes(1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
@@ -196,6 +194,56 @@ describe('activity render lifecycle regressions', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([true, false])(
+    'starts once after GPS and a cancellable countdown (cancel %s)',
+    async (cancel) => {
+      vi.useFakeTimers();
+      try {
+        const remove = vi.fn();
+        const onChange = vi.fn();
+        const onExit = vi.fn();
+        mocks.warmUp.mockResolvedValueOnce({ remove });
+        let renderer!: ReactTestRenderer;
+        await act(async () => {
+          renderer = create(
+            <ActivityPreparation
+              accountId={session.accountId}
+              start={{ mode: 'turf' }}
+              onChange={onChange}
+              onExit={onExit}
+            />
+          );
+        });
+        expect(mocks.warmUp).toHaveBeenCalledTimes(1);
+        const fix = mocks.warmUp.mock.calls[0]![0];
+        await act(async () => {
+          for (let i = 0; i < 4; i++) fix({ accuracy: 5 });
+          await vi.advanceTimersByTimeAsync(2999);
+        });
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(mocks.recorder.create).not.toHaveBeenCalled();
+        expect(text(renderer)).toContain('Starting in 1');
+        if (cancel)
+          await act(async () => {
+            renderer.root.findByType('Pressable' as React.ElementType).props.onPress();
+          });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1001);
+        });
+        expect(mocks.recorder.create).toHaveBeenCalledTimes(cancel ? 0 : 1);
+        expect(onChange).toHaveBeenCalledTimes(cancel ? 0 : 1);
+        expect(onExit).toHaveBeenCalledTimes(cancel ? 1 : 0);
+        if (!cancel)
+          expect(mocks.recorder.create).toHaveBeenCalledWith(
+            expect.objectContaining({ runStart: { mode: 'turf' } })
+          );
+        await act(async () => renderer.unmount());
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it('finishes recording without changing hook order', async () => {
     let stored = { ...session };
@@ -221,23 +269,30 @@ describe('activity render lifecycle regressions', () => {
     });
     // Found by the name a screen reader announces, which stays stable when
     // the visible label changes.
+    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Finish' })).toHaveLength(0);
+    await act(async () =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === 'Pause run')!
+        .props.onPress()
+    );
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
-      .find((node) => node.props['accessibilityLabel'] === 'End run');
+      .find((node) => node.props['accessibilityLabel'] === 'Finish');
     expect(finish).toBeDefined();
     // A tap alone never ends a run: it only says to hold.
     await act(async () => {
       finish!.props.onPress();
     });
-    expect(text(renderer)).toContain('Hold to end your run');
-    expect(text(renderer)).not.toContain('New ground covered');
+    expect(text(renderer)).toContain('Hold to finish');
+    expect(text(renderer)).not.toContain('Run done');
     expect(haptic).not.toHaveBeenCalledWith('commit');
     await act(async () => {
       finish!.props.onLongPress();
     });
     expect(haptic).toHaveBeenCalledWith('commit');
 
-    expect(text(renderer)).toContain('New ground covered');
+    expect(text(renderer)).toContain('Run done');
 
     // Discarding asks first: one tap on the link alone never throws a run away.
     const pressable = (label: string) =>
@@ -394,12 +449,13 @@ describe('activity render lifecycle regressions', () => {
     mocks.recorder.liveSamplePage
       .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error('read failed'));
+    mocks.recorder.get.mockResolvedValue({ ...session, state: 'paused' });
     const onChange = vi.fn();
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(
         <ActivityRecording
-          session={session}
+          session={{ ...session, state: 'paused' }}
           accountId={session.accountId}
           onChange={onChange}
           onExit={vi.fn()}
@@ -409,7 +465,7 @@ describe('activity render lifecycle regressions', () => {
     });
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
-      .find((node) => node.props['accessibilityLabel'] === 'End run')!;
+      .find((node) => node.props['accessibilityLabel'] === 'Finish')!;
     await act(async () => finish.props.onLongPress());
     expect(text(renderer)).toContain(
       'Run progress could not refresh. Your saved route remains private.'
@@ -420,12 +476,13 @@ describe('activity render lifecycle regressions', () => {
 
   it('names a failed finish write and does not report success', async () => {
     mocks.recorder.transition.mockRejectedValueOnce(new Error('write failed'));
+    mocks.recorder.get.mockResolvedValue({ ...session, state: 'paused' });
     const onChange = vi.fn();
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(
         <ActivityRecording
-          session={session}
+          session={{ ...session, state: 'paused' }}
           accountId={session.accountId}
           onChange={onChange}
           onExit={vi.fn()}
@@ -435,7 +492,7 @@ describe('activity render lifecycle regressions', () => {
     });
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
-      .find((node) => node.props['accessibilityLabel'] === 'End run')!;
+      .find((node) => node.props['accessibilityLabel'] === 'Finish')!;
     await act(async () => finish.props.onLongPress());
     expect(text(renderer)).toContain('Ending this run failed. Your saved route remains private.');
     expect(onChange).not.toHaveBeenCalled();
@@ -470,9 +527,16 @@ describe('activity render lifecycle regressions', () => {
         />
       );
     });
+    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Finish' })).toHaveLength(0);
+    await act(async () =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === 'Pause run')!
+        .props.onPress()
+    );
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
-      .find((node) => node.props['accessibilityLabel'] === 'End run');
+      .find((node) => node.props['accessibilityLabel'] === 'Finish');
     await act(async () => {
       finish!.props.onLongPress();
     });
@@ -647,6 +711,7 @@ describe('activity render lifecycle regressions', () => {
     expect(text(renderer)).toContain('Checking…');
     expect(text(renderer)).toContain('Km 1 · Best');
     expect(text(renderer)).toContain('5:00 /km');
+    expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(1);
 
     await act(async () => {
       resolveRefresh({
@@ -658,8 +723,9 @@ describe('activity render lifecycle regressions', () => {
           pointCount: 361,
           rejectedPointCount: 0,
           rejectedGapCount: 0,
-          privacyTrimmed: false
+          privacyTrimmed: true
         },
+        geometry: null,
         metrics: {
           metricsVersion: 1,
           elapsedSeconds: 360,
@@ -696,6 +762,8 @@ describe('activity render lifecycle regressions', () => {
       await Promise.resolve();
     });
     expect(text(renderer)).toContain('Your run counts.');
+    // The server removed all geometry. The local preview must disappear too.
+    expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(0);
     expect(text(renderer)).not.toContain('Checking…');
     expect(text(renderer)).toContain('4:52 /km');
     expect(text(renderer)).toContain('Last 0.20 km');
@@ -746,7 +814,7 @@ describe('activity render lifecycle regressions', () => {
 
     it('shows a Free run as stats only, even when a ghost is handed in', async () => {
       const renderer = await renderLive({ mode: 'free' }, { ghost });
-      expect(text(renderer)).toContain('FREE RUN');
+      expect(text(renderer)).not.toContain('FREE RUN');
       expect(text(renderer)).toContain('Distance');
       expect(text(renderer)).not.toContain('Ravi');
       expect(text(renderer)).not.toMatch(/stops passed/);
@@ -754,7 +822,7 @@ describe('activity render lifecycle regressions', () => {
 
     it('shows the ghost card only on a Ghost Race', async () => {
       const renderer = await renderLive({ mode: 'ghost', ghostClaimId: 'claim-1' }, { ghost });
-      expect(text(renderer)).toContain('GHOST RACE');
+      expect(text(renderer)).not.toContain('GHOST RACE');
       expect(text(renderer)).toContain('Ravi');
     });
 
@@ -787,24 +855,26 @@ describe('activity render lifecycle regressions', () => {
         ]
       };
       const renderer = await renderLive({ mode: 'quest', questId: 'quest-1' }, { quest });
-      expect(text(renderer)).toContain('QUEST RUN');
+      expect(text(renderer)).not.toContain('QUEST RUN');
       expect(text(renderer)).toContain('1 of 2 stops passed · any order');
-      expect(text(renderer)).toContain('✓ Gate');
-      expect(text(renderer)).toContain('○ Pier');
-
-      // Dragged or tapped down, the panel keeps the numbers and hides the rest.
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.accessibilityLabel).includes('Gate, passed')
+        ).length
+      ).toBeGreaterThan(0);
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.accessibilityLabel).includes('Pier, not passed yet')
+        ).length
+      ).toBeGreaterThan(0);
       const handle = renderer.root
         .findAllByType('Pressable' as React.ElementType)
-        .find((node) => node.props['accessibilityLabel'] === 'Hide run details')!;
+        .find((node) => node.props['accessibilityLabel'] === 'Show larger stats')!;
       await act(async () => handle.props.onPress());
-      expect(text(renderer)).not.toContain('○ Pier');
-      expect(text(renderer)).not.toContain('End run');
+      expect(text(renderer)).toContain('1 of 2 stops passed');
       expect(text(renderer)).toContain('Distance');
-      const show = renderer.root
-        .findAllByType('Pressable' as React.ElementType)
-        .find((node) => node.props['accessibilityLabel'] === 'Show run details')!;
-      await act(async () => show.props.onPress());
-      expect(text(renderer)).toContain('End run');
+      expect(text(renderer)).toContain('Pause');
+      expect(text(renderer)).not.toContain('Finish');
     });
 
     it('replays retained points when a Quest arrives after the recording screen', async () => {
@@ -862,14 +932,18 @@ describe('activity render lifecycle regressions', () => {
       expect(text(renderer)).toContain(
         'Every stop passed. Your quest is checked once your run is saved.'
       );
-      expect(text(renderer)).toContain('✓ Gate');
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.accessibilityLabel).includes('Gate, passed')
+        ).length
+      ).toBeGreaterThan(0);
     });
 
     it.each([
       [{ mode: 'free' as const }, 'Run done'],
       [{ mode: 'quest' as const, questId: 'q' }, 'Quest run done'],
       [{ mode: 'ghost' as const, ghostClaimId: 'c' }, 'Race done'],
-      [undefined, 'New ground covered']
+      [undefined, 'Run done']
     ])('finishes a %o run on its own result', async (runStart, title) => {
       mocks.recorder.get.mockResolvedValue({
         ...session,
@@ -891,12 +965,16 @@ describe('activity render lifecycle regressions', () => {
       expect(text(finished)).toContain(title);
     });
 
-    const counted = async (session2: ActivitySession, onOpenMap?: () => void) => {
+    const counted = async (
+      session2: ActivitySession,
+      onOpenMap?: () => void,
+      loopDetected?: boolean
+    ) => {
       const detailSync = sync();
       detailSync.refresh.mockResolvedValue({
         id: 'remote-1',
         status: 'derived',
-        summary: { distanceMeters: 1200, durationSeconds: 600, privacyTrimmed: true }
+        summary: { distanceMeters: 1200, durationSeconds: 600, privacyTrimmed: true, loopDetected }
       });
       mocks.recorder.get.mockResolvedValue(session2);
       let renderer!: ReactTestRenderer;
@@ -918,7 +996,7 @@ describe('activity render lifecycle regressions', () => {
     const claimButton = (renderer: ReactTestRenderer) =>
       renderer.root
         .findAllByType('PrimaryButton' as React.ElementType)
-        .find((node) => node.props['label'] === 'Claim it on the Map');
+        .find((node) => node.props['label'] === 'Claim Turf');
 
     it('offers to claim a counted Turf run on the Map, but not a counted Free run', async () => {
       const base = {
@@ -928,8 +1006,12 @@ describe('activity render lifecycle regressions', () => {
         remoteStatus: 'derived' as const
       };
       const onOpenMap = vi.fn();
-      const turf = await counted({ ...base, runStart: { mode: 'turf' } }, onOpenMap);
-      expect(text(turf)).toContain('Your run counts.');
+      const openRun = await counted({ ...base, runStart: { mode: 'turf' } }, onOpenMap, false);
+      expect(claimButton(openRun)).toBeUndefined();
+      const turf = await counted({ ...base, runStart: { mode: 'turf' } }, onOpenMap, true);
+      expect(text(turf)).toContain('You closed a loop!');
+      expect(text(turf)).toContain('Maybe later');
+      expect(onOpenMap).not.toHaveBeenCalled();
       claimButton(turf)!.props.onPress();
       expect(onOpenMap).toHaveBeenCalled();
       const free = await counted({ ...base, runStart: { mode: 'free' } }, onOpenMap);

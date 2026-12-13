@@ -30,7 +30,7 @@
 
 Take TURFR on your next run. Track your distance, moving time and pace, and see how your runs add up each week.
 
-Want to play for ground? Run a closed loop, review your route, and claim the area inside it from the Turf map. Explore reviewed loops or run a quest. Choose a Free run any time to focus on your own progress.
+Want to play for ground? Run a closed loop, review your route, and claim the area inside it from the Turf map. You can also skip the claim or start a quest from its details.
 
 See your past runs and splits in your run log. Choose who can see your runs in Privacy & visibility.
 
@@ -38,7 +38,7 @@ See your past runs and splits in your run log. Choose who can see your runs in P
 
 Capture these on the TURFR Android build using a demo account and reviewed or synthetic routes.
 
-1. Home with weekly progress and a reviewed loop.
+1. Home with weekly progress and the centre Run button.
 2. Turf map with a selected territory and its available action.
 3. A confirmed claim and the territory it added.
 4. Run detail with a visible route, distance, moving time and pace.

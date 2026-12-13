@@ -12,23 +12,55 @@ import { NavigationIcon } from '../components/NavigationIcon';
 const tabIcons = {
   Home: 'home',
   Map: 'map',
-  Run: 'runner',
   Social: 'social',
   Profile: 'profile'
-} as const;
+} as const satisfies Record<Tab, string>;
+
+/** Run sits between the two halves of the bar. */
+const RUN_POSITION = tabs.length / 2;
+/**
+ * As large as the dock takes without growing much: screens reserve a fixed
+ * space for it, and Android drops taps on anything drawn outside it.
+ */
+const RUN_SIZE = 52;
 
 export function TabBar({
   activeTab,
   onChange,
-  turf = false
+  onStartRun
 }: {
   activeTab: Tab;
   onChange: (tab: Tab) => void;
-  turf?: boolean;
+  onStartRun: () => void;
 }) {
   const { tokens } = useAppTheme();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const destination = (tab: Tab) => {
+    const selected = activeTab === tab;
+    return (
+      <Pressable
+        key={tab}
+        onPress={() => onChange(tab)}
+        accessibilityRole="tab"
+        accessibilityLabel={tab}
+        accessibilityState={{ selected }}
+        style={({ pressed }) => [styles.navItem, pressed && styles.pressed]}
+      >
+        <TutorialTarget id={`tab-${tab.toLowerCase()}`} style={styles.target}>
+          <View style={[styles.iconWell, selected && styles.selectedWell]}>
+            <NavigationIcon
+              name={tabIcons[tab]}
+              color={selected ? tokens.text.accent : tokens.text.primary}
+            />
+            <Text numberOfLines={1} style={[styles.label, selected && styles.selectedLabel]}>
+              {tab}
+            </Text>
+          </View>
+        </TutorialTarget>
+      </Pressable>
+    );
+  };
   return (
     <View
       style={[
@@ -41,32 +73,21 @@ export function TabBar({
       ]}
       accessibilityRole="tablist"
     >
-      {tabs.map((tab) => {
-        const selected = activeTab === tab;
-        const startRun = turf && tab === 'Run';
-        return (
-          <Pressable
-            key={tab}
-            onPress={() => onChange(tab)}
-            accessibilityRole={startRun ? 'button' : 'tab'}
-            accessibilityLabel={startRun ? 'Start Run' : tab}
-            accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.navItem, pressed && styles.pressed]}
-          >
-            <TutorialTarget id={`tab-${tab.toLowerCase()}`} style={styles.target}>
-              <View style={[styles.iconWell, selected && styles.selectedWell]}>
-                <NavigationIcon
-                  name={tabIcons[tab]}
-                  color={selected ? tokens.text.accent : tokens.text.primary}
-                />
-                <Text numberOfLines={1} style={[styles.label, selected && styles.selectedLabel]}>
-                  {tab}
-                </Text>
-              </View>
-            </TutorialTarget>
-          </Pressable>
-        );
-      })}
+      {tabs.slice(0, RUN_POSITION).map(destination)}
+      <Pressable
+        onPress={onStartRun}
+        accessibilityRole="button"
+        accessibilityLabel="Start run"
+        style={({ pressed }) => [styles.runItem, pressed && styles.pressed]}
+      >
+        {/* Only the circle is the target, so the tour's ring hugs it. */}
+        <TutorialTarget id="tab-run">
+          <View style={styles.runCircle}>
+            <NavigationIcon name="runner" color={tokens.text.onSelected} size={28} />
+          </View>
+        </TutorialTarget>
+      </Pressable>
+      {tabs.slice(RUN_POSITION).map(destination)}
     </View>
   );
 }
@@ -74,6 +95,7 @@ export function TabBar({
 const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
     nav: {
+      alignItems: 'center',
       backgroundColor: tokens.background.surfaceRaised,
       borderColor: tokens.border.strong,
       borderRadius: radius.card,
@@ -106,6 +128,24 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       maxWidth: '100%'
     },
     selectedLabel: { color: tokens.text.accent, fontWeight: '700' },
+    runItem: {
+      alignItems: 'center',
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: RUN_SIZE
+    },
+    // `brand.lime`, not `action.primary`, which is near-black in the light
+    // theme. The hairline gives lime an edge on the white dock.
+    runCircle: {
+      alignItems: 'center',
+      backgroundColor: tokens.brand.lime,
+      borderColor: tokens.border.strong,
+      borderRadius: radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      height: RUN_SIZE,
+      justifyContent: 'center',
+      width: RUN_SIZE
+    },
     pressed: {
       opacity: 0.74,
       transform: [{ scale: 0.94 }]

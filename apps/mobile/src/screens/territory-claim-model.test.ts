@@ -768,7 +768,18 @@ describe('claimableRunId (B4)', () => {
     expect(claimableRunId(runs)).toBe('too-small');
   });
 
-  it('offers no older run once one is from an ended season, not one at a time', () => {
+  it('skips open routes and late uploads without hiding a completed loop', () => {
+    const runs = [
+      { id: 'open', status: 'derived', summary: { loopDetected: false } },
+      { id: 'late', status: 'derived', claimSeasonEnded: true },
+      { id: 'loop', status: 'derived', summary: { loopDetected: true } }
+    ];
+    expect(claimableRunId(runs)).toBe('loop');
+    expect(claimableRunId(runs, 'open')).toBeUndefined();
+    expect(claimableRunId(runs, 'loop')).toBe('loop');
+  });
+
+  it('remembers ended seasons per run despite out-of-order syncing', () => {
     const runs = [
       { id: 'newest', status: 'derived' },
       { id: 'ended', status: 'derived' },
@@ -777,7 +788,7 @@ describe('claimableRunId (B4)', () => {
     rememberSettledClaim('ended', 'season_ended');
     expect(claimableRunId(runs)).toBe('newest');
     rememberSettledClaim('newest', 'season_ended');
-    expect(claimableRunId(runs)).toBeUndefined();
+    expect(claimableRunId(runs)).toBe('older');
     forgetSettledClaims();
   });
 
@@ -820,7 +831,7 @@ describe('claimFailureNotice (R5)', () => {
   });
 
   it('says why a refused claim was refused, in the server’s words', () => {
-    const freeRun = 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
+    const freeRun = 'Free runs don’t claim ground. Start a run from Home to claim a loop.';
     expect(claimFailureNotice(new ApiFailure(403, freeRun))).toBe(freeRun);
     // Technical text never reaches the runner.
     expect(claimFailureNotice(new ApiFailure(403, 'Request to /v1/x failed (403).'))).toMatch(

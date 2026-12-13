@@ -3,7 +3,7 @@ import type { Tab } from './navigation/types';
 import type { RunStart } from './run-start';
 
 export type ActivityOrigin =
-  | { readonly kind: 'home' }
+  | { readonly kind: 'home' | 'social' | 'profile' }
   /** Started from the quest catalogue, which opens over Home rather than owning a tab. */
   | { readonly kind: 'quests' }
   /**
@@ -18,15 +18,13 @@ export type ActivityOrigin =
 /**
  * A surface that opens over a tab and owns its own back affordance: the
  * challenge list, the quest catalogue, and the route suggestions. Held apart
- * from `Tab` because none of these appear in the five-tab bar, and returning
+ * from `Tab` because none of these appear in the tab bar, and returning
  * from a run has to restore the one the run was started from.
  */
 export type FocusedSurface = 'none' | 'challenges' | 'quests' | 'route-preview';
 
 export type ActivityRoute =
   | { readonly screen: 'idle' }
-  /** The mode picker (M9 9.6): nothing is recording and no mode is chosen yet. */
-  | { readonly screen: 'choose'; readonly origin: ActivityOrigin }
   /**
    * `start` is the mode the run will be recorded as. It lives only on the
    * prepare screen: from the moment recording begins it is on the local
@@ -39,7 +37,6 @@ export type ActivityRoute =
 export const initialActivityRoute: ActivityRoute = { screen: 'idle' };
 
 export type ActivityFlowEvent =
-  | { readonly type: 'choose-mode'; readonly origin: ActivityOrigin }
   | { readonly type: 'start-run'; readonly origin: ActivityOrigin; readonly start: RunStart }
   | { readonly type: 'recording-active' }
   | { readonly type: 'recording-finished' }
@@ -53,7 +50,6 @@ export const activityFlowReducer = (
   route: ActivityRoute,
   event: ActivityFlowEvent
 ): ActivityRoute => {
-  if (event.type === 'choose-mode') return { screen: 'choose', origin: event.origin };
   if (event.type === 'start-run')
     return { screen: 'prepare', origin: event.origin, start: event.start };
   if (event.type === 'select-tab' || event.type === 'logout' || event.type === 'exit')
@@ -82,6 +78,8 @@ export const activityOriginReturn = (
   if (origin.kind === 'quest-detail')
     return { activeTab: 'Home', focus: 'quests', selectedQuest: origin.quest };
   if (origin.kind === 'quests') return { activeTab: 'Home', focus: 'quests' };
+  if (origin.kind === 'social') return { activeTab: 'Social', focus: 'none' };
+  if (origin.kind === 'profile') return { activeTab: 'Profile', focus: 'none' };
   if (origin.kind === 'map') return { activeTab: 'Map', focus: 'none' };
   return { activeTab: 'Home', focus: 'none' };
 };

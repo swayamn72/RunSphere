@@ -86,9 +86,7 @@ import {
   routeOrigin,
   type FocusedSurface
 } from './src/activity-flow';
-import { FREE_RUN, TURF_RUN, type RunStart } from './src/run-start';
-import { RunModePicker } from './src/screens/RunModePicker';
-import { pickRunMode } from './src/screens/run-mode-model';
+import { TURF_RUN, type RunStart } from './src/run-start';
 import { landingTab, type Tab } from './src/navigation/types';
 import { initialOnboardingState, onboardingReducer } from './src/onboarding';
 import { ActivityPreparation, ActivityRecording } from './src/screens/ActivityScreens';
@@ -126,6 +124,8 @@ const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
 const safetyShareSender = createSafetyShareSender(apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
+
+const tabRunOrigin = { Home: 'home', Map: 'map', Social: 'social', Profile: 'profile' } as const;
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
 /** How long Home waits for the terms check before opening anyway. */
@@ -609,29 +609,18 @@ function RunSphereApp() {
       />
     );
 
-  /**
-   * Open the prepare screen for a run in the given mode (M9 9.5). Most starts
-   * go through the picker (`chooseRun`); the ones that skip it already say
-   * what the run is for. "Run here" on the map and a suggested loop are Turf
-   * runs, and a quest's Start is a quest run.
-   */
+  // The recorder still writes an explicit mode for compatibility. A normal
+  // run can contain a loop, but only starting from a quest can earn its stops.
   const openActivity = (
-    origin: 'home' | 'quests' | 'map' | 'quest-detail',
+    origin: 'home' | 'quests' | 'map' | 'social' | 'profile' | 'quest-detail',
     start: RunStart = TURF_RUN
   ) => {
     const capturedOrigin =
       origin === 'quest-detail' && selectedQuest
         ? { kind: 'quest-detail' as const, quest: selectedQuest }
-        : { kind: origin as 'home' | 'quests' | 'map' };
+        : { kind: origin as 'home' | 'quests' | 'map' | 'social' | 'profile' };
     dispatchActivityRoute({ type: 'start-run', origin: capturedOrigin, start });
     setSelectedQuest(undefined);
-    setActiveTab('Run');
-  };
-  /** The Run tab's mode picker (M9 9.6), opened by Home's Start and the Run tab. */
-  const chooseRun = (origin: 'home' | 'map') => {
-    dispatchActivityRoute({ type: 'choose-mode', origin: { kind: origin } });
-    setSelectedQuest(undefined);
-    setActiveTab('Run');
   };
   const openStory = () => setStoryOpen(true);
   // Finishing or skipping both count as seen: it never plays itself twice.
@@ -659,11 +648,9 @@ function RunSphereApp() {
       ? origin.quest.title
       : origin?.kind === 'quests'
         ? 'Quests'
-        : origin?.kind === 'map'
-          ? 'Map'
-          : origin?.kind === 'home'
-            ? 'Home'
-            : undefined;
+        : origin
+          ? activityOriginReturn(origin).activeTab
+          : undefined;
   const shell = selectAppShell({
     activityRoute: activityRoute.screen,
     hasRecording: Boolean(recording),
@@ -712,28 +699,6 @@ function RunSphereApp() {
         onDeleted={() => profileCache?.runs.invalidate()}
         sync={activitySync}
       />
-    ) : (activityRoute.screen === 'choose' ||
-        (activeTab === 'Run' && activityRoute.screen === 'idle' && focus === 'none')) &&
-      accountId ? (
-      <RunModePicker
-        onBrowseRoutes={() => {
-          dispatchActivityRoute({ type: 'exit' });
-          setRouteGuide(undefined);
-          setFocus('route-preview');
-        }}
-        onPick={(mode) => {
-          const pick = pickRunMode(mode);
-          const from = routeOrigin(activityRoute) ?? { kind: 'home' as const };
-          if (pick.kind === 'start') {
-            dispatchActivityRoute({ type: 'start-run', origin: from, start: pick.start });
-            return;
-          }
-          dispatchActivityRoute({ type: 'exit' });
-          // A quest's own Start begins the quest run once it's taken on.
-          setActiveTab('Home');
-          setFocus('quests');
-        }}
-      />
     ) : activityRoute.screen === 'prepare' && accountId ? (
       <ActivityPreparation
         accountId={accountId}
@@ -763,7 +728,7 @@ function RunSphereApp() {
           // Not a decline: passing on a route today is not rejecting one.
           setRouteGuide(undefined);
           setFocus('none');
-          chooseRun('home');
+          openActivity('home');
         }}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
@@ -779,7 +744,7 @@ function RunSphereApp() {
       <ExploreScreen
         api={apiClient}
         onSelectQuest={setSelectedQuest}
-        onStart={() => openActivity('quests', FREE_RUN)}
+        onStart={() => openActivity('quests')}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
       />
@@ -798,7 +763,7 @@ function RunSphereApp() {
           setActiveTab('Map');
         }}
         api={apiClient}
-        onStart={() => chooseRun('home')}
+        onStart={() => openActivity('home')}
         onOpenChallenges={() => setFocus('challenges')}
         onOpenQuests={() => setFocus('quests')}
         onSelectQuest={setSelectedQuest}
@@ -920,17 +885,13 @@ function RunSphereApp() {
             {isTabBarVisible(shell) && (
               <TabBar
                 activeTab={activeTab}
-                turf={shell === 'tab-map'}
+                onStartRun={() => openActivity(tabRunOrigin[activeTab])}
                 onChange={(tab) => {
                   setSelectedQuest(undefined);
                   setFocus('none');
                   setRouteGuide(undefined);
                   if (tab !== 'Social') setSocialEntry('feed');
                   if (tab !== 'Profile') setProfileEntry('profile');
-                  if (tab === 'Run') {
-                    if (activeTab !== 'Run') chooseRun(activeTab === 'Map' ? 'map' : 'home');
-                    return;
-                  }
                   dispatchActivityRoute({ type: 'select-tab' });
                   setActiveTab(tab);
                 }}
@@ -955,7 +916,7 @@ function RunSphereApp() {
                 onDone={closeStory}
                 onStartRun={() => {
                   closeStory();
-                  chooseRun('map');
+                  openActivity('map');
                 }}
               />
             </View>

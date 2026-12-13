@@ -72,6 +72,10 @@ export interface MapSurfaceProps {
   readonly onStyleReady?: () => void;
   /** Hide the zoom and recenter buttons, for a map that only shows a route. */
   readonly showControls?: boolean;
+  /** Run panels own the display height. Keep only the thumb-reachable locate button. */
+  readonly compactControls?: boolean;
+  /** Pull back slightly to keep the start in sight when the runner approaches it. */
+  readonly approachingStart?: boolean;
   /** Map children drawn over the local layers, such as a quest's numbered stop markers. */
   readonly children?: ReactNode;
   /**
@@ -108,6 +112,8 @@ export function MapSurface({
   fitBounds,
   onStyleReady,
   showControls = true,
+  compactControls = false,
+  approachingStart = false,
   children,
   world = true,
   tilt = initialFollow
@@ -255,9 +261,11 @@ export function MapSurface({
   // style is still loading has no camera to move yet.
   useEffect(() => {
     if (!liveCenter || camera.mode !== 'follow' || !isProviderMap) return;
-    if (reduceMotion) cameraRef.current?.jumpTo({ center: liveCenter, ...cameraView(camera) });
-    else cameraRef.current?.easeTo({ center: liveCenter, ...cameraView(camera), duration: 250 });
-  }, [camera, liveCenter, reduceMotion, isProviderMap, mapInstance]);
+    const view = { center: liveCenter, ...cameraView(camera) };
+    if (approachingStart) view.zoom = Math.max(1, view.zoom - 1);
+    if (reduceMotion) cameraRef.current?.jumpTo(view);
+    else cameraRef.current?.easeTo({ ...view, duration: 250 });
+  }, [camera, liveCenter, reduceMotion, isProviderMap, mapInstance, approachingStart]);
 
   const fallbackMessage =
     fallbackState === 'offline' || lifecycle === 'offline'
@@ -277,7 +285,9 @@ export function MapSurface({
   const groundColour = world ? gameWorldFor(colorScheme).map.night : tokens.background.surfaceInset;
 
   return (
-    <View style={[styles.root, { backgroundColor: groundColour }]}>
+    <View
+      style={[styles.root, compactControls && { minHeight: 0 }, { backgroundColor: groundColour }]}
+    >
       {showMap && providerConfig.kind === 'provider' && worldStyle === undefined ? null : showMap &&
         providerConfig.kind === 'provider' ? (
         <Map
@@ -330,6 +340,7 @@ export function MapSurface({
       )}
       {showMap && showControls && (
         <MapControls
+          compact={compactControls}
           camera={camera}
           tokens={tokens}
           onZoomIn={() => zoom(1)}
@@ -394,6 +405,7 @@ function FallbackSurface({
 }
 
 function MapControls({
+  compact,
   camera,
   tokens,
   onZoomIn,
@@ -403,6 +415,7 @@ function MapControls({
   onRecenter,
   recenterDisabled
 }: {
+  compact: boolean;
   camera: MapCameraState;
   tokens: ReturnType<typeof useAppTheme>['tokens'];
   onZoomIn: () => void;
@@ -420,59 +433,61 @@ function MapControls({
   const controlText = { color: tokens.map.controlText };
   return (
     <>
-      <View style={styles.controls} pointerEvents="box-none">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Reset compass to north"
-          onPress={onResetNorth}
-          style={control}
-        >
-          {/* A compass: the N turns with the map so it always points north. */}
-          <Text
-            allowFontScaling={false}
-            style={[
-              styles.controlText,
-              controlText,
-              { transform: [{ rotate: `${-camera.bearing}deg` }] }
-            ]}
-          >
-            N
-          </Text>
-        </Pressable>
-        {onToggleTilt && (
+      {!compact && (
+        <View style={styles.controls} pointerEvents="box-none">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
-            accessibilityState={{ selected: camera.pitch > 0 }}
-            onPress={onToggleTilt}
+            accessibilityLabel="Reset compass to north"
+            onPress={onResetNorth}
             style={control}
           >
-            <Text allowFontScaling={false} style={[styles.tiltText, controlText]}>
-              {camera.pitch > 0 ? '2D' : '3D'}
+            {/* A compass: the N turns with the map so it always points north. */}
+            <Text
+              allowFontScaling={false}
+              style={[
+                styles.controlText,
+                controlText,
+                { transform: [{ rotate: `${-camera.bearing}deg` }] }
+              ]}
+            >
+              N
             </Text>
           </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Zoom in"
-          onPress={onZoomIn}
-          style={control}
-        >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
-            +
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Zoom out"
-          onPress={onZoomOut}
-          style={control}
-        >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
-            −
-          </Text>
-        </Pressable>
-      </View>
+          {onToggleTilt && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
+              accessibilityState={{ selected: camera.pitch > 0 }}
+              onPress={onToggleTilt}
+              style={control}
+            >
+              <Text allowFontScaling={false} style={[styles.tiltText, controlText]}>
+                {camera.pitch > 0 ? '2D' : '3D'}
+              </Text>
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom in"
+            onPress={onZoomIn}
+            style={control}
+          >
+            <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
+              +
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom out"
+            onPress={onZoomOut}
+            style={control}
+          >
+            <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
+              −
+            </Text>
+          </Pressable>
+        </View>
+      )}
       {/* Recenter sits in the thumb zone, bottom right (component plan 4.8). */}
       <View style={styles.locate} pointerEvents="box-none">
         <Pressable

@@ -47,11 +47,11 @@ describe('run log cards (M9 9.15)', () => {
       distance: '5.23 km',
       time: '26:00',
       pace: '4:58 /km',
-      badge: 'TURF RUN',
+      badge: 'RUN',
       result: 'Claimed 482 Turf points'
     });
     expect(runCard(item()).accessibilityLabel).toBe(
-      'Tue 17 Nov · 6:15, 5.23 km, 26:00, 4:58 /km, turf run, Claimed 482 Turf points'
+      'Tue 17 Nov · 6:15, 5.23 km, 26:00, 4:58 /km, run, Claimed 482 Turf points'
     );
   });
 

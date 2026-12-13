@@ -33,6 +33,8 @@ export const selectAppShell = ({
     hasRecording ||
     hasSelectedQuest ||
     focus !== 'none' ||
+    // Prepare has its own Start and its own way back; the bar would repeat both.
+    activityRoute === 'prepare' ||
     activityRoute === 'live' ||
     activityRoute === 'result'
   )

@@ -1,4 +1,4 @@
-import { turfPointsLabel, DEFAULT_CLAIM_RULE } from '@runsphere/domain';
+import { turfPointsLabel, DEFAULT_CLAIM_RULE, haversineMetres } from '@runsphere/domain';
 import type { ActivityDetailResponse, ActivityLifecycleStatus } from '@runsphere/contracts';
 import type { FeatureCollection, GeoJsonProperties, Geometry, Position } from 'geojson';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
@@ -65,7 +65,58 @@ export const derivedResultRouteLayers = (
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry }]
   };
-  return [{ id: 'server-derived-result-route', kind: 'line', data }];
+  const route: LocalGeoJsonLayer = { id: 'server-derived-result-route', kind: 'line', data };
+  // A closed whole route can be shaded on the private result. Don't bridge
+  // missing stretches, privacy cuts or a tail beyond a mid-run loop.
+  const line =
+    geometry.type === 'LineString'
+      ? geometry.coordinates
+      : geometry.type === 'MultiLineString' && geometry.coordinates.length === 1
+        ? geometry.coordinates[0]
+        : undefined;
+  if (
+    !presentation.detail.summary?.loopDetected ||
+    presentation.detail.summary.privacyTrimmed ||
+    !line ||
+    line.length < 4
+  )
+    return [route];
+  const first = line[0]!;
+  const last = line.at(-1)!;
+  const point = (p: Position) => ({ longitude: p[0]!, latitude: p[1]! });
+  if (haversineMetres(point(first), point(last)) > DEFAULT_CLAIM_RULE.closeWithinMetres)
+    return [route];
+  return [
+    {
+      id: 'run-loop-preview',
+      kind: 'fill',
+      data: {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { isSelf: false },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[...line, first]]
+            }
+          }
+        ]
+      }
+    },
+    route,
+    {
+      id: 'run-loop-finish',
+      kind: 'route-finish',
+      visible: true,
+      data: {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: last } }
+        ]
+      }
+    }
+  ];
 };
 
 const RESULT_CENTER_SAMPLE_LIMIT = 1_024;
@@ -74,7 +125,9 @@ const RESULT_CENTER_SAMPLE_LIMIT = 1_024;
  * Reduces untrusted derived geometry before calculating a center so a malformed
  * large result cannot create an unbounded spread/allocation in the render path.
  */
-export const derivedRouteCenter = (geometry: Geometry): [number, number] | undefined => {
+export const resultRouteBounds = (
+  geometry: Geometry
+): [number, number, number, number] | undefined => {
   const lines =
     geometry.type === 'LineString'
       ? [geometry.coordinates]
@@ -109,7 +162,12 @@ export const derivedRouteCenter = (geometry: Geometry): [number, number] | undef
     if (sampled >= RESULT_CENTER_SAMPLE_LIMIT) break;
   }
   if (!sampled) return undefined;
-  return [(minimumLongitude + maximumLongitude) / 2, (minimumLatitude + maximumLatitude) / 2];
+  return [minimumLongitude, minimumLatitude, maximumLongitude, maximumLatitude];
+};
+
+export const derivedRouteCenter = (geometry: Geometry): [number, number] | undefined => {
+  const bounds = resultRouteBounds(geometry);
+  return bounds ? [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2] : undefined;
 };
 
 export const calculatedPace = (
@@ -127,8 +185,7 @@ export const CLAIM_CHECKLIST = [
 ] as const;
 
 export const VERIFYING_RUN_TITLE = 'Verifying Your Run...';
-export const VERIFYING_RUN_COPY =
-  'Rho: Checking GPS and pace for fair play. Once your run is verified, head to Map to claim turf.';
+export const VERIFYING_RUN_COPY = 'We’re checking your totals and looking for a loop.';
 
 const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count toward your totals.";
 

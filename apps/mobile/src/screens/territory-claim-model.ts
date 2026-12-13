@@ -639,14 +639,15 @@ const fromEndedSeason = (createdAt: string | undefined, now: Date): boolean => {
  * migration 048 it produced a duplicate claim. A run from last month's season
  * was offered too, and the server could only say no (B32).
  *
- * The list is newest first, so once a run's season has ended every run after
- * it has too: tapping Claim used to peel off one old run at a time.
+ * An offline run can arrive later than a newer run. Skip it without hiding
+ * other valid loops uploaded earlier in the same season.
  */
 export const claimableRunId = (
   runs: ReadonlyArray<{
     readonly id: string;
     readonly status: string;
     readonly territoryClaimed?: boolean;
+    readonly summary?: { readonly loopDetected?: boolean };
     readonly runMode?: 'free' | 'turf' | 'quest' | 'ghost';
     readonly createdAt?: string;
     /** The server's word on it (B32); the upload date is only a fallback. */
@@ -663,11 +664,12 @@ export const claimableRunId = (
       seasonEnded.has(run.id) ||
       fromEndedSeason(run.createdAt, now)
     )
-      return undefined;
+      continue;
     if (
       (requestedRunId === undefined || run.id === requestedRunId) &&
       run.status === 'derived' &&
       run.territoryClaimed !== true &&
+      run.summary?.loopDetected !== false &&
       !alreadyClaimed.has(run.id) &&
       !cannotClaim.has(run.id) &&
       // M9 9.4: the server refuses claims from Free and Quest runs.

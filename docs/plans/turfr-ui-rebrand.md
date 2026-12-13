@@ -18,14 +18,16 @@ The [Play submission guide](../play-store-submission.md) covers launch assets an
 - Weekly activity pips show a count. The API does not supply per-day activity
   for this meter. Quest rows open details and use a bundled Carter Road-inspired
   illustration. The app has no quest image upload feature.
-- Home has no level or Find a loop card. Route browsing in the run picker stays
+- Home has no level or Find a loop card. Route browsing stays
   hidden until reviewed routes are available (roadmap M6.1).
   A claim-ready run can still open from Home. The Map HUD can show progression.
-- Map and live-run screens keep dark surfaces. Lime identifies primary actions,
+- Map and live-run screens follow the app theme (ADR-0017). Lime identifies primary actions,
   your Turf and active tabs. Preserve the distinct warning, rival and quest
   accents. Home metrics and quest rows, Social standings and Profile stats use
   warm off-white cards with dark text.
-- First-launch modes are Free run, Turf and Quest. Ghost Race entry points are
+- The centre Run button starts preparation directly (ADR-0023). Start quests
+  from their details. After saving a loop, review it on Map to claim it.
+  Ghost Race entry points are
   deferred. Keep existing race history, API behavior and privacy opt-out intact.
   The separate H3 cell-season engine remains gated.
 
@@ -57,7 +59,7 @@ with preview mode disabled. Windows runs can use `adb reverse tcp:8081 tcp:8081`
 after starting Metro and opening its dev-client URL. IPv4 loopback must reach the
 Metro listener. Keep local environment files, screenshots and APKs out of git.
 
-The palette was checked on a Pixel 9a emulator across Home, Map, the Run picker,
+Before ADR-0023, the palette was checked on a Pixel 9a emulator across Home, Map, the former Run picker,
 Social and Profile with sample data. Typecheck and 980 mobile Vitest tests passed
 during the palette iteration. Android splash and launcher colors are native
 resources and require a new native build to see on device. The committed native

@@ -50,7 +50,7 @@ describe('per-mode HUD and result (M9 9.7)', () => {
     ]);
     expect(pendingCopy('free')).not.toMatch(/Map|claim/i);
     expect(pendingCopy('quest')).not.toMatch(/Map|claim/i);
-    expect(pendingCopy('turf')).toMatch(/claim turf/);
+    expect(pendingCopy('turf')).toMatch(/looking for a loop/);
     expect(countedNext('free')).toBeUndefined();
     expect(countedNext('ghost')).toMatch(/claim the ground/);
     expect(resultCopy('free').lead).not.toMatch(/claim/i);

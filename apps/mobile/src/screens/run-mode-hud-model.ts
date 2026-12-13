@@ -1,6 +1,6 @@
 import type { RunMode } from '@runsphere/contracts';
 import type { RunStart } from '../run-start';
-import { CLAIM_CHECKLIST, VERIFYING_RUN_COPY } from './activity-results-model';
+import { VERIFYING_RUN_COPY } from './activity-results-model';
 
 /**
  * What each mode's prepare screen, live HUD and result say and show (M9 9.7).
@@ -17,7 +17,7 @@ export const hudModeOf = (start: RunStart | undefined): HudMode => start?.mode ?
 
 export const MODE_LABEL: Readonly<Record<HudMode, string>> = {
   free: 'FREE RUN',
-  turf: 'TURF RUN',
+  turf: 'RUN',
   quest: 'QUEST RUN',
   ghost: 'GHOST RACE'
 };
@@ -81,7 +81,11 @@ export const prepareCopy = (
         'Close your loop faster to take the ground.'
       ]
     };
-  return { eyebrow: MODE_LABEL.turf, title: 'How to Claim Turf', points: CLAIM_CHECKLIST };
+  return {
+    eyebrow: MODE_LABEL.turf,
+    title: 'Getting ready',
+    points: ['Once GPS is ready, your run starts after a three-second countdown.']
+  };
 };
 
 export interface ResultCopy {
@@ -104,8 +108,8 @@ export const resultCopy = (mode: HudMode): ResultCopy => {
       lead: 'Save it. Once your run counts, claim the ground on the Map.'
     };
   return {
-    title: 'New ground covered',
-    lead: 'Save it. Once your run counts, claim the ground on the Map.'
+    title: 'Run done',
+    lead: 'Save your run to check your totals and look for a loop.'
   };
 };
 

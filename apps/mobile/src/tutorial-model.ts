@@ -36,15 +36,16 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'tab-run',
     tab: 'Home',
     title: 'Start a run',
-    rhoLine: 'Tap Run whenever you head out. I’ll keep count of the distance.',
+    // The button shows only a runner, so the line names what they can see.
+    rhoLine: 'Tap the runner in the middle to head out. I’ll keep count of the distance.',
     placement: 'above'
   },
   {
-    id: 'modes',
+    id: 'loops',
     targetId: 'home-start',
     tab: 'Home',
-    title: 'Three ways to run',
-    rhoLine: 'Free run, Turf or Quest. Pick one before you start.',
+    title: 'Just run',
+    rhoLine: 'Tap to run. If you close a loop, you can claim it after you save.',
     placement: 'below'
   },
   {
@@ -54,7 +55,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     // mid-tour stalled the step while the map loaded, for nothing the step shows.
     tab: 'Home',
     title: 'Your ground',
-    rhoLine: 'Close a loop on a Turf run and the ground inside is yours on the map.',
+    rhoLine: 'Closed a loop? Open the map after your run to claim the ground inside.',
     placement: 'above'
   },
   {
@@ -62,7 +63,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'home-quests',
     tab: 'Home',
     title: 'Quests',
-    rhoLine: 'Quests are routes worth running. Take one on, then run it as a Quest run.',
+    // A quest run starts only from the quest; the Run button never starts one.
+    rhoLine: 'Quests are routes worth running. Open one, take it on, then start it from there.',
     placement: 'above'
   },
   {

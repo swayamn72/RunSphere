@@ -9,11 +9,8 @@ const standard = {
 };
 
 describe('app shell selection', () => {
-  it('keeps standard tab screens scroll-owned and preparation/detail/results scrollable', () => {
+  it('keeps standard tab screens scroll-owned and results scrollable', () => {
     expect(selectAppShell({ ...standard, mapInteractive: false })).toBe('tab-scroll');
-    expect(selectAppShell({ ...standard, activityRoute: 'prepare', mapInteractive: false })).toBe(
-      'tab-scroll'
-    );
     expect(selectAppShell({ ...standard, activityRoute: 'result', mapInteractive: false })).toBe(
       'focused-scroll'
     );
@@ -22,13 +19,26 @@ describe('app shell selection', () => {
     );
   });
 
+  it('prepares a run on a focused, scrollable screen without the tab bar', () => {
+    // Wherever the run was started from: a tab, the map, or a quest.
+    for (const from of [
+      { mapInteractive: false },
+      { mapInteractive: true },
+      { mapInteractive: false, hasSelectedQuest: true }
+    ]) {
+      const shell = selectAppShell({ ...standard, ...from, activityRoute: 'prepare' });
+      expect(shell).toBe('focused-scroll');
+      expect(isTabBarVisible(shell)).toBe(false);
+    }
+  });
+
   it('gives the zone map gestures a flex shell while retaining the tab bar', () => {
     expect(selectAppShell({ ...standard, mapInteractive: true })).toBe('tab-map');
     expect(isTabBarVisible('tab-map')).toBe(true);
     expect(isTabBarVisible('tab-scroll')).toBe(true);
   });
 
-  it('gives every surface opened over a tab a focused shell, so choosing is not a tab', () => {
+  it('gives every surface opened over a tab a focused shell', () => {
     // Each owns a back header; the tab bar underneath it would offer two ways
     // out of the same screen.
     for (const focus of ['route-preview', 'challenges', 'quests'] as const)

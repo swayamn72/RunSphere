@@ -17,7 +17,7 @@ export const FAILURE_COPY = {
   notFound: "That's no longer here. Pull to refresh.",
   generic: 'Something went wrong. Nothing was lost; try again.',
   offlineRun: "Offline. You can still run; we'll sync when you're back.",
-  noQuests: 'Start a free run; quests appear as areas are mapped.'
+  noQuests: 'Start a run while you wait for new quests.'
 } as const;
 
 /**

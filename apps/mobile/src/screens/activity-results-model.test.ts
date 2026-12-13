@@ -44,6 +44,29 @@ describe('activity Results presentation', () => {
     expect(calculatedPace(derived.summary)).toBe('5:30');
   });
 
+  it('shades only complete, continuous loops the server detected', () => {
+    const route = [
+      [0, 0],
+      [0, 0.001],
+      [0.001, 0.001],
+      [0.001, 0],
+      [0, 0]
+    ];
+    const layers = (coordinates: number[][][], privacyTrimmed = false, loopDetected = true) =>
+      derivedResultRouteLayers(
+        activityResultPresentation({
+          ...derived,
+          geometry: { type: 'MultiLineString', coordinates },
+          summary: { ...derived.summary, privacyTrimmed, loopDetected }
+        })
+      ).map((layer) => layer.kind);
+    expect(layers([route])).toEqual(['fill', 'line', 'route-finish']);
+    expect(layers([route], true)).toEqual(['line']);
+    expect(layers([route], false, false)).toEqual(['line']);
+    expect(layers([route.slice(0, 2), route.slice(3)])).toEqual(['line']);
+    expect(layers([[...route, [0, 0.005]]])).toEqual(['line']);
+  });
+
   it('reduces large derived geometry before calculating a render center', () => {
     const line = Array.from({ length: 10_000 }, (_, index) => [index, index / 2]);
     expect(derivedRouteCenter({ type: 'LineString', coordinates: line })).toEqual([

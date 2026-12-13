@@ -1,11 +1,10 @@
 import * as Location from 'expo-location';
 import { space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, PanResponder, Pressable, View } from 'react-native';
+import { AppState, Linking, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { MaskReveal } from '../components/MaskReveal';
 import { BottomSheet } from '../components/BottomSheet';
-import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
 import { linesFromGeometry } from './run-detail-layout-model';
@@ -24,11 +23,7 @@ import {
   recordingLocationAdapter,
   runRecordingLocationAdapter
 } from '../location-adapter';
-import {
-  ACQUISITION_TIMEOUT_MS,
-  cancelAcquisition,
-  type AcquisitionState
-} from '../activity-acquisition';
+import { ACQUISITION_TIMEOUT_MS, type AcquisitionState } from '../activity-acquisition';
 import {
   acquisitionStatusCopy,
   beginPreparationAcquisition,
@@ -61,6 +56,7 @@ import {
   calculatedPace,
   derivedResultRouteLayers,
   derivedRouteCenter,
+  resultRouteBounds,
   VERIFYING_RUN_TITLE
 } from './activity-results-model';
 import { resultsHudMode, runSourceLabel } from './run-import-model';
@@ -68,19 +64,15 @@ import { LoopCallout } from '../components/LoopCallout';
 import { PrimaryButton } from '../components/primitives';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
-import { rhoCue } from '../rho-coach';
+import { haptic } from '../haptics';
+import { claimableRunId } from './territory-claim-model';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
 import {
-  GPS_LABEL,
-  formatLastClear,
-  formatProvisionalDistance,
-  formatProvisionalDuration,
   liveRouteLayers,
   liveDurationSeconds,
   runClockSeconds,
-  panelOpenAfterSwipe,
   provisionalPace
 } from './live-activity-model';
 import {
@@ -110,10 +102,10 @@ import {
 } from './run-mode-hud-model';
 import {
   appendQuestStopsProjection,
-  createIncrementalQuestStopsProjection,
-  questStopsLine
+  createIncrementalQuestStopsProjection
 } from './quest-stops-model';
-import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from './quest-map-model';
+import { liveQuestPins, questMapLayers, questSecondsLeft } from './quest-map-model';
+import { LiveRunChips, liveRunContext, LiveRunPanel } from './LiveRunHud';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
@@ -148,6 +140,7 @@ export function ActivityPreparation({
   const styles = useAppStyles();
   const [permission, setPermission] = useState<RecordingLocationPermissionState>('unrequested');
   const [acquisition, setAcquisition] = useState<AcquisitionState>();
+  const [countdown, setCountdown] = useState<number>();
   const [message, setMessage] = useState<string>();
   const [gate, setGate] = useState<RunVerificationGate>(idleVerificationGate);
   /**
@@ -200,11 +193,13 @@ export function ActivityPreparation({
   const cancelAcquiring = () => {
     cleanup();
     activationStarted.current = false;
-    if (acquisitionState.current) showAcquisition(cancelAcquisition(acquisitionState.current));
+    setCountdown(undefined);
+    if (acquisitionState.current)
+      showAcquisition({ ...acquisitionState.current, status: 'cancelled' });
     starting.current = false;
   };
   const activateAfterGate = async () => {
-    if (!starting.current || activationStarted.current) return;
+    if (!mounted.current || !starting.current || activationStarted.current) return;
     activationStarted.current = true;
     cleanup();
     const now = new Date().toISOString();
@@ -237,12 +232,34 @@ export function ActivityPreparation({
     } catch {
       if (mounted.current) {
         setPermission('failure');
+        setCountdown(undefined);
+        setAcquisition(undefined);
         setMessage("Your run couldn't start. Nothing was saved. Try again.");
       }
     } finally {
       activationStarted.current = false;
       starting.current = false;
     }
+  };
+  // The three GPS fixes belong to the warm-up only. Close the watcher
+  // before counting down so late callbacks cannot start a second run.
+  const countIn = () => {
+    cleanup();
+    const generation = acquisitionGeneration.current;
+    const tick = (seconds: number) => {
+      if (!mounted.current || generation !== acquisitionGeneration.current) return;
+      if (AppState.currentState && AppState.currentState !== 'active') {
+        cancelAcquiring();
+        return;
+      }
+      if (seconds === 0) {
+        void activateAfterGate();
+        return;
+      }
+      setCountdown(seconds);
+      timeout.current = setTimeout(() => tick(seconds - 1), 1000);
+    };
+    tick(3);
   };
   const beginAcquisition = async () => {
     const generation = ++acquisitionGeneration.current;
@@ -270,7 +287,12 @@ export function ActivityPreparation({
         if (!current) return;
         const next = preparationFix(current, sample, Date.now());
         showAcquisition(next);
-        if (next.status === 'ready' && current.status === 'acquiring') void activateAfterGate();
+        if (next.status === 'ready') countIn();
+        if (next.status === 'timed-out') {
+          cleanup();
+          starting.current = false;
+          setMessage('GPS took too long. Nothing was saved. Try again outside.');
+        }
       });
       if (!mounted.current || !starting.current || generation !== acquisitionGeneration.current) {
         nextSubscription.remove();
@@ -299,6 +321,7 @@ export function ActivityPreparation({
     try {
       const deviceId = await verificationDeviceStore.deviceId();
       const capability = await deviceAuthenticator.capability();
+      if (!mounted.current) return verificationError();
       const checked = applyDeviceCapability(capability, new Date().toISOString(), deviceId);
       if (mounted.current) setGate(checked);
       if (checked.status !== 'prompting') return checked;
@@ -335,6 +358,7 @@ export function ActivityPreparation({
     setPermission('requesting');
     try {
       const current = await Location.getForegroundPermissionsAsync();
+      if (!mounted.current) return;
       const currentState = getRecordingLocationPermissionState(current);
       const response =
         currentState === 'precise' ? current : await Location.requestForegroundPermissionsAsync();
@@ -361,6 +385,12 @@ export function ActivityPreparation({
       }
     }
   };
+  // The tap that opened this route is the start request. A re-render,
+  // permission change or dismissed device prompt must never retry it.
+  useEffect(() => {
+    void begin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const retry = () => {
     cleanup();
     acquisitionState.current = undefined;
@@ -377,13 +407,6 @@ export function ActivityPreparation({
   const needsSettings = permission === 'blocked' || permission === 'approximate';
   const verifying = isVerificationBusy(gate);
   const verificationCopy = verificationStatusCopy(gate);
-  // No cue here any more. The one that lived on this card was the hike safety
-  // prompt, and hiking left the product on 2026-09-06 (`product.md`). Kept as
-  // an explicit empty list rather than dropping the hook, because this card is
-  // where a pre-recording cue belongs if one is ever approved — mid-record
-  // guidance would compete with the GPS notices for the same attention.
-  const guidanceCandidates = useMemo<readonly LoopGuidanceCue[]>(() => [], []);
-  const guidance = useLoopGuidance(guidanceCandidates);
   const mode = hudModeOf(start);
   const copy = prepareCopy(mode, {
     ...(questTitle ? { questTitle } : {}),
@@ -403,14 +426,10 @@ export function ActivityPreparation({
           {`Route guide: ${guide.name}, ${(guide.distanceMetres / 1_000).toFixed(1)} km. ${ROUTE_GUIDE_CAPTION}`}
         </Text>
       )}
-      {/* One cue per screen (docs/voice.md): Rho's warm-up line only when no
-          guidance cue is showing. */}
-      {guidance.cue ? (
-        <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
-      ) : (
-        <Text
-          style={styles.privateNote}
-        >{`Rho: ${rhoCue({ moment: 'pre-run', holdsGround: false })?.message ?? ''}`}</Text>
+      {countdown !== undefined && (
+        <View style={styles.notice} accessibilityLiveRegion="polite">
+          <Text style={styles.recordTitle}>{`Starting in ${countdown}`}</Text>
+        </View>
       )}
       {verificationCopy && (
         <View
@@ -446,45 +465,18 @@ export function ActivityPreparation({
       {needsSettings ? (
         <PrimaryButton label="Open location settings" onPress={() => void Linking.openSettings()} />
       ) : (
-        <PrimaryButton
-          // Stable, because the visible label changes three times while this
-          // one control works and a screen reader must not hear a rename.
-          accessibilityLabel="Start run"
-          label={
-            verifying
-              ? 'Confirming it is you…'
-              : permission === 'requesting'
-                ? 'Checking location…'
-                : isAcquiring
-                  ? 'Finding GPS…'
-                  : 'Start GPS Run'
-          }
-          disabled={verifying || permission === 'requesting' || isAcquiring || isActivating}
-          onPress={() => void begin()}
-        />
-      )}
-      {(gate.status === 'failed' ||
-        gate.status === 'cancelled' ||
-        permission === 'denied' ||
-        permission === 'failure' ||
-        acquisition?.status === 'timed-out') && (
-        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={retry}>
-          <Text style={styles.textButton}>
-            {gate.status === 'failed' || gate.status === 'cancelled'
-              ? 'Try verifying again'
-              : 'Retry location'}
-          </Text>
-        </Pressable>
-      )}
-      {isAcquiring && (
-        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={cancelAcquiring}>
-          <Text style={styles.textButton}>Cancel GPS check</Text>
-        </Pressable>
+        !verifying &&
+        permission !== 'requesting' &&
+        !isAcquiring &&
+        !isActivating && (
+          <PrimaryButton accessibilityLabel="Start run" label="Try again" onPress={retry} />
+        )
       )}
       <Pressable
         hitSlop={TEXT_TAP_SLOP}
         accessibilityRole="button"
         onPress={() => {
+          if (activationStarted.current) return;
           cancelAcquiring();
           onExit();
         }}
@@ -536,9 +528,7 @@ export function ActivityRecording({
   safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer'>;
 }) {
   const styles = useAppStyles();
-  // The ghost card takes a status colour that changes as the race does, so the
-  // token has to be read here rather than baked into a stylesheet entry.
-  const { tokens, reduceMotion } = useAppTheme();
+  const { reduceMotion } = useAppTheme();
   const [current, setCurrent] = useState(session);
   const projectionGeneration = useRef(0);
   const initialIdentity: LiveProjectionIdentity = {
@@ -577,18 +567,11 @@ export function ActivityRecording({
           : 'Ending this run failed. Your saved route remains private.'
     );
   }, []);
-  // The panel under the map: open by default, dragged down to see the whole map.
-  const [panelOpen, setPanelOpen] = useState(true);
-  const panelDrag = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_event, gesture) =>
-          setPanelOpen((open) => panelOpenAfterSwipe(open, gesture.dy))
-      }),
-    []
-  );
+  // The panel under the map opens compact, leaving the map the most room.
+  const [largeStats, setLargeStats] = useState(false);
+  // The ref refuses a second tap at once; the state dims the buttons.
+  const controlBusy = useRef(false);
+  const [busy, setBusy] = useState(false);
   const refreshGeneration = useRef(0);
   const refreshFlight = useRef<Promise<ActivitySession | undefined> | undefined>(undefined);
   const refreshPending = useRef(false);
@@ -893,6 +876,20 @@ export function ActivityRecording({
       showRefreshFailure();
     }
   };
+  // One control at a time, so Resume can't race a Finish that is still saving.
+  const control = async (action: 'pause' | 'resume' | 'finish', run: () => Promise<void>) => {
+    if (controlBusy.current) return;
+    controlBusy.current = true;
+    setBusy(true);
+    try {
+      await run();
+    } catch {
+      showActionFailure(action);
+    } finally {
+      controlBusy.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
   const status = classifyLiveProjectionGps({ state: current.state, projection, now });
   const center = useMemo(() => {
     const latest = projection.latestUsable;
@@ -959,12 +956,35 @@ export function ActivityRecording({
   // runs over points accurate to 50 m).
   const questStart = projection.firstQuestEligible;
   const questStartMs = questStart ? Date.parse(questStart.recordedAt) : undefined;
-  const questTime = panels.questStops
-    ? questTimeLine(
-        questSecondsLeft(quest?.timeLimitMinutes, questStartMs, now),
-        Boolean(stops?.length) && stops!.every((stop) => stop.passed)
-      )
-    : null;
+  const [locked, setLocked] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const context = liveRunContext({
+    closed,
+    quest: panels.questStops
+      ? {
+          stops: stops ?? [],
+          secondsLeft: questSecondsLeft(quest?.timeLimitMinutes, questStartMs, now)
+        }
+      : undefined,
+    paused: current.state === 'paused',
+    recoveredPause: current.pauseReason === 'recovered',
+    loop,
+    gpsWarning: status.state !== 'strong' && status.state !== 'paused',
+    // Large stats hide the map's buttons, so don't point at one.
+    freePan: cameraMode !== 'follow' && !largeStats,
+    guideName: guide?.name
+  });
+  const lastKm = useRef(Math.floor(session.distanceMeters / 1000));
+
+  useEffect(() => {
+    if (!recording) return;
+    const km = Math.floor(current.distanceMeters / 1000);
+    if (loop?.ready && !closed) {
+      setClosed(true);
+      haptic('confirm');
+    } else if (km > lastKm.current) haptic('commit');
+    lastKm.current = Math.max(lastKm.current, km);
+  }, [recording, current.distanceMeters, loop?.ready, closed]);
   const [loopBright, setLoopBright] = useState(true);
   const loopReady = loop?.ready === true;
   useEffect(() => {
@@ -986,7 +1006,7 @@ export function ActivityRecording({
         kind: 'run-glow' as const
       })),
       ...liveRoute,
-      ...(loop
+      ...(loop && (!closed || loop.ready)
         ? [{ ...loop.layer, opacity: !reduceMotion && loop.ready && !loopBright ? 0.5 : 1 }]
         : []),
       ...(center
@@ -1014,6 +1034,7 @@ export function ActivityRecording({
     ghostSeconds,
     guide,
     loop,
+    closed,
     loopBright,
     projection.routeLayers,
     questLayers,
@@ -1023,7 +1044,6 @@ export function ActivityRecording({
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]
   );
-  const recoveredPause = current.state === 'paused' && current.pauseReason === 'recovered';
 
   if (current.state === 'completed-local')
     return (
@@ -1060,191 +1080,77 @@ export function ActivityRecording({
     );
 
   return (
-    <View style={styles.liveScreen}>
-      <MapSurface
-        localLayers={layers}
-        accessibilityLabel="Map of your run"
-        tilt
-        {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
-        recenterEnabled={Boolean(center)}
-        onEnterFreePan={() => setCameraMode('free-pan')}
-        onRequestRecenter={() => {
-          if (!center) return;
-          const request = { id: (recenterRequest?.id ?? 0) + 1, coordinate: center };
-          setRecenterRequest(request);
-          setCameraMode('follow');
-        }}
-        {...(recenterRequest ? { recenterRequest } : {})}
+    // Cancels the shell's whole padding, so the panel meets the screen's edges.
+    <View
+      style={[
+        styles.liveScreen,
+        { marginBottom: -space.lg, marginHorizontal: -space.xl, marginTop: -space.xl }
+      ]}
+    >
+      <View
+        style={{ flex: 1 }}
+        pointerEvents={locked ? 'none' : 'auto'}
+        importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
       >
-        <QuestStopMarkers stops={questPins} passed={passedStops} />
-      </MapSurface>
-      {/* The run's own title bar, so the screen says what it is without the
-          tab bar that is deliberately hidden while recording. */}
-      <View style={styles.liveTitleBar} pointerEvents="none">
-        <Text accessibilityRole="header" style={styles.liveTitle}>
-          Live run
-        </Text>
-        <View
-          accessible
-          accessibilityLabel={`${GPS_LABEL[status.state]}. ${status.message}`}
-          style={styles.liveGpsRow}
+        <MapSurface
+          localLayers={layers}
+          accessibilityLabel="Map of your run"
+          tilt
+          // Large stats leave a short map, where the buttons would overlap.
+          showControls={!largeStats}
+          compactControls
+          approachingStart={Boolean(!closed && loop && loop.gap <= 250)}
+          {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
+          recenterEnabled={Boolean(center)}
+          onEnterFreePan={() => setCameraMode('free-pan')}
+          onRequestRecenter={() => {
+            if (!center) return;
+            const request = { id: (recenterRequest?.id ?? 0) + 1, coordinate: center };
+            setRecenterRequest(request);
+            setCameraMode('follow');
+          }}
+          {...(recenterRequest ? { recenterRequest } : {})}
         >
-          <View
-            style={[
-              styles.liveGpsDot,
-              { backgroundColor: tokens.status[status.state === 'strong' ? 'success' : 'warning'] }
-            ]}
-          />
-          <Text style={styles.liveGpsText}>{GPS_LABEL[status.state]}</Text>
-        </View>
+          <QuestStopMarkers stops={questPins} passed={passedStops} />
+        </MapSurface>
       </View>
-      <View style={styles.liveOverlay}>
-        {/* Drag down to hide the panel and see the whole map; drag up or tap
-            to bring it back. Distance, time and pace stay in view either way. */}
+      <LiveRunChips state={current.state} gps={status} />
+      {recording && !locked && (
         <Pressable
-          {...panelDrag.panHandlers}
           accessibilityRole="button"
-          accessibilityLabel={panelOpen ? 'Hide run details' : 'Show run details'}
-          accessibilityState={{ expanded: panelOpen }}
-          hitSlop={12}
-          onPress={() => setPanelOpen((open) => !open)}
-          style={styles.liveHandleArea}
+          accessibilityLabel="Lock run controls"
+          disabled={busy}
+          onPress={() => setLocked(true)}
+          style={[
+            styles.secondaryButton,
+            { position: 'absolute', top: 8, right: 12, minHeight: 44, paddingHorizontal: space.md }
+          ]}
         >
-          <View style={styles.liveHandle} />
+          <Text style={styles.secondaryText}>Lock</Text>
         </Pressable>
-        {panelOpen && loop && (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.rowDetail,
-              { color: loop.ready ? tokens.status.success : tokens.status.warning }
-            ]}
-          >
-            {`Rho: ${rhoCue({ moment: 'mid-run', loopReady: loop.ready, loopGapMetres: loop.gap })?.message ?? ''}`}
-          </Text>
+      )}
+      <LiveRunPanel
+        state={current.state}
+        gps={status}
+        now={now}
+        distanceMeters={current.distanceMeters}
+        clockSeconds={clockSeconds}
+        pace={provisionalPace(current)}
+        context={context}
+        ghost={ghostStatus}
+        heartRate={strapLine}
+        problems={[refreshError, subscriptionError].filter(
+          (problem): problem is string => problem !== undefined
         )}
-        {panelOpen ? <Text style={styles.eyebrow}>{MODE_LABEL[mode]}</Text> : null}
-        {panelOpen && panels.questStops ? (
-          <View accessibilityLiveRegion="polite">
-            <Text style={styles.rowDetail}>{questStopsLine(stops ?? [])}</Text>
-            {questTime ? <Text style={styles.rowDetail}>{questTime}</Text> : null}
-            {stops?.map((stop) => (
-              <Text
-                key={stop.id}
-                accessibilityLabel={`${stop.title}, ${stop.passed ? 'passed' : 'not passed yet'}`}
-                style={styles.rowDetail}
-              >
-                {`${stop.passed ? '✓' : '○'} ${stop.title}`}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-        {panelOpen && guide ? (
-          <Text style={styles.rowDetail}>{`${guide.name} · ${ROUTE_GUIDE_CAPTION}`}</Text>
-        ) : null}
-        {panelOpen && ghostStatus ? (
-          // Announced politely rather than assertively: it changes every five
-          // seconds, and a screen reader interrupting a run to say somebody is
-          // four seconds ahead is worse than saying nothing.
-          <View
-            accessible
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={ghostStatus.accessibilityLabel}
-            style={[styles.ghostCard, { borderColor: tokens.status[ghostStatus.tone] }]}
-          >
-            <Text style={[styles.ghostHeadline, { color: tokens.status[ghostStatus.tone] }]}>
-              {ghostStatus.headline}
-            </Text>
-            <Text style={styles.ghostDetail}>{ghostStatus.detail}</Text>
-          </View>
-        ) : null}
-        {/* Distance, time, and pace together: mid-run these are read as one
-            glance, and all three are provisional until the server validates. */}
-        <View style={styles.metricRow}>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>
-              {formatProvisionalDistance(current.distanceMeters)}
-            </Text>
-            <Text style={styles.metricCellLabel}>Distance</Text>
-          </View>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{formatProvisionalDuration(clockSeconds)}</Text>
-            <Text style={styles.metricCellLabel}>Time</Text>
-          </View>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{provisionalPace(current)}</Text>
-            <Text style={styles.metricCellLabel}>Pace /km</Text>
-          </View>
-        </View>
-        {/* Not a live region: a reading a second would talk over everything else. */}
-        {strapLine ? <Text style={styles.privateNote}>{strapLine}</Text> : null}
-        {panelOpen && cameraMode !== 'follow' ? (
-          <Text style={styles.privateNote}>Tap the locate button to follow you again.</Text>
-        ) : null}
-        {/* Only when there is something to do about it: a good signal is
-            already the green dot under the title. */}
-        {panelOpen && status.state !== 'strong' && status.state !== 'paused' ? (
-          <View accessibilityLiveRegion="polite" style={styles.liveStatus}>
-            <Text style={styles.noticeTitle}>{GPS_LABEL[status.state]}</Text>
-            <Text style={styles.noticeCopy}>{status.message}</Text>
-            {status.state === 'weak' || status.state === 'gap' ? (
-              <>
-                <Text style={styles.noticeCopy}>{formatLastClear(status.lastUsableAt, now)}</Text>
-                <Text style={styles.noticeCopy}>
-                  Head for open sky and keep TURFR open. Your route picks up when the signal is
-                  back.
-                </Text>
-              </>
-            ) : null}
-          </View>
-        ) : null}
-        {panelOpen && subscriptionError && (
-          <View accessibilityLiveRegion="polite" style={styles.liveStatus}>
-            <Text style={styles.noticeCopy}>{subscriptionError}</Text>
-          </View>
-        )}
-        {panelOpen && refreshError && (
-          <View accessibilityLiveRegion="polite" style={styles.liveStatus}>
-            <Text style={styles.noticeCopy}>{refreshError}</Text>
-          </View>
-        )}
-        {panelOpen && current.state === 'paused' ? (
-          <>
-            <Text style={styles.noticeCopy}>
-              {recoveredPause
-                ? "Your run is still paused. Resume when you're ready."
-                : "Run paused. Resume when you're ready."}
-            </Text>
-            <PrimaryButton
-              label="Resume run"
-              onPress={() => void transition('resumed').catch(() => showActionFailure('resume'))}
-            />
-          </>
-        ) : panelOpen ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Pause run"
-            onPress={() => void transition('paused').catch(() => showActionFailure('pause'))}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              styles.liveControl,
-              pressed && styles.buttonPressed
-            ]}
-          >
-            <Text style={styles.secondaryText}>Pause run</Text>
-          </Pressable>
-        ) : null}
-        {/* Ending a run is the one destructive-feeling action on this screen,
-            and the design gives it the weight to match: it needs a hold, so a
-            stray tap mid-run can't end it (tip 8). */}
-        {panelOpen ? (
-          <HoldToConfirmButton
-            label="End run"
-            hint="Hold to end your run"
-            onConfirm={() => void finish().catch(() => showActionFailure('finish'))}
-          />
-        ) : null}
-      </View>
+        locked={locked && recording}
+        onUnlock={() => setLocked(false)}
+        largeStats={largeStats}
+        onLargeStats={setLargeStats}
+        busy={busy}
+        onPause={() => void control('pause', () => transition('paused'))}
+        onResume={() => void control('resume', () => transition('resumed'))}
+        onFinish={() => void control('finish', finish)}
+      />
     </View>
   );
 }
@@ -1308,7 +1214,12 @@ export function ActivityDetail({
     [current.remoteStatus, detail]
   );
   // A run from a file can't claim (ADR-0020), so it reads as a Free run here.
-  const resultMode = resultsHudMode(hudModeOf(current.runStart), detail?.source);
+  const resultMode = resultsHudMode(detail?.runMode ?? hudModeOf(current.runStart), detail?.source);
+  const claimRun =
+    presentation.state === 'validated' && current.remoteId && canClaim(resultMode)
+      ? claimableRunId([{ ...presentation.detail, id: current.remoteId, runMode: resultMode }])
+      : undefined;
+  const loopFound = Boolean(claimRun && detail?.summary?.loopDetected);
   const sourceLabel = runSourceLabel(detail?.source, detail?.sourceDevice);
   const metricsPanel = useMemo(
     () => runMetricsPanel(presentation, localSamples),
@@ -1375,6 +1286,28 @@ export function ActivityDetail({
       refreshGeneration.current += 1;
     };
   }, [currentKey, current, currentRemoteId, updateFromServer]);
+  // Processing finishes asynchronously. Check briefly while this result is
+  // visible, without repeatedly attempting an upload or polling indefinitely.
+  const checking =
+    presentation.state === 'pending' &&
+    (detail?.status === 'validating' || detail?.status === 'accepted');
+  useEffect(() => {
+    if (!checking || !current.remoteId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = (delay: number) => {
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        await updateFromServer(current);
+        if (!cancelled && delay < 8000) check(delay * 2);
+      }, delay);
+    };
+    check(1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [checking, current, updateFromServer]);
   const retry = async () => {
     // Parent reconciliation may have learned a remote ID before its state effect commits.
     const latest = reseedActivityDetailSession(current, session);
@@ -1415,8 +1348,7 @@ export function ActivityDetail({
   const guidance = useLoopGuidance(guidanceCandidates);
   const canRefresh =
     Boolean(current.remoteId) && !['rejected', 'deleted'].includes(current.remoteStatus ?? '');
-  const runId = current.remoteId;
-  const openClaim = onOpenMap && runId ? () => onOpenMap(runId) : undefined;
+  const openClaim = onOpenMap && claimRun ? () => onOpenMap(claimRun) : undefined;
   return (
     <View style={styles.recordCard}>
       <Text style={styles.eyebrow}>
@@ -1428,22 +1360,25 @@ export function ActivityDetail({
               ? 'DELETED ON TURFR'
               : 'RUN CHECK'}
       </Text>
+      <ActivityDetailMap presentation={presentation} localSamples={localSamples} />
       <Text style={styles.recordTitle}>
-        {presentation.state === 'validated'
-          ? 'Your run counts.'
-          : terminalRejected
-            ? 'Run saved privately.'
-            : terminalDeleted
-              ? 'Run deleted.'
-              : current.state === 'failed'
-                ? 'Not sent yet.'
-                : VERIFYING_RUN_TITLE}
+        {loopFound
+          ? 'You closed a loop!'
+          : presentation.state === 'validated'
+            ? 'Your run counts.'
+            : terminalRejected
+              ? 'Run saved privately.'
+              : terminalDeleted
+                ? 'Run deleted.'
+                : current.state === 'failed'
+                  ? 'Not sent yet.'
+                  : VERIFYING_RUN_TITLE}
       </Text>
       {sourceLabel ? <Text style={styles.privateNote}>{sourceLabel}</Text> : null}
       {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       <Text style={styles.lead}>
         {presentation.state === 'validated'
-          ? 'Your totals are in. Your route stays private, trimmed around your privacy zones.'
+          ? 'Your totals are in. Your sharing settings still apply.'
           : terminalRejected
             ? rejectedRunLead(presentation.detail?.rejectionReason)
             : terminalDeleted
@@ -1455,7 +1390,6 @@ export function ActivityDetail({
       {fallbackNote(current.refusedRunMode) ? (
         <Text style={styles.privateNote}>{fallbackNote(current.refusedRunMode)}</Text>
       ) : null}
-      <ActivityDetailMap presentation={presentation} localSamples={localSamples} />
       {metricsPanel ? (
         <SummaryMetrics
           distance={metricsPanel.headline.distanceKm}
@@ -1482,6 +1416,15 @@ export function ActivityDetail({
           pace={localPace}
           provenance="Recorded on your device. Run check pending."
         />
+      )}
+      {openClaim && (
+        <>
+          <PrimaryButton label="Claim Turf" onPress={openClaim} />
+          <Text style={styles.privateNote}>Review your loop on the map before you claim it.</Text>
+          <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onExit}>
+            <Text style={styles.textButton}>Maybe later</Text>
+          </Pressable>
+        </>
       )}
       {shareCard ? (
         <>
@@ -1516,11 +1459,6 @@ export function ActivityDetail({
         </View>
       )}
       {presentation.state === 'validated' && (
-        <Text
-          style={styles.privateNote}
-        >{`Rho: ${rhoCue({ moment: 'post-run', status: 'counted', claims: canClaim(resultMode) })?.message ?? ''}`}</Text>
-      )}
-      {presentation.state === 'validated' && (
         <View style={styles.notice} accessibilityLiveRegion="polite">
           <Text style={styles.noticeIcon}>✓</Text>
           <View style={styles.flexCopy}>
@@ -1533,11 +1471,8 @@ export function ActivityDetail({
           </View>
         </View>
       )}
-      {presentation.state === 'validated' && countedNext(resultMode) ? (
+      {presentation.state === 'validated' && resultMode === 'quest' ? (
         <Text style={styles.privateNote}>{countedNext(resultMode)}</Text>
-      ) : null}
-      {presentation.state === 'validated' && canClaim(resultMode) && openClaim ? (
-        <PrimaryButton label="Claim it on the Map" onPress={openClaim} />
       ) : null}
       {canSync && (
         <PrimaryButton
@@ -1580,7 +1515,7 @@ export function ActivityDetail({
         </Text>
       </Pressable>
       <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onExit}>
-        <Text style={styles.textButton}>Back to home</Text>
+        <Text style={styles.textButton}>Done</Text>
       </Pressable>
     </View>
   );
@@ -1595,7 +1530,8 @@ function ActivityDetailMap({
 }) {
   const derivedRoute = useMemo(() => derivedResultRouteLayers(presentation), [presentation]);
   const derivedCenter = useMemo(() => {
-    const geometry = derivedRoute[0]?.data.features[0]?.geometry;
+    const geometry = derivedRoute.find((layer) => layer.kind === 'line')?.data.features[0]
+      ?.geometry;
     return geometry ? derivedRouteCenter(geometry as Geometry) : undefined;
   }, [derivedRoute]);
 
@@ -1609,10 +1545,13 @@ function ActivityDetailMap({
     presentation.state === 'validated' && derivedRoute.length > 0 && Boolean(derivedCenter);
   const activeRoute = isDerived
     ? derivedRoute
-    : localRoute.length > 0 && localCenter
+    : // A fully trimmed result must never fall back to the phone's raw trace.
+      presentation.state === 'pending' && localRoute.length > 0 && localCenter
       ? localRoute
       : [];
   const activeCenter = isDerived ? derivedCenter : localCenter;
+  const geometry = activeRoute.find((layer) => layer.kind === 'line')?.data.features[0]?.geometry;
+  const bounds = useMemo(() => (geometry ? resultRouteBounds(geometry) : undefined), [geometry]);
 
   if (!activeRoute.length || !activeCenter) {
     return null;
@@ -1622,8 +1561,10 @@ function ActivityDetailMap({
     <View style={stylesForResultMap.container}>
       <MapSurface
         localLayers={activeRoute}
-        accessibilityLabel={isDerived ? 'Your checked private run route.' : 'Your run route.'}
+        accessibilityLabel={isDerived ? 'Your checked run route.' : 'Your run route.'}
         initialCenter={activeCenter as LngLat}
+        {...(bounds ? { fitBounds: { bounds, padding: 32, duration: 0 } } : {})}
+        showControls={false}
         recenterEnabled={false}
         showAttribution
       />
@@ -1738,7 +1679,7 @@ function RunSplits({ panel }: { panel: RunMetricsPanel }) {
 }
 
 const stylesForResultMap = {
-  container: { height: 240, marginBottom: space.md, overflow: 'hidden' as const }
+  container: { height: 300, marginBottom: space.md, overflow: 'hidden' as const }
 };
 
 function ActivityResults({

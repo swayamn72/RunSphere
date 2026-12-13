@@ -91,7 +91,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   you add a `.native.ts` module that is also imported by bare name, register it in
   `metro.config.js` `FORCE_PLAIN_TS`.
 - Navigation: tabs and the landing tab are defined once in `apps/mobile/src/navigation/types.ts`:
-  `Home, Map, Run, Social, Profile`, landing **`Home`** (product decision 2026-11-20; Turf lives in Map).
+  `Home, Map, Social, Profile`, landing **`Home`**. Run is the centre action (ADR-0023).
 - Account deletion follows ADR-0012: password-verified, all sessions revoked, erased within minutes,
   no grace period. Web path at `/account/delete`. Don't reintroduce a waiting period or a
   sign-in-cancels flow without a new ADR.

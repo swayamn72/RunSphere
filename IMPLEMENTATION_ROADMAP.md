@@ -119,7 +119,9 @@ Rules for every task:
 Order: UX.1 → UX.2 → (UX.3, UX.4); UX.5 → (UX.6, UX.7, UX.8); UX.9–UX.11 after UX.1; UX.12 last.
 The [TURFR mobile handoff](docs/plans/turfr-ui-rebrand.md) records the approved palette and remaining device checks.
 
-Ghost Race entry points are deferred until after the first launch. The launch picker offers Free run, Turf and Quest, and the mobile Map and guided tour omit Ghost Race actions.
+Ghost Race entry points are deferred until after the first launch. Quest runs start from a quest.
+
+- ✅ 2026-12-13 — [One-tap runs](docs/adr/0023-one-tap-runs.md). The centre action starts verification, GPS acquisition and a countdown. Live stats expand over the map, with a pocket lock and pause before finish. Saving checks for a loop. Claiming still requires confirmation on Map. Device checks remain open.
 
 UX.10 is better after M2.4 (atomic ghost limit), so "races left this hour" is exact.
 

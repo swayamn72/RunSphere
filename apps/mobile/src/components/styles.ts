@@ -399,7 +399,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     holdHint: { color: t.text.secondary, fontSize: 13, marginTop: space.xs, textAlign: 'center' },
     /** Pause on the live run: the control you reach for mid-stride, so bigger than 48. */
     liveControl: { minHeight: 64 },
-    dangerText: { color: t.text.primary, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
+    dangerText: { color: t.text.onDanger, fontSize: 15, fontWeight: '700', letterSpacing: 0.3 },
     secondaryButton: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceRaised,
@@ -1297,7 +1297,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: 10,
       marginTop: 6
     },
-    liveScreen: { flex: 1, marginHorizontal: -18, marginTop: -18, minHeight: 520 },
+    liveScreen: { flex: 1 },
     /** The run's own title bar, floated over the map while the tab bar is hidden. */
     liveTitleBar: {
       alignItems: 'center',

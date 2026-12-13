@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { isTabBarVisible, selectAppShell } from './navigation/app-shell.js';
+import { tabs } from './navigation/types.js';
 import { isRhoTone } from './rho-coach.js';
 import {
   TOUR_STEPS,
@@ -13,9 +16,41 @@ import {
 } from './tutorial-model.js';
 
 describe('guided tour (M9 9.21)', () => {
-  it('walks Run → modes → Map → Quests → your runs', () => {
-    expect(TOUR_STEPS.map((step) => step.id)).toEqual(['run', 'modes', 'map', 'quests', 'runs']);
+  it('walks Run → loops → Map → Quests → your runs', () => {
+    expect(TOUR_STEPS.map((step) => step.id)).toEqual(['run', 'loops', 'map', 'quests', 'runs']);
     expect(new Set(TOUR_STEPS.map((step) => step.id)).size).toBe(TOUR_STEPS.length);
+  });
+
+  it('only spotlights buttons that are on screen on the step’s tab', () => {
+    const bar = ['tab-run', ...tabs.map((tab) => `tab-${tab.toLowerCase()}`)];
+    const home = readFileSync('src/screens/HomeScreen.tsx', 'utf8');
+    for (const step of TOUR_STEPS) {
+      expect(tabs).toContain(step.tab);
+      if (step.targetId.startsWith('tab-')) {
+        expect(bar).toContain(step.targetId);
+        const shell = selectAppShell({
+          activityRoute: 'idle',
+          hasRecording: false,
+          hasSelectedQuest: false,
+          liveInteractive: false,
+          mapInteractive: step.tab === 'Map'
+        });
+        expect(isTabBarVisible(shell)).toBe(true);
+      } else {
+        expect(step.tab).toBe('Home');
+        expect(home).toContain(`<TutorialTarget id="${step.targetId}"`);
+      }
+    }
+  });
+
+  it('never asks the runner to choose a kind of run, and sends quest runs through the quest', () => {
+    for (const step of TOUR_STEPS)
+      expect(`${step.title} ${step.rhoLine}`).not.toMatch(
+        /\b(pick|choose|mode|three ways|free run|turf run|quest run)\b/i
+      );
+    const line = (id: string) => TOUR_STEPS.find((step) => step.id === id)?.rhoLine;
+    expect(line('loops')).toMatch(/claim it after you save/i);
+    expect(line('quests')).toMatch(/start it from there/i);
   });
 
   it('never opens the map: loading it stalled the step it was on', () => {
@@ -26,7 +61,7 @@ describe('guided tour (M9 9.21)', () => {
     let state = tourReducer({ index: 0 }, 'back');
     expect(state).toEqual({ index: 0 });
     state = tourReducer(state, 'next');
-    expect(tourStep(state)?.id).toBe('modes');
+    expect(tourStep(state)?.id).toBe('loops');
     expect(tourProgress(state)).toBe('Step 2 of 5');
     expect(tourReducer(state, 'skip')).toBe('done');
     expect(tourReducer({ index: TOUR_STEPS.length - 1 }, 'next')).toBe('done');

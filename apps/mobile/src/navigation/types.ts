@@ -1,13 +1,13 @@
-export type Tab = 'Home' | 'Map' | 'Run' | 'Social' | 'Profile';
+export type Tab = 'Home' | 'Map' | 'Social' | 'Profile';
 
 /**
- * Bottom bar order, left to right.
+ * Bottom bar destinations, left to right.
  *
- * Run sits in the middle because it is the one destination a person reaches
- * mid-stride: the thumb finds the centre without looking, and the two reading
- * surfaces (Home, Map) and the two social surfaces (Social, Profile) flank it.
+ * Starting a run is an action, not a place, so it isn't a tab: the bar draws
+ * its Run button in the middle, where the thumb finds it without looking, with
+ * two destinations on either side.
  */
-export const tabs: readonly Tab[] = ['Home', 'Map', 'Run', 'Social', 'Profile'];
+export const tabs: readonly Tab[] = ['Home', 'Map', 'Social', 'Profile'];
 
 /**
  * The tab the app opens on, every launch, and the one a sign-out returns to.

@@ -12,6 +12,13 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### One-tap runs — 2026-12-13
+
+- ✅ New phone runs without a detected loop no longer prompt a claim. A loop can
+  close before the last point. Older summaries retain the Map review path.
+- Open device checks include cancelling during countdown, screen lock and recovery,
+  haptic cues and button clearance with Android gesture and three-button navigation.
+
 ### December audit remediation — Prior automated cycle passed; completion follow-up in verification
 
 - **A04/A05/A07/A30/A33/A34:** Recover completed-local results, retain account-scoped offline runs

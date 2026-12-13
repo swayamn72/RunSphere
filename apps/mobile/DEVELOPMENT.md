@@ -168,6 +168,6 @@ virtual store path (`.npmrc`) or build on EAS to ship 32-bit too.
 Build a local release APK with `./gradlew :app:assembleRelease -PturfrAndroidAbi=x86_64 -PreactNativeArchitectures=x86_64`
 from `apps/mobile/android`. For this test, disable the app's synthetic location
 adapter and feed simulated GPS through Android Emulator's Location controls.
-Start a Free run and keep the simulated position stationary through the three
-warm-up fixes. Then send movement while the screen is off and confirm the
+Tap Run and keep the simulated position stationary through the three
+warm-up fixes and the countdown. Then send movement while the screen is off and confirm the
 distance increases on wake. Discard the test run from its finish screen.
