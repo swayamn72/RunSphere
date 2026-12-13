@@ -12,6 +12,13 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### Performance profile — 2026-12-13
+
+- ✅ The owner’s training summary covers counted runs beyond the first page of
+  the log. Deletion clears the cached personal best and weekly totals.
+- Device review remains open for the three chart periods, large text,
+  TalkBack and transitions between the latest run and the full log.
+
 ### One-tap runs — 2026-12-13
 
 - ✅ New phone runs without a detected loop no longer prompt a claim. A loop can

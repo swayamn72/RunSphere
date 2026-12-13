@@ -34,6 +34,29 @@ describe('profile resource', () => {
 });
 
 describe('profile cache', () => {
+  it('invalidates the training totals and ignores stale replies when a run is removed', async () => {
+    const getProfileTraining = vi
+      .fn()
+      .mockResolvedValueOnce({ weeks: [], best5kSeconds: 1500 })
+      .mockResolvedValueOnce({ weeks: [], best5kSeconds: 1600 })
+      .mockResolvedValueOnce({ weeks: [], best5kSeconds: null });
+    const cache = createProfileCache({ getProfileTraining } as unknown as MobileApiClient);
+    const notify = vi.fn();
+    const stop = cache.training.onInvalidate(notify);
+    await cache.training.load();
+    expect(cache.training.peek()?.best5kSeconds).toBe(1500);
+    cache.runs.invalidate();
+    expect(notify).toHaveBeenCalledOnce();
+    expect(cache.training.peek()).toBeUndefined();
+    stop();
+    const stale = cache.training.load();
+    cache.runs.invalidate();
+    await stale;
+    expect(cache.training.peek()).toBeUndefined();
+    expect(notify).toHaveBeenCalledOnce();
+    expect((await cache.training.load()).best5kSeconds).toBeNull();
+  });
+
   it('opens your runs on the latest five, leaving the rest to "Show more"', async () => {
     const getRunLog = vi.fn(async () => ({ data: [], nextCursor: null }));
     const cache = createProfileCache({ getRunLog } as unknown as MobileApiClient);

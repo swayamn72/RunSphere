@@ -55,9 +55,10 @@ import {
   AchievementStrip,
   ProfileIdentityHead,
   ProfileLevel,
-  ProfileOverviewSkeleton,
-  ProfileStats
+  ProfileOverviewSkeleton
 } from './ProfileOverview';
+import { ProfileTraining } from './ProfileTraining';
+import { profileTrainingView, type TrainingWindow } from './profile-training-model';
 import { RunLogSection } from './RunLogSection';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { useOpenRun } from './RunDetailHost';
@@ -69,8 +70,8 @@ import {
 } from '../google-sign-in-model';
 import {
   achievementMedallions,
-  FAIR_PLAY_PRIVACY,
-  profileStatCells
+  profileTurfPoints,
+  FAIR_PLAY_PRIVACY
 } from './profile-overview-model';
 import {
   DELETION_DONE_MESSAGE,
@@ -156,16 +157,26 @@ const useWeeklyGoal = (api: MobileApiClient) => {
 };
 
 function useProfileResource<T>(
-  resource: { peek: () => T | undefined; load: () => Promise<T> },
+  resource: {
+    peek: () => T | undefined;
+    load: () => Promise<T>;
+    onInvalidate: (listener: () => void) => () => void;
+  },
   enabled: boolean
 ) {
   const [settled, setSettled] = useState<{ resource: typeof resource }>();
+  const [generation, setGeneration] = useState(0);
+  const retry = useCallback(() => {
+    setSettled(undefined);
+    setGeneration((n) => n + 1);
+  }, []);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     const finish = () => {
       if (active) setSettled({ resource });
     };
+    const unsubscribe = resource.onInvalidate(retry);
     void resource.load().then(finish, finish);
     // Back from another app: reload through the resource's own freshness
     // window, so a quick switch costs nothing and a long absence refreshes
@@ -175,11 +186,12 @@ function useProfileResource<T>(
     });
     return () => {
       active = false;
+      unsubscribe();
       subscription.remove();
     };
-  }, [enabled, resource]);
+  }, [enabled, resource, retry, generation]);
   const value = resource.peek();
-  return { value, loading: settled?.resource !== resource && value === undefined };
+  return { value, loading: settled?.resource !== resource && value === undefined, retry };
 }
 
 export function ProfileScreen({
@@ -242,9 +254,12 @@ export function ProfileScreen({
     resources.progression,
     overview
   );
-  const { value: overviewTurf, loading: turfLoading } = useProfileResource(
-    resources.turf,
-    overview
+  const { value: overviewTurf } = useProfileResource(resources.turf, overview);
+  const [windowWeeks, setWindowWeeks] = useState<TrainingWindow>(4);
+  const training = useProfileResource(resources.training, overview);
+  const trainingView = useMemo(
+    () => (training.value ? profileTrainingView(training.value, windowWeeks) : undefined),
+    [training.value, windowWeeks]
   );
   const handle = identity?.username;
   const legal = legalLinks((page) => api.legalPageUrl(page));
@@ -529,22 +544,21 @@ export function ProfileScreen({
           name={profileNameLabel(profile?.displayName)}
           initials={profileInitials(profile?.displayName)}
           {...(handle ? { handle } : {})}
+          avatarKey={profile?.cosmetic.avatarKey}
+          progression={progression}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
           onEdit={() => openFrom('profile', 'identity')}
           onOpenSettings={() => setScreen('settings')}
         />
       )}
-      {progressionLoading ? <ProfileOverviewSkeleton section="card" /> : null}
-      {progression && <ProfileLevel summary={progression} />}
-      {turfLoading ? <ProfileOverviewSkeleton section="card" /> : null}
-      <ProfileStats cells={profileStatCells(overviewTurf)} />
-      {!progressionLoading && (
-        <AchievementStrip
-          medallions={achievementMedallions(progression?.achievements ?? [])}
-          earnedCount={progression?.achievements.length ?? 0}
-          onViewAll={() => openFrom('profile', 'achievements')}
-        />
-      )}
+      <ProfileTraining
+        view={trainingView}
+        windowWeeks={windowWeeks}
+        onWindowChange={setWindowWeeks}
+        turfPoints={profileTurfPoints(overviewTurf)}
+        loading={training.loading}
+        onRetry={training.retry}
+      />
       <RunLogSection
         load={loadRunLog}
         initialPage={resources.runs.peek()}
@@ -573,6 +587,14 @@ export function ProfileScreen({
             }
           : {})}
       />
+      {!progressionLoading && (
+        <AchievementStrip
+          medallions={achievementMedallions(progression?.achievements ?? [])}
+          earnedCount={progression?.achievements.length ?? 0}
+          onViewAll={() => openFrom('profile', 'achievements')}
+        />
+      )}
+      {progression && <ProfileLevel summary={progression} />}
     </>
   );
 }

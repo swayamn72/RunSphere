@@ -210,6 +210,11 @@ From the compliance review of 2026-11-22. Legal text is drafted from what the co
 
 ## Milestone 9 — Independent run modes, metrics, run log and detail, guided tour
 
+- ✅ 2026-12-13 — Performance profile (design C). Training covers the current
+  Kolkata week and the preceding weeks in the chosen 4, 8 or 12 week window.
+  The overview includes the best recorded 5K, current Turf points and latest
+  run. Run log expands to the full paginated history.
+
 Detailed plan, decisions and task list (9.0–9.29): [`docs/plans/m9-run-modes-metrics-tutorial.md`](docs/plans/m9-run-modes-metrics-tutorial.md).
 Tick tasks there and here as they land.
 

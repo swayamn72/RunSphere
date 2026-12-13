@@ -1,16 +1,8 @@
 import type { AchievementAward, TerritoryClaimSummary } from '@runsphere/contracts';
-import { turfAreaLabel } from './home-progression-model';
+import { formatTurfPoints } from '@runsphere/domain';
 
-export interface ProfileStatCell {
-  readonly key: string;
-  readonly value: string;
-  readonly label: string;
-}
-
-export const profileStatCells = (
-  turf: TerritoryClaimSummary | undefined
-): readonly ProfileStatCell[] =>
-  turf ? [{ key: 'held', label: 'Turf held', value: turfAreaLabel(turf.totalAreaSqm) }] : [];
+export const profileTurfPoints = (turf: TerritoryClaimSummary | undefined): string | undefined =>
+  turf ? formatTurfPoints(turf.totalAreaSqm) : undefined;
 
 export interface AchievementMedallion {
   readonly key: string;

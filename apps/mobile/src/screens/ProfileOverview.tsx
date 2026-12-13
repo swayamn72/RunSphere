@@ -1,26 +1,23 @@
 import type { ProgressionSummary } from '@runsphere/contracts';
 import { Pressable, View } from 'react-native';
-import { AchievementArt, TurfPointsMark } from '../components/ProgressionArtwork';
+import { AchievementArt } from '../components/ProgressionArtwork';
 import { Text } from '../components/Text';
 import { SettingsButton } from '../components/SettingsButton';
 import { Skeleton } from '../components/Skeleton';
 import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
 import { progressionPresentation } from './home-progression-model';
-import { type AchievementMedallion, type ProfileStatCell } from './profile-overview-model';
+import { CrewMascot } from '../components/CrewMascot';
+import { crewForAvatar } from './territory-claim-model';
+import { type AchievementMedallion } from './profile-overview-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
-/**
- * The profile overview: identity, weekly figures, and the
- * achievements the server has awarded.
- *
- * These are renderers over presentation objects. Nothing here derives a
- * number, which is what keeps the "no lifetime totals, no ranking" rule in
- * `profile-overview-model` from having to be restated per view.
- */
+/** Compact runner identity shared with the Turf map. */
 export function ProfileIdentityHead({
   name,
   initials,
+  avatarKey,
+  progression,
   handle,
   tier,
   onEdit,
@@ -28,6 +25,8 @@ export function ProfileIdentityHead({
 }: {
   name: string;
   initials: string;
+  avatarKey: string | undefined;
+  progression: ProgressionSummary | undefined;
   /** The @username, once loaded (ADR-0014). */
   handle?: string;
   tier?: string;
@@ -35,6 +34,8 @@ export function ProfileIdentityHead({
   onOpenSettings: () => void;
 }) {
   const styles = useAppStyles();
+  const level = progression && progressionPresentation(progression, undefined).level?.levelLabel;
+  const subtitle = [handle && `@${handle}`, level, tier].filter(Boolean).join(' · ');
   return (
     <View style={styles.profileHeader}>
       <Pressable
@@ -47,14 +48,21 @@ export function ProfileIdentityHead({
           pressed && styles.buttonPressed
         ]}
       >
-        <Text style={styles.bigAvatarText}>{initials}</Text>
+        {avatarKey ? (
+          <CrewMascot
+            character={crewForAvatar(avatarKey)}
+            size={58}
+            accessibility={{ mode: 'decorative' }}
+          />
+        ) : (
+          <Text style={styles.bigAvatarText}>{initials}</Text>
+        )}
       </Pressable>
       <View style={styles.profileIdentityCopy}>
         <Text accessibilityRole="header" style={[styles.profileName, styles.profileIdentityName]}>
           {name}
         </Text>
-        {handle ? <Text style={styles.profileHandle}>{`@${handle}`}</Text> : null}
-        {tier && <Text style={styles.profileHandle}>{tier}</Text>}
+        {subtitle ? <Text style={styles.profileHandle}>{subtitle}</Text> : null}
       </View>
       <SettingsButton onPress={onOpenSettings} />
     </View>
@@ -112,24 +120,6 @@ export function ProfileOverviewSkeleton({ section }: { section: 'identity' | 'ca
       <Skeleton width="45%" height={18} />
       <Skeleton width="75%" height={10} />
     </View>
-  );
-}
-
-export function ProfileStats({ cells }: { cells: readonly ProfileStatCell[] }) {
-  const styles = useAppStyles();
-  if (!cells.length) return null;
-  return (
-    <>
-      {cells.map((cell) => (
-        <View key={cell.key} style={styles.profileTurfCard}>
-          <TurfPointsMark size={48} />
-          <View style={styles.flexCopy}>
-            <Text style={styles.statTileSuffix}>{cell.label}</Text>
-            <Text style={styles.profileStatValue}>{cell.value}</Text>
-          </View>
-        </View>
-      ))}
-    </>
   );
 }
 

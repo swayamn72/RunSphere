@@ -78,6 +78,7 @@ import type {
   ProfileRunsResponse,
   LegalConsentStatus,
   RunLogResponse,
+  ProfileTrainingResponse,
   QuestAcceptResponse,
   SafetyInvitation,
   SafetyInvitationListResponse,
@@ -790,6 +791,9 @@ export class MobileApiClient {
   }
   async acceptLegalPolicy(policyVersion: string): Promise<LegalConsentStatus> {
     return this.request('/v1/legal/consent', { method: 'POST', body: { policyVersion } });
+  }
+  async getProfileTraining(): Promise<ProfileTrainingResponse> {
+    return this.request('/v1/runs/training', { method: 'GET' });
   }
   /** Your counted runs, newest first, 20 a page unless `limit` asks for fewer (M9 9.13). */
   async getRunLog(cursor?: string, limit?: number): Promise<RunLogResponse> {

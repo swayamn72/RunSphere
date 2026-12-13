@@ -3,7 +3,7 @@ import type { AchievementAward } from '@runsphere/contracts';
 import {
   achievementMedallions,
   humanizeAchievementKey,
-  profileStatCells
+  profileTurfPoints
 } from './profile-overview-model.js';
 
 const award = (id: string, achievementKey: string, awardedAt: string): AchievementAward => ({
@@ -13,12 +13,11 @@ const award = (id: string, achievementKey: string, awardedAt: string): Achieveme
   awardedAt
 });
 
-describe('profile stat cells', () => {
+describe('profile Turf tile', () => {
   it('shows confirmed Turf points when the summary is available', () => {
-    expect(profileStatCells({ claimCount: 2, totalAreaSqm: 12000, lostCount: 1 })).toEqual([
-      { key: 'held', label: 'Turf held', value: '120 Turf points' }
-    ]);
-    expect(profileStatCells(undefined)).toEqual([]);
+    expect(profileTurfPoints({ claimCount: 2, totalAreaSqm: 12000, lostCount: 1 })).toBe('120');
+    expect(profileTurfPoints(undefined)).toBeUndefined();
+    expect(profileTurfPoints({ claimCount: 0, totalAreaSqm: 0, lostCount: 0 })).toBe('0');
   });
 });
 

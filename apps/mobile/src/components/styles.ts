@@ -1065,18 +1065,20 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     profileHeader: {
       alignItems: 'center',
-      backgroundColor: t.background.surfaceRaised,
-      borderColor: t.border.subtle,
-      borderRadius: radius.card,
-      borderWidth: 1,
       flexDirection: 'row',
       gap: space.md,
-      marginBottom: space.md,
-      padding: space.lg
+      marginBottom: space.lg
     },
     profileIdentityCopy: { flex: 1, minWidth: 0 },
     profileIdentityName: { marginTop: 0 },
-    profileIdentityAvatar: { borderRadius: 32, height: 64, width: 64 },
+    profileIdentityAvatar: {
+      borderWidth: 0,
+      backgroundColor: t.zone.ownedFill,
+      overflow: 'hidden',
+      borderRadius: 32,
+      height: 64,
+      width: 64
+    },
     profileHandle: {
       color: t.text.secondary,
       fontSize: 14,
@@ -1116,17 +1118,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       flexWrap: 'wrap',
       gap: space.sm,
       justifyContent: 'space-between'
-    },
-    profileTurfCard: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      flexDirection: 'row',
-      gap: space.md,
-      marginTop: space.md,
-      padding: space.md
     },
     profileStats: {
       backgroundColor: t.background.surface,

@@ -25,11 +25,9 @@ export interface RunLogPage {
  * grouped by week and draw the route as a small SVG line, not a map per row,
  * so a long log stays light. "Show more" loads the next 20.
  *
- * With `preview` (your own Profile) it opens as "Recent runs": the latest
- * five in one list, no week headings, and "See more" opens the full log.
+ * Your own overview shows just the latest run. Opening Run log reuses the
+ * fetched first page and reveals the rest in weeks.
  */
-const PREVIEW_RUNS = 5;
-
 export function RunLogSection({
   load,
   initialPage,
@@ -40,7 +38,7 @@ export function RunLogSection({
   load: (cursor?: string) => Promise<RunLogPage>;
   initialPage?: RunLogPage | undefined;
   owner: boolean;
-  /** Opens on the latest five as "Recent runs" until "See more" is tapped. */
+  /** Show the latest run until the runner opens the full log. */
   preview?: boolean;
   /**
    * Opens the run's detail (9.16), with where the card is on screen so the
@@ -98,19 +96,16 @@ export function RunLogSection({
 
   const [expanded, setExpanded] = useState(!preview);
   const collapsed = preview && !expanded;
-  const recent = useMemo(
-    () => (collapsed ? items.slice(0, PREVIEW_RUNS).map((item) => runCard(item)) : []),
-    [collapsed, items]
-  );
+  const latest = collapsed && items[0] ? runCard(items[0]) : undefined;
   const seeMore = () => {
     setExpanded(true);
-    // The first page may hold only the five already shown.
-    if (cursor && items.length <= PREVIEW_RUNS) void fetchPage(cursor);
+    if (cursor && state === 'ready') void fetchPage(cursor);
   };
   const renderCard = (card: RunCard) => (
     <RunLogCard
       key={card.id}
       card={card}
+      compact={collapsed}
       {...(onOpenRun
         ? {
             onPress: (origin, measure) =>
@@ -126,8 +121,18 @@ export function RunLogSection({
     <View accessibilityLabel="Runs">
       <View style={styles.sectionHeader}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>
-          {preview ? 'Recent runs' : 'Runs'}
+          {collapsed ? 'Latest run' : 'Runs'}
         </Text>
+        {preview && (items.length > 1 || cursor) && (
+          <Pressable
+            hitSlop={TEXT_TAP_SLOP}
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            onPress={collapsed ? seeMore : () => setExpanded(false)}
+          >
+            <Text style={styles.link}>{collapsed ? 'Run log' : 'Show latest'}</Text>
+          </Pressable>
+        )}
       </View>
       {state === 'loading' && items.length === 0 ? <RunCardSkeleton /> : null}
       {state === 'failed' ? (
@@ -144,12 +149,7 @@ export function RunLogSection({
       {state === 'ready' && items.length === 0 ? (
         <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
       ) : null}
-      {collapsed ? recent.map(renderCard) : null}
-      {collapsed && (items.length > PREVIEW_RUNS || cursor) && state !== 'loading' ? (
-        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={seeMore}>
-          <Text style={styles.textButton}>See more</Text>
-        </Pressable>
-      ) : null}
+      {latest ? renderCard(latest) : null}
       {collapsed
         ? null
         : weeks.map((week) => (
@@ -169,7 +169,7 @@ export function RunLogSection({
           accessibilityState={{ disabled: state === 'more', busy: state === 'more' }}
           onPress={() => void fetchPage(cursor)}
         >
-          {/* Also where "See more" shows its wait: it expands the list and loads
+          {/* Also where "Run log" shows its wait: it expands the list and loads
               the next page here. */}
           <View style={styles.runLoadMore}>
             {state === 'more' ? (
@@ -215,9 +215,11 @@ const measure = (view: NativeView | null): Promise<Rect | undefined> =>
 
 function RunLogCard({
   card,
+  compact,
   onPress
 }: {
   card: RunCard;
+  compact: boolean;
   onPress?: (origin: Rect | undefined, measureOrigin: () => Promise<Rect | undefined>) => void;
 }) {
   const styles = useAppStyles();
@@ -225,12 +227,12 @@ function RunLogCard({
   const ref = useRef<NativeView>(null);
   const body = (
     <>
-      <View style={styles.runThumb}>
+      <View style={!compact ? styles.runThumb : undefined}>
         {card.thumbnail ? (
           <Svg width={64} height={64} viewBox="0 0 64 64" accessible={false}>
             <Path
               d={card.thumbnail.path}
-              stroke={tokens.action.primary}
+              stroke={compact ? tokens.text.accent : tokens.action.primary}
               strokeWidth={2.5}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -252,13 +254,25 @@ function RunLogCard({
         ) : null}
       </View>
       <View style={styles.flexCopy}>
-        <Text style={styles.runCardWhen}>
-          {card.badge ? `${card.when} · ${card.badge}` : card.when}
-        </Text>
-        <Text style={styles.runCardStats}>{`${card.distance} · ${card.time}`}</Text>
-        <Text style={styles.runCardMeta}>
-          {card.result ? `${card.pace} · ${card.result}` : card.pace}
-        </Text>
+        {compact ? (
+          <>
+            <Text style={styles.runCardStats}>{card.when}</Text>
+            <Text
+              style={styles.runCardMeta}
+            >{`${card.distance} · ${card.time} · ${card.pace}`}</Text>
+            {card.result && <Text style={styles.runCardMeta}>{card.result}</Text>}
+          </>
+        ) : (
+          <>
+            <Text style={styles.runCardWhen}>
+              {card.badge ? `${card.when} · ${card.badge}` : card.when}
+            </Text>
+            <Text style={styles.runCardStats}>{`${card.distance} · ${card.time}`}</Text>
+            <Text style={styles.runCardMeta}>
+              {card.result ? `${card.pace} · ${card.result}` : card.pace}
+            </Text>
+          </>
+        )}
         {card.source ? <Text style={styles.runCardMeta}>{card.source}</Text> : null}
       </View>
     </>

@@ -191,7 +191,7 @@ describe('run log section (M9 9.15)', () => {
     expect(texts(renderer)).toContain('5.00 km · 25:00');
   });
 
-  it('opens your Profile on the latest five as Recent runs, and See more shows the rest', async () => {
+  it('opens on the latest run and expands the full log by week', async () => {
     const days = [
       '2026-11-17',
       '2026-11-16',
@@ -209,25 +209,25 @@ describe('run log section (M9 9.15)', () => {
       .mockResolvedValueOnce({ data: [run('r5', days[5]!)], nextCursor: null });
     const renderer = await mount(<RunLogSection load={load} owner preview />);
     const shown = texts(renderer);
-    expect(shown).toContain('Recent runs');
+    expect(shown).toContain('Latest run');
     expect(shown).not.toContain('Runs');
     expect(shown.filter((line) => line.endsWith('WEEK') || line.startsWith('WEEK OF'))).toEqual([]);
-    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(5);
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(1);
     expect(shown).not.toContain('Show more');
     expect(shown).not.toContain('Add a run from a file');
 
     const seeMore = renderer.root.find(
-      (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('See more')
+      (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('Run log')
     );
     await act(async () => {
       seeMore.props.onPress();
     });
     expect(load).toHaveBeenLastCalledWith('next');
     expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
-    expect(texts(renderer)).not.toContain('See more');
+    expect(texts(renderer)).not.toContain('Run log');
   });
 
-  it('shows a spinner after See more until the next runs arrive', async () => {
+  it('shows a spinner after Run log until the next runs arrive', async () => {
     let finish!: (page: { data: RunLogItem[]; nextCursor: string | null }) => void;
     const nextPage = new Promise<{ data: RunLogItem[]; nextCursor: string | null }>((resolve) => {
       finish = resolve;
@@ -247,7 +247,7 @@ describe('run log section (M9 9.15)', () => {
     await act(async () => {
       renderer.root
         .find(
-          (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('See more')
+          (node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes('Run log')
         )
         .props.onPress();
     });
@@ -267,7 +267,7 @@ describe('run log section (M9 9.15)', () => {
     expect(renderer.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
   });
 
-  it('shows only five from a longer first page, and no See more when that is all', async () => {
+  it('shows one thumbnail with access to every other run, even without a cursor', async () => {
     const six = await mount(
       <RunLogSection
         load={async () => ({
@@ -278,18 +278,30 @@ describe('run log section (M9 9.15)', () => {
         preview
       />
     );
-    expect(six.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(5);
-    expect(texts(six)).toContain('See more');
-    const five = await mount(
+    expect(six.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(1);
+    expect(texts(six)).toContain('Run log');
+    const press = (title: string) =>
+      six.root
+        .find((node) => (node.type as unknown) === 'Pressable' && nodeTexts(node).includes(title))
+        .props.onPress();
+    await act(async () => {
+      press('Run log');
+    });
+    expect(six.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(6);
+    await act(async () => {
+      press('Show latest');
+    });
+    expect(six.root.findAll((node) => (node.type as unknown) === 'Path')).toHaveLength(1);
+    const single = await mount(
       <RunLogSection
         load={async () => ({
-          data: ['a', 'b', 'c', 'd', 'e'].map((id) => run(id, '2026-11-17')),
+          data: [run('a', '2026-11-17')],
           nextCursor: null
         })}
         owner
         preview
       />
     );
-    expect(texts(five)).not.toContain('See more');
+    expect(texts(single)).not.toContain('Run log');
   });
 });
