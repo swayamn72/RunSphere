@@ -187,13 +187,28 @@ export const recomputeGlobalBoard = async (
       [ranked.map((entry) => entry.accountId)]
     );
     const live = new Set(stillIn.rows.map((row) => row.account_id));
-    for (const entry of ranked) {
-      if (!live.has(entry.accountId)) continue;
+    // Bound each message while keeping the opt-in locks and the entire
+    // replacement in this transaction. Never renumber after the live recheck.
+    const batchSize = 1000;
+    for (let start = 0; start < ranked.length; start += batchSize) {
+      const rows = ranked
+        .slice(start, start + batchSize)
+        .filter((entry) => live.has(entry.accountId));
+      if (!rows.length) continue;
       await client.query(
         `INSERT INTO global_board_entries (period_start, account_id, division, score, rank,
            rule_version)
-         VALUES ($1::date, $2, $3, $4, $5, $6)`,
-        [periodStart, entry.accountId, entry.division, entry.score, entry.rank, published.version]
+         SELECT $1::date, account_id, division, score, position, $6
+         FROM unnest($2::uuid[], $3::text[], $4::int[], $5::int[])
+           AS entries(account_id, division, score, position)`,
+        [
+          periodStart,
+          rows.map((r) => r.accountId),
+          rows.map((r) => r.division),
+          rows.map((r) => r.score),
+          rows.map((r) => r.rank),
+          published.version
+        ]
       );
     }
   });
