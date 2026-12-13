@@ -1,4 +1,4 @@
-import { ApiFailure, type MobileApiClient } from './api-client';
+import { ApiFailure, type MobileApiClient, prepareUploadChunk } from './api-client';
 import {
   syncedRunChunks,
   type HealthConnectRoute,
@@ -142,7 +142,8 @@ const sendRun = async (
   );
   // Anything past `received` is already in, or deleted by the runner.
   if (created.status !== 'received') return 'already';
-  for (const chunk of chunks) await api.uploadActivityChunk(created.id, chunk, accountId);
+  for (const chunk of chunks)
+    await api.uploadActivityChunk(created.id, prepareUploadChunk(chunk), accountId);
   await api.finalizeActivity(created.id, chunks, accountId);
   return 'added';
 };

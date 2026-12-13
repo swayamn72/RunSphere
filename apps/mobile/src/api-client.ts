@@ -186,7 +186,36 @@ export interface ActivityChunk {
 }
 export type ActivityStatus = ActivityStatusResponse;
 export type ActivityDetail = ActivityDetailResponse;
-export const chunkChecksum = (chunk: ActivityChunk) => sha256(canonicalJson(chunk));
+
+// Only the sync coordinators' private copies can be reused at finalization.
+// A mutable chunk passed directly to the client must always be hashed afresh.
+const uploadDigests = new WeakMap<ActivityChunk, string>();
+export const chunkChecksum = (chunk: ActivityChunk) =>
+  uploadDigests.get(chunk) ?? sha256(canonicalJson(chunk));
+
+/** Prepare one PUT at a time, without retaining the serialized route. */
+export const prepareUploadChunk = (chunk: ActivityChunk): ActivityChunk => {
+  if (uploadDigests.has(chunk)) return chunk;
+  // A sorted replacer list serializes the flat records in canonical key order
+  // in one call. Include optional fields found anywhere in this chunk. Fall
+  // back to the general encoder for shapes we can't safely freeze or encode.
+  const keys = new Set(Object.keys(chunk));
+  if (keys.size !== 2 || !keys.has('points') || typeof chunk.sequence !== 'number') return chunk;
+  for (const point of chunk.points) {
+    if (!point || Object.getPrototypeOf(point) !== Object.prototype) return chunk;
+    for (const key of Object.keys(point) as (keyof ActivityPoint)[]) {
+      const type = typeof point[key];
+      if (type !== 'number' && type !== 'string' && type !== 'boolean') return chunk;
+      keys.add(key);
+    }
+  }
+  for (const point of chunk.points) Object.freeze(point);
+  Object.freeze(chunk.points);
+  Object.freeze(chunk);
+  uploadDigests.set(chunk, sha256(JSON.stringify(chunk, [...keys].sort())));
+  return chunk;
+};
+
 export const aggregateChecksum = (chunks: readonly ActivityChunk[]) =>
   sha256(
     chunks

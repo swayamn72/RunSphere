@@ -1,8 +1,61 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { aggregateChecksum, chunkChecksum } from './api-client.js';
+import { aggregateChecksum, chunkChecksum, prepareUploadChunk } from './api-client.js';
 import { canonicalJson } from './activity-checksum.js';
 
+const hash = (input: string) => createHash('sha256').update(input).digest('hex');
+
 describe('activity checksums', () => {
+  it('keeps every combination of optional fields canonical on upload and resume', () => {
+    const points = Array.from({ length: 16 }, (_, mask) => ({
+      recordedAt: new Date(1_800_000_000_000 + mask * 1000).toISOString(),
+      ...(mask & 1 ? { mocked: true } : {}),
+      ...(mask & 2 ? { heartRateBpm: 130 } : {}),
+      longitude: mask / 10_000_000,
+      ...(mask & 4 ? { altitudeMeters: -5.25 } : {}),
+      latitude: -mask / 100_000,
+      ...(mask & 8 ? { accuracyMeters: 8 } : {})
+    }));
+    const pending = { sequence: 1, points };
+    const uploaded = { sequence: 0, points: [{ ...points[0]! }] };
+    const expected = hash(canonicalJson(pending));
+    const body = JSON.stringify(pending);
+    expect(prepareUploadChunk(pending)).toBe(pending);
+    expect(chunkChecksum(pending)).toBe(expected);
+    expect(JSON.stringify(pending)).toBe(body);
+    expect(aggregateChecksum([pending, uploaded])).toBe(
+      hash(hash(canonicalJson(uploaded)) + expected)
+    );
+    expect(Object.isFrozen(pending)).toBe(true);
+    expect(Object.isFrozen(pending.points)).toBe(true);
+    expect(pending.points.every(Object.isFrozen)).toBe(true);
+    // Ordinary client calls with mutable chunks never reuse a stale digest.
+    const previous = chunkChecksum(uploaded);
+    uploaded.points[0]!.latitude += 1;
+    expect(chunkChecksum(uploaded)).not.toBe(previous);
+    expect(chunkChecksum(uploaded)).toBe(hash(canonicalJson(uploaded)));
+  });
+
+  it('does not cache shapes with nested fields that can still change', () => {
+    const extra = { value: 1 };
+    const chunk = {
+      sequence: 0,
+      points: [{ recordedAt: '2026-01-01T00:00:00Z', latitude: 0, longitude: 0, extra }]
+    };
+    prepareUploadChunk(chunk);
+    expect(chunkChecksum(chunk)).toBe(hash(canonicalJson(chunk)));
+    extra.value = 2;
+    expect(chunkChecksum(chunk)).toBe(hash(canonicalJson(chunk)));
+  });
+
+  it('keeps unknown fields and explicit undefined values compatible with the legacy encoder', () => {
+    const point = { recordedAt: '2026-01-01T00:00:00Z', latitude: 0, longitude: 0 };
+    for (const extra of ['new field', undefined]) {
+      const chunk = { sequence: 1, points: [point, { ...point, extra }] };
+      expect(chunkChecksum(prepareUploadChunk(chunk))).toBe(hash(canonicalJson(chunk)));
+    }
+  });
+
   it('uses sorted-key canonical JSON and stable aggregate sequence order', () => {
     const chunk = {
       sequence: 0,
