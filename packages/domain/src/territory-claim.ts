@@ -471,27 +471,72 @@ export interface ClaimCandidate {
 export type ClaimDetection = { claim: ClaimCandidate } | { refusal: ClaimRefusal };
 
 /** Evenly thins a ring to at most `limit` points, always keeping the first. */
-const thinRing = (ring: ClaimRing, limit: number): ClaimRing => {
+const thinRing = <T>(ring: readonly T[], limit: number): readonly T[] => {
   if (ring.length <= limit) return ring;
   const step = ring.length / limit;
-  const thinned: (readonly [number, number])[] = [];
+  const thinned: T[] = [];
   for (let index = 0; index < limit; index += 1) thinned.push(ring[Math.floor(index * step)]!);
   return thinned;
 };
 
 /** Points that are actually usable: finite coordinates and a real time. */
-const usablePoints = (points: readonly ClaimPoint[]): ClaimPoint[] =>
-  points.filter(
-    (point) =>
-      Number.isFinite(point.latitude) &&
-      Number.isFinite(point.longitude) &&
-      Math.abs(point.latitude) <= 90 &&
-      Math.abs(point.longitude) <= 180 &&
-      !Number.isNaN(point.at.getTime())
-  );
+const isUsable = (point: ClaimPoint): boolean =>
+  Number.isFinite(point.latitude) &&
+  Number.isFinite(point.longitude) &&
+  Math.abs(point.latitude) <= 90 &&
+  Math.abs(point.longitude) <= 180 &&
+  !Number.isNaN(point.at.getTime());
+
+// Most traces need no copying. Preserve filtering and the original index
+// mapping when a recording does contain unusable fixes.
+const usablePoints = (points: readonly ClaimPoint[]): readonly ClaimPoint[] => {
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index];
+    if (!point || !isUsable(point)) return points.filter(isUsable);
+  }
+  return points;
+};
 
 /** Scanning every pair is quadratic, so the search runs on a thinned trace. */
 const SCAN_LIMIT = 400;
+
+/** Search the full span first, then prune the remaining pairs by distance and span. */
+const longestClosure = (
+  scanned: readonly ClaimPoint[],
+  tolerance: number
+): [number, number] | null => {
+  const last = scanned.length - 1;
+  if (haversineMetres(scanned[0]!, scanned[last]!) <= tolerance) return [0, last];
+
+  // A great-circle distance is at least R/90 metres per degree of latitude,
+  // and at least that times the smallest cosine for longitude spans <= 180
+  // degrees (sin x >= 2x/pi for x in [0, pi/2]). Round R/90 down for margin.
+  // Leave date-line crossings and every borderline pair to the exact check.
+  const maxLatitude = scanned.reduce((max, point) => Math.max(max, Math.abs(point.latitude)), 0);
+  const latitudeLimit = Math.max(1, tolerance) / 70_000;
+  const longitudeLimit = latitudeLimit / Math.cos(toRadians(maxLatitude));
+
+  let bestStart = -1;
+  let bestEnd = -1;
+  for (let start = 0; start < scanned.length; start += 1) {
+    if (last - start <= bestEnd - bestStart) break;
+    const from = scanned[start]!;
+    // Only a longer span than the best so far can win, so walk inwards from the
+    // end and stop as soon as the remaining span could not beat it.
+    for (let end = start === 0 ? last - 1 : last; end > start + 2; end -= 1) {
+      if (end - start <= bestEnd - bestStart) break;
+      const to = scanned[end]!;
+      if (Math.abs(to.latitude - from.latitude) > latitudeLimit) continue;
+      const delta = Math.abs(to.longitude - from.longitude);
+      if (delta <= 180 && delta > longitudeLimit) continue;
+      if (haversineMetres(from, to) > tolerance) continue;
+      bestStart = start;
+      bestEnd = end;
+      break;
+    }
+  }
+  return bestStart < 0 ? null : [bestStart, bestEnd];
+};
 
 /**
  * Find the claim a run earned, if any.
@@ -513,32 +558,18 @@ export const detectLoopClaim = (
   const usable = usablePoints(points);
   if (usable.length < 4) return { refusal: 'too_few_points' };
 
-  const scanned = thinRing(
-    usable.map((point) => [point.longitude, point.latitude] as const),
-    SCAN_LIMIT
-  );
+  // Sample before allocating coordinate pairs, even for long runs.
+  const scanned = thinRing(usable, SCAN_LIMIT);
   const scale = usable.length / scanned.length;
-  const originalIndex = (scanIndex: number): number =>
-    Math.min(usable.length - 1, Math.floor(scanIndex * scale));
+  const originalIndex = (index: number) => Math.floor(index * scale);
 
-  let bestStart = -1;
-  let bestEnd = -1;
-  for (let start = 0; start < scanned.length; start += 1) {
-    // Only a longer span than the best so far can win, so walk inwards from the
-    // end and stop as soon as the remaining span could not beat it.
-    for (let end = scanned.length - 1; end > start + 2; end -= 1) {
-      if (end - start <= bestEnd - bestStart) break;
-      const from = { longitude: scanned[start]![0], latitude: scanned[start]![1] };
-      const to = { longitude: scanned[end]![0], latitude: scanned[end]![1] };
-      if (haversineMetres(from, to) > rule.closeWithinMetres) continue;
-      bestStart = start;
-      bestEnd = end;
-      break;
-    }
-  }
-  if (bestStart < 0) return { refusal: 'not_closed' };
+  const span = longestClosure(scanned, rule.closeWithinMetres);
+  if (!span) return { refusal: 'not_closed' };
+  const [bestStart, bestEnd] = span;
 
-  const boundary = thinRing(scanned.slice(bestStart, bestEnd + 1), rule.maxBoundaryPoints);
+  const boundary = thinRing(scanned.slice(bestStart, bestEnd + 1), rule.maxBoundaryPoints).map(
+    (point) => [point.longitude, point.latitude] as const
+  );
   if (boundary.length < 3) return { refusal: 'too_few_points' };
 
   const areaSqm = ringAreaSqm(boundary);
