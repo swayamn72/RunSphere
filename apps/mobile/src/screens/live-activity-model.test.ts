@@ -187,6 +187,38 @@ describe('Live activity model', () => {
     ).toBe(edgeCount(liveRouteLayers(nextAnchor)));
   });
 
+  it('reuses history positions without mutating a published snapshot or joining a lone anchor', () => {
+    const size = LIVE_PROJECTION_PAGE_SIZE;
+    const trace = Array.from({ length: size * 5 + 3 }, (_, i) => ({
+      ...sample(
+        i === size - 2
+          ? 'weak-accuracy'
+          : i === size * 2 - 1
+            ? 'resume-anchor'
+            : i === size * 3
+              ? 'gap-anchor'
+              : 'usable',
+        i
+      ),
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 10, i)).toISOString()
+    }));
+    const identity = { accountId: 'account-a', activityId: 'run-a', generation: 1 };
+    const first = appendLiveProjection(createLiveProjection(identity), trace.slice(0, size + 1));
+    const before = structuredClone(first.routeLayers);
+    const readHistory = (projection: ReturnType<typeof createLiveProjection>) =>
+      projection.routeLayers.find((layer) => layer.id === 'private-live-route-history')?.data
+        .features[0]?.geometry;
+    const old = readHistory(first);
+    const next = appendLiveProjection(first, trace.slice(size + 1));
+    const history = readHistory(next);
+    expect(history).toEqual(liveRouteGeometry(trace.slice(0, size * 5)));
+    expect(first.routeLayers).toEqual(before);
+    if (old?.type !== 'LineString' || history?.type !== 'MultiLineString')
+      throw Error('Expected fragmented history');
+    expect(history.coordinates[0]![0]).toBe(old.coordinates[0]);
+    expect(appendLiveProjection(next, trace)).toBe(next);
+  });
+
   it('matches the full loop verdict incrementally across breaks and prefixes', () => {
     const loop = [
       [72, 19],

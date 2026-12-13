@@ -1,4 +1,4 @@
-import type { GeoJsonProperties, Geometry, FeatureCollection, Position } from 'geojson';
+import type { Geometry, Position } from 'geojson';
 import { DEFAULT_CLAIM_RULE, EARTH_RADIUS_METRES, haversineMetres } from '@runsphere/domain';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 import type { RecordedLocationSample, RecordingState } from '../activity-recorder-core';
@@ -73,18 +73,22 @@ const sphericalEdge = (from: RecordedLocationSample, to: RecordedLocationSample)
   );
 };
 
+const layerForGeometry = (geometry: Geometry, index: number | string): LocalGeoJsonLayer => ({
+  id: `private-live-route-${index}`,
+  kind: 'line',
+  data: {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', properties: {}, geometry }]
+  }
+});
+
 const routeLayer = (
   samples: readonly RecordedLocationSample[],
   index: number | string,
   carry?: RecordedLocationSample
 ): LocalGeoJsonLayer | undefined => {
   const geometry = liveRouteGeometry(carry ? [carry, ...samples] : samples);
-  if (!geometry) return undefined;
-  const data: FeatureCollection<Geometry, GeoJsonProperties> = {
-    type: 'FeatureCollection',
-    features: [{ type: 'Feature', properties: {}, geometry }]
-  };
-  return { id: `private-live-route-${index}`, kind: 'line', data };
+  return geometry && layerForGeometry(geometry, index);
 };
 
 const loopAfter = (
@@ -108,24 +112,57 @@ const canCarryRouteEdge = (sample: RecordedLocationSample | undefined): boolean 
   sample?.disposition === 'gap-anchor' ||
   sample?.disposition === 'resume-anchor';
 
-/** Only the active tail changes per fix. Consolidate history once per SQLite page,
- * so native sources do not grow with recording duration. The renderer applies its
- * existing per-segment decimation; raw samples stay complete for quests/upload.
+const linesOf = (layer?: LocalGeoJsonLayer): Position[][] => {
+  const geometry = layer?.data.features[0]?.geometry;
+  if (geometry?.type === 'LineString') return [geometry.coordinates];
+  return geometry?.type === 'MultiLineString' ? geometry.coordinates : [];
+};
+
+const continuesLine = (sample: RecordedLocationSample): boolean =>
+  sample.disposition === 'usable' && !sample.segmentBreak;
+
+/**
+ * Reuse already projected positions when a page becomes history. Rebuilding
+ * every prior sample on each page made recovery spend most of its time on old
+ * fixes. Keep complete paths together for the renderer's per-line decimation.
  */
+const historyOf = (
+  pages: readonly ProjectionPage[],
+  previous: LiveProjection
+): LocalGeoJsonLayer | undefined => {
+  const history = previous.routeLayers.find((layer) => layer.id === 'private-live-route-history');
+  const completed = pages.length - 1;
+  const firstNew = Math.max(0, previous.pages.length - 1);
+  if (completed === firstNew) return history;
+  const lines = linesOf(history).slice();
+  for (let index = firstNew; index < completed; index++) {
+    const page = pages[index]!;
+    const paths = linesOf(page.layer);
+    if (!paths.length) continue;
+    // A carry may have been a lone anchor. In that case its edge starts a
+    // new path and must never connect to the last visible pre-break line.
+    const joins =
+      page.carry &&
+      continuesLine(page.samples[0]!) &&
+      continuesLine(page.carry) &&
+      usable(pages[index - 1]!.samples.at(-2)!);
+    if (joins) lines[lines.length - 1] = lines.at(-1)!.concat(paths[0]!.slice(1));
+    for (let i = joins ? 1 : 0; i < paths.length; i++) lines.push(paths[i]!);
+  }
+  if (!lines.length) return undefined;
+  return layerForGeometry(
+    lines.length === 1
+      ? { type: 'LineString', coordinates: lines[0]! }
+      : { type: 'MultiLineString', coordinates: lines },
+    'history'
+  );
+};
+
 const layersOf = (
   pages: readonly ProjectionPage[],
   previous: LiveProjection
 ): readonly LocalGeoJsonLayer[] => {
-  const completed = pages.length - 1;
-  const history =
-    completed > 0
-      ? completed === previous.pages.length - 1
-        ? previous.routeLayers.find((layer) => layer.id === 'private-live-route-history')
-        : routeLayer(
-            pages.slice(0, -1).flatMap((page) => page.samples),
-            'history'
-          )
-      : undefined;
+  const history = historyOf(pages, previous);
   const tail = pages.at(-1)?.layer;
   return [...(history ? [history] : []), ...(tail ? [tail] : [])];
 };
