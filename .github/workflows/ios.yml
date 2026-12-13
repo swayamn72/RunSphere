@@ -29,7 +29,8 @@ concurrency:
 jobs:
   simulator-build:
     name: Build for iOS Simulator
-    runs-on: macos-15
+    # ExpoModulesJSI requires Swift tools 6.2 or newer.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
