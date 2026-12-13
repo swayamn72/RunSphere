@@ -533,6 +533,7 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
       longitude?: unknown;
       recordedAt?: unknown;
       accuracyMeters?: unknown;
+      mocked?: unknown;
     };
     if (
       typeof raw.latitude !== 'number' ||
@@ -542,7 +543,9 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
       return [];
     // A weak fix (the phone keeps them up to 100 m) is left out, as the run
     // check leaves it out (B66): one point 80 m off could bend the boundary
-    // or trip the integrity checks into a false refusal.
+    // or trip the integrity checks into a false refusal. A mock-location app
+    // that also reports a weak fix is left out with it, so that one fix isn't
+    // flagged; such apps report a tight accuracy, so that is the rare case.
     if (
       typeof raw.accuracyMeters === 'number' &&
       raw.accuracyMeters > maximumAcceptedAccuracyMeters
@@ -551,7 +554,15 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
     const at = new Date(raw.recordedAt);
     return Number.isNaN(at.getTime())
       ? []
-      : [{ latitude: raw.latitude, longitude: raw.longitude, at }];
+      : [
+          {
+            latitude: raw.latitude,
+            longitude: raw.longitude,
+            at,
+            // Read by the integrity check only (B100): a review signal.
+            ...(raw.mocked === true ? { mocked: true } : {})
+          }
+        ];
   });
 };
 
@@ -1110,7 +1121,7 @@ export const registerTerritoryClaimRoutes = ({
         // already exist, so two runs on *empty* ground used to both see nothing
         // and both claim the same cells. Locking the coarse tiles under this
         // loop serialises any two claims that could overlap; the second then
-        // sees the first's claim and contests it like any other. Sorted keys,
+        // sees the first's claim and contests it like any other. Sorted tile hashes,
         // so shared tiles are always taken in the same order (no deadlock).
         const groundLocks = claimLockKeys(boundary);
         if (groundLocks.length === 1 && groundLocks[0] === 'territory-tile:all') {
@@ -1123,10 +1134,14 @@ export const registerTerritoryClaimRoutes = ({
           await client.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [
             'territory-tile:all'
           ]);
+
+          await client.query(
+            `SELECT pg_advisory_xact_lock(ordered.lock_key)
+           FROM (SELECT DISTINCT hashtext(key) AS lock_key
+                 FROM unnest($1::text[]) AS key ORDER BY lock_key) ordered`,
+            [groundLocks]
+          );
         }
-        for (const key of groundLocks)
-          if (key !== 'territory-tile:all')
-            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
 
         // Lock every account parent before any submission or rival claim row.
         // The full set is sorted: other account mutations lock their parents
@@ -1175,6 +1190,11 @@ export const registerTerritoryClaimRoutes = ({
         // Lock every claim this loop could contest before deciding anything, so
         // two runners finishing together cannot both be told they won.
         //
+        // In id order. Two loops that share no tile can still overlap the same
+        // two held claims, and without an order they could lock them in
+        // opposite orders and deadlock. `carveOutcome` doesn't depend on row
+        // order, so this changes no result.
+        //
         // Two overlap tests, deliberately. `h3_cell_set &&` is the real one and
         // uses the GIN index from `036`. `boundary &&` is there for claims
         // written before `036`, which have no cells at all and would otherwise
@@ -1202,6 +1222,7 @@ export const registerTerritoryClaimRoutes = ({
              AND claim.season_month = $3
              AND (claim.h3_cell_set && $1::text[]
                   OR claim.boundary && ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))
+           ORDER BY claim.id
            FOR UPDATE`,
           [candidateCells, boundaryJson, seasonMonth]
         );

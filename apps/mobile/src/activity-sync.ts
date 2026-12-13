@@ -25,7 +25,7 @@ export const samplesToChunks = (
       sequence: chunks.length,
       points: samples
         .slice(index, index + SYNC_CHUNK_SIZE)
-        .map(({ latitude, longitude, recordedAt, accuracy, altitude, heartRateBpm }) => ({
+        .map(({ latitude, longitude, recordedAt, accuracy, altitude, heartRateBpm, mocked }) => ({
           latitude,
           longitude,
           recordedAt,
@@ -35,7 +35,10 @@ export const samplesToChunks = (
             : {}),
           // Only points recorded with a strap have it, so no older run's
           // chunks change (ADR-0020 plan 6b).
-          ...(typeof heartRateBpm === 'number' ? { heartRateBpm } : {})
+          ...(typeof heartRateBpm === 'number' ? { heartRateBpm } : {}),
+          // Only a fix Android marked as mock location has it, so no other
+          // run's chunks change (B100).
+          ...(mocked === true ? { mocked: true } : {})
         }))
     });
   return chunks;

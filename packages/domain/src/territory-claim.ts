@@ -38,6 +38,12 @@ export interface ClaimPoint {
   latitude: number;
   longitude: number;
   at: Date;
+  /**
+   * Android said this fix came from a mock-location app rather than the GPS.
+   * Absent when it didn't, and on every older or imported run. Only
+   * `run-integrity.ts` reads it.
+   */
+  mocked?: boolean;
 }
 
 /** A closed boundary as `[longitude, latitude]` pairs, GeoJSON winding order. */
@@ -779,7 +785,7 @@ export const CLAIM_REFUSAL_MESSAGE: Readonly<Record<ClaimRefusal, string>> = {
  * to see an empty map and both claimed the same cells. Locking coarse tiles
  * (~1.1 km at 0.01°) covering the loop's bounding box serialises any two
  * claims whose areas could overlap, while claims in different neighbourhoods
- * never wait on each other. Keys are sorted, so two transactions always take
+ * never wait on each other. The API sorts tile hashes so transactions take
  * shared tiles in the same order and cannot deadlock. A loop spanning more
  * than `maxTiles` tiles (far beyond the 5 km² cap) uses the global key. The
  * route takes that key exclusively, while every ordinary claim takes it in

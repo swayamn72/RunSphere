@@ -470,6 +470,25 @@ describe('POST /v1/territory/claims', () => {
     expect(response.json().message).not.toMatch(/cheat|ban|suspend/i);
   });
 
+  it('claims a loop with a mock-location fix in it, and records the run for review (B100)', async () => {
+    const points: Record<string, unknown>[] = loopPoints(600);
+    points[5] = { ...points[5], mocked: true };
+    runnable(600, { chunks: [{ payload: { points } }] });
+    const body = (await claim()).json();
+
+    // A flag a modified client can leave off is a reason to look, not to refuse.
+    expect(body).toMatchObject({ claimed: true });
+    const flag = calls.find((call) => call.sql.includes('INSERT INTO run_integrity_flags'));
+    expect(flag?.values).toEqual(expect.arrayContaining(['review', ['mock_location']]));
+  });
+
+  it('records nothing for review when no fix was marked', async () => {
+    runnable(600);
+    await claim();
+
+    expect(sql()).not.toContain('INSERT INTO run_integrity_flags');
+  });
+
   it('refuses a loop that passes through the runner own private area', async () => {
     runnable(600, { privacyZones: [{ zone_id: 'zone-1' }] });
     const response = await claim();
@@ -698,6 +717,22 @@ describe('POST /v1/territory/claims', () => {
     // Duplicate settlement holds this account gate too, so it cannot reject a
     // run after a claim for it commits (A10).
     expect(calls.some((call) => call.values?.includes(`activity-derivation:${ME}`))).toBe(true);
+  });
+
+  it('takes its locks in a fixed order, so two claims cannot deadlock', async () => {
+    runnable(300, { contested: [heldRow()] });
+    await claim();
+
+    // Held claims in id order, and tiles in order of the hashed value that is
+    // actually locked (sorting the key strings did not order the hashes).
+    const contest = calls.find((call) => call.sql.includes('FOR UPDATE'));
+    expect(contest?.sql).toMatch(/ORDER BY claim\.id\s+FOR UPDATE/);
+    const tileLocks = calls.filter((call) => call.sql.includes('unnest($1::text[]) AS key'));
+    expect(tileLocks).toHaveLength(1);
+    expect(tileLocks[0]?.sql).toContain('ORDER BY lock_key');
+    expect(tileLocks[0]?.values?.[0]).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^territory-tile:/)])
+    );
   });
 
   it('records the two times on the takeover, not just the winner', async () => {

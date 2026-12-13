@@ -976,6 +976,29 @@ to the Profile overview, while the other Settings pages returned to Settings. Ed
 Achievements also open from the overview, so `ProfileScreen` now remembers where each was opened
 from (`openFrom`) and Back returns there.
 
+### B101 — Two claims could deadlock on their locks (S4, fixed 2026-12-09)
+
+The tile locks (B5) were taken in the order of the sorted key strings, but the lock is on
+`hashtext(key)`, so two claims sharing tiles whose hashes sort the other way round could take them in
+opposite orders. Separately, the `FOR UPDATE` on held claims had no `ORDER BY`, so two loops sharing
+no tile but overlapping the same two claims could lock those rows in opposite orders. Postgres
+detected either case and failed one request (40P01), so no claim was ever decided wrongly, only
+refused once. Tiles are now locked in one statement ordered by the hashed value, and held claims
+`ORDER BY claim.id` (`territory-claim-routes.ts`). Found while reviewing the claim path, not seen in
+production.
+
+### B102 — A fake-GPS app went unnoticed (S3 integrity, partly fixed 2026-12-09)
+
+Android marks a fix that comes from a mock-location app, and the app threw that away, so a route
+played from a fake-GPS app at running pace passed every check. The app now keeps the mark
+(`location-adapter.ts`, a `mocked` sample column added like the strap's, no schema version) and
+uploads `mocked: true` on those points only, so no other run's chunks change. The claim check adds
+a `mock_location` finding (`run-integrity.ts`), which records the run in `run_integrity_flags` for
+review and still lets it claim: developers turn mock location on, and Android has marked real fixes.
+Still open: a modified app can simply not send the mark, and a run that never claims isn't checked.
+Closing that needs Play Integrity on run upload (before public launch). Needs a new app build to take
+effect.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

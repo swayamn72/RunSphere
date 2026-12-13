@@ -21,7 +21,9 @@ const toLocationSample = (location: Location.LocationObject): LocationSample => 
   latitude: location.coords.latitude,
   longitude: location.coords.longitude,
   accuracy: location.coords.accuracy,
-  altitude: location.coords.altitude
+  altitude: location.coords.altitude,
+  // Android only. Kept only when true (B100): see LocationSample.mocked.
+  ...(location.mocked === true ? { mocked: true } : {})
 });
 
 /** On-screen updates only: Android throttles these once the screen locks. */
