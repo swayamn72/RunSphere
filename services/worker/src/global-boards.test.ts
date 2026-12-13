@@ -62,7 +62,17 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     inserts: () =>
       statements
         .filter((statement) => statement.sql.includes('INSERT INTO global_board_entries'))
-        .map((statement) => statement.values),
+        .flatMap(({ values }) => {
+          const [week, ids, divisions, scores, ranks, version] = values as readonly [
+            string,
+            string[],
+            string[],
+            number[],
+            number[],
+            number
+          ];
+          return ids.map((id, i) => [week, id, divisions[i], scores[i], ranks[i], version]);
+        }),
     db(): Database {
       return this as unknown as Database;
     }
@@ -212,6 +222,19 @@ describe('recomputing one week', () => {
     expect(membershipCheck).toBeLessThan(
       queries.findIndex((sql) => sql.includes('INSERT INTO global_board_entries'))
     );
+  });
+
+  it('writes bounded batches and keeps the rank of a tied runner across the boundary', async () => {
+    const ids = Array.from({ length: 1001 }, (_, i) => String(i).padStart(4, '0'));
+    const database = fakeDatabase({
+      optedIn: ids.map((account_id) => ({ account_id })),
+      activities: ids.map((id) => activity(id, 30, '2026-08-31T05:00:00Z'))
+    });
+    await recomputeGlobalBoard(database.db(), '2026-08-31', published);
+    expect(
+      database.statements.filter((s) => s.sql.includes('INSERT INTO global_board_entries'))
+    ).toHaveLength(2);
+    expect(database.inserts()).toEqual(ids.map((id) => ['2026-08-31', id, 'newcomer', 30, 1, 1]));
   });
 
   it('clears the week when nobody is opted in any more', async () => {
