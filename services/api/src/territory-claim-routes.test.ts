@@ -166,11 +166,20 @@ const respond = (sql: string) => {
   if (sql.includes('account_id = ANY($1)'))
     return {
       rows: stubs.holderProfiles ?? [
-        { account_id: RIVAL, display_name: 'Ravi', cosmetic: { avatarKey: 'orbit-04' } }
+        {
+          account_id: RIVAL,
+          named: true,
+          display_name: 'Ravi',
+          cosmetic: { avatarKey: 'orbit-04' }
+        }
       ]
     };
   if (sql.includes('FROM profiles WHERE account_id'))
-    return { rows: stubs.profile ?? [{ display_name: 'Me', cosmetic: { avatarKey: 'orbit-01' } }] };
+    return {
+      rows: stubs.profile ?? [
+        { named: true, display_name: 'Me', cosmetic: { avatarKey: 'orbit-01' } }
+      ]
+    };
   if (sql.includes('FROM territory_claim_takeovers')) return { rows: stubs.takeovers ?? [] };
   if (sql.includes('count(*) FILTER')) return { rows: stubs.summary ?? [] };
   return { rows: [] };
@@ -225,6 +234,24 @@ describe('GET /v1/territory/claims', () => {
     ).toBe(401);
   });
 
+  it('excludes hidden outlines from recommendations before the page limit', async () => {
+    stubs = {
+      activityOwned: Array.from({ length: 5 }, () => ({
+        distance_metres: 5000,
+        duration_seconds: 1500
+      })),
+      mapClaims: [claimRow({ draw_ground: false })]
+    };
+    const response = await app.inject({
+      method: 'GET',
+      url: MAP_URL.replace('claims?', 'claims/recommendations?'),
+      headers: auth
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([]);
+    expect(sql()).toContain('AND COALESCE((SELECT s.draw_ground');
+  });
+
   it('names the holder and shows the time to beat', async () => {
     stubs = { mapClaims: [claimRow()] };
     const body = (await read()).json();
@@ -246,7 +273,7 @@ describe('GET /v1/territory/claims', () => {
     it('shows an anonymous Runner to a stranger when the holder hides their name', async () => {
       stubs = { mapClaims: [claimRow({ name_on_ground: false })] };
       expect((await read()).json().claims[0].owner).toEqual({
-        id: RIVAL,
+        id: expect.not.stringMatching(RIVAL),
         displayName: 'Runner',
         avatarKey: 'default',
         isSelf: false
@@ -717,6 +744,20 @@ describe('POST /v1/territory/claims', () => {
     // Duplicate settlement holds this account gate too, so it cannot reject a
     // run after a claim for it commits (A10).
     expect(calls.some((call) => call.values?.includes(`activity-derivation:${ME}`))).toBe(true);
+  });
+
+  it('uses anonymous identities in both the carve and the notice', async () => {
+    runnable(300, {
+      contested: [heldRow()],
+      holderProfiles: [{ account_id: RIVAL, named: false, display_name: 'Private rival' }],
+      profile: [{ display_name: 'Private challenger', named: false }]
+    });
+    const result = (await claim()).json();
+    expect(result.carves[0].holder).toMatchObject({ displayName: 'Runner', avatarKey: 'default' });
+    expect(result.carves[0].holder.id).not.toBe(RIVAL);
+    const notice = calls.find((call) => call.sql.includes('INSERT INTO notification_inbox'));
+    expect(notice).toBeDefined();
+    expect(JSON.stringify(notice?.values)).not.toContain('Private challenger');
   });
 
   it('takes its locks in a fixed order, so two claims cannot deadlock', async () => {

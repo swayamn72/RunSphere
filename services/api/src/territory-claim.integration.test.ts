@@ -1475,7 +1475,11 @@ describePostgis('territory claims on real PostGIS', () => {
           reversed ? [other, reader] : [reader, other]
         );
 
-        for (const owner of [await onMap(reader, claimId), await onBoard(reader, other)]) {
+        for (const owner of [
+          await onMap(reader, claimId),
+          await onBoard(reader, '00000000-0000-4000-8000-000000000000')
+        ]) {
+          expect(owner.id).not.toBe(other);
           expect(owner).toMatchObject({ displayName: 'Runner', avatarKey: 'default' });
           expect(owner).not.toHaveProperty('username');
         }

@@ -15,7 +15,7 @@ import type {
 
 export interface StaffReviewItem {
   id: string;
-  status: 'received' | 'validating' | 'rejected';
+  status: 'flagged' | 'received' | 'validating' | 'rejected';
   submittedAt: string;
   rejectionReason?: string;
   validationErrors: string[];

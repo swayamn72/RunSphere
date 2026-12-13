@@ -471,7 +471,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
              AND safety_contact.status = 'pending' AND contact.email_verified_at IS NOT NULL
              AND contact.trust_established_at IS NOT NULL AND contact.deleted_at IS NULL
              AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
-             AND owner.deleted_at IS NULL
+             AND owner.deleted_at IS NULL AND ${notBlockedSql('owner.id', 'contact.id')}
            RETURNING safety_contact.id, safety_contact.account_id AS owner_id`,
           [request.params.safetyContactId, accountId]
         );
@@ -561,21 +561,6 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const contact = await database.query<{ id: string }>(
-        `SELECT safety_contact.id
-         FROM safety_contacts safety_contact
-         JOIN accounts owner ON owner.id = safety_contact.account_id
-         JOIN accounts contact ON contact.id = safety_contact.contact_account_id
-         WHERE safety_contact.id = $1 AND safety_contact.account_id = $2 AND safety_contact.status = 'accepted'
-           AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
-           AND contact.email_verified_at IS NOT NULL AND contact.trust_established_at IS NOT NULL
-           AND owner.deleted_at IS NULL AND contact.deleted_at IS NULL`,
-        [request.body.safetyContactId, accountId]
-      );
-      if (!contact.rows[0])
-        return reply
-          .code(403)
-          .send({ message: 'An accepted, verified safety contact is required' });
       if (request.body.activityId) {
         const activity = await database.query<{ id: string }>(
           `SELECT id FROM activity_submissions
@@ -585,26 +570,54 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         if (!activity.rows[0])
           return reply.code(403).send({ message: 'Activity not available for sharing' });
       }
-      const share = await database.query<{
-        id: string;
-        safety_contact_id: string;
-        status: 'active';
-        expires_at: Date;
-      }>(
-        `INSERT INTO safety_share_sessions
+      const share = await withTransaction(database, async (client) => {
+        // Block and share creation serialize on the same ordered account pair.
+        // Read block state in a fresh statement after waiting for those locks.
+        await client.query(
+          `SELECT id FROM accounts WHERE id IN (
+             SELECT account_id FROM safety_contacts WHERE id=$1 AND account_id=$2
+             UNION SELECT contact_account_id FROM safety_contacts WHERE id=$1 AND account_id=$2
+           ) ORDER BY id FOR KEY SHARE`,
+          [request.body.safetyContactId, accountId]
+        );
+        const contact = await client.query<{ id: string }>(
+          `SELECT safety_contact.id
+         FROM safety_contacts safety_contact
+         JOIN accounts owner ON owner.id = safety_contact.account_id
+         JOIN accounts contact ON contact.id = safety_contact.contact_account_id
+         WHERE safety_contact.id = $1 AND safety_contact.account_id = $2 AND safety_contact.status = 'accepted'
+           AND owner.email_verified_at IS NOT NULL AND owner.trust_established_at IS NOT NULL
+           AND contact.email_verified_at IS NOT NULL AND contact.trust_established_at IS NOT NULL
+           AND owner.deleted_at IS NULL AND contact.deleted_at IS NULL AND ${notBlockedSql('owner.id', 'contact.id')}`,
+          [request.body.safetyContactId, accountId]
+        );
+        if (!contact.rows[0]) return undefined;
+        const share = await client.query<{
+          id: string;
+          safety_contact_id: string;
+          status: 'active';
+          expires_at: Date;
+        }>(
+          `INSERT INTO safety_share_sessions
            (account_id, safety_contact_id, activity_id, delay_minutes, tile_size_meters, expires_at)
          VALUES ($1, $2, $3, $4, $5, now() + ($6::text || ' minutes')::interval)
          RETURNING id, safety_contact_id, status, expires_at`,
-        [
-          accountId,
-          request.body.safetyContactId,
-          request.body.activityId ?? null,
-          safetyShareDelayMinutes,
-          safetyShareTileSizeMeters,
-          request.body.durationMinutes
-        ]
-      );
-      await audit(database, accountId, 'safety_share.started', 'safety_share', share.rows[0]!.id);
+          [
+            accountId,
+            request.body.safetyContactId,
+            request.body.activityId ?? null,
+            safetyShareDelayMinutes,
+            safetyShareTileSizeMeters,
+            request.body.durationMinutes
+          ]
+        );
+        await audit(client, accountId, 'safety_share.started', 'safety_share', share.rows[0]!.id);
+        return share;
+      });
+      if (!share)
+        return reply
+          .code(403)
+          .send({ message: 'An accepted, verified safety contact is required' });
       return reply.code(201).send({
         id: share.rows[0]!.id,
         safetyContactId: share.rows[0]!.safety_contact_id,

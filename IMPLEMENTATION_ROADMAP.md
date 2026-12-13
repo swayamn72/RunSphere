@@ -1,5 +1,13 @@
 # RunSphere — Implementation Roadmap
 
+## December release review
+
+- Combined the audited application and production changes, including ordered claim locks.
+- Applied Turf privacy settings across boards and recommendations and made blocking end safety shares.
+- Added deterministic upload checks and staff visibility for flagged runs. ML stays deferred.
+- Production cutover still needs a verified backup and migration 083's legacy-import drain.
+  Follow [the rollout notes](docs/audit-remediation.md) and [release gates](docs/release-plan.md).
+
 > Written 2026-11-20. It is ordered by risk: make the build trustworthy first, then make the core loop
 > (record → upload → derive → reward → claim) correct, then make it deployable, then finish features.
 > Each task is sized for one small PR, has a clear **done when** check, and can ship on its own.

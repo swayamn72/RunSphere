@@ -93,6 +93,7 @@ const auth = { authorization: `Bearer ${createAccessToken(ME, SECRET)}` };
 
 const boardRow = (overrides: Record<string, unknown> = {}) => ({
   key: RIVAL,
+  named: true,
   display_name: 'Ravi',
   cosmetic: { avatarKey: 'orbit-04' },
   club_name: null,
@@ -105,6 +106,7 @@ const boardRow = (overrides: Record<string, unknown> = {}) => ({
 
 const snapshotRow = (overrides: Record<string, unknown> = {}) => ({
   account_id: RIVAL,
+  named: true,
   display_name: 'Ravi',
   cosmetic: { avatarKey: 'orbit-04' },
   total_area_sqm: 48_200,
@@ -116,6 +118,13 @@ const snapshotRow = (overrides: Record<string, unknown> = {}) => ({
 describe('leaderboard scopes and periods', () => {
   const read = (query = '') =>
     app.inject({ method: 'GET', url: `/v1/territory/leaderboard${query}`, headers: auth });
+
+  it('withholds both account ID and name when a holder opts out', async () => {
+    stubs = { board: [boardRow({ named: false })] };
+    const owner = (await read('?scope=global')).json().entries[0].owner;
+    expect(owner).toMatchObject({ displayName: 'Runner', avatarKey: 'default' });
+    expect(owner.id).not.toBe(RIVAL);
+  });
 
   it('scopes the live board to a named city', async () => {
     stubs = { board: [boardRow()] };
@@ -269,6 +278,7 @@ describe('GET /v1/territory/leaderboard/hall-of-fame', () => {
   const record = (overrides: Record<string, unknown> = {}) => ({
     record_type: 'largest_holding',
     value_sqm: 91_000,
+    named: true,
     display_name: 'Dev S.',
     account_id: RIVAL,
     cosmetic: { avatarKey: 'orbit-04' },
@@ -291,15 +301,13 @@ describe('GET /v1/territory/leaderboard/hall-of-fame', () => {
   });
 
   it('still reads after the account that set it is erased', async () => {
-    // The run happened either way, so the name is stored on the record rather
-    // than joined from an account that may be gone.
     stubs = {
       place: [{ scope_key: 'Mumbai' }],
       records: [record({ account_id: null, cosmetic: null })]
     };
     const body = (await read()).json();
 
-    expect(body.entries[0].displayName).toBe('Dev S.');
+    expect(body.entries[0].displayName).toBe('Runner');
     expect(body.entries[0].owner).toBeUndefined();
   });
 

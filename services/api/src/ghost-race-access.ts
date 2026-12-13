@@ -70,7 +70,7 @@ export const ghostRaceAccess = async (
      LEFT JOIN profiles profile ON profile.account_id = claim.account_id
      LEFT JOIN territory_claim_ghost_traces ghost ON ghost.claim_id = claim.id
      WHERE claim.id = $1 AND claim.released_at IS NULL
-       AND claim.season_month = $2`,
+       AND claim.season_month = $2 AND ${settingFor('claim.account_id', 'draw_ground', true)}`,
     [claimId, seasonMonthFor(new Date())]
   );
   const row = claim.rows[0];

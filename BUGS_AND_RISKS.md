@@ -999,6 +999,18 @@ Still open: a modified app can simply not send the mark, and a run that never cl
 Closing that needs Play Integrity on run upload (before public launch). Needs a new app build to take
 effect.
 
+### B103 ? Turf identity and sharing controls (fixed on release branch)
+
+Anonymous Turf holders use a shared placeholder ID and default avatar. Current visibility
+settings apply to boards, records, carves and notices. Hidden outlines stay out of recommendations.
+A block revokes active safety shares in either direction and prevents a restart while blocked.
+
+### B104 ? Review runs that never claim (fixed on release branch)
+
+The worker records deterministic findings on upload. The existing staff queue shows flagged
+runs without exposing their route. This supersedes the missing upload check in B102.
+The phone's location signal remains advisory and cannot attest to the device.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

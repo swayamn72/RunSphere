@@ -43,7 +43,15 @@ import {
   seasonMonthFor
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
-import { ANONYMOUS_HOLDER, blockedIdsOf } from './runner-relations.js';
+import { settingFor } from './privacy-sql.js';
+import {
+  ANONYMOUS_HOLDER,
+  ANONYMOUS_HOLDER_ID,
+  NO_RELATIONS,
+  canNameHolder,
+  relationsOf,
+  type Relations
+} from './runner-relations.js';
 import { notSharingSuspended } from './sanction-guard.js';
 import { staffRoles } from './staff-roles.js';
 
@@ -143,13 +151,13 @@ const ringFromGeoJson = (value: unknown): Coordinate[] => {
 
 /** A board row's runner, unnamed to anybody they have a block with. */
 const boardOwner = (
-  runner: { id: string; displayName: string | null; cosmetic: unknown },
+  runner: { named: boolean; id: string; displayName: string | null; cosmetic: unknown },
   readerId: string,
-  blocked: ReadonlySet<string>
+  relations: Relations
 ) => {
-  const hidden = blocked.has(runner.id);
+  const hidden = !canNameHolder(runner.id, runner.named, readerId, relations);
   return {
-    id: runner.id,
+    id: hidden ? ANONYMOUS_HOLDER_ID : runner.id,
     displayName: hidden ? ANONYMOUS_HOLDER : (runner.displayName ?? 'RunSphere member'),
     avatarKey: hidden ? 'default' : avatarKeyFrom(runner.cosmetic),
     isSelf: runner.id === readerId
@@ -167,6 +175,7 @@ const ORDER_BY: Readonly<Record<TerritoryLeaderboardMetric, string>> = {
 
 interface BoardRow {
   key: string;
+  named: boolean;
   display_name: string | null;
   cosmetic: unknown;
   club_name: string | null;
@@ -324,13 +333,15 @@ export const registerTerritoryBoardRoutes = ({
             : [seasonMonth, snapshotScope, snapshotKey, BOARD_LIMIT];
         const rows = await database.query<{
           account_id: string;
+          named: boolean;
           display_name: string | null;
           cosmetic: unknown;
           total_area_sqm: number;
           claim_count: number;
           rank: number;
         }>(
-          `SELECT snapshot.account_id, profile.display_name, profile.cosmetic,
+          `SELECT snapshot.account_id, profile.display_name,
+             ${settingFor('snapshot.account_id', 'name_on_ground', false)} AS named, profile.cosmetic,
              snapshot.total_area_sqm, snapshot.claim_count, snapshot.rank
            FROM territory_claim_season_snapshots snapshot
            LEFT JOIN profiles profile ON profile.account_id = snapshot.account_id
@@ -341,13 +352,18 @@ export const registerTerritoryBoardRoutes = ({
           values
         );
 
-        const blocked = await blockedIdsOf(database, accountId);
+        const relations = await relationsOf(database, accountId);
         const snapshotEntries: TerritoryLeaderboardEntry[] = rows.rows.map((row) => ({
           rank: Number(row.rank),
           owner: boardOwner(
-            { id: row.account_id, displayName: row.display_name, cosmetic: row.cosmetic },
+            {
+              named: row.named,
+              id: row.account_id,
+              displayName: row.display_name,
+              cosmetic: row.cosmetic
+            },
             accountId,
-            blocked
+            relations
           ),
           totalAreaSqm: Number(row.total_area_sqm),
           claimCount: Number(row.claim_count),
@@ -381,6 +397,7 @@ export const registerTerritoryBoardRoutes = ({
       // challenge for it, which is what "defended" means here.
       const rows = await database.query<BoardRow>(
         `SELECT ${club ? 'claim.club_id::text' : 'claim.account_id::text'} AS key,
+           ${club ? 'false' : settingFor('claim.account_id', 'name_on_ground', false)} AS named,
            ${club ? 'NULL::text' : 'max(profile.display_name)'} AS display_name,
            ${club ? 'NULL::jsonb' : '(array_agg(profile.cosmetic))[1]'} AS cosmetic,
            ${club ? 'max(club.name)' : 'NULL::text'} AS club_name,
@@ -405,16 +422,21 @@ export const registerTerritoryBoardRoutes = ({
         values
       );
 
-      const blocked = club ? new Set<string>() : await blockedIdsOf(database, accountId);
+      const relations = club ? NO_RELATIONS : await relationsOf(database, accountId);
       const entries: TerritoryLeaderboardEntry[] = rows.rows.map((row, index) => ({
         rank: index + 1,
         ...(club
           ? { club: { id: row.key, name: row.club_name ?? 'A club' } }
           : {
               owner: boardOwner(
-                { id: row.key, displayName: row.display_name, cosmetic: row.cosmetic },
+                {
+                  named: row.named,
+                  id: row.key,
+                  displayName: row.display_name,
+                  cosmetic: row.cosmetic
+                },
                 accountId,
-                blocked
+                relations
               )
             }),
         totalAreaSqm: Number(row.total_area),
@@ -584,6 +606,7 @@ export const registerTerritoryBoardRoutes = ({
       const rows = await database.query<{
         record_type: string;
         value_sqm: number;
+        named: boolean;
         display_name: string;
         account_id: string | null;
         cosmetic: unknown;
@@ -591,7 +614,7 @@ export const registerTerritoryBoardRoutes = ({
         achieved_at: Date;
       }>(
         `SELECT record.record_type, record.value_sqm, record.display_name,
-           record.account_id, profile.cosmetic, record.season_month, record.achieved_at
+           record.account_id, ${settingFor('record.account_id', 'name_on_ground', false)} AS named, profile.cosmetic, record.season_month, record.achieved_at
          FROM territory_claim_hall_of_fame record
          LEFT JOIN profiles profile ON profile.account_id = record.account_id
          WHERE record.scope = $1 AND record.scope_key = $2
@@ -599,22 +622,27 @@ export const registerTerritoryBoardRoutes = ({
         [scope, scope === 'global' ? 'GLOBAL' : scopeKey]
       );
 
-      const blocked = await blockedIdsOf(database, accountId);
+      const relations = await relationsOf(database, accountId);
       const entries: TerritoryHallOfFameEntry[] = rows.rows.flatMap((row) => {
         const recordType = row.record_type;
         if (recordType !== 'largest_holding' && recordType !== 'largest_claim') return [];
         const owner = row.account_id
           ? boardOwner(
-              { id: row.account_id, displayName: row.display_name, cosmetic: row.cosmetic },
+              {
+                named: row.named,
+                id: row.account_id,
+                displayName: row.display_name,
+                cosmetic: row.cosmetic
+              },
               accountId,
-              blocked
+              relations
             )
           : undefined;
         return [
           {
             recordType,
             valueSqm: Number(row.value_sqm),
-            displayName: owner?.displayName ?? row.display_name,
+            displayName: owner?.displayName ?? ANONYMOUS_HOLDER,
             ...(owner ? { owner } : {}),
             seasonMonth: row.season_month,
             achievedAt: row.achieved_at.toISOString(),
@@ -700,17 +728,19 @@ export const registerTerritoryBoardRoutes = ({
         return none;
       }
 
-      const blocked = await blockedIdsOf(database, accountId);
+      const relations = await relationsOf(database, accountId);
       const records = await database.query<{
         record_type: string;
         value_sqm: number;
+        named: boolean;
         display_name: string;
         account_id: string | null;
         season_month: string;
         achieved_at: Date;
       }>(
-        `SELECT record_type, value_sqm, display_name, account_id, season_month, achieved_at
-         FROM territory_claim_hall_of_fame
+        `SELECT record_type, value_sqm, display_name, account_id, season_month, achieved_at,
+           ${settingFor('record.account_id', 'name_on_ground', false)} AS named
+         FROM territory_claim_hall_of_fame record
          WHERE season_month = $1 AND scope = $2 AND scope_key = $3
          ORDER BY record_type`,
         [seasonMonth, row.scope, row.scope_key]
@@ -732,9 +762,11 @@ export const registerTerritoryBoardRoutes = ({
               {
                 recordType,
                 valueSqm: Number(record.value_sqm),
-                displayName: blocked.has(record.account_id ?? '')
-                  ? ANONYMOUS_HOLDER
-                  : record.display_name,
+                displayName:
+                  !record.account_id ||
+                  !canNameHolder(record.account_id, record.named, accountId, relations)
+                    ? ANONYMOUS_HOLDER
+                    : record.display_name,
                 seasonMonth: record.season_month,
                 achievedAt: record.achieved_at.toISOString(),
                 note: HALL_OF_FAME_NOTE[recordType]

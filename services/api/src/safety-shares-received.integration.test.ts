@@ -210,10 +210,24 @@ describePostgis('safety shares sent to you (M3.6)', () => {
 
       const blocker = blockerRole === 'sharer' ? sharer : contact;
       const blocked = blockedRole === 'sharer' ? sharer : contact;
-      await db.query(
-        'INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)',
-        [blocker.id, blocked.id]
-      );
+      const block = await app.inject({
+        method: 'POST',
+        url: '/v1/blocks',
+        headers: as(blocker),
+        payload: { accountId: blocked.id }
+      });
+      expect(block.statusCode).toBe(200);
+      expect(
+        (await db.query('SELECT status FROM safety_share_sessions WHERE id=$1', [shareId])).rows[0]
+          ?.status
+      ).toBe('revoked');
+      const restart = await app.inject({
+        method: 'POST',
+        url: '/v1/safety-shares',
+        headers: as(sharer),
+        payload: { safetyContactId: contactId, durationMinutes: 60 }
+      });
+      expect(restart.statusCode).toBe(403);
 
       expect(await received(contact)).toEqual([]);
       expect(

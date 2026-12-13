@@ -592,6 +592,15 @@ export const registerGamificationRoutes = ({
            DO UPDATE SET reason = COALESCE(blocks.reason, EXCLUDED.reason), revoked_at = NULL`,
           [accountId, targetId, request.body.reason ?? null]
         );
+        // End both directions permanently. Unblocking must never restart sharing.
+        await client.query(
+          `UPDATE safety_share_sessions session SET status = 'revoked', revoked_at = now()
+           FROM safety_contacts contact
+           WHERE session.safety_contact_id = contact.id AND session.status = 'active'
+             AND ((session.account_id = $1 AND contact.contact_account_id = $2)
+               OR (session.account_id = $2 AND contact.contact_account_id = $1))`,
+          [accountId, targetId]
+        );
         // Requests before friendships (B65): an acceptance in flight holds
         // the request's row lock, so this waits for it to commit, and the
         // delete below then also removes the friendship it just made.

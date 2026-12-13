@@ -81,7 +81,7 @@ import {
   type RunIntegrityVerdict,
   turfPointsLabel
 } from '@runsphere/domain';
-import { maximumAcceptedAccuracyMeters } from './activity.js';
+import { maximumAcceptedAccuracyMeters, recordIntegrityFlag } from './activity.js';
 import { verifyAccessToken } from './auth.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
 import { nearPrivacyZoneSql } from './privacy-zone-clip.js';
@@ -89,7 +89,8 @@ import { settingFor, usernameFor } from './privacy-sql.js';
 import {
   ANONYMOUS_HOLDER,
   NO_RELATIONS,
-  blockedIdsOf,
+  ANONYMOUS_HOLDER_ID,
+  canNameHolder,
   relationsOf,
   type Relations
 } from './runner-relations.js';
@@ -410,11 +411,9 @@ export const holderView = (
   relations: Relations
 ) => {
   const isSelf = holder.id === readerId;
-  const shown =
-    isSelf ||
-    (!relations.blocked.has(holder.id) && (holder.named || relations.friends.has(holder.id)));
+  const shown = canNameHolder(holder.id, holder.named, readerId, relations);
   return {
-    id: holder.id,
+    id: shown ? holder.id : ANONYMOUS_HOLDER_ID,
     displayName: shown ? (holder.displayName ?? 'RunSphere member') : ANONYMOUS_HOLDER,
     avatarKey: shown ? avatarKeyFrom(holder.cosmetic) : 'default',
     isSelf,
@@ -921,28 +920,7 @@ export const registerTerritoryClaimRoutes = ({
       // off a real person. This is the only thing standing between the two.
       // It refuses a claim and records the run for review; it never punishes.
       const integrity = assessRunIntegrity(points);
-      if (integrity.verdict !== 'clean') {
-        await database.query(
-          `INSERT INTO run_integrity_flags (activity_id, account_id, verdict, findings,
-             peak_speed_mps, average_speed_mps, distance_metres, straightness)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (activity_id) DO UPDATE SET verdict = EXCLUDED.verdict,
-             findings = EXCLUDED.findings, peak_speed_mps = EXCLUDED.peak_speed_mps,
-             average_speed_mps = EXCLUDED.average_speed_mps,
-             distance_metres = EXCLUDED.distance_metres,
-             straightness = EXCLUDED.straightness, created_at = now()`,
-          [
-            request.body.activityId,
-            accountId,
-            integrity.verdict,
-            integrity.findings,
-            integrity.peakSpeedMps,
-            integrity.averageSpeedMps,
-            integrity.distanceMetres,
-            Math.min(1, Math.max(0, integrity.straightness))
-          ]
-        );
-      }
+      await recordIntegrityFlag(database, request.body.activityId, accountId, integrity);
       if (integrity.verdict === 'rejected') {
         const result: TerritoryClaimResult = {
           claimed: false,
@@ -1231,32 +1209,37 @@ export const registerTerritoryClaimRoutes = ({
         const holderIds = [...new Set(contested.rows.map((row) => row.account_id))];
         const holderProfiles = new Map<
           string,
-          { display_name: string | null; cosmetic: unknown }
+          { named: boolean; display_name: string | null; cosmetic: unknown }
         >();
         if (holderIds.length > 0) {
           const profiles = await client.query<{
             account_id: string;
             display_name: string | null;
             cosmetic: unknown;
-          }>('SELECT account_id, display_name, cosmetic FROM profiles WHERE account_id = ANY($1)', [
-            holderIds
-          ]);
+            named: boolean;
+          }>(
+            `SELECT account_id, display_name, cosmetic, ${settingFor('profiles.account_id', 'name_on_ground', false)} AS named FROM profiles WHERE account_id = ANY($1)`,
+            [holderIds]
+          );
           for (const profile of profiles.rows) holderProfiles.set(profile.account_id, profile);
         }
 
         // A holder the challenger has a block with is carved like any other,
         // but not named to them.
-        const blocked = await blockedIdsOf(client, accountId);
+        const relations = await relationsOf(client, accountId);
 
         // The challenger's own name, for the notices the holders get. Read
         // separately because the challenger is only in `holderProfiles` when
         // they are contesting their own earlier claim, which is a case that
         // sends nothing.
-        const challenger = await client.query<{ display_name: string | null }>(
-          'SELECT display_name FROM profiles WHERE account_id = $1',
+        const challenger = await client.query<{ display_name: string | null; named: boolean }>(
+          `SELECT display_name, ${settingFor('profiles.account_id', 'name_on_ground', false)} AS named FROM profiles WHERE account_id = $1`,
           [accountId]
         );
-        const challengerName = challenger.rows[0]?.display_name ?? undefined;
+        const challengerName = (recipient: string) =>
+          challenger.rows[0]?.named || relations.friends.has(recipient)
+            ? (challenger.rows[0]?.display_name ?? undefined)
+            : undefined;
 
         const held: HeldClaim[] = [];
         for (const row of contested.rows) {
@@ -1306,19 +1289,21 @@ export const registerTerritoryClaimRoutes = ({
         const carveView = (entry: ContestedHolder, carved: boolean): TerritoryCarve => {
           const row = contested.rows.find((candidateRow) => candidateRow.id === entry.id);
           const profile = holderProfiles.get(row?.account_id ?? '');
-          const hidden = blocked.has(row?.account_id ?? '');
           return {
             carved,
             ...(row
               ? {
-                  holder: {
-                    id: row.account_id,
-                    displayName: hidden
-                      ? ANONYMOUS_HOLDER
-                      : (profile?.display_name ?? 'RunSphere member'),
-                    avatarKey: hidden ? 'default' : avatarKeyFrom(profile?.cosmetic ?? null),
-                    isSelf: row.account_id === accountId
-                  }
+                  holder: holderView(
+                    {
+                      id: row.account_id,
+                      displayName: profile?.display_name ?? null,
+                      cosmetic: profile?.cosmetic,
+                      named: profile?.named ?? false,
+                      username: null
+                    },
+                    accountId,
+                    relations
+                  )
                 }
               : {}),
             areaSqm: carved ? cellSetAreaSqm(entry.carvedCells, h3Indexer) : 0,
@@ -1379,7 +1364,7 @@ export const registerTerritoryClaimRoutes = ({
               challengerAccountId: accountId,
               copy: carveDefended({
                 claimId: entry.id,
-                runnerName: challengerName,
+                runnerName: challengerName(previous.account_id),
                 ...(previous.city_tag ? { areaName: previous.city_tag } : {})
               }),
               dedupeKey: `defended:${request.body.activityId}:${entry.id}`
@@ -1406,7 +1391,7 @@ export const registerTerritoryClaimRoutes = ({
             challengerAccountId: accountId,
             copy: carveDefended({
               claimId: entry.id,
-              runnerName: challengerName,
+              runnerName: challengerName(previous.account_id),
               ...(previous.city_tag ? { areaName: previous.city_tag } : {})
             }),
             dedupeKey: `defended:${request.body.activityId}:${entry.id}`
@@ -1583,7 +1568,7 @@ export const registerTerritoryClaimRoutes = ({
             challengerAccountId: accountId,
             copy: carveSuccess({
               claimId: entry.id,
-              runnerName: challengerName,
+              runnerName: challengerName(previous.account_id),
               ...(previous.city_tag ? { areaName: previous.city_tag } : {}),
               takenSqm: carvedArea,
               // A wipe-out leaves nothing, and the copy says so rather than
@@ -2195,6 +2180,7 @@ export const registerTerritoryClaimRoutes = ({
            AND claim.season_month = $6
            AND account.deleted_at IS NULL
            AND claim.account_id <> $5
+           AND ${settingFor('claim.account_id', 'draw_ground', true)}
            AND ${notSharingSuspended('claim.account_id')}
            AND claim.boundary && ST_MakeEnvelope($1, $2, $3, $4, 4326)
          ORDER BY claim.area_sqm DESC
@@ -2206,6 +2192,7 @@ export const registerTerritoryClaimRoutes = ({
       const views = new Map<string, TerritoryClaim>();
       const candidates: CandidateTerritory[] = [];
       for (const row of nearby.rows) {
+        if (row.draw_ground === false) continue;
         const view = claimView(row, accountId, relations);
         if (!view) continue;
         views.set(view.id, view);

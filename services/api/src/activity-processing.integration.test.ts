@@ -75,7 +75,13 @@ const finalizedActivity = async (
   /** Index of the first point saved after a pause. */
   resumedAt?: number,
   /** In place of the default six points. */
-  trace?: { latitude: number; longitude: number; recordedAt: string; accuracyMeters: number }[]
+  trace?: {
+    latitude: number;
+    longitude: number;
+    recordedAt: string;
+    accuracyMeters: number;
+    mocked?: boolean;
+  }[]
 ) => {
   const headers = { authorization: `Bearer ${token}` };
   const created = await app.inject({
@@ -162,6 +168,48 @@ const failingOn = (fragment: string): Database => ({
 });
 
 describePostgis('activity processing (B8, B9)', () => {
+  it('flags mock GPS at upload without a claim and gives staff only the reasons', async () => {
+    const token = await register();
+    const id = await finalizedActivity(
+      token,
+      false,
+      undefined,
+      Array.from({ length: 6 }, (_, i) => ({
+        latitude: 1 + i * 0.0001,
+        longitude: 1,
+        accuracyMeters: 5,
+        mocked: i === 3,
+        recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, i * 5)).toISOString()
+      }))
+    );
+    await processActivity(db, id);
+    expect((await statusOf(id))?.status).toBe('derived');
+    expect(await countRows('run_integrity_flags', id)).toBe(1);
+    const request = {
+      method: 'GET' as const,
+      url: '/v1/staff/activity-review-queue',
+      headers: { authorization: `Bearer ${token}` }
+    };
+    expect((await app.inject(request)).statusCode).toBe(403);
+    const staff = buildApp({
+      db,
+      authSecret: 'activity-processing-integration-secret',
+      config: { staffReviewAccountIds: [accountIdOf(token)] }
+    });
+    try {
+      const result = await staff.inject(request);
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data.find((item: { id: string }) => item.id === id)).toEqual({
+        id,
+        submittedAt: expect.any(String),
+        status: 'flagged',
+        validationErrors: ['mock_location']
+      });
+    } finally {
+      await staff.close();
+    }
+  });
+
   it('rolls back every write when processing fails halfway, then succeeds on retry', async () => {
     const id = await finalizedActivity(await register());
 

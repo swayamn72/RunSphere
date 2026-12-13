@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { canonicalJson, type ActivityChunkRequest } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
 import {
+  assessRunIntegrity,
+  type RunIntegrityAssessment,
   computeRunMetrics,
   duplicateDecision,
   isRunSource,
@@ -17,6 +19,7 @@ export interface TracePoint {
   longitude: number;
   recordedAt: string;
   accuracyMeters?: number;
+  mocked?: boolean;
   altitudeMeters?: number;
   /** First point after a pause: the step into it doesn't count. */
   afterPause?: boolean;
@@ -167,6 +170,33 @@ export const loadPoints = async (db: Queryable, activityId: string): Promise<Tra
   return chunks.rows.flatMap((chunk) => chunk.payload.points);
 };
 
+/** One finding set per run, shared by upload processing and older runs claimed later. */
+export const recordIntegrityFlag = async (
+  database: Queryable,
+  activityId: string,
+  accountId: string,
+  integrity: RunIntegrityAssessment
+) => {
+  if (integrity.verdict !== 'clean') {
+    await database.query(
+      `INSERT INTO run_integrity_flags (activity_id, account_id, verdict, findings,
+             peak_speed_mps, average_speed_mps, distance_metres, straightness)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (activity_id) DO NOTHING`,
+      [
+        activityId,
+        accountId,
+        integrity.verdict,
+        integrity.findings,
+        integrity.peakSpeedMps,
+        integrity.averageSpeedMps,
+        integrity.distanceMetres,
+        Math.min(1, Math.max(0, integrity.straightness))
+      ]
+    );
+  }
+};
+
 /**
  * Validate, privacy-trim and derive one finalized activity.
  *
@@ -301,6 +331,17 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
   const appliedZones = [...(trim.rows[0]?.applied_zones ?? [])];
   for (const zone of clipped.rows[0]?.crossed_zones ?? [])
     if (!appliedZones.some((applied) => applied.id === zone.id)) appliedZones.push(zone);
+  // Record suspicious traces even if the runner never tries to claim ground.
+  // This is advisory for the run itself and never changes its saved status.
+  const integrity = assessRunIntegrity(
+    points.filter(isAccurate).map((point) => ({
+      latitude: point.latitude,
+      longitude: point.longitude,
+      at: new Date(point.recordedAt),
+      ...(point.mocked === true ? { mocked: true } : {})
+    }))
+  );
+  await recordIntegrityFlag(db, activityId, activity.rows[0].account_id, integrity);
   const validation = validateTrace(points);
   const summary = {
     ...summarize(points, validation),

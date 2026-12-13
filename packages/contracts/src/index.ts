@@ -29,6 +29,7 @@ export const StaffReviewItemSchema = Type.Object(
   {
     id: UuidSchema,
     status: Type.Union([
+      Type.Literal('flagged'),
       Type.Literal('received'),
       Type.Literal('validating'),
       Type.Literal('rejected')
