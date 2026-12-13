@@ -8,7 +8,7 @@ import {
   withTransaction
 } from '@runsphere/db';
 import type { ProfileRunsResponse, RunLogResponse } from '@runsphere/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { currentSeasonStart } from './activity-routes.js';
 import { buildApp } from './app.js';
 
@@ -451,6 +451,83 @@ describePostgis(
         url: `/v1/activities${query}`,
         headers: { authorization: `Bearer ${token}` }
       });
+
+    it('reports missing chunks for the whole page in one query, including complete uploads', async () => {
+      const me = await runner();
+      const upload = async (count: number | null, chunks: number[], status = 'received') => {
+        const id = randomUUID();
+        await db.query(
+          `WITH upload AS (
+             INSERT INTO activity_submissions (id, account_id, idempotency_key, movement_type,
+               request_fingerprint, status, expected_chunk_count)
+             VALUES ($1, $2, $3, 'run', 'fixture', $4, $5) RETURNING id
+           )
+           INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash)
+           SELECT id, unnest($6::int[]), '{}', 'fixture' FROM upload`,
+          [id, me.id, randomUUID(), status, count, chunks]
+        );
+        return id;
+      };
+      const incomplete = await upload(4, [2, 0, 5]);
+      const complete = await upload(2, [1, 0]);
+      const empty = await upload(3, []);
+      const unknown = await upload(null, [0]);
+      const validating = await upload(2, [], 'validating');
+
+      const query = vi.spyOn(db, 'query');
+      try {
+        const response = await list(me.token);
+        expect(response.statusCode).toBe(200);
+        expect(query).toHaveBeenCalledTimes(1);
+        const { data } = response.json<{ data: { id: string; missingSequences?: number[] }[] }>();
+        const byId = new Map(data.map((row) => [row.id, row]));
+        expect(byId.size).toBe(5);
+        expect(byId.get(incomplete)?.missingSequences).toEqual([1, 3]);
+        expect(byId.get(complete)?.missingSequences).toEqual([]);
+        expect(byId.get(empty)?.missingSequences).toEqual([0, 1, 2]);
+        expect(byId.get(unknown)).not.toHaveProperty('missingSequences');
+        expect(byId.get(validating)).not.toHaveProperty('missingSequences');
+      } finally {
+        query.mockRestore();
+      }
+    });
+
+    it('keeps the first-point rule for unordered, legacy and purged traces at midnight in Kolkata', async () => {
+      const me = await runner();
+      const boundary = currentSeasonStart(new Date());
+      const previous = new Date(boundary.getTime() - 1);
+      const derived = async (start: Date | null, end: Date | null, first: Date | null) => {
+        const id = randomUUID();
+        await db.query(
+          `INSERT INTO activity_submissions (id, account_id, idempotency_key, movement_type,
+             request_fingerprint, status, run_started_at, run_ended_at, raw_trace_purged_at, client_started_at)
+           VALUES ($1, $2, $3, 'run', 'fixture', 'derived', $4, $5, $6, $7)`,
+          [id, me.id, randomUUID(), start, end, first ? null : new Date(), boundary]
+        );
+        if (first) {
+          await db.query(
+            `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash)
+             VALUES ($1, 0, $2, 'fixture')`,
+            [id, JSON.stringify({ points: [{ recordedAt: first }] })]
+          );
+        }
+        return id;
+      };
+      const expected = {
+        [await derived(previous, previous, previous)]: true,
+        [await derived(boundary, boundary, boundary)]: false,
+        [await derived(previous, boundary, previous)]: true,
+        [await derived(previous, boundary, boundary)]: false,
+        [await derived(null, null, previous)]: true,
+        [await derived(previous, previous, null)]: false
+      };
+      const response = await list(me.token, '?season=current');
+      expect(response.statusCode).toBe(200);
+      const { data } = response.json<{ data: { id: string; claimSeasonEnded: boolean }[] }>();
+      expect(Object.fromEntries(data.map((row) => [row.id, row.claimSeasonEnded]))).toEqual(
+        expected
+      );
+    });
 
     it('leaves out runs uploaded before this season began, and only those', async () => {
       const me = await runner();

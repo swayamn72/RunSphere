@@ -30,7 +30,6 @@ import {
 } from '@runsphere/contracts';
 import {
   assessRunVerification,
-  claimSeasonFor,
   isRunSource,
   seasonMonthFor,
   type RunSource,
@@ -84,7 +83,8 @@ const projectedColumns = `${activityVerificationColumns}, ${activityModeColumns}
  * Whether a run's season has ended, so the claim route would refuse it (B32).
  * The same rule and the same start time as the claim: the first recorded
  * point, then the client's start, then the upload, for a run whose points have
- * been purged. The app used to offer these runs and could only show a refusal.
+ * been purged. Comparing against the page's shared Kolkata month boundary
+ * avoids formatting the same dates for claimSeasonFor on every row.
  */
 export const claimSeasonEndedFor = (
   row: {
@@ -92,7 +92,8 @@ export const claimSeasonEndedFor = (
     client_started_at?: Date | string | null;
     created_at?: Date | string | null;
   },
-  now: Date
+  now: Date,
+  seasonStart = currentSeasonStart(now)
 ): boolean => {
   const valid = (value: Date | string | null | undefined) => {
     if (!value) return undefined;
@@ -101,7 +102,7 @@ export const claimSeasonEndedFor = (
   };
   const started =
     valid(row.first_point_at) ?? valid(row.client_started_at) ?? valid(row.created_at);
-  return 'refusal' in claimSeasonFor(started, now);
+  return started !== undefined && started < seasonStart;
 };
 
 /**
@@ -182,6 +183,19 @@ export const verificationResponse = (row: ActivityRow) => {
   return { verification: { method: verification.method, trust, verifiedAt } };
 };
 
+// Both reads use the unique (activity_id, sequence) index in sequence order.
+// Only transfer what arrived. Generating up to 10,000 missing rows per upload
+// in PostgreSQL would send large arrays back even for nearly empty uploads.
+const missingFromReceived = (expected: number, received: readonly number[]): number[] => {
+  const missing: number[] = [];
+  let index = 0;
+  for (let sequence = 0; sequence < expected; sequence++) {
+    if (received[index] === sequence) index++;
+    else missing.push(sequence);
+  }
+  return missing;
+};
+
 export const missingSequences = async (
   database: Database,
   activityId: string,
@@ -189,12 +203,13 @@ export const missingSequences = async (
 ): Promise<number[] | undefined> => {
   if (!expectedChunkCount) return undefined;
   const result = await database.query<{ sequence: number }>(
-    `SELECT sequence FROM generate_series(0, $2 - 1) AS expected(sequence)
-     WHERE NOT EXISTS (SELECT 1 FROM activity_chunks WHERE activity_id = $1 AND sequence = expected.sequence)
-     ORDER BY sequence`,
+    'SELECT sequence FROM activity_chunks WHERE activity_id = $1 AND sequence < $2 ORDER BY sequence',
     [activityId, expectedChunkCount]
   );
-  return result.rows.map((row) => Number(row.sequence));
+  return missingFromReceived(
+    expectedChunkCount,
+    result.rows.map((row) => row.sequence)
+  );
 };
 
 export const statusResponse = async (database: Database, row: ActivityRow) => {
@@ -202,23 +217,25 @@ export const statusResponse = async (database: Database, row: ActivityRow) => {
     row.status === 'received'
       ? await missingSequences(database, row.id, row.expected_chunk_count)
       : undefined;
-  return {
-    id: row.id,
-    status: row.status,
-    ...verificationResponse(row),
-    ...modeResponse(row),
-    ...sourceResponse(row),
-    ...runStartResponse(row),
-    ...(row.movement_type ? { movementType: row.movement_type } : {}),
-    ...(row.created_at ? { createdAt: new Date(row.created_at).toISOString() } : {}),
-    ...(row.summary ? { summary: row.summary } : {}),
-    ...(row.rejection_reason ? { rejectionReason: row.rejection_reason } : {}),
-    ...(validationErrors(row.validation_errors).length
-      ? { validationErrors: validationErrors(row.validation_errors) }
-      : {}),
-    ...(missing ? { missingSequences: missing } : {})
-  };
+  return statusFields(row, missing);
 };
+
+const statusFields = (row: ActivityRow, missing?: number[]) => ({
+  id: row.id,
+  status: row.status,
+  ...verificationResponse(row),
+  ...modeResponse(row),
+  ...sourceResponse(row),
+  ...runStartResponse(row),
+  ...(row.movement_type ? { movementType: row.movement_type } : {}),
+  ...(row.created_at ? { createdAt: new Date(row.created_at).toISOString() } : {}),
+  ...(row.summary ? { summary: row.summary } : {}),
+  ...(row.rejection_reason ? { rejectionReason: row.rejection_reason } : {}),
+  ...(validationErrors(row.validation_errors).length
+    ? { validationErrors: validationErrors(row.validation_errors) }
+    : {}),
+  ...(missing ? { missingSequences: missing } : {})
+});
 
 /**
  * Why a new run can't start in the mode it asked for (M9 9.3), or nothing if
@@ -814,37 +831,58 @@ export const registerActivityRoutes = ({
       // Home and the map only look for a run that can still claim, and a run
       // uploaded before this season began can't (B32). Asking for this season
       // alone keeps their frequent refreshes small however long the history.
-      const since =
-        request.query.season === 'current' ? currentSeasonStart(now).toISOString() : null;
+      const seasonStart = currentSeasonStart(now);
+      const since = request.query.season === 'current' ? seasonStart : null;
       const activities = await database.query<
-        ActivityRow & { territory_claimed: boolean; first_point_at: string | null }
+        ActivityRow & {
+          territory_claimed: boolean;
+          first_point_at: string | null;
+          received_sequences: number[] | null;
+        }
       >(
         `SELECT id, status, summary, rejection_reason, validation_errors, expected_chunk_count, movement_type, created_at,
            ${projectedColumns},
            EXISTS (SELECT 1 FROM territory_claims claim WHERE claim.activity_id = activity_submissions.id)
              AS territory_claimed,
-           -- The claim's own start time (B32): its first recorded point. Read only
-           -- for derived runs uploaded in the last 40 days; anything older began
-           -- in a season that has ended whatever its points say.
-           CASE WHEN status = 'derived' AND created_at > now() - interval '40 days' THEN (
-             SELECT chunk.payload -> 'points' -> 0 ->> 'recordedAt'
-             FROM activity_chunks chunk
-             WHERE chunk.activity_id = activity_submissions.id
-             ORDER BY chunk.sequence LIMIT 1
-           ) END AS first_point_at
+           -- Resolve all pending uploads in this same snapshot. An unknown
+           -- count omits the field, while a complete upload returns [].
+           CASE WHEN status = 'received' AND expected_chunk_count IS NOT NULL THEN
+             ARRAY(SELECT sequence FROM activity_chunks
+                   WHERE activity_id = activity_submissions.id AND sequence < expected_chunk_count
+                   ORDER BY sequence)
+           END AS received_sequences,
+           -- runSpan stores the minimum and maximum timestamp. If both
+           -- fall on one side of the season boundary, the first point must
+           -- too. Only older schemas and boundary crossings need the payload.
+           CASE WHEN status = 'derived' AND raw_trace_purged_at IS NULL
+                  AND created_at > now() - interval '40 days' THEN
+             CASE WHEN run_started_at IS NOT NULL AND
+                       (run_started_at >= $3::timestamptz OR run_ended_at < $3::timestamptz)
+               THEN to_jsonb(run_started_at)
+               ELSE (
+                 SELECT chunk.payload -> 'points' -> 0 -> 'recordedAt'
+                 FROM activity_chunks chunk
+                 WHERE chunk.activity_id = activity_submissions.id
+                 ORDER BY chunk.sequence LIMIT 1
+               )
+             END
+           END AS first_point_at
          FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL
            AND ($2::timestamptz IS NULL OR created_at >= $2::timestamptz)
          ORDER BY created_at DESC LIMIT 100`,
-        [accountId, since]
+        [accountId, since, seasonStart]
       );
       return {
-        data: await Promise.all(
-          activities.rows.map(async (row) => ({
-            ...(await statusResponse(database, row)),
-            territoryClaimed: row.territory_claimed,
-            claimSeasonEnded: claimSeasonEndedFor(row, now)
-          }))
-        )
+        data: activities.rows.map((row) => ({
+          ...statusFields(
+            row,
+            row.received_sequences && row.expected_chunk_count
+              ? missingFromReceived(row.expected_chunk_count, row.received_sequences)
+              : undefined
+          ),
+          territoryClaimed: row.territory_claimed,
+          claimSeasonEnded: claimSeasonEndedFor(row, now, seasonStart)
+        }))
       };
     }
   );
