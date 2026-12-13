@@ -1011,6 +1011,11 @@ The worker records deterministic findings on upload. The existing staff queue sh
 runs without exposing their route. This supersedes the missing upload check in B102.
 The phone's location signal remains advisory and cannot attest to the device.
 
+### B105 ? Live Turf ranks and city tagging (fixed on release branch)
+
+The board now ranks numeric totals with a stable tie break. A runner below the first
+page sees their actual position. City tagging scans beyond a full batch of unknown cells.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

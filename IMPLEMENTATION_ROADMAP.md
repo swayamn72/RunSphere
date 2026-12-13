@@ -5,6 +5,7 @@
 - Combined the audited application and production changes, including ordered claim locks.
 - Applied Turf privacy settings across boards and recommendations and made blocking end safety shares.
 - Added deterministic upload checks and staff visibility for flagged runs. ML stays deferred.
+- Corrected live Turf ranks and city tagging. Added graceful shutdown and database timeouts.
 - Production cutover still needs a verified backup and migration 083's legacy-import drain.
   Follow [the rollout notes](docs/audit-remediation.md) and [release gates](docs/release-plan.md).
 

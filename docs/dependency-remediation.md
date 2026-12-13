@@ -62,3 +62,9 @@ be rejected by `react-hooks/rules-of-hooks`.
 3. Preserve native project edits and validate Android/iOS builds separately;
    neither package installation nor Expo export substitutes for native smoke
    coverage.
+
+## December release check
+
+The mobile SVG dependency reaches css-what through css-select 5. The scoped
+override pins css-what to 8.1.0. Verify the selector adapter and the Android
+Metro export after dependency updates. Keep the lockfile audit enabled.

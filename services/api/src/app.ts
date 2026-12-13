@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { ApiConfig, LegalContact } from '@runsphere/config';
@@ -234,7 +235,9 @@ export const buildApp = ({
     routes.get('/metrics', async (request, reply) => {
       const token = config.metricsCollectorToken;
       if (!token) return reply.code(404).send({ message: 'Not found' });
-      if (request.headers.authorization !== `Bearer ${token}`)
+      const presented = Buffer.from(request.headers.authorization ?? '');
+      const expected = Buffer.from(`Bearer ${token}`);
+      if (presented.length !== expected.length || !timingSafeEqual(presented, expected))
         return reply.code(401).send({ message: 'Unauthorized' });
       return reply
         .type('text/plain; version=0.0.4; charset=utf-8')

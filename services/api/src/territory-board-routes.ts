@@ -174,6 +174,7 @@ const ORDER_BY: Readonly<Record<TerritoryLeaderboardMetric, string>> = {
 };
 
 interface BoardRow {
+  rank: number;
   key: string;
   named: boolean;
   display_name: string | null;
@@ -392,18 +393,19 @@ export const registerTerritoryBoardRoutes = ({
       const place = placeFilterFor(scope, scopeKey, 3);
       const values: unknown[] = [BOARD_LIMIT, seasonMonth];
       if (place.value) values.push(place.value);
+      if (!club) values.push(accountId);
 
       // `capture_count > 1` is ground taken off somebody: the holder won a
       // challenge for it, which is what "defended" means here.
       const rows = await database.query<BoardRow>(
-        `SELECT ${club ? 'claim.club_id::text' : 'claim.account_id::text'} AS key,
+        `WITH totals AS (SELECT ${club ? 'claim.club_id::text' : 'claim.account_id::text'} AS key,
            ${club ? 'false' : settingFor('claim.account_id', 'name_on_ground', false)} AS named,
            ${club ? 'NULL::text' : 'max(profile.display_name)'} AS display_name,
            ${club ? 'NULL::jsonb' : '(array_agg(profile.cosmetic))[1]'} AS cosmetic,
            ${club ? 'max(club.name)' : 'NULL::text'} AS club_name,
-           coalesce(sum(claim.area_sqm), 0)::text AS total_area,
-           count(*)::text AS claim_count,
-           count(*) FILTER (WHERE claim.capture_count > 1)::text AS defended_count,
+           coalesce(sum(claim.area_sqm), 0) AS total_area,
+           count(*) AS claim_count,
+           count(*) FILTER (WHERE claim.capture_count > 1) AS defended_count,
            min(claim.duration_seconds) AS fastest_seconds
          FROM territory_claims claim
          JOIN accounts account ON account.id = claim.account_id
@@ -417,14 +419,17 @@ export const registerTerritoryBoardRoutes = ({
            ${club ? 'AND claim.club_id IS NOT NULL' : ''}
            ${place.clause}
          GROUP BY ${club ? 'claim.club_id' : 'claim.account_id'}
-         ORDER BY ${ORDER_BY[metric]}
-         LIMIT $1`,
+         ), ranked AS (
+           SELECT totals.*, row_number() OVER (ORDER BY ${ORDER_BY[metric]}, key)::int AS rank FROM totals
+         )
+         SELECT * FROM ranked WHERE rank <= $1 ${club ? '' : `OR key = $${values.length}`}
+         ORDER BY rank`,
         values
       );
 
       const relations = club ? NO_RELATIONS : await relationsOf(database, accountId);
-      const entries: TerritoryLeaderboardEntry[] = rows.rows.map((row, index) => ({
-        rank: index + 1,
+      const ranked: TerritoryLeaderboardEntry[] = rows.rows.map((row) => ({
+        rank: row.rank,
         ...(club
           ? { club: { id: row.key, name: row.club_name ?? 'A club' } }
           : {
@@ -446,49 +451,10 @@ export const registerTerritoryBoardRoutes = ({
         isSelf: !club && row.key === accountId
       }));
 
-      // A board somebody cannot find themselves on tells them nothing, so a
-      // reader outside the page gets their own row fetched separately. Club
-      // boards skip it: a club standing is not one person's row.
-      let own: TerritoryLeaderboardEntry | undefined;
-      if (!club && !entries.some((entry) => entry.isSelf)) {
-        const selfPlace = placeFilterFor(scope, scopeKey, 3);
-        const selfValues: unknown[] = [accountId, seasonMonth];
-        if (selfPlace.value) selfValues.push(selfPlace.value);
-        const mine = await database.query<BoardRow>(
-          `SELECT claim.account_id::text AS key, max(profile.display_name) AS display_name,
-             (array_agg(profile.cosmetic))[1] AS cosmetic, NULL::text AS club_name,
-             coalesce(sum(claim.area_sqm), 0)::text AS total_area,
-             count(*)::text AS claim_count,
-             count(*) FILTER (WHERE claim.capture_count > 1)::text AS defended_count,
-             min(claim.duration_seconds) AS fastest_seconds
-           FROM territory_claims claim
-           LEFT JOIN profiles profile ON profile.account_id = claim.account_id
-           WHERE claim.released_at IS NULL AND claim.account_id = $1
-             AND claim.season_month = $2
-             AND ${NOT_TRADED_GROUND}
-             ${selfPlace.clause}
-           GROUP BY claim.account_id`,
-          selfValues
-        );
-        const row = mine.rows[0];
-        if (row) {
-          own = {
-            // Beyond the page, so the exact position is not known from here.
-            rank: BOARD_LIMIT + 1,
-            owner: {
-              id: row.key,
-              displayName: row.display_name ?? 'RunSphere member',
-              avatarKey: avatarKeyFrom(row.cosmetic),
-              isSelf: true
-            },
-            totalAreaSqm: Number(row.total_area),
-            claimCount: Number(row.claim_count),
-            defendedCount: Number(row.defended_count),
-            ...(row.fastest_seconds ? { fastestSeconds: Number(row.fastest_seconds) } : {}),
-            isSelf: true
-          };
-        }
-      }
+      // The reader's off-page row uses the same filters and numeric ordering
+      // as the visible page, even when two runners have identical totals.
+      const entries = ranked.filter((entry) => entry.rank <= BOARD_LIMIT);
+      const own = ranked.find((entry) => entry.isSelf && entry.rank > BOARD_LIMIT);
 
       const response: TerritoryLeaderboardResponse = {
         scope,

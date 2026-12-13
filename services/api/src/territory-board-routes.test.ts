@@ -22,7 +22,6 @@ const RIVAL = '00000000-0000-4000-8000-00000000000b';
 interface Stubs {
   roles?: { role: string }[];
   board?: Record<string, unknown>[];
-  selfRow?: Record<string, unknown>[];
   events?: Record<string, unknown>[];
   created?: Record<string, unknown>[];
   flags?: Record<string, unknown>[];
@@ -55,8 +54,6 @@ const respond = (sql: string) => {
   // event with a subselect, so a looser order answers the wrong one.
   if (sql.includes('ST_AsGeoJSON(event.boundary)')) return { rows: stubs.events ?? [] };
   if (sql.includes('ORDER BY sum(area_sqm) DESC')) return { rows: stubs.holders ?? [] };
-  // The reader's own row is fetched with a narrower query than the page.
-  if (sql.includes('AND claim.account_id = $1')) return { rows: stubs.selfRow ?? [] };
   if (sql.includes('FROM territory_claims claim')) return { rows: stubs.board ?? [] };
   if (sql.includes('UPDATE territory_trade_flags')) return { rows: stubs.reviewed ?? [] };
   if (sql.includes('FROM territory_trade_flags')) return { rows: stubs.flags ?? [] };
@@ -92,6 +89,7 @@ const sql = () => calls.map((call) => call.sql).join('\n');
 const auth = { authorization: `Bearer ${createAccessToken(ME, SECRET)}` };
 
 const boardRow = (overrides: Record<string, unknown> = {}) => ({
+  rank: 1,
   key: RIVAL,
   named: true,
   display_name: 'Ravi',
@@ -414,7 +412,7 @@ describe('GET /v1/territory/leaderboard', () => {
   });
 
   it('ranks by ground held, and says so', async () => {
-    stubs = { board: [boardRow(), boardRow({ key: ME, display_name: 'Me' })] };
+    stubs = { board: [boardRow(), boardRow({ rank: 2, key: ME, display_name: 'Me' })] };
     const body = (await read()).json();
 
     expect(body.entries[0]).toMatchObject({ rank: 1, totalAreaSqm: 270_000 });
@@ -459,11 +457,14 @@ describe('GET /v1/territory/leaderboard', () => {
   });
 
   it('fetches the reader own row when it falls outside the page', async () => {
-    stubs = { board: [boardRow()], selfRow: [boardRow({ key: ME, display_name: 'Me' })] };
+    stubs = { board: [boardRow(), boardRow({ rank: 157, key: ME, display_name: 'Me' })] };
     const body = (await read()).json();
 
     // A board somebody cannot find themselves on tells them nothing.
     expect(body.self.isSelf).toBe(true);
+    expect(body.self.rank).toBe(157);
+    expect(body.entries).toHaveLength(1);
+    expect(sql()).toContain('row_number() OVER (ORDER BY total_area DESC, key)');
     expect(body.self.totalAreaSqm).toBe(270_000);
   });
 

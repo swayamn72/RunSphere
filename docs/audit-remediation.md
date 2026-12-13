@@ -1,5 +1,30 @@
 # December audit remediation
 
+## December 13 consolidation
+
+The release candidate combines main, PRs #10 and #11, the claim and navigation
+fixes, and the production fixes through 55753bd. The sections below describe
+the earlier audit branches. Production still points to feat/wearables until the
+operator completes the gates below and switches both services to main.
+
+1. Verify a restorable encrypted backup. Stop legacy wearable import producers
+   while the old worker drains the queue. Confirm the migration 083 predicate
+   matches zero rows, including unfinished failed jobs.
+2. Confirm the exact main commit has passed CI. Keep producers paused through
+   the API migration and worker cutover. Check API readiness and verify worker
+   schema compatibility and provider configuration before resuming imports.
+3. Smoke-test sign-in, upload, activity derivation, claim privacy, safety-share
+   revocation and a consented watch sync. Confirm retry queues drain.
+4. On failure keep imports paused. Roll both services back together only after
+   checking schema and queued payload compatibility. Preserve new grants and
+   pending revocations. Do not reset the migration ledger.
+
+Physical Android upgrade, outdoor distance and battery, push delivery,
+consent and deletion journeys, store declarations and operator/legal review
+still need release evidence. ML remains deferred under ADR-0013.
+
+## Earlier remediation history
+
 ## Delivery scope
 
 The main remediation branch starts from main `a7e8b3a67c0d20a530eda5c48bd14a28e250417e`.

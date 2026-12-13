@@ -28,6 +28,10 @@ import { detectCityTag, h3Indexer, type GeoTagResolver, type GeoTags } from '@ru
 
 /** How many untagged claims one sweep will look at. */
 const BACKFILL_BATCH = 50;
+// Scan in primary-key order across sweeps. Unresolved claims outside the
+// launch area must never occupy every slot forever. A restart just begins
+// another pass and never loses work.
+const lastScanned = new WeakMap<Database, string>();
 
 /**
  * How many cells one sweep will pay a provider to resolve.
@@ -116,11 +120,14 @@ export const processTerritoryGeoTags = async (
   const untagged = await db.query<{ id: string; latitude: number; longitude: number }>(
     `SELECT id, ST_Y(centroid) AS latitude, ST_X(centroid) AS longitude
      FROM territory_claims
-     WHERE city_tag IS NULL
-     ORDER BY claimed_at DESC
+     WHERE city_tag IS NULL AND ($2::uuid IS NULL OR id > $2::uuid)
+     ORDER BY id
      LIMIT $1`,
-    [BACKFILL_BATCH]
+    [BACKFILL_BATCH, lastScanned.get(db) ?? null]
   );
+  if (untagged.rows.length === BACKFILL_BATCH)
+    lastScanned.set(db, untagged.rows[BACKFILL_BATCH - 1]!.id);
+  else lastScanned.delete(db);
   if (untagged.rows.length === 0) return { tagged: 0, geocoded: 0 };
 
   // Pass one: cache only. Cheap, and resolves the common case where somebody

@@ -863,6 +863,12 @@ export const runWorker = async (): Promise<void> => {
   const once = process.env.WORKER_ONCE === 'true';
   const interval = maintenanceIntervalFrom(process.env);
   const state: WorkerCycleState = { lastMaintenanceAt: 0 };
+  let stopping = false;
+  const shutdown = () => {
+    stopping = true;
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
   try {
     do {
       const { processed } = await runWorkerCycle(
@@ -871,9 +877,11 @@ export const runWorker = async (): Promise<void> => {
         undefined,
         interval
       );
-      if (!once && processed === 0) await sleep(pollMilliseconds);
-    } while (!once);
+      if (!once && !stopping && processed === 0) await sleep(pollMilliseconds);
+    } while (!once && !stopping);
   } finally {
+    process.off('SIGTERM', shutdown);
+    process.off('SIGINT', shutdown);
     await db.end();
   }
 };
