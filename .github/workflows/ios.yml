@@ -5,16 +5,19 @@ name: iOS
 on:
   pull_request:
     paths:
+      - 'scripts/verify-ios-project.mjs'
       - 'apps/mobile/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/ios.yml'
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     paths:
       - 'apps/mobile/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
+      - '.github/workflows/ios.yml'
+      - 'scripts/verify-ios-project.mjs'
 
 permissions:
   contents: read
@@ -46,10 +49,11 @@ jobs:
 
       - name: Native project matches app.config.ts
         # Fails when someone edits app.config.ts without regenerating ios/.
-        working-directory: apps/mobile
         run: |
-          pnpm prebuild:ios
-          git diff --exit-code --ignore-cr-at-eol -- ios ':!ios/Podfile.lock'
+          pnpm --filter @runsphere/mobile prebuild:ios
+          node scripts/verify-ios-project.mjs
+          git diff --exit-code --ignore-cr-at-eol -- apps/mobile/ios ':!apps/mobile/ios/Podfile.lock' ':!apps/mobile/ios/TURFR.xcodeproj/project.pbxproj'
+          git restore --worktree -- apps/mobile/ios/Podfile.lock
 
       - uses: actions/cache@v4
         with:
@@ -58,7 +62,20 @@ jobs:
 
       - name: Install pods
         working-directory: apps/mobile/ios
-        run: pod install --deployment
+        run: pod install
+
+      - name: Save the resolved CocoaPods lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-podfile-lock
+          path: apps/mobile/ios/Podfile.lock
+          retention-days: 3
+
+      - name: Verify locked native dependencies
+        working-directory: apps/mobile/ios
+        run: |
+          git diff --exit-code -- Podfile.lock
+          pod install --deployment
 
       - name: Build (no signing)
         working-directory: apps/mobile
