@@ -173,20 +173,23 @@ export interface RunHeartRate {
 
 /** Mean and highest of the readings in range; a phone-only run has none. */
 export const runHeartRate = (points: readonly RunMetricsPoint[]): RunHeartRate | null => {
-  const readings = points
-    .map((point) => point.heartRateBpm)
-    .filter(
-      (bpm): bpm is number =>
-        typeof bpm === 'number' &&
-        Number.isFinite(bpm) &&
-        bpm >= HEART_RATE_RANGE.min &&
-        bpm <= HEART_RATE_RANGE.max
-    );
-  if (readings.length === 0) return null;
-  return {
-    averageBpm: Math.round(readings.reduce((sum, bpm) => sum + bpm, 0) / readings.length),
-    maxBpm: Math.round(Math.max(...readings))
-  };
+  let count = 0;
+  let sum = 0;
+  let maximum = 0;
+  for (const point of points) {
+    const bpm = point.heartRateBpm;
+    if (
+      typeof bpm !== 'number' ||
+      !Number.isFinite(bpm) ||
+      bpm < HEART_RATE_RANGE.min ||
+      bpm > HEART_RATE_RANGE.max
+    )
+      continue;
+    sum += bpm;
+    count += 1;
+    maximum = Math.max(maximum, bpm);
+  }
+  return count ? { averageBpm: Math.round(sum / count), maxBpm: Math.round(maximum) } : null;
 };
 
 const ROUNDING_METRES = 0.5;
@@ -201,36 +204,35 @@ const paceOf = (seconds: number, metres: number, minimumMetres = 1): number | nu
 /** Median of each point's neighbourhood: removes one-off altitude spikes, keeps real slopes. */
 const medianSmooth = (values: readonly number[], window: number): number[] => {
   const half = Math.floor(window / 2);
+  // Maintain the sorted neighbourhood as its two edges move. At most one
+  // sample enters and one leaves per fix, including the shorter end windows.
+  const sorted = values.slice(0, half + 1).sort((a, b) => a - b);
   return values.map((_, index) => {
-    const slice = values
-      .slice(Math.max(0, index - half), Math.min(values.length, index + half + 1))
-      .sort((a, b) => a - b);
-    const middle = Math.floor(slice.length / 2);
-    return slice.length % 2 ? slice[middle]! : (slice[middle - 1]! + slice[middle]!) / 2;
+    if (index > half) sorted.splice(sorted.indexOf(values[index - half - 1]!), 1);
+    if (index > 0 && index + half < values.length) {
+      const incoming = values[index + half]!;
+      let position = sorted.length;
+      while (position > 0 && sorted[position - 1]! > incoming) position -= 1;
+      sorted.splice(position, 0, incoming);
+    }
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
   });
 };
 
 /**
  * Piecewise-linear lookup of `ys` at `x` over non-decreasing `xs`.
- * `latest` picks the last index on a flat stretch rather than the first, so a
- * best effort can start as late as possible after a stop.
+ * For monotone queries the caller may supply the upper bracket directly.
  */
 const interpolate = (
   xs: readonly number[],
   ys: readonly number[],
   x: number,
-  latest = false
+  high = firstIndexAtLeast(xs, x)
 ): number => {
   if (xs.length === 0) return 0;
-  if (x <= xs[0]!) return latest ? ys[lastIndexAtMost(xs, xs[0]!)]! : ys[0]!;
+  if (high === 0) return ys[0]!;
   if (x >= xs[xs.length - 1]!) return ys[xs.length - 1]!;
-  if (latest) {
-    const low = lastIndexAtMost(xs, x);
-    const high = low + 1;
-    const span = xs[high]! - xs[low]!;
-    return span > 0 ? ys[low]! + ((x - xs[low]!) / span) * (ys[high]! - ys[low]!) : ys[low]!;
-  }
-  const high = firstIndexAtLeast(xs, x);
   const low = high - 1;
   const span = xs[high]! - xs[low]!;
   return span > 0 ? ys[low]! + ((x - xs[low]!) / span) * (ys[high]! - ys[low]!) : ys[high]!;
@@ -243,17 +245,6 @@ const firstIndexAtLeast = (xs: readonly number[], x: number): number => {
     const middle = (low + high) >> 1;
     if (xs[middle]! >= x) high = middle;
     else low = middle + 1;
-  }
-  return low;
-};
-
-const lastIndexAtMost = (xs: readonly number[], x: number): number => {
-  let low = 0;
-  let high = xs.length - 1;
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if (xs[middle]! <= x) low = middle;
-    else high = middle - 1;
   }
   return low;
 };
@@ -282,36 +273,38 @@ export const computeRunMetrics = (
   points: readonly RunMetricsPoint[],
   rule: RunMetricsRule = DEFAULT_RUN_METRICS_RULE
 ): RunMetrics => {
-  const times = points.map(timeOf);
-  const finiteTimes = times.filter(Number.isFinite);
-  const elapsedSeconds =
-    finiteTimes.length > 1 ? (Math.max(...finiteTimes) - Math.min(...finiteTimes)) / 1_000 : 0;
-  if (points.length < 2) return emptyMetrics(elapsedSeconds, runHeartRate(points));
+  if (points.length < 2) return emptyMetrics(0, runHeartRate(points));
 
-  const accurate = points.map(
-    (point) => (point.accuracyMeters ?? rule.maximumAccuracyMeters) <= rule.maximumAccuracyMeters
-  );
-
+  // Account for all finite timestamps, even on discarded segments. A
+  // single pass avoids intermediate arrays and spreading an entire trace.
+  const accurate = new Array<boolean>(points.length);
+  let earliest = Infinity;
+  let latest = -Infinity;
+  let previous = NaN;
   // Segment `index` joins point index-1 to point index; segment 0 is empty.
   const segmentSeconds = new Array<number>(points.length).fill(0);
   const segmentMetres = new Array<number>(points.length).fill(0);
   const counted = new Array<boolean>(points.length).fill(false);
-  for (let index = 1; index < points.length; index += 1) {
-    if (points[index]!.afterPause) continue;
-    if (!accurate[index - 1] || !accurate[index]) continue;
-    const seconds = (times[index]! - times[index - 1]!) / 1_000;
-    const metres = haversineMetres(points[index - 1]!, points[index]!);
-    if (
-      !Number.isFinite(seconds) ||
-      seconds <= 0 ||
-      seconds > rule.maximumGapSeconds ||
-      metres / seconds > rule.maximumMetersPerSecond
-    )
-      continue;
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index]!;
+    const time = timeOf(point);
+    if (Number.isFinite(time)) {
+      earliest = Math.min(earliest, time);
+      latest = Math.max(latest, time);
+    }
+    const seconds = (time - previous) / 1_000;
+    previous = time;
+    accurate[index] =
+      (point.accuracyMeters ?? rule.maximumAccuracyMeters) <= rule.maximumAccuracyMeters;
+    if (index === 0 || point.afterPause || !accurate[index - 1] || !accurate[index]) continue;
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > rule.maximumGapSeconds) continue;
+    const metres = haversineMetres(points[index - 1]!, point);
+    if (metres / seconds > rule.maximumMetersPerSecond) continue;
     segmentSeconds[index] = seconds;
     segmentMetres[index] = metres;
     counted[index] = true;
   }
+  const elapsedSeconds = latest > earliest ? (latest - earliest) / 1_000 : 0;
 
   // Stopped: any window of counted segments lasting the minimum in which you never get
   // further from where it began than the stop speed allows. Not path length, because
@@ -322,15 +315,28 @@ export const computeRunMetrics = (
   for (let start = 1; start < points.length; start += 1) {
     if (!counted[start]) continue;
     let seconds = 0;
-    let furthest = 0;
     let end = start;
     while (end < points.length && counted[end] && seconds < rule.stoppedMinimumSeconds) {
       seconds += segmentSeconds[end]!;
-      furthest = Math.max(furthest, haversineMetres(points[start - 1]!, points[end]!));
       end += 1;
     }
     if (seconds < rule.stoppedMinimumSeconds) continue;
-    if (furthest / seconds < rule.stoppedMetersPerSecond) {
+
+    // Any fix outside the stop radius rules out this window. Test the last
+    // fix first, where a runner in motion will usually already be outside.
+    // Check every intermediate fix before declaring a stop (turnarounds).
+    let stationary = true;
+    for (let index = end - 1; index >= start; index -= 1) {
+      const displacement =
+        index === start
+          ? segmentMetres[index]!
+          : haversineMetres(points[start - 1]!, points[index]!);
+      if (!(displacement / seconds < rule.stoppedMetersPerSecond)) {
+        stationary = false;
+        break;
+      }
+    }
+    if (stationary) {
       for (let index = start; index < end; index += 1) stopped[index] = true;
     }
   }
@@ -359,8 +365,7 @@ export const computeRunMetrics = (
       distanceMeters: round1(distanceMeters)
     };
 
-  const movingAt = (metres: number, latest = false) =>
-    interpolate(cumulativeMetres, cumulativeMoving, metres, latest);
+  const movingAt = (metres: number) => interpolate(cumulativeMetres, cumulativeMoving, metres);
 
   // Elevation: accurate fixes with an altitude, median-smoothed, against distance.
   const elevationMetres: number[] = [];
@@ -382,7 +387,11 @@ export const computeRunMetrics = (
     let gain = 0;
     let loss = 0;
     let reference = elevationSmooth[0]!;
+    let maximum = -Infinity;
+    let minimum = Infinity;
     for (const value of elevationSmooth) {
+      maximum = Math.max(maximum, value);
+      minimum = Math.min(minimum, value);
       if (value - reference >= rule.elevationHysteresisMeters) {
         gain += value - reference;
         reference = value;
@@ -394,8 +403,8 @@ export const computeRunMetrics = (
     elevation = {
       gainMeters: round1(gain),
       lossMeters: round1(loss),
-      maxMeters: round1(Math.max(...elevationSmooth)),
-      minMeters: round1(Math.min(...elevationSmooth))
+      maxMeters: round1(maximum),
+      minMeters: round1(minimum)
     };
   }
 
@@ -427,13 +436,26 @@ export const computeRunMetrics = (
   const bestEfforts: RunBestEffort[] = [];
   for (const { key, distanceMeters: length } of BEST_EFFORT_DISTANCES) {
     if (length > movingMetres + ROUNDING_METRES) continue;
+    // As the anchor advances, both targets only increase. Each bracket
+    // traverses the trace once. At equal distances, start as late as
+    // possible (<=) and finish as early as possible (<).
+    let startHigh = 1;
+    let finishHigh = 1;
     let best = Infinity;
     for (let index = 0; index < points.length; index += 1) {
       const at = cumulativeMetres[index]!;
-      if (at >= length)
-        best = Math.min(best, cumulativeMoving[index]! - movingAt(at - length, true));
-      if (at + length <= movingMetres + ROUNDING_METRES)
-        best = Math.min(best, movingAt(at + length) - cumulativeMoving[index]!);
+      if (at >= length) {
+        const from = at - length;
+        while (startHigh < points.length && cumulativeMetres[startHigh]! <= from) startHigh += 1;
+        const startTime = interpolate(cumulativeMetres, cumulativeMoving, from, startHigh);
+        best = Math.min(best, cumulativeMoving[index]! - startTime);
+      }
+      const to = at + length;
+      if (to <= movingMetres + ROUNDING_METRES) {
+        while (finishHigh < points.length && cumulativeMetres[finishHigh]! < to) finishHigh += 1;
+        const finishTime = interpolate(cumulativeMetres, cumulativeMoving, to, finishHigh);
+        best = Math.min(best, finishTime - cumulativeMoving[index]!);
+      }
     }
     if (Number.isFinite(best) && best > 0)
       bestEfforts.push({ key, distanceMeters: length, seconds: round1(best) });
