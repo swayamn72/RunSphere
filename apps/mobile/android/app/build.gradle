@@ -14,8 +14,11 @@ if (firebasePath && !firebaseConfig.isFile()) {
 }
 if (firebaseConfig.isFile()) {
     apply plugin: 'com.google.gms.google-services'
-    tasks.withType(com.google.gms.googleservices.GoogleServicesTask).configureEach {
-        googleServicesJsonFiles.set([firebaseConfig])
+    // Override the plugin's default search paths after it creates each task.
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        tasks.named("process${variant.name.capitalize()}GoogleServices").configure {
+            googleServicesJsonFiles.set([firebaseConfig])
+        }
     }
 }
 
