@@ -4,6 +4,21 @@ apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
 
+// This native project is checked in. Read the same file as app.config.ts
+// without running prebuild or leaving a stale copy under android/app.
+def firebasePath = System.getenv('GOOGLE_SERVICES_JSON')
+def firebaseConfig = new File(firebasePath ?: 'google-services.json')
+if (!firebaseConfig.isAbsolute()) firebaseConfig = new File(projectRoot, firebaseConfig.path)
+if (firebasePath && !firebaseConfig.isFile()) {
+    throw new GradleException('GOOGLE_SERVICES_JSON does not point to a file')
+}
+if (firebaseConfig.isFile()) {
+    apply plugin: 'com.google.gms.google-services'
+    tasks.withType(com.google.gms.googleservices.GoogleServicesTask).configureEach {
+        googleServicesJsonFiles.set([firebaseConfig])
+    }
+}
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -92,8 +107,8 @@ android {
         applicationId 'com.runsphere.app'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "0.2.1"
+        versionCode 5
+        versionName "0.2.2"
 
         ndk {
             // Keep the Play build arm64. Local release tests can target an x86_64 emulator.
