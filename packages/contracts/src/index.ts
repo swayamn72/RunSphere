@@ -934,6 +934,30 @@ export const ActivityListResponseSchema = Type.Object(
  * than a map.
  */
 export const RUN_LOG_PAGE_SIZE = 20;
+
+/** The signed-in runner's last twelve calendar weeks, oldest first, including this week. */
+export const TRAINING_WEEKS = 12;
+export const ProfileTrainingResponseSchema = Type.Object(
+  {
+    weeks: Type.Array(
+      Type.Object(
+        {
+          startsOn: Type.String({ format: 'date' }),
+          distanceMeters: Type.Number({ minimum: 0 }),
+          activeSeconds: Type.Number({ minimum: 0 }),
+          runCount: Type.Integer({ minimum: 0 })
+        },
+        Strict
+      ),
+      { minItems: TRAINING_WEEKS, maxItems: TRAINING_WEEKS }
+    ),
+    /** Fastest measured 5 km effort across the entire counted log. */
+    best5kSeconds: Type.Union([Type.Number({ exclusiveMinimum: 0 }), Type.Null()])
+  },
+  { $id: 'ProfileTrainingResponse', ...Strict }
+);
+export type ProfileTrainingResponse = Static<typeof ProfileTrainingResponseSchema>;
+
 const RoutePositionSchema = Type.Tuple([
   Type.Number({ minimum: -180, maximum: 180 }),
   Type.Number({ minimum: -90, maximum: 90 })

@@ -9,6 +9,7 @@ import {
 } from '@runsphere/db';
 import type { ProfileRunsResponse, RunLogResponse } from '@runsphere/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { profileTraining } from './run-log-routes.js';
 import { currentSeasonStart } from './activity-routes.js';
 import { buildApp } from './app.js';
 
@@ -147,6 +148,66 @@ const log = async (token: string, cursor?: string) =>
   });
 
 describePostgis('run log (M9 9.13)', () => {
+  it('keeps training private, fills quiet weeks and groups counted runs by Kolkata start', async () => {
+    const me = await runner();
+    const other = await runner();
+    const now = new Date('2026-11-25T08:00:00Z');
+    const atMonday = new Date('2026-11-22T18:30:00Z');
+    const beforeMonday = new Date(atMonday.getTime() - 1000);
+    const getTraining = (token: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/runs/training',
+        headers: { authorization: `Bearer ${token}` }
+      });
+    const empty = await getTraining(me.token);
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json().weeks).toHaveLength(12);
+    expect(empty.json().best5kSeconds).toBeNull();
+    expect(empty.json().weeks.every((w: { runCount: number }) => w.runCount === 0)).toBe(true);
+
+    for (let i = 0; i < 7; i++) await run(me.id, { createdAt: atMonday });
+    const delayed = await run(me.id, { createdAt: now });
+    await db.query(
+      `UPDATE activity_submissions SET source = 'file', source_activity_id = 'delayed',
+      run_started_at = $2, run_ended_at = $3 WHERE id = $1`,
+      [delayed, beforeMonday, now]
+    );
+    const older = await run(me.id, { createdAt: new Date('2020-01-02'), metrics: true });
+    const deleted = await run(me.id, { createdAt: now, metrics: true });
+    const foreign = await run(other.id, { createdAt: now, metrics: true });
+    const current = await run(me.id, { createdAt: now, metrics: true });
+    for (const [id, seconds] of [
+      [older, 1468],
+      [current, 1600],
+      [foreign, 1100],
+      [deleted, 1200]
+    ]) {
+      await db.query(`UPDATE activity_metrics SET metrics = $2::jsonb WHERE activity_id = $1`, [
+        id,
+        JSON.stringify({
+          bestEfforts: [
+            { key: '1k', seconds: 240 },
+            { key: '5k', seconds }
+          ]
+        })
+      ]);
+    }
+    await db.query('UPDATE activity_submissions SET deleted_at = now() WHERE id = $1', [deleted]);
+    await run(me.id, { createdAt: now, status: 'rejected' });
+    await run(me.id, { createdAt: now, status: 'validating' });
+    const training = await profileTraining(db, me.id, now);
+    expect(training.weeks.slice(-3)).toEqual([
+      { startsOn: '2026-11-09', runCount: 0, distanceMeters: 0, activeSeconds: 0 },
+      { startsOn: '2026-11-16', runCount: 1, distanceMeters: 2000, activeSeconds: 600 },
+      { startsOn: '2026-11-23', runCount: 8, distanceMeters: 16000, activeSeconds: 4800 }
+    ]);
+    expect(training.best5kSeconds).toBe(1468);
+    expect((await getTraining(me.token)).json().best5kSeconds).toBe(1468);
+    await db.query('UPDATE activity_submissions SET deleted_at = now() WHERE id = $1', [older]);
+    expect((await profileTraining(db, me.id, now)).best5kSeconds).toBe(1600);
+  });
+
   it('pages your counted runs, newest first, and leaves out the rest', async () => {
     const me = await runner();
     const other = await runner();

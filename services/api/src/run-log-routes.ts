@@ -3,6 +3,9 @@ import {
   ActivityAuthorizationHeadersSchema,
   ErrorResponseSchema,
   ProfileRunsResponseSchema,
+  ProfileTrainingResponseSchema,
+  TRAINING_WEEKS,
+  type ProfileTrainingResponse,
   RUN_LOG_PAGE_SIZE,
   RunLogQuerySchema,
   RunLogResponseSchema,
@@ -16,7 +19,7 @@ import { requireAccount } from './auth-routes.js';
 import { sourceResponse } from './activity-routes.js';
 import { zoneClippedRouteSql } from './privacy-zone-clip.js';
 import { PROFILE_SELECT, canSeeProfile, type ProfileRow } from './social-identity-routes.js';
-import { normalizeUsername } from '@runsphere/domain';
+import { kolkataDate, normalizeUsername, weeklyPeriodStart } from '@runsphere/domain';
 
 /**
  * The run log (M9 9.13): counted runs, newest first, 20 a page.
@@ -169,6 +172,61 @@ const itemFrom = (row: RunLogRow, view: RunLogView): RunLogItem => {
   };
 };
 
+// Keep chart dates and run cards on the same calendar day for delayed imports.
+const runStartedAtSql = `CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
+  THEN submission.run_started_at ELSE coalesce(submission.client_started_at, submission.created_at) END`;
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export async function profileTraining(
+  database: Pick<Database, 'query'>,
+  accountId: string,
+  now: Date
+): Promise<ProfileTrainingResponse> {
+  const first = weeklyPeriodStart(now).getTime() - (TRAINING_WEEKS - 1) * WEEK_MS;
+  // Older runs contribute to the personal best in a single extra group.
+  // No GPS points, route shapes or paginated run cards are loaded here.
+  const result = await database.query<{
+    week: string | null;
+    metres: number;
+    seconds: number;
+    runs: number;
+    best: number | null;
+  }>(
+    `SELECT CASE WHEN timing.started_at >= $2::timestamptz
+       THEN to_char(date_trunc('week', timing.started_at AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD')
+       END AS week,
+       coalesce(sum((submission.summary->>'distanceMeters')::double precision), 0) AS metres,
+       coalesce(sum((submission.summary->>'durationSeconds')::double precision), 0) AS seconds,
+       count(*)::integer AS runs,
+       min(nullif((jsonb_path_query_first(metrics.metrics,
+         '$.bestEfforts[*] ? (@.key == "5k").seconds'))::double precision, 0)) AS best
+     FROM activity_submissions submission
+     CROSS JOIN LATERAL (SELECT ${runStartedAtSql} AS started_at) timing
+     JOIN activity_derivations derivation ON derivation.activity_id = submission.id
+     LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
+     WHERE submission.account_id = $1 AND submission.status = 'derived'
+       AND submission.deleted_at IS NULL AND timing.started_at <= $3
+     GROUP BY 1`,
+    [accountId, new Date(first), now]
+  );
+  const byWeek = new Map(result.rows.map((row) => [row.week, row]));
+  const best = result.rows.flatMap((row) => (row.best === null ? [] : [row.best]));
+  return {
+    weeks: Array.from({ length: TRAINING_WEEKS }, (_, i) => {
+      const startsOn = kolkataDate(new Date(first + i * WEEK_MS));
+      const row = byWeek.get(startsOn);
+      return {
+        startsOn,
+        distanceMeters: row?.metres ?? 0,
+        activeSeconds: row?.seconds ?? 0,
+        runCount: row?.runs ?? 0
+      };
+    }),
+    best5kSeconds: best.length ? Math.min(...best) : null
+  };
+}
+
 export const runLogPage = async (
   database: Pick<Database, 'query'>,
   accountId: string,
@@ -214,9 +272,7 @@ export const runLogPage = async (
      CROSS JOIN LATERAL (SELECT
        CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
          THEN submission.run_started_at ELSE submission.created_at END AS listed_at,
-       CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
-         THEN submission.run_started_at
-         ELSE coalesce(submission.client_started_at, submission.created_at) END AS started_at
+       ${runStartedAtSql} AS started_at
      ) timing
      JOIN activity_derivations derivation ON derivation.activity_id = submission.id
      LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
@@ -248,6 +304,26 @@ export const registerRunLogRoutes = ({
   database?: Database | undefined;
   authSecret: string;
 }): void => {
+  routes.get(
+    '/v1/runs/training',
+    {
+      schema: {
+        headers: ActivityAuthorizationHeadersSchema,
+        response: {
+          200: ProfileTrainingResponseSchema,
+          401: ErrorResponseSchema,
+          503: ErrorResponseSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      return profileTraining(database, accountId, new Date());
+    }
+  );
+
   routes.get<{ Querystring: { cursor?: string; limit?: number } }>(
     '/v1/runs',
     {
