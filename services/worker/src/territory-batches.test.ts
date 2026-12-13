@@ -51,16 +51,14 @@ it.each(['weekly', 'final'] as const)(
 );
 
 it('preserves notice recipients and counts only new inserts across batch boundaries', async () => {
-  const standings = holdings
-    .slice(0, 501)
-    .map((row, i) => ({
-      accountId: row.account_id,
-      rank: i + 1,
-      totalAreaSqm: Number(row.total_area),
-      claimCount: 1,
-      largestClaimSqm: Number(row.total_area),
-      longestHeldDays: 2
-    }));
+  const standings = holdings.slice(0, 501).map((row, i) => ({
+    accountId: row.account_id,
+    rank: i + 1,
+    totalAreaSqm: Number(row.total_area),
+    claimCount: 1,
+    largestClaimSqm: Number(row.total_area),
+    longestHeldDays: 2
+  }));
   const query = vi.fn(async (_sql: string, values: unknown[]) => ({
     rows: (values[0] as string[]).filter((id) => id !== 'runner-499').map((id) => ({ id }))
   }));
