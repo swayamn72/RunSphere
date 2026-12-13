@@ -906,6 +906,8 @@ export const registerActivityRoutes = ({
       if (!accountId) return;
       const result = await database.query<
         ActivityRow & {
+          territory_claimed: boolean;
+          first_point_at: string | null;
           route: unknown;
           policy_version: string | null;
           algorithm_version: string | null;
@@ -920,7 +922,12 @@ export const registerActivityRoutes = ({
            ST_AsGeoJSON(${zoneClippedRouteSql('derivation.shareable_route', 'submission.account_id')})::jsonb
              AS route, derivation.policy_version,
            derivation.algorithm_version, derivation.removed_point_count, derivation.outcome,
-           metrics.metrics
+           metrics.metrics,
+           EXISTS (SELECT 1 FROM territory_claims claim WHERE claim.activity_id = submission.id)
+             AS territory_claimed,
+           (SELECT chunk.payload -> 'points' -> 0 ->> 'recordedAt'
+              FROM activity_chunks chunk WHERE chunk.activity_id = submission.id
+              ORDER BY chunk.sequence LIMIT 1) AS first_point_at
          FROM activity_submissions submission LEFT JOIN activity_derivations derivation ON derivation.activity_id = submission.id
          LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
          WHERE submission.id = $1 AND submission.account_id = $2 AND submission.deleted_at IS NULL`,
@@ -932,6 +939,8 @@ export const registerActivityRoutes = ({
         ...(await statusResponse(database, row)),
         ...(row.status === 'derived'
           ? {
+              territoryClaimed: row.territory_claimed,
+              claimSeasonEnded: claimSeasonEndedFor(row, new Date()),
               geometry: row.route ?? null,
               provenance: {
                 policyVersion: row.policy_version!,

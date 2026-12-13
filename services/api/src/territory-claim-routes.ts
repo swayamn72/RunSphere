@@ -363,8 +363,10 @@ const avatarKeyFrom = (cosmetic: unknown): string => {
 
 /** Why a run in this mode can't claim ground, or nothing if it can (M9 9.4). */
 export const claimModeRefusal = (mode: RunMode | null): string | undefined => {
-  if (mode === 'free') return 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
-  if (mode === 'quest') return 'Quest runs don’t claim ground. Start a Turf run to claim a loop.';
+  if (mode === 'free')
+    return 'Free runs don’t claim ground. Start a run from Home to claim a loop.';
+  if (mode === 'quest')
+    return 'Quest runs don’t claim ground. Start a run from Home to claim a loop.';
   return undefined;
 };
 

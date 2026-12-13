@@ -781,7 +781,9 @@ const ActivitySummarySchema = Type.Object(
     pointCount: Type.Integer({ minimum: 0 }),
     rejectedPointCount: Type.Integer({ minimum: 0 }),
     rejectedGapCount: Type.Integer({ minimum: 0 }),
-    privacyTrimmed: Type.Boolean()
+    privacyTrimmed: Type.Boolean(),
+    /** A qualifying loop in a phone run. It still takes an explicit request to publish a claim. */
+    loopDetected: Type.Optional(Type.Boolean())
   },
   Strict
 );
@@ -885,6 +887,8 @@ export const ActivityDetailResponseSchema = Type.Object(
     rejectionReason: Type.Optional(Type.String()),
     validationErrors: Type.Optional(Type.Array(Type.String({ maxLength: 160 }), { maxItems: 20 })),
     missingSequences: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 10000 })),
+    territoryClaimed: Type.Optional(Type.Boolean()),
+    claimSeasonEnded: Type.Optional(Type.Boolean()),
     geometry: Type.Optional(Type.Union([Type.Null(), Type.Unknown()])),
     provenance: Type.Optional(ActivityProvenanceSchema),
     /** Where the run came from (ADR-0020). Absent for runs recorded by the app. */

@@ -81,14 +81,15 @@ const finalizedActivity = async (
     recordedAt: string;
     accuracyMeters: number;
     mocked?: boolean;
-  }[]
+  }[],
+  runMode?: 'turf' | 'free'
 ) => {
   const headers = { authorization: `Bearer ${token}` };
   const created = await app.inject({
     method: 'POST',
     url: '/v1/activities',
     headers: { ...headers, 'idempotency-key': randomUUID() },
-    payload: { movementType: 'run' }
+    payload: { movementType: 'run', ...(runMode ? { runMode } : {}) }
   });
   expect(created.statusCode).toBe(201);
   const id = (created.json() as { id: string }).id;
@@ -168,6 +169,35 @@ const failingOn = (fragment: string): Database => ({
 });
 
 describePostgis('activity processing (B8, B9)', () => {
+  it('offers only a qualifying loop, even when the run continues past the start', async () => {
+    const token = await register();
+    const headers = { authorization: `Bearer ${token}` };
+    // A synthetic 110 m square, then a long straight tail.
+    const start = Date.now() - 600_000;
+    const trace = Array.from({ length: 61 }, (_, i) => ({
+      latitude: (i < 10 ? i : i < 20 ? 10 : i < 30 ? 30 - i : 0) * 0.0001,
+      longitude: (i < 10 ? 0 : i < 20 ? i - 10 : i < 30 ? 10 : 40 - i) * 0.0001,
+      recordedAt: new Date(start + i * 5000).toISOString(),
+      accuracyMeters: 5
+    }));
+    for (const [mode, points, detected] of [
+      ['turf', trace, true],
+      ['turf', trace.slice(40), false],
+      ['free', trace, undefined]
+    ] as const) {
+      const id = await finalizedActivity(token, false, undefined, points, mode);
+      await processActivity(db, id);
+      const detail = await app.inject({ method: 'GET', url: `/v1/activities/${id}`, headers });
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().summary.loopDetected).toBe(detected);
+      expect(detail.json().territoryClaimed).toBe(false);
+      const list = await app.inject({ method: 'GET', url: '/v1/activities', headers });
+      expect(
+        list.json().data.find((row: { id: string }) => row.id === id).summary.loopDetected
+      ).toBe(detected);
+      expect(await countRows('territory_claims', id)).toBe(0);
+    }
+  });
   it('flags mock GPS at upload without a claim and gives staff only the reasons', async () => {
     const token = await register();
     const id = await finalizedActivity(

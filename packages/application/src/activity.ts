@@ -5,6 +5,7 @@ import {
   assessRunIntegrity,
   type RunIntegrityAssessment,
   computeRunMetrics,
+  detectLoopClaim,
   duplicateDecision,
   isRunSource,
   runMetricsForContract,
@@ -226,8 +227,13 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
   // deletes. The advisory gate above remains first for duplicate settlement;
   // both claim and derivation take it before this account row.
   await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [owner.rows[0].account_id]);
-  const activity = await db.query<{ account_id: string; source_checksum: string; source: string }>(
-    `SELECT account_id, source_checksum, source FROM activity_submissions
+  const activity = await db.query<{
+    account_id: string;
+    source_checksum: string;
+    source: string;
+    run_mode: string | null;
+  }>(
+    `SELECT account_id, source_checksum, source, run_mode FROM activity_submissions
      WHERE id = $1 AND status = $2 AND deleted_at IS NULL
      FOR UPDATE`,
     [activityId, 'validating']
@@ -333,18 +339,26 @@ const deriveActivity = async (db: Queryable, activityId: string): Promise<void> 
     if (!appliedZones.some((applied) => applied.id === zone.id)) appliedZones.push(zone);
   // Record suspicious traces even if the runner never tries to claim ground.
   // This is advisory for the run itself and never changes its saved status.
-  const integrity = assessRunIntegrity(
-    points.filter(isAccurate).map((point) => ({
-      latitude: point.latitude,
-      longitude: point.longitude,
-      at: new Date(point.recordedAt),
-      ...(point.mocked === true ? { mocked: true } : {})
-    }))
-  );
+  const accuratePoints = points.filter(isAccurate).map((point) => ({
+    latitude: point.latitude,
+    longitude: point.longitude,
+    at: new Date(point.recordedAt),
+    ...(point.mocked === true ? { mocked: true } : {})
+  }));
+  const integrity = assessRunIntegrity(accuratePoints);
   await recordIntegrityFlag(db, activityId, activity.rows[0].account_id, integrity);
   const validation = validateTrace(points);
   const summary = {
     ...summarize(points, validation),
+    // Detect once on the same accurate fixes as the claim endpoint, including
+    // loops closed before the finish. Never store an untrimmed outline here.
+    // Ownership, privacy and season checks still run at claim time.
+    ...(activity.rows[0].run_mode === 'turf' && activity.rows[0].source === 'phone'
+      ? {
+          loopDetected:
+            integrity.verdict !== 'rejected' && 'claim' in detectLoopClaim(accuratePoints)
+        }
+      : {}),
     privacyTrimmed: keptIndexes.size !== points.length || appliedZones.length > 0
   };
   await db.query(
