@@ -111,7 +111,7 @@ android {
         }
         // The Play upload key. Its file and passwords live outside the repo, in
         // ~/.gradle/gradle.properties (TURFR_UPLOAD_*); without them a release
-        // build falls back to the debug key, which Play refuses.
+        // build fails its signing check.
         if (findProperty('TURFR_UPLOAD_STORE_FILE')) {
             release {
                 storeFile file(findProperty('TURFR_UPLOAD_STORE_FILE'))
@@ -126,7 +126,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig findProperty('TURFR_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug
+            if (findProperty('TURFR_UPLOAD_STORE_FILE')) signingConfig signingConfigs.release
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -192,5 +192,17 @@ dependencies {
         implementation("com.facebook.react:hermes-android")
     } else {
         implementation jscFlavor
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name == 'preReleaseBuild') {
+        task.doFirst {
+            ['STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].each { suffix ->
+                if (!project.findProperty("TURFR_UPLOAD_${suffix}")) {
+                    throw new GradleException("Missing TURFR_UPLOAD_${suffix} for release signing")
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
-import { createDatabase } from './index.js';
+import { createDatabase, withTransaction, type Database } from './index.js';
 
 /** No connection is made: the pool connects only when queried. */
 describe('createDatabase', () => {
@@ -34,4 +34,20 @@ describe('createDatabase', () => {
       await database.end();
     }
   });
+});
+
+it('preserves the initial error and discards a connection when rollback fails', async () => {
+  const release = vi.fn();
+  const client = {
+    query: vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('lost connection')),
+    release
+  };
+  const db = { connect: async () => client } as unknown as Database;
+  const cause = new Error('work failed');
+  await expect(
+    withTransaction(db, async () => {
+      throw cause;
+    })
+  ).rejects.toBe(cause);
+  expect(release).toHaveBeenCalledWith(true);
 });

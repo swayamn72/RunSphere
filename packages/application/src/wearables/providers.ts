@@ -125,7 +125,7 @@ export const providerFetch = async (
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetcher(input, { ...init, signal: controller.signal });
+    return await fetcher(input, { ...init, redirect: 'error', signal: controller.signal });
   } catch (error) {
     if (controller.signal.aborted) throw new ProviderTimeoutError();
     throw error;

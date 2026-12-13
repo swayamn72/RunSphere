@@ -28,7 +28,12 @@ export const createDatabase = (
   connectionString: string,
   onIdleError: (error: Error) => void = logIdleConnectionError
 ): Database => {
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({
+    connectionString,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 60_000,
+    idle_in_transaction_session_timeout: 60_000
+  });
   // A connection the server drops while idle (a restart, a failover) is
   // reported on the pool. With no listener Node treats that as fatal and the
   // API or worker exits; the pool has already discarded the connection and
@@ -175,15 +180,21 @@ export const withTransaction = async <T>(
   work: (client: PoolClient) => Promise<T>
 ): Promise<T> => {
   const client = await db.connect();
+  let discard = false;
   try {
     await client.query('BEGIN');
     const result = await work(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original error and never reuse a connection of unknown state.
+      discard = true;
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(discard);
   }
 };

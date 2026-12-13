@@ -24,6 +24,12 @@ export interface RateRule {
 
 export const defaultRateRules: readonly RateRule[] = [
   {
+    name: 'login',
+    max: 30,
+    windowMs: 60_000,
+    matches: (method, path) => method === 'POST' && path === '/v1/auth/login'
+  },
+  {
     name: 'territory_claim',
     max: 12,
     windowMs: 60_000,
@@ -112,7 +118,10 @@ export const registerRateLimits = (
     if (exempt.has(path)) return;
     const rule = rules.find((candidate) => candidate.matches(request.method, path));
     if (!rule) return;
-    const subject = accountIdFrom(request, authSecret) ?? `ip:${request.ip}`;
+    const subject =
+      rule.name === 'login'
+        ? `ip:${request.ip}`
+        : (accountIdFrom(request, authSecret) ?? `ip:${request.ip}`);
     const { allowed, retryAfterSeconds } = limiter.hit(`${rule.name}:${subject}`, rule);
     if (!allowed)
       return reply

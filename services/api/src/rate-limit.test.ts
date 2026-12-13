@@ -38,6 +38,20 @@ const claim = (app: ReturnType<typeof buildApp>, account: string) =>
   });
 
 describe('rate limits (R5)', () => {
+  it('limits sign-in work per address across identifiers and bearer tokens', async () => {
+    const app = limitedApp();
+    const attempt = (i: number, remoteAddress = '127.0.0.1') =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/auth/login',
+        remoteAddress,
+        headers: bearer(i % 2 ? ACCOUNT_A : ACCOUNT_B),
+        payload: { identifier: `runner${i}` }
+      });
+    for (let i = 0; i < 30; i++) expect((await attempt(i)).statusCode).not.toBe(429);
+    expect((await attempt(30)).statusCode).toBe(429);
+    expect((await attempt(30, '127.0.0.2')).statusCode).not.toBe(429);
+  });
   it('allows 12 territory claims a minute per account, then answers 429 with Retry-After', async () => {
     const app = limitedApp();
     for (let attempt = 0; attempt < 12; attempt += 1)
@@ -73,7 +87,7 @@ describe('rate limits (R5)', () => {
 
   it('opens a new window once the old one ends', () => {
     const limiter = createRateLimiter();
-    const rule = defaultRateRules[0]!;
+    const rule = defaultRateRules.find((candidate) => candidate.name === 'territory_claim')!;
     for (let attempt = 0; attempt < 12; attempt += 1) limiter.hit('k', rule, 1_000);
 
     expect(limiter.hit('k', rule, 1_000).allowed).toBe(false);

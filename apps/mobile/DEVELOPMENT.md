@@ -135,7 +135,7 @@ The first closed-test bundle (versionCode 1, 2026-11-27) was built on Windows wi
 1. Upload key: `C:\Users\<you>\.turfr\turfr-upload.keystore`, with its passwords in
    `~/.gradle/gradle.properties` as `TURFR_UPLOAD_STORE_FILE`, `TURFR_UPLOAD_STORE_PASSWORD`,
    `TURFR_UPLOAD_KEY_ALIAS` and `TURFR_UPLOAD_KEY_PASSWORD`. Never commit them. Without them a release
-   build is signed with the debug key, which Play refuses. Every update must use the same upload key.
+   build fails before packaging. Every update must use the same upload key.
 2. Bump `versionCode` in `android/app/build.gradle` for every upload after the first.
 3. From `apps/mobile/android`, with the production values in the environment (they override
    `apps/mobile/.env`, which holds emulator settings):
