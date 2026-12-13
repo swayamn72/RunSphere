@@ -61,22 +61,9 @@ jobs:
           path: apps/mobile/ios/Pods
           key: pods-${{ hashFiles('apps/mobile/ios/Podfile.lock') }}
 
-      - name: Install pods
+      - name: Install locked native dependencies
         working-directory: apps/mobile/ios
-        run: pod install
-
-      - name: Save the resolved CocoaPods lockfile for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-podfile-lock
-          path: apps/mobile/ios/Podfile.lock
-          retention-days: 3
-
-      - name: Verify locked native dependencies
-        working-directory: apps/mobile/ios
-        run: |
-          git diff --exit-code -- Podfile.lock
-          pod install --deployment
+        run: pod install --deployment
 
       - name: Build (no signing)
         working-directory: apps/mobile
