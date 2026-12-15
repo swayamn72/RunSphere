@@ -4,14 +4,15 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type {
   TerritoryClaim,
   TerritoryClaimActivityResponse,
   TerritoryClaimMapResponse,
   TerritoryClaimSummary
 } from '@runsphere/contracts';
-import type { MobileApiClient } from '../api-client';
+import { MobileApiClient } from '../api-client';
+import { createAuthStorage } from '../auth-storage-core';
 
 const ME = '00000000-0000-4000-8000-00000000000a';
 const RIVAL = '00000000-0000-4000-8000-00000000000b';
@@ -24,9 +25,9 @@ vi.mock('@maplibre/maplibre-react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
-    Camera: React.forwardRef((_, ref) => {
+    Camera: React.forwardRef((props, ref) => {
       React.useImperativeHandle(ref, () => ({ setStop: location.setStop }));
-      return null;
+      return React.createElement('Camera', props);
     }),
     GeoJSONSource: native('GeoJSONSource'),
     Layer: native('Layer'),
@@ -285,6 +286,42 @@ describe('the turf map', () => {
       location.position.mockReset();
     }
   });
+
+  it('keeps a manually chosen camera when GPS resumes after the hidden map was released', async () => {
+    const api = stubApi({});
+    const mount = async (accountId: string) => {
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(<TurfScreen api={api} accountId={accountId} />);
+      });
+      return renderer;
+    };
+    const first = await mount(ME);
+    const map = first.root.findByType('Map' as unknown as React.ElementType);
+    await act(async () => map.props.onRegionWillChange({ nativeEvent: { userInteraction: true } }));
+    await moveMap(first, [72.86, 19.06, 72.9, 19.1], 13);
+    await act(async () => first.unmount());
+
+    location.setStop.mockClear();
+    location.position.mockReturnValue({ center: claim().centroid, bearing: 10 });
+    try {
+      const reopened = await mount(ME);
+      const camera = reopened.root.findByType('Camera' as unknown as React.ElementType);
+      expect(camera.props.initialViewState).toMatchObject({
+        center: [72.88, 19.07],
+        zoom: 13,
+        pitch: 0
+      });
+      expect(location.setStop).not.toHaveBeenCalled();
+      await act(async () => reopened.unmount());
+      const other = await mount(RIVAL);
+      expect(location.setStop).toHaveBeenCalledTimes(1);
+      await act(async () => other.unmount());
+    } finally {
+      location.position.mockReset();
+    }
+  });
+
   it('coalesces five rapid viewport changes into one request for the last view', async () => {
     const api = stubApi({});
     const claims = vi.spyOn(api, 'getTerritoryClaims');
@@ -299,12 +336,14 @@ describe('the turf map', () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 190));
     });
-    expect(claims).toHaveBeenCalledExactlyOnceWith({
-      west: 73.8,
-      east: 73.8 + 0.1,
-      south: 19,
-      north: 19.1
-    });
+    // The last view plus its 12.5% margin, without the cell grid at zoom 13.
+    expect(claims).toHaveBeenCalledTimes(1);
+    const [bounds, grid] = claims.mock.calls[0]!;
+    expect(bounds.west).toBeCloseTo(73.7875, 9);
+    expect(bounds.east).toBeCloseTo(73.9125, 9);
+    expect(bounds.south).toBeCloseTo(18.9875, 9);
+    expect(bounds.north).toBeCloseTo(19.1125, 9);
+    expect(grid).toBe(false);
   });
 
   it('keeps the latest viewport when an older request finishes after it', async () => {
@@ -329,6 +368,130 @@ describe('the turf map', () => {
       (claimSource(renderer)?.props as { data: { features: unknown[] } }).data.features
     ).toHaveLength(0);
   });
+  it('asks for the cell grid from zoom 15.5 and asks again crossing it either way', async () => {
+    const api = stubApi({});
+    const claims = vi.spyOn(api, 'getTerritoryClaims');
+    const renderer = await renderTurf(api);
+    const view = [72.87, 19.07, 72.89, 19.09];
+    await moveMap(renderer, view, 15.49);
+    expect(claims).toHaveBeenLastCalledWith(expect.anything(), false);
+    claims.mockClear();
+
+    // The same box each time: only the zoom line is crossed, and only just.
+    await moveMap(renderer, view, 15.5);
+    expect(claims).toHaveBeenCalledExactlyOnceWith(
+      { west: view[0], south: view[1], east: view[2], north: view[3] },
+      true
+    );
+    await moveMap(renderer, view, 15.49);
+    expect(claims).toHaveBeenCalledTimes(2);
+    expect(claims).toHaveBeenLastCalledWith(expect.anything(), false);
+  });
+
+  it('draws a short pan from the loaded margin and asks again once the view leaves it', async () => {
+    const east = claim({
+      id: '00000000-0000-4000-8000-0000000000c2',
+      boundary: [
+        [72.902, 19.08],
+        [72.904, 19.08],
+        [72.904, 19.082],
+        [72.902, 19.082]
+      ],
+      centroid: [72.903, 19.081]
+    });
+    // Exercise the real session-scoped client cache, counting network requests.
+    const auth = createAuthStorage({
+      getItemAsync: async () =>
+        JSON.stringify({ accessToken: 'a', refreshToken: 'r', expiresInSeconds: 600 }),
+      setItemAsync: async () => undefined,
+      deleteItemAsync: async () => undefined
+    });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    onTestFinished(() => {
+      now.mockRestore();
+    });
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        claims: [claim(), east],
+        truncated: false,
+        mapNote: MAP_NOTE
+      })
+    );
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, auth);
+    const api = stubApi({});
+    api.getTerritoryClaims = client.getTerritoryClaims.bind(client);
+    const renderer = await renderTurf(api);
+    await moveMap(renderer, [72.86, 19.06, 72.9, 19.1], 13);
+    await press(renderer, 'Territory filters');
+    // The second loop is in the margin, not on screen, so it is neither drawn nor counted.
+    expect(claimSource(renderer)?.props.data.features).toHaveLength(1);
+    expect(textOf(renderer)).toContain('1 zone in this view.');
+    fetcher.mockClear();
+
+    // A tenth of the screen east: the loop's edge comes into view.
+    await moveMap(renderer, [72.864, 19.06, 72.904, 19.1], 13);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(claimSource(renderer)?.props.data.features).toHaveLength(2);
+    expect(textOf(renderer)).toContain('2 zones in this view.');
+
+    now.mockReturnValue(121_000);
+    await moveMap(renderer, [72.863, 19.06, 72.903, 19.1], 13);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // A fifth of the screen further passes the margin, though not the 25% rule.
+    await moveMap(renderer, [72.872, 19.06, 72.912, 19.1], 13);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again for exactly the visible box when the padded answer was cut short', async () => {
+    const getTerritoryClaims = vi.fn(async (bounds: { west: number }) => ({
+      claims: [claim()],
+      // Only the padded box (west of 72.8) has more ground than fits.
+      truncated: bounds.west < 72.8,
+      mapNote: MAP_NOTE
+    }));
+    const renderer = await renderTurf({
+      ...stubApi({}),
+      getTerritoryClaims
+    } as unknown as MobileApiClient);
+    getTerritoryClaims.mockClear();
+
+    await moveMap(renderer, [72.8, 19, 72.95, 19.15], 13);
+
+    expect(getTerritoryClaims).toHaveBeenCalledTimes(2);
+    expect(getTerritoryClaims).toHaveBeenLastCalledWith(
+      { west: 72.8, south: 19, east: 72.95, north: 19.15 },
+      false
+    );
+    expect(textOf(renderer)).not.toContain('Zoom in to see it all');
+    expect(claimSource(renderer)?.props.data.features).toHaveLength(1);
+
+    // Once the margin hits the cap, nearby pans go straight to the visible bounds.
+    getTerritoryClaims.mockClear();
+    await moveMap(renderer, [72.85, 19, 73, 19.15], 13);
+    expect(getTerritoryClaims).toHaveBeenCalledExactlyOnceWith(
+      { west: 72.85, south: 19, east: 73, north: 19.15 },
+      false
+    );
+  });
+
+  it('reloads the ground after a claim at the zoom now on screen, not from what was loaded', async () => {
+    const api = stubApi({ runs: [{ id: 'run-1', status: 'derived' }] });
+    const claims = vi.spyOn(api, 'getTerritoryClaims');
+    const renderer = await renderTurf(api);
+    const view = [72.87, 19.07, 72.89, 19.09];
+    await moveMap(renderer, view, 16);
+    claims.mockClear();
+
+    await press(renderer, 'Claim ground from your last run');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The view is inside what was loaded, but that was before the claim.
+    expect(claims).toHaveBeenCalledExactlyOnceWith(expect.anything(), true);
+  });
+
   it('defers Map Intel requests until the panel opens', async () => {
     const api = stubApi({});
     const requests = [

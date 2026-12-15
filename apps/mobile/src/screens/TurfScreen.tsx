@@ -76,6 +76,12 @@ import {
   TRUNCATED_NOTE,
   boundsAround,
   boundsFrom,
+  boundsContain,
+  CLAIM_GRID_ZOOM,
+  claimsInBounds,
+  mapDataTier,
+  paddedClaimBounds,
+  type MapDataTier,
   TURF_LEGEND,
   captureCelebration,
   claimableRunId as pickClaimableRun,
@@ -144,9 +150,8 @@ export interface TurfScreenProps {
   readonly ghostHint?: boolean;
   readonly onSessionExpired?: () => void;
   /**
-   * False while another tab is open. The app keeps this screen mounted and
-   * hidden after the first visit so coming back is instant; hidden, it stops
-   * GPS, the pulse timer and the back button, and it refreshes when shown.
+   * While briefly retained behind another tab, pause GPS, pulses and the
+   * back handler. Refresh on return even if this screen stayed mounted.
    */
   readonly visible?: boolean;
   /** Plays the How Turf works story (TurfStoryScreen). */
@@ -165,14 +170,13 @@ const INITIAL_ZOOM = 14.5;
 const STYLE_WAIT_MS = 2500;
 
 /**
- * The last ground drawn, kept in memory for the session. The tab unmounts when
- * you leave it, so without this every return opened on an empty map until the
- * requests came back. Keyed by account so a sign-out never shows the next
- * person someone else's view; it is never written to disk.
+ * Keep the last view in memory for this account so releasing the hidden native
+ * map doesn't leave a blank overlay on return while fresh data loads.
  */
 interface TurfVisit {
   accountId: string;
   claims: readonly TerritoryClaim[];
+  clusters: readonly TerritoryCluster[];
   truncated: boolean;
   mapNote: string;
   summary: TerritoryClaimSummary | undefined;
@@ -192,6 +196,8 @@ interface TurfCamera {
   bearing: number;
   /** The tilt the runner left it at: 0 when they switched to 2D. */
   pitch?: number;
+  bounds?: TerritoryClaimBounds;
+  locationHandled?: boolean;
 }
 let lastCamera: (TurfCamera & { accountId: string }) | undefined;
 
@@ -254,8 +260,6 @@ export function TurfScreen({
     : 'provider';
   const turfCover = useMapLoadingCover(turfMapKey);
   const [following, setFollowing] = useState(false);
-  const initialLocationHandled = useRef(false);
-  const [bearing, setBearing] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mapInfoOpen, setMapInfoOpen] = useState(false);
   const [intelRevision, setIntelRevision] = useState(0);
@@ -275,6 +279,9 @@ export function TurfScreen({
       ? lastCamera
       : { center: INITIAL_CENTRE, zoom: INITIAL_ZOOM, bearing: 0 }
   );
+  // A location fix after remount must respect a view the runner already chose.
+  const initialLocationHandled = useRef(startCamera.locationHandled ?? false);
+  const [bearing, setBearing] = useState(startCamera.bearing);
   const [pitch, setPitch] = useState(startCamera.pitch ?? INITIAL_PITCH);
   const tilted = pitch > 0;
   // 2D lays the map flat; 3D tilts it back up to where the Turf map opens.
@@ -330,7 +337,7 @@ export function TurfScreen({
     };
   }, [api, claimableRunId, requestedRunId]);
   const [claiming, setClaiming] = useState(false);
-  const [clusters, setClusters] = useState<readonly TerritoryCluster[]>([]);
+  const [clusters, setClusters] = useState<readonly TerritoryCluster[]>(restored?.clusters ?? []);
   const [history, setHistory] = useState<TerritoryClaimHistoryResponse>();
   /**
    * The claim whose ghost is being confirmed.
@@ -350,14 +357,20 @@ export function TurfScreen({
   const [board, setBoard] = useState<TerritoryLeaderboardResponse | undefined>(restored?.board);
   useEffect(() => {
     if (dashboardPreviewEnabled || !accountId) return;
-    lastVisit = { accountId, claims, truncated, mapNote, summary, feed, events, board };
-  }, [accountId, board, claims, events, feed, mapNote, summary, truncated]);
+    lastVisit = { accountId, claims, clusters, truncated, mapNote, summary, feed, events, board };
+  }, [accountId, board, claims, clusters, events, feed, mapNote, summary, truncated]);
   const { position, requestPosition } = useTurfPosition(
     visible && Boolean(providerUrl) && !showDetail && !ghostClaimId,
     dashboardPreviewEnabled
   );
   const lastBounds = useRef<TerritoryClaimBounds | undefined>(undefined);
-  const viewportTier = useRef<boolean | undefined>(undefined);
+  const viewportTier = useRef<MapDataTier | undefined>(undefined);
+  // Reuse the same query for nearby views. ApiReadCache owns the data, its
+  // 20-second expiry, in-flight deduplication and invalidation on writes.
+  const claimCoverage = useRef<TerritoryClaimBounds | undefined>(undefined);
+  // A dense area should pay for a truncated padded read at most once while
+  // the runner stays nearby. Try the margin again after a substantial move.
+  const denseBounds = useRef<TerritoryClaimBounds | undefined>(undefined);
   const viewportRequest = useRef(0);
   const viewportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -451,20 +464,44 @@ export function TurfScreen({
   }, []);
 
   const loadClaims = useCallback(
-    async (bounds: TerritoryClaimBounds) => {
+    async (bounds: TerritoryClaimBounds, grid: boolean) => {
       const request = ++viewportRequest.current;
+      const latest = () => mounted.current && request === viewportRequest.current;
       try {
-        const response = await api.getTerritoryClaims(bounds);
-        if (!mounted.current || request !== viewportRequest.current) return;
-        setClaims(response.claims);
+        // Keep the grid's entire ring budget for visible claims.
+        const coverage = claimCoverage.current;
+        let asked = bounds;
+        if (!grid && worthRefetching(denseBounds.current, bounds, 0.5)) {
+          denseBounds.current = undefined;
+          asked =
+            coverage && boundsContain(coverage, bounds) && !worthRefetching(coverage, bounds, 0.5)
+              ? coverage
+              : paddedClaimBounds(bounds);
+          claimCoverage.current = asked;
+        }
+        let response = await api.getTerritoryClaims(asked, grid);
+        if (!latest()) return;
+        // Large offscreen claims can crowd out smaller visible ones at the cap.
+        if (asked !== bounds && response.truncated) {
+          claimCoverage.current = undefined;
+          denseBounds.current = bounds;
+          asked = bounds;
+          response = await api.getTerritoryClaims(asked, grid);
+          if (!latest()) return;
+        }
+        const inView = asked === bounds ? response.claims : claimsInBounds(response.claims, bounds);
+        setClaims((shown) =>
+          shown.length === inView.length && shown.every((claim, index) => claim === inView[index])
+            ? shown
+            : inView
+        );
         setTruncated(response.truncated);
         setMapNote(response.mapNote);
       } catch {
         // A failed viewport fetch leaves the ground already drawn in place
         // rather than blanking the map: a map that empties on a dropped
         // request reads as "nobody holds anything here".
-        if (mounted.current && request === viewportRequest.current)
-          setNotice('Could not refresh the map. Showing what was last loaded.');
+        if (latest()) setNotice('Could not refresh the map. Showing what was last loaded.');
       }
     },
     [api]
@@ -518,16 +555,10 @@ export function TurfScreen({
   );
 
   const loadViewport = useCallback(
-    (next: TerritoryClaimBounds, atZoom: number) => {
-      // Zoomed out, the map asks for activity blobs; zoomed in, for territories.
-      // Asking for both at every zoom would ship a continent of polygons to draw
-      // a dozen dots.
-      viewportTier.current = showsClusters(detailTierFor(atZoom));
-      if (viewportTier.current) {
-        void loadClusters(next);
-        return;
-      }
-      void loadClaims(next);
+    (next: TerritoryClaimBounds, tier: MapDataTier) => {
+      viewportTier.current = tier;
+      if (tier === 'clusters') return loadClusters(next);
+      return loadClaims(next, tier === 'grid');
     },
     [loadClaims, loadClusters]
   );
@@ -549,24 +580,30 @@ export function TurfScreen({
     const nextPitch = event.nativeEvent.pitch ?? pitch;
     setPitch(nextPitch);
     if (dashboardPreviewEnabled) return;
+    const next = boundsFrom(bounds);
     if (accountId)
       lastCamera = {
         accountId,
+        bounds: next,
+        locationHandled: initialLocationHandled.current,
         center: [center[0], center[1]],
         zoom: nextZoom,
         bearing: event.nativeEvent.bearing ?? 0,
         pitch: nextPitch
       };
-    const next = boundsFrom(bounds);
-    const clusterTier = showsClusters(detailTierFor(nextZoom));
-    if (viewportTier.current === clusterTier && !worthRefetching(lastBounds.current, next)) return;
+    const dataTier = mapDataTier(nextZoom);
+    // Re-filter buffered claims on every settled move. Other tiers retain the
+    // original movement threshold because they use exact viewport requests.
+    const threshold = dataTier === 'claims' && !denseBounds.current ? 0 : 0.25;
+    if (viewportTier.current === dataTier && !worthRefetching(lastBounds.current, next, threshold))
+      return;
     clearTimeout(viewportTimer.current);
     lastBounds.current = next;
-    viewportTier.current = clusterTier;
+    viewportTier.current = dataTier;
     viewportRequest.current += 1;
     viewportTimer.current = setTimeout(() => {
       setViewport(next);
-      loadViewport(next, nextZoom);
+      void loadViewport(next, dataTier);
     }, 180);
   };
 
@@ -576,15 +613,12 @@ export function TurfScreen({
   const firstViewport = useRef({ width: screenWidth, height: screenHeight });
   useEffect(() => {
     if (dashboardPreviewEnabled || !providerUrl) return;
-    const next = boundsAround(
-      startCamera.center,
-      startCamera.zoom,
-      firstViewport.current,
-      PITCH_NORTH_REACH
-    );
+    const next =
+      startCamera.bounds ??
+      boundsAround(startCamera.center, startCamera.zoom, firstViewport.current, PITCH_NORTH_REACH);
     lastBounds.current = next;
     setViewport(next);
-    loadViewport(next, startCamera.zoom);
+    void loadViewport(next, mapDataTier(startCamera.zoom));
   }, [loadViewport, providerUrl, startCamera]);
 
   // The first time this runner opens the map, the story plays once (plan, Feature A).
@@ -609,7 +643,7 @@ export function TurfScreen({
     wasVisible.current = visible;
     if (returning && !dashboardPreviewEnabled && lastBounds.current) {
       setViewport(lastBounds.current);
-      loadViewport(lastBounds.current, zoom);
+      void loadViewport(lastBounds.current, mapDataTier(zoom));
     }
   }, [loadViewport, visible, zoom]);
 
@@ -666,7 +700,7 @@ export function TurfScreen({
     () => claimFeatures(clustered ? [] : visibleClaims),
     [visibleClaims, clustered]
   );
-  const showGrid = zoom >= 15.5;
+  const showGrid = zoom >= CLAIM_GRID_ZOOM;
   const gridFeatures = useMemo(
     () => claimGridFeatures(showGrid ? visibleClaims : []),
     [showGrid, visibleClaims]
@@ -1556,6 +1590,9 @@ export function TurfScreen({
                         setClaimableRunId(undefined);
                       }
                       if (result.claimed) {
+                        // Ignore pre-claim reads that finish while the summary refreshes.
+                        viewportRequest.current += 1;
+                        claimCoverage.current = undefined;
                         haptic('confirm');
                         onClaimed?.();
                         setIntelRevision((revision) => revision + 1);
@@ -1564,7 +1601,10 @@ export function TurfScreen({
                         // inferred from where somebody lives.
                         if (result.isFirstClaim) setPrivacyPrompt(true);
                         await loadMine();
-                        if (lastBounds.current) await loadClaims(lastBounds.current);
+                        // The tier of the view now on screen, which may have
+                        // crossed the grid line while the claim was in flight.
+                        if (mounted.current && lastBounds.current && viewportTier.current)
+                          await loadViewport(lastBounds.current, viewportTier.current);
                       }
                     } catch (error) {
                       if (mounted.current) setNotice(claimFailureNotice(error));

@@ -275,6 +275,92 @@ export const detailTierFor = (zoom: number): MapDetailTier => {
 export const showsClusters = (tier: MapDetailTier): boolean =>
   tier === 'world' || tier === 'region';
 
+/** From here in the map draws each held cell, so it asks for the cell rings. */
+export const CLAIM_GRID_ZOOM = 15.5;
+
+/**
+ * Which data the map asks for: cluster blobs, claim polygons, or polygons
+ * with their cell rings. Crossing any of these lines, by however little, has
+ * to fetch again: the rings are only worth their weight where they are drawn.
+ */
+export type MapDataTier = 'clusters' | 'claims' | 'grid';
+
+export const mapDataTier = (zoom: number): MapDataTier => {
+  if (showsClusters(detailTierFor(zoom))) return 'clusters';
+  return zoom >= CLAIM_GRID_ZOOM ? 'grid' : 'claims';
+};
+
+/**
+ * The server answers a viewport wider than this with nothing (`MAP_MAX_SPAN_DEGREES`
+ * in territory-claim-routes.ts, a strict `>`). A padded request stays a little
+ * under it so rounding can't tip it over.
+ */
+const MAX_PADDED_SPAN_DEGREES = 1.99;
+const CLAIM_PREFETCH_FRACTION = 0.125;
+
+/**
+ * The visible bounds plus 12.5% on each side, so a short pan is already
+ * loaded. Padding comes from the view's own span, so a zoomed-in view asks
+ * for a little extra rather than for the last, wider coverage. When the
+ * padding would break the server's span limit, or the bounds are not a plain
+ * west-to-east box, the visible bounds go as they are.
+ */
+export const paddedClaimBounds = (bounds: TerritoryClaimBounds): TerritoryClaimBounds => {
+  const width = bounds.east - bounds.west;
+  const height = bounds.north - bounds.south;
+  if (!(width > 0) || !(height > 0)) return bounds;
+  if (bounds.west < -180 || bounds.east > 180 || bounds.south < -90 || bounds.north > 90)
+    return bounds;
+  if (
+    width * (1 + 2 * CLAIM_PREFETCH_FRACTION) > MAX_PADDED_SPAN_DEGREES ||
+    height * (1 + 2 * CLAIM_PREFETCH_FRACTION) > MAX_PADDED_SPAN_DEGREES
+  )
+    return bounds;
+  const padX = width * CLAIM_PREFETCH_FRACTION;
+  const padY = height * CLAIM_PREFETCH_FRACTION;
+  return {
+    west: Math.max(-180, bounds.west - padX),
+    south: Math.max(-90, bounds.south - padY),
+    east: Math.min(180, bounds.east + padX),
+    north: Math.min(90, bounds.north + padY)
+  };
+};
+
+/** Whether `inner` lies wholly inside `outer`, edges included. */
+export const boundsContain = (outer: TerritoryClaimBounds, inner: TerritoryClaimBounds): boolean =>
+  inner.west >= outer.west &&
+  inner.east <= outer.east &&
+  inner.south >= outer.south &&
+  inner.north <= outer.north;
+
+/**
+ * The claims the server would send for `bounds`, picked out of a complete
+ * answer for a larger box. Matches the server's test (`claim.boundary &&
+ * envelope`): the bounding box of the loop as run, not the held polygons or
+ * the centroid, and touching counts. Order is kept, because the server sorts
+ * by area and the avatar spacing depends on it.
+ */
+export const claimsInBounds = (
+  claims: readonly TerritoryClaim[],
+  bounds: TerritoryClaimBounds
+): TerritoryClaim[] =>
+  claims.filter(({ boundary }) => {
+    if (boundary.length === 0) return false;
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const [lng, lat] of boundary) {
+      west = Math.min(west, lng);
+      east = Math.max(east, lng);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+    return (
+      west <= bounds.east && east >= bounds.west && south <= bounds.north && north >= bounds.south
+    );
+  });
+
 /** Reserve room around each street-level avatar in map pixels. */
 export function spacedClaimAvatars(markers: readonly ClaimMarker[], zoom: number): Set<string> {
   const accepted: ClaimMarker[] = [];

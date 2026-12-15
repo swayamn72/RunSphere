@@ -12,6 +12,15 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### Turf map retention and viewport loading — 2026-12-15
+
+- ✅ Hidden maps expire on a RAM-based timer or a memory warning. Returning restores
+  the account's last camera and overlay. A GPS fix respects a manually chosen view.
+- ✅ Polygon views request a margin, retry the visible bounds if truncated and skip
+  the cell grid. Grid and cluster views request the visible bounds directly.
+- Check memory recovery, pan responsiveness and grid transitions on a low-RAM Android
+  phone with a dense map. Automated tests simulate the timer and memory warnings.
+
 ### Performance profile — 2026-12-13
 
 - ✅ The owner’s training summary covers counted runs beyond the first page of

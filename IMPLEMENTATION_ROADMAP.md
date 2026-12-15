@@ -2,6 +2,9 @@
 
 ## December release review
 
+- Turf keeps the hidden map for 15 to 120 seconds depending on device memory.
+  Claim views reuse a 12.5% margin on each side. Cell grids load from zoom 15.5.
+  Physical Android memory and frame-time checks remain open.
 - Combined the audited application and production changes, including ordered claim locks.
 - Applied Turf privacy settings across boards and recommendations and made blocking end safety shares.
 - Added deterministic upload checks and staff visibility for flagged runs. ML stays deferred.
