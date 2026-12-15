@@ -593,28 +593,26 @@ export function Onboarding({
               />
               <FormHeading branded title="Set up your run map" />
               <Text style={styles.lead}>
-                Precise location records your run. GPS points are encrypted on your phone, then sent
-                to TURFR to check the run. The GPS points you send are kept for up to 30 days, and
-                route maps are trimmed around your saved privacy zones.
+                TURFR encrypts GPS data on your phone. When you save a run, TURFR checks the route
+                and keeps the GPS data for up to 30 days.
               </Text>
               <PermissionCard
                 icon="⌖"
                 title="Precise location"
-                detail="While you run; encrypted on your phone and sent only to check a saved run"
+                detail="Used while you run to record your route. Sent only to check saved runs."
                 badge="Required"
               />
               <PermissionCard
                 icon="⌁"
                 title="Track with the screen off"
-                detail="During a run, a notification shows while TURFR records with your screen locked. It stops when you pause or finish."
+                detail="A notification stays visible until you pause or finish."
                 badge="During runs"
               />
               <View style={styles.privacyRow}>
                 <View style={styles.flexCopy}>
                   <Text style={styles.rowTitle}>Hide start and finish</Text>
                   <Text style={styles.rowDetail}>
-                    Others see your routes without the first and last 200 m. Your privacy zones are
-                    always trimmed too.
+                    Hide the first and last 200 m of shared routes. Privacy zones are always hidden.
                   </Text>
                 </View>
                 <Switch
@@ -625,8 +623,7 @@ export function Onboarding({
                 />
               </View>
               <Text style={styles.privateNote}>
-                Change who sees your runs any time in Privacy & visibility. Declining location still
-                lets you browse TURFR, but mapping runs and nearby quests won’t work.
+                You can browse without location. Run maps and nearby quests need location access.
               </Text>
               {state.location !== 'granted' ? (
                 <PrimaryButton label="Allow location" onPress={() => void requestLocation()} />
@@ -651,8 +648,8 @@ export function Onboarding({
               <StepHeader step="Location" onBack={() => dispatch({ type: 'back' })} />
               <FormHeading branded title="You can keep browsing" />
               <Text style={styles.lead}>
-                Without location, TURFR can’t map your runs or show nearby quests. Background
-                location is optional, and we only ask when you choose to track with the screen off.
+                Turn on location for run maps and nearby quests. We only ask for optional background
+                access if you track with the screen off.
               </Text>
               {state.location === 'blocked' && (
                 <Text style={styles.privateNote}>

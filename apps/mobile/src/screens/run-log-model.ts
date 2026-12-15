@@ -196,8 +196,4 @@ export const runWeeks = (items: readonly RunLogItem[], now: Date = new Date()): 
 
 /** What the section says when there are no runs to show. */
 export const runLogEmptyCopy = (owner: boolean, visible: boolean): string =>
-  owner
-    ? 'No counted runs yet. Your runs show here once they count.'
-    : visible
-      ? 'No runs to show yet.'
-      : 'This runner keeps their runs to themselves.';
+  owner ? 'No runs yet.' : visible ? 'No runs to show yet.' : 'Runs are private.';

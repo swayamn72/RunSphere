@@ -808,7 +808,7 @@ describe('the turf map', () => {
     const renderer = await renderTurf(api, 'selected');
 
     expect(activityStatus).toHaveBeenCalledWith('selected');
-    expect(textOf(renderer)).toContain('This is the route visible after your privacy settings');
+    expect(textOf(renderer)).toContain('Preview with privacy settings applied.');
     expect(claimTerritory).not.toHaveBeenCalled();
     await press(renderer, 'Claim ground from this run');
     expect(claimTerritory).toHaveBeenCalledWith('selected');

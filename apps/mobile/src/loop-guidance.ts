@@ -46,48 +46,42 @@ export const loopGuidance: Readonly<Record<LoopGuidanceCue, LoopGuidanceCopy>> =
   'pending-result': {
     character: 'rho',
     speaker: 'Rho',
-    message:
-      'Your run is saved. Totals show up here once it has been checked, and nothing is shared while you wait.',
+    message: 'Your run stays private while we check it.',
     maxPerDay: 2,
     dismissalDays: 1
   },
   'weekly-reset': {
     character: 'rho',
     speaker: 'Rho',
-    message:
-      'Your weekly running goals start fresh every Monday. You can still see last week’s runs in your history.',
+    message: 'Weekly goals reset on Monday.',
     maxPerDay: 1,
     dismissalDays: 7
   },
   'friends-empty': {
     character: 'coda',
     speaker: 'Coda',
-    message:
-      'Challenges and the friend board need a friend on both sides. Adding someone takes the exact email they signed up with, and they choose whether to accept.',
+    message: 'Search by username or share an invite link.',
     maxPerDay: 1,
     dismissalDays: 7
   },
   'challenge-invite': {
     character: 'coda',
     speaker: 'Coda',
-    message:
-      'A friend is waiting on your answer. There is no clock on it, so answer when you like.',
+    message: 'Invites expire after 7 days.',
     maxPerDay: 2,
     dismissalDays: 1
   },
   'play-empty': {
     character: 'coda',
     speaker: 'Coda',
-    message:
-      'Nothing is running yet. A challenge counts active minutes or active days, so pace never decides it.',
+    message: 'Challenge a friend to see who logs more active minutes or days.',
     maxPerDay: 1,
     dismissalDays: 7
   },
   'quest-empty': {
     character: 'mira',
     speaker: 'Mira',
-    message:
-      'No quests are listed here yet. Quests are curated for a place, so more appear as an area is mapped.',
+    message: 'No quests nearby. Check another area.',
     maxPerDay: 1,
     dismissalDays: 7
   },
@@ -103,8 +97,7 @@ export const loopGuidance: Readonly<Record<LoopGuidanceCue, LoopGuidanceCopy>> =
   'turf-empty': {
     character: 'bram',
     speaker: 'Bram',
-    message:
-      'The city is wide open. Run a loop that comes back to where it started and the ground inside it is yours.',
+    message: 'Finish near your start to close a loop and try for turf.',
     maxPerDay: 1,
     dismissalDays: 7
   }

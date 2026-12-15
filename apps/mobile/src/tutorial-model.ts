@@ -36,7 +36,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'tab-run',
     tab: 'Home',
     title: 'Start a run',
-    rhoLine: 'Open Run to see your map. Tap Start a run there when you’re ready.',
+    rhoLine: 'Open Run and tap Start a run on the map.',
     placement: 'above'
   },
   {
@@ -44,7 +44,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'home-start',
     tab: 'Home',
     title: 'Just run',
-    rhoLine: 'This opens the run map too. Close a loop and you can claim it after you save.',
+    rhoLine: 'Close a loop and claim it after you save.',
     placement: 'below'
   },
   {
@@ -61,7 +61,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tab: 'Home',
     title: 'Quests',
     // A quest run starts only from the quest; the Run button never starts one.
-    rhoLine: 'Quests are routes worth running. Open one, take it on, then start it from there.',
+    rhoLine: 'Open a quest to see the stops and start it from there.',
     placement: 'above'
   },
   {
@@ -69,7 +69,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'tab-profile',
     tab: 'Profile',
     title: 'Your runs',
-    rhoLine: 'Every run that counts lands on your profile, with splits and the route.',
+    rhoLine: 'Open your run log for routes and splits.',
     placement: 'above'
   }
 ];

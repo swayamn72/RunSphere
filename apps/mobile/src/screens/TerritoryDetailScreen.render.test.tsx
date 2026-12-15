@@ -103,7 +103,7 @@ describe('the territory detail page', () => {
     const rendered = textOf(renderer);
 
     expect(rendered).toContain('Ravi’s ground');
-    expect(rendered).toContain('Run this loop in under 27:42 and it is yours.');
+    expect(rendered).toContain('Beat 27:42 to challenge this loop.');
   });
 
   it('shows the statistics the page promises', async () => {
@@ -124,7 +124,7 @@ describe('the territory detail page', () => {
     });
     const renderer = await render({ claim: mine, history: history(), onBack: () => {} });
 
-    expect(textOf(renderer)).toContain('Anybody who runs this loop faster takes it.');
+    expect(textOf(renderer)).toContain('A faster run can take it.');
   });
 
   it('separates the record from the current holder time', async () => {
@@ -136,7 +136,7 @@ describe('the territory detail page', () => {
       onBack: () => {}
     });
 
-    expect(textOf(renderer)).toContain('The record here is 25:00, set by an earlier holder');
+    expect(textOf(renderer)).toContain('Record · 25:00 · Current owner · 31:40');
   });
 
   it('lists every owner the ground has passed through, in order', async () => {

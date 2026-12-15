@@ -169,8 +169,8 @@ describe('labels', () => {
   });
 
   it('explains an empty section for you, and for someone else', () => {
-    expect(runLogEmptyCopy(true, true)).toMatch(/^No counted runs yet/);
-    expect(runLogEmptyCopy(false, false)).toBe('This runner keeps their runs to themselves.');
+    expect(runLogEmptyCopy(true, true)).toMatch(/^No runs yet/);
+    expect(runLogEmptyCopy(false, false)).toBe('Runs are private.');
     expect(runLogEmptyCopy(false, true)).toBe('No runs to show yet.');
   });
 });

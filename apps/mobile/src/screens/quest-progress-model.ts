@@ -21,15 +21,15 @@ export const QUEST_PROGRESS_COPY: Readonly<
 > = {
   'not-taken': {
     title: 'Take this quest',
-    detail: 'Pass every stop on one run and it completes on its own.'
+    detail: 'Pass every stop in a single run.'
   },
   taken: {
     title: "You're on this quest",
-    detail: 'Start your run from here and pass every stop on it. Other runs do not count.'
+    detail: 'Only runs started here can complete this quest. Pass every stop in one run.'
   },
   done: {
     title: 'Quest complete',
-    detail: 'You passed every stop. Nice loop.'
+    detail: 'All stops passed.'
   }
 };
 

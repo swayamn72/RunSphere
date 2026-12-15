@@ -10,13 +10,13 @@ import { AuthFailure } from './auth-failure';
  * caught error becomes words on screen.
  */
 export const FAILURE_COPY = {
-  offline: "You're offline. Your runs are saved and sync when you're back.",
-  sessionEnded: 'You were signed out. Sign in again to carry on.',
+  offline: "You're offline. Saved runs will upload when you reconnect.",
+  sessionEnded: 'Sign in again to continue.',
   unavailable: "TURFR isn't responding right now. Try again in a minute.",
-  rateLimited: 'Lots of tries just now. Wait a minute, then try again.',
+  rateLimited: 'Too many attempts. Try again in a minute.',
   notFound: "That's no longer here. Pull to refresh.",
-  generic: 'Something went wrong. Nothing was lost; try again.',
-  offlineRun: "Offline. You can still run; we'll sync when you're back.",
+  generic: 'Something went wrong. Try again.',
+  offlineRun: 'Offline. You can still run. Saved runs upload when you reconnect.',
   noQuests: 'Start a run while you wait for new quests.'
 } as const;
 

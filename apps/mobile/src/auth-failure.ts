@@ -32,7 +32,7 @@ const messages: Record<AuthFailureKind, string> = {
   'service-unavailable': 'TURFR is temporarily unavailable. Try again shortly.',
   tls: "TURFR couldn't establish a secure connection. Check your device date and network, then try again.",
   network: "TURFR couldn't reach the service. Check your internet connection and try again.",
-  configuration: 'A TURFR API URL is required to sign in.',
+  configuration: 'Sign-in is unavailable. Try again later.',
   unknown: 'Unable to complete account authentication. Try again.'
 };
 

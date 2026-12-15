@@ -218,8 +218,8 @@ export function RoutePreviewScreen({
           <Text style={styles.sectionTitle}>Route ideas need a rough location</Text>
           <Text style={styles.lead}>
             {permission === 'blocked'
-              ? 'Location is turned off for TURFR. Turn it on in Settings to see reviewed routes near you.'
-              : 'TURFR asks for an approximate location once, to find reviewed routes nearby. It is not stored.'}
+              ? 'Turn on location in Settings to find nearby routes.'
+              : 'TURFR uses your approximate location once to find routes and doesn’t store it.'}
           </Text>
           {permission !== 'blocked' && (
             <PrimaryButton label="Find routes near me" onPress={() => void load()} />
@@ -410,7 +410,7 @@ export function RoutePreviewScreen({
             </Pressable>
           </View>
           <Text style={styles.rowDetail}>
-            {`Between ${formatRouteDistance(MIN_TARGET_METRES)} and ${formatRouteDistance(MAX_TARGET_METRES)}. Adjusting looks for a different reviewed loop, not a shortened one.`}
+            {`Between ${formatRouteDistance(MIN_TARGET_METRES)} and ${formatRouteDistance(MAX_TARGET_METRES)}. Adjust the distance to find another loop.`}
           </Text>
 
           <Text style={styles.fieldLabel}>OR HOW LONG YOU HAVE</Text>

@@ -243,7 +243,7 @@ describe('the route preview screen', () => {
     const renderer = await render();
     const shown = texts(renderer);
 
-    expect(shown.some((text) => text.includes('No reviewed routes near you yet'))).toBe(true);
+    expect(shown.some((text) => text.includes('No routes nearby'))).toBe(true);
     // And the run is still reachable from here.
     await press(renderer, 'Start without a route');
     expect(startedWithout).toBe(1);

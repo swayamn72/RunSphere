@@ -35,6 +35,14 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 - Device review remains open for the three chart periods, large text,
   TalkBack and transitions between the latest run and the full log.
 
+### Mobile screen copy — 2026-12-16
+
+- ✅ Removed duplicate headings and repeated status text in Achievements, Devices and Social.
+  The Global board keeps the runner’s rank when it falls outside the visible standings.
+  Checked these screens on the Android emulator.
+- ✅ Friend tips now point to username search and invite links. Challenge invites show the
+  seven-day expiry. Device imports still explain read access and the effect of deleting runs.
+
 ### Run map and results — 2026-12-15
 
 - ✅ New phone runs without a detected loop no longer prompt a claim. A loop can

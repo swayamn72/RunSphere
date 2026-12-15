@@ -17,7 +17,7 @@ import type { Audience } from './privacy-settings-model';
 
 export const RUNS_PROMPT_TITLE = 'Who sees your runs?';
 export const RUNS_PROMPT_LINES: readonly string[] = [
-  'Your runs that count now show on your profile.',
+  'Verified runs now appear on your profile.',
   'Whoever you pick sees each run’s distance, time, pace, route and the day.',
   'Anything near your privacy zones is always cut. You can also hide route maps or the first and last 200 m in Privacy & visibility.'
 ];

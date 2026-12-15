@@ -124,7 +124,7 @@ export function TerritoryDetailScreen({
         // The record and the current holder are different facts, and a page
         // that showed only one of them would be quietly wrong.
         <Text style={styles.helper}>
-          {`The record here is ${formatLoopTime(record)}, set by an earlier holder. The current holder took it in ${formatLoopTime(claim.durationSeconds)}.`}
+          {`Record · ${formatLoopTime(record)} · Current owner · ${formatLoopTime(claim.durationSeconds)}`}
         </Text>
       ) : null}
 
@@ -157,8 +157,8 @@ export function TerritoryDetailScreen({
 
       <Text style={styles.callout}>
         {claim.owner.isSelf
-          ? `You hold this with ${formatLoopTime(claim.durationSeconds)}. Anybody who runs this loop faster takes it.`
-          : `Run this loop in under ${formatLoopTime(claim.durationSeconds)} and it is yours.`}
+          ? `You hold this loop at ${formatLoopTime(claim.durationSeconds)}. A faster run can take it.`
+          : `Beat ${formatLoopTime(claim.durationSeconds)} to challenge this loop.`}
       </Text>
 
       <Text accessibilityRole="header" style={styles.section}>
@@ -196,8 +196,8 @@ export function TerritoryDetailScreen({
       {history && history.defendedCount > 0 ? (
         <Text style={styles.helper}>
           {history.defendedCount === 1
-            ? 'One challenge has come up short here.'
-            : `${history.defendedCount} challenges have come up short here.`}
+            ? '1 successful defence.'
+            : `${history.defendedCount} successful defences.`}
         </Text>
       ) : null}
     </ScrollView>

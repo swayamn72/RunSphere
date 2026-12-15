@@ -63,8 +63,8 @@ describe('per-mode HUD and result (M9 9.7)', () => {
   });
 
   it('says plainly when a run was kept in another mode', () => {
-    expect(fallbackNote('ghost')).toMatch(/counts as a Turf run/);
-    expect(fallbackNote('quest')).toMatch(/counts as a free run/);
+    expect(fallbackNote('ghost')).toMatch(/Saved as a Turf run/);
+    expect(fallbackNote('quest')).toMatch(/Saved as a free run/);
     expect(fallbackNote(undefined)).toBeUndefined();
   });
 });

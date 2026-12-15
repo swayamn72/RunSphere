@@ -197,8 +197,8 @@ function StopList({
         </View>
       ))}
       <Text style={[styles.small, { color: tokens.text.secondary }]}>
-        The dashed line joins the stops; follow the streets between them. TURFR checks your run once
-        you finish, so there's nothing to tap at each stop.
+        Follow the streets between stops. The dashed line shows their locations. Stops are checked
+        automatically after you finish.
       </Text>
     </View>
   );

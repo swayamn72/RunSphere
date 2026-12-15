@@ -50,7 +50,7 @@ export function OnboardingSocialStep({
     try {
       const center = await captureLocation();
       if (!center) {
-        setZoneNote('Location is off, so you can add this later in Privacy & visibility.');
+        setZoneNote('Location is off. Add a zone later in Location & safety.');
       } else {
         await api.createPrivacyZone({ name: 'Home', center });
         setZoneNote('Done. Anything within 200 m of here stays off your maps and Turf.');
@@ -164,7 +164,7 @@ export function OnboardingSocialStep({
 
         <Text style={styles.fieldLabel}>Hide your home or work</Text>
         <Text style={styles.lead}>
-          Most runs start at your door. Hide 200 m around here from your routes and Turf.
+          Hide the area within 200 m of your current location from routes and Turf.
         </Text>
         <Pressable
           hitSlop={TEXT_TAP_SLOP}
@@ -187,9 +187,7 @@ export function OnboardingSocialStep({
           disabled={busy}
           onPress={() => void finish()}
         />
-        <Text style={styles.rowDetail}>
-          You can change all of this later in Privacy & visibility.
-        </Text>
+        <Text style={styles.rowDetail}>You can change these choices in Settings.</Text>
       </View>
     </View>
   );

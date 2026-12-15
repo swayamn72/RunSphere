@@ -31,8 +31,8 @@ describe('quest progress (M6.3)', () => {
   });
 
   it('says what the next run needs to do, never asking for proof', () => {
-    expect(QUEST_PROGRESS_COPY.taken.detail).toMatch(/Start your run from here/);
-    expect(QUEST_PROGRESS_COPY.taken.detail).toMatch(/Other runs do not count/);
+    expect(QUEST_PROGRESS_COPY.taken.detail).toMatch(/Only runs started here/);
+    expect(QUEST_PROGRESS_COPY.taken.detail).toMatch(/every stop in one run/);
     for (const copy of Object.values(QUEST_PROGRESS_COPY))
       expect(`${copy.title} ${copy.detail}`).not.toMatch(/photo|upload|check in|tap to complete/i);
   });

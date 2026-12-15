@@ -1302,8 +1302,9 @@ export function ActivityDetail({
   // what is happening. A rejected or deleted activity is a settled answer and
   // gets no cue.
   const guidanceCandidates = useMemo<readonly LoopGuidanceCue[]>(
-    () => (presentation.state === 'pending' ? ['pending-result'] : []),
-    [presentation.state]
+    () =>
+      presentation.state === 'pending' && current.state !== 'failed' ? ['pending-result'] : [],
+    [presentation.state, current.state]
   );
   const guidance = useLoopGuidance(guidanceCandidates);
   const canRefresh = Boolean(current.remoteId) && !terminalRejected && !terminalDeleted;
@@ -1313,7 +1314,7 @@ export function ActivityDetail({
   const title = loopFound
     ? 'You closed a loop!'
     : presentation.state === 'validated'
-      ? 'Your run counts.'
+      ? 'Run saved'
       : terminalRejected
         ? 'Run saved privately.'
         : terminalDeleted
@@ -1324,12 +1325,12 @@ export function ActivityDetail({
   const lead =
     presentation.state === 'validated'
       ? presentation.detail.summary!.privacyTrimmed
-        ? 'Your privacy settings hid parts of this route. Your sharing settings still apply.'
-        : 'Your route is unchanged. Your sharing settings still apply.'
+        ? 'Parts of your route are hidden for privacy.'
+        : undefined
       : terminalRejected
         ? rejectedRunLead(presentation.detail?.rejectionReason)
         : terminalDeleted
-          ? 'This run was deleted from your account.'
+          ? undefined
           : current.state === 'failed'
             ? 'Your run is saved on this phone. Try sending it again.'
             : pendingCopy(resultMode);
@@ -1350,7 +1351,7 @@ export function ActivityDetail({
           </Pressable>
         </View>
         {sourceLabel && <Text style={styles.eyebrow}>{sourceLabel}</Text>}
-        <Text style={styles.resultCopy}>{lead}</Text>
+        {lead && <Text style={styles.resultCopy}>{lead}</Text>}
         {fallback && <Text style={styles.resultCopy}>{fallback}</Text>}
         {terminalRejected && presentation.detail?.validationErrors?.length ? (
           <Text style={styles.resultCopy}>{presentation.detail.validationErrors.join(' ')}</Text>

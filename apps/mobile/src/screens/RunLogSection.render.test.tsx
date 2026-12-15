@@ -167,11 +167,11 @@ describe('run log section (M9 9.15)', () => {
         owner={false}
       />
     );
-    expect(texts(hidden)).toContain('This runner keeps their runs to themselves.');
+    expect(texts(hidden)).toContain('Runs are private.');
     const empty = await mount(
       <RunLogSection load={async () => ({ data: [], nextCursor: null })} owner />
     );
-    expect(texts(empty)).toContain('No counted runs yet. Your runs show here once they count.');
+    expect(texts(empty)).toContain('No runs yet.');
   });
 
   it('offers a retry when the runs could not load', async () => {

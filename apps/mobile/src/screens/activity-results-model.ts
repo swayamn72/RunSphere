@@ -184,7 +184,7 @@ export const CLAIM_CHECKLIST = [
   'Longer loops can earn up to 15% Effort Grace when challenging a rival.'
 ] as const;
 
-export const VERIFYING_RUN_TITLE = 'Verifying Your Run...';
+export const VERIFYING_RUN_TITLE = 'Checking run…';
 export const VERIFYING_RUN_COPY = 'We’re checking your totals and looking for a loop.';
 
 const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count toward your totals.";
@@ -198,9 +198,9 @@ const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count tow
 const REJECTION_COPY: Readonly<Record<string, string>> = {
   // ADR-0020: the same run arrived twice, from the phone and a watch or file.
   duplicate: 'You already have this run from another device or file, so it counts once.',
-  no_points: 'This run had no location points to count, so it isn’t in your totals.',
-  processing_failed: 'We couldn’t check this run after several tries, so it isn’t in your totals.',
-  too_long: 'This run is longer than one run can be, so it isn’t in your totals.',
+  no_points: 'No GPS data. This run won’t count toward your totals.',
+  processing_failed: 'We couldn’t verify this run. It won’t count toward your totals.',
+  too_long: 'This run exceeds the time limit and won’t count toward your totals.',
   upload_incomplete:
     'This run didn’t finish sending within 30 days, so its route was removed. It isn’t in your totals.'
 };

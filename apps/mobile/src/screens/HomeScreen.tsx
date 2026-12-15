@@ -398,7 +398,7 @@ export function HomeScreen({
         <HomeLinkRow
           icon="map"
           title="Claim your loop"
-          detail="Your run is ready to review on the map."
+          detail="Review your run on the map."
           accessibilityLabel="Claim your loop"
           onPress={() => onOpenClaim(readyClaim)}
         />

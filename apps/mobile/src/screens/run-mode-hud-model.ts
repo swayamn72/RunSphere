@@ -58,7 +58,7 @@ export const prepareCopy = (
       eyebrow: MODE_LABEL.free,
       title: 'Just run',
       points: [
-        'Distance, time and pace. Nothing else to think about.',
+        'Track distance, time and pace.',
         'This run doesn’t claim ground or count for a quest.'
       ]
     };
@@ -68,7 +68,7 @@ export const prepareCopy = (
       title: extra.questTitle ?? 'Quest run',
       points: [
         'Pass every stop on this run, in any order.',
-        'A stop counts once you pass within 30 m of it.',
+        'Get within 30 m of each stop.',
         'This run doesn’t claim ground.'
       ]
     };
@@ -98,18 +98,17 @@ export const resultCopy = (mode: HudMode): ResultCopy => {
   if (mode === 'free')
     return {
       title: 'Run done',
-      lead: 'Saved on your phone. Your totals update once your run is checked.'
+      lead: 'Save to add this run to your log.'
     };
-  if (mode === 'quest')
-    return { title: 'Quest run done', lead: 'Save it and we’ll check every stop once it’s in.' };
+  if (mode === 'quest') return { title: 'Quest run done', lead: 'Save to check your quest stops.' };
   if (mode === 'ghost')
     return {
       title: 'Race done',
-      lead: 'Save it. Once your run counts, open Turf on the run map to claim your ground.'
+      lead: 'Save to check your race and review your loop.'
     };
   return {
     title: 'Run done',
-    lead: 'Save your run to check your totals and look for a loop.'
+    lead: 'Save to check your route for a loop.'
   };
 };
 
@@ -118,15 +117,15 @@ export const pendingCopy = (mode: HudMode): string =>
   canClaim(mode)
     ? VERIFYING_RUN_COPY
     : mode === 'quest'
-      ? 'Rho: Checking GPS and pace for fair play, then every stop of your quest.'
-      : 'Rho: Checking GPS and pace for fair play. Your totals update once it’s done.';
+      ? 'Checking your route and quest stops.'
+      : 'Checking distance and pace.';
 
 /** Once the run counts: what this mode's run leads to next. */
 export const countedNext = (mode: HudMode): string | undefined =>
   canClaim(mode)
     ? 'Open Turf on the run map to claim the ground inside your loop.'
     : mode === 'quest'
-      ? 'Your quest shows as done once every stop is found on your run.'
+      ? 'Check your quest for completed stops.'
       : undefined;
 
 /**
@@ -136,7 +135,7 @@ export const countedNext = (mode: HudMode): string | undefined =>
  */
 export const fallbackNote = (refused: RunMode | undefined): string | undefined =>
   refused === 'ghost'
-    ? 'That ground changed hands before your run was saved, so it counts as a Turf run. You can still claim your loop.'
+    ? 'This loop changed hands. Saved as a Turf run. You can still claim it.'
     : refused === 'quest'
-      ? 'That quest closed before your run was saved, so it counts as a free run.'
+      ? 'Quest closed. Saved as a free run.'
       : undefined;

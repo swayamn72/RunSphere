@@ -20,12 +20,19 @@ const SYSTEM_WORDS =
  * pauses and ends a run; they don't record an activity, sync, or free pan.
  */
 const APP_JARGON =
-  /\b(activity|activities|free[ -]pan|clear fix|gps fix|segment|segments|locally|local route|provisional|sync|synced|syncing|explicitly|queued|metadata)\b/i;
+  /\b(activity|activities|free[ -]pan|clear fix|gps fix|segment|segments|locally|local route|provisional|sync|synced|syncing|explicitly|queued|metadata|cosmetic|pace[ -]neutral|counted (active )?minutes|runs that count|api url)\b/i;
 const SHAMING =
   /\b(you failed|too slow|you missed|push harder|don't be lazy|you're behind|beat them|slowest)\b/i;
 
 const SCANNED = ['screens', 'components', 'navigation', 'maps'];
-const SCANNED_FILES = ['loop-guidance.ts', 'crew.ts'];
+const SCANNED_FILES = [
+  'loop-guidance.ts',
+  'crew.ts',
+  'rho-coach.ts',
+  'tutorial-model.ts',
+  'failure-copy.ts',
+  'auth-failure.ts'
+];
 
 const sourceFiles = (): string[] => {
   const files: string[] = SCANNED_FILES.map((file) => join(SRC, file));

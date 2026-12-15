@@ -108,11 +108,9 @@ describe('Home progression model', () => {
     expect(card?.pips.filter((pip) => pip.active)).toHaveLength(3);
     expect(card?.activeDaysLabel).toBe('3 of 7 active days');
     expect(card?.goalLabel).toBe('Goal 5 days');
-    expect(card?.cappedMinutesLabel).toBe('182 counted active minutes');
+    expect(card?.cappedMinutesLabel).toBe('182 active minutes');
     expect(card?.weekLabel).toBe('This week');
-    expect(card?.accessibilityLabel).toBe(
-      '3 of 7 active days this week, 182 counted active minutes'
-    );
+    expect(card?.accessibilityLabel).toBe('3 of 7 active days this week, 182 active minutes');
     const copy = [
       card?.activeDaysLabel,
       card?.goalLabel,

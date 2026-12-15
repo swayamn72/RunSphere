@@ -214,8 +214,8 @@ export const targetReasonMessage = (response: RouteSuggestionResponse): string =
  */
 export const unavailableMessage = (response: RouteSuggestionResponse): string =>
   response.unavailableReason === 'all_declined'
-    ? 'You have passed on the routes near you recently. They come back around, or you can start without one.'
-    : 'No reviewed routes near you yet. Start without one - your run counts the same.';
+    ? 'You skipped all nearby routes. Try again later or start without one.'
+    : 'No routes nearby. You can still start a run.';
 
 /**
  * What survives from the preview screen into the run: enough to draw the line

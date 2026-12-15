@@ -47,7 +47,7 @@ export const rhoCue = (state: RhoMoment): RhoCue | undefined => {
         ? cue('Run your loop again to keep your ground.')
         : cue('Warm up 5 min, then loop the block once.');
     case 'mid-run':
-      if (state.gpsWeak) return cue('GPS is patchy. Keep running; it catches up.');
+      if (state.gpsWeak) return cue('Weak GPS. Move into the open.');
       if (state.loopReady) return cue("You're back at the start. Stop here to close the loop.");
       if (state.loopGapMetres !== undefined && Number.isFinite(state.loopGapMetres))
         return cue(`Head back to the start · ${formatGap(state.loopGapMetres)}`);
@@ -55,10 +55,10 @@ export const rhoCue = (state: RhoMoment): RhoCue | undefined => {
     case 'post-run':
       if (state.status === 'saved-offline')
         return cue("Run saved. It'll upload when you're back online.");
-      if (state.status === 'checking') return cue('Run saved. Your totals show up in a moment.');
+      if (state.status === 'checking') return cue('Run saved. Checking your totals.');
       return state.claims === false
-        ? cue("Nice and steady. That one's in your log.")
-        : cue('Nice and steady. Same loop next time keeps the ground yours.');
+        ? cue('Run saved to your log.')
+        : cue('Review the loop before claiming ground.');
   }
 };
 

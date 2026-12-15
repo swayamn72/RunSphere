@@ -1094,10 +1094,7 @@ export function TurfScreen({
         ) : (
           <View style={styles.fallback}>
             <Text style={styles.fallbackTitle}>The map isn't available</Text>
-            <Text style={styles.body}>
-              Your ground still counts, and the list below shows all of it. The map will be back
-              soon.
-            </Text>
+            <Text style={styles.body}>Your turf is still listed below.</Text>
           </View>
         )}
 
@@ -1319,14 +1316,12 @@ export function TurfScreen({
                   Within reach
                 </Text>
                 {notEnoughRuns ? (
-                  <Text style={styles.helper}>
-                    Run a few more times and TURFR can estimate which territories are within reach.
-                  </Text>
+                  <Text style={styles.helper}>More runs needed for local suggestions.</Text>
                 ) : !recommendations && viewport && !dashboardPreviewEnabled ? (
                   <Text style={styles.helper}>Finding nearby territories…</Text>
                 ) : !recommendations?.length ? (
                   <Text style={styles.helper}>
-                    Nothing nearby looks within reach right now. Pan the map to look elsewhere.
+                    No suggestions nearby. Move the map to try another area.
                   </Text>
                 ) : (
                   <>
@@ -1399,9 +1394,7 @@ export function TurfScreen({
               Recent takeovers
             </Text>
             {feed.length === 0 ? (
-              <Text style={styles.helper}>
-                Nothing has changed hands yet. Ground you claim shows here when somebody takes it.
-              </Text>
+              <Text style={styles.helper}>No turf lost yet.</Text>
             ) : (
               feed.map((item) => (
                 <Text key={item.id} style={styles.feedLine}>
@@ -1575,7 +1568,7 @@ export function TurfScreen({
                     {claimRoute?.id !== claimableRunId
                       ? 'Loading your route…'
                       : claimRoute.path
-                        ? 'This is the route visible after your privacy settings are applied.'
+                        ? 'Preview with privacy settings applied.'
                         : 'A route preview is unavailable.'}
                   </Text>
                 </View>

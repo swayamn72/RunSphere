@@ -723,7 +723,7 @@ describe('activity render lifecycle regressions', () => {
       );
     });
     expect(sync.refresh).toHaveBeenCalledTimes(2);
-    expect(text(renderer)).toContain('Verifying Your Run...');
+    expect(text(renderer)).toContain('Checking run…');
   });
 
   it('keeps a parent-learned remote ID when retrying a stale no-remote detail session', async () => {
@@ -826,7 +826,7 @@ describe('activity render lifecycle regressions', () => {
       });
       await Promise.resolve();
     });
-    expect(text(renderer)).toContain('Your run counts.');
+    expect(text(renderer)).toContain('Run saved');
     // The server removed all geometry. The local preview must disappear too.
     expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(0);
     expect(text(renderer)).not.toContain('Checking…');
@@ -1080,7 +1080,7 @@ describe('activity render lifecycle regressions', () => {
       claimButton(turf)!.props.onPress();
       expect(onOpenMap).toHaveBeenCalled();
       const free = await counted({ ...base, runStart: { mode: 'free' } }, onOpenMap);
-      expect(text(free)).toContain('Your run counts.');
+      expect(text(free)).toContain('Run saved');
       expect(claimButton(free)).toBeUndefined();
     });
 
@@ -1093,7 +1093,7 @@ describe('activity render lifecycle regressions', () => {
         runStart: { mode: 'turf' },
         refusedRunMode: 'ghost'
       });
-      expect(text(renderer)).toContain('counts as a Turf run');
+      expect(text(renderer)).toContain('Saved as a Turf run');
     });
   });
 });

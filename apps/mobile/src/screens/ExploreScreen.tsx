@@ -101,9 +101,6 @@ export function ExploreScreen({
           Quests
         </Text>
       </View>
-      <Text style={[styles.copy, { color: tokens.text.secondary }]}>
-        Pick a quest to see its stops on a map. Pass every stop on one run to finish it.
-      </Text>
       <QuestFiltersBar filters={filters} onChange={setFilters} />
       <QuestCatalog
         state={catalogState}
