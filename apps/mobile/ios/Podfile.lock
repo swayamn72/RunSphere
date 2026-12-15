@@ -207,6 +207,8 @@ PODS:
     - ExpoModulesCore
   - ExpoCrypto (57.0.4):
     - ExpoModulesCore
+  - ExpoDevice (57.0.2):
+    - ExpoModulesCore
   - ExpoDocumentPicker (57.0.3):
     - ExpoModulesCore
   - ExpoDomWebView (57.0.1):
@@ -2490,6 +2492,7 @@ DEPENDENCIES:
   - "ExpoBackgroundFetch (from `../../../node_modules/.pnpm/expo-background-fetch@57.0.24_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@reac_f258056140ac6c10124e34867c4ab009/node_modules/expo-background-fetch/ios`)"
   - "ExpoBlur (from `../../../node_modules/.pnpm/expo-blur@57.0.3_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_45e831299c6de1b294d2cf8b43a4d7cb/node_modules/expo-blur/ios`)"
   - "ExpoCrypto (from `../../../node_modules/.pnpm/expo-crypto@57.0.4_expo@57.0.34/node_modules/expo-crypto/ios`)"
+  - "ExpoDevice (from `../../../node_modules/.pnpm/expo-device@57.0.2_expo@57.0.34/node_modules/expo-device/ios`)"
   - "ExpoDocumentPicker (from `../../../node_modules/.pnpm/expo-document-picker@57.0.3_expo@57.0.34/node_modules/expo-document-picker/ios`)"
   - "ExpoDomWebView (from `../../../node_modules/.pnpm/@expo+dom-webview@57.0.1_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nat_4c45e62259de827ffb32e835362ab680/node_modules/@expo/dom-webview/ios`)"
   - "ExpoFileSystem (from `../../../node_modules/.pnpm/expo-file-system@57.0.7_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nati_d2f781bcb1ede4984625e899c34b43dd/node_modules/expo-file-system/ios/ExpoFileSystem.podspec`)"
@@ -2636,6 +2639,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/expo-blur@57.0.3_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_45e831299c6de1b294d2cf8b43a4d7cb/node_modules/expo-blur/ios"
   ExpoCrypto:
     :path: "../../../node_modules/.pnpm/expo-crypto@57.0.4_expo@57.0.34/node_modules/expo-crypto/ios"
+  ExpoDevice:
+    :path: "../../../node_modules/.pnpm/expo-device@57.0.2_expo@57.0.34/node_modules/expo-device/ios"
   ExpoDocumentPicker:
     :path: "../../../node_modules/.pnpm/expo-document-picker@57.0.3_expo@57.0.34/node_modules/expo-document-picker/ios"
   ExpoDomWebView:
@@ -2861,6 +2866,7 @@ SPEC CHECKSUMS:
   ExpoBackgroundFetch: d18fca726b7cd1db00713ef35bb649692514891f
   ExpoBlur: 975b78b65b3c8f475c44bd8f8b53948146b1ff9b
   ExpoCrypto: 20c5dfad9f2c0b7831591fb75397d0c248cf7f8b
+  ExpoDevice: 5c638e530304a51992263ab5c1cab726f992b9dc
   ExpoDocumentPicker: 3cb0c283969538c03ced2b405e519c91abf39f8e
   ExpoDomWebView: beaec034e51bd028428b98bb1f2633ab79c6d095
   ExpoFileSystem: 28778f942725170102f7c6cf4dee05a526ddacd0
