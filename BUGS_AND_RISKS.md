@@ -12,6 +12,14 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### Closed test 0.2.3 — watch data disclosure — 2026-12-16
+
+- Open. The production privacy notice dated 2026-11-26 excludes heart rate, but the Android app
+  imports watch runs and heart rate. Keep the Play upload on hold. Review the Health Connect
+  declaration, Data safety answers and phone checks in `docs/plans/wearables.md`.
+- A notice revision needs a matching `LEGAL_POLICY_VERSION` in the API and mobile app.
+  Rebuild and verify the signed bundle with the approved version before distribution.
+
 ### Turf map retention and viewport loading — 2026-12-15
 
 - ✅ Hidden maps expire on a RAM-based timer or a memory warning. Returning restores
