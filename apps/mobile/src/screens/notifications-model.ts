@@ -110,7 +110,7 @@ export const NOTIFICATION_TARGET_FOCUS: Readonly<Record<NotificationTarget, Focu
 export const NOTIFICATION_TARGET_LABEL: Readonly<Record<NotificationTarget, string>> = {
   challenges: 'Open challenges',
   friends: 'Open friends',
-  map: 'Open the zone map',
+  map: 'Open Turf',
   quests: 'Open quests',
   home: 'Open Home',
   safety: 'Open Safety'
@@ -164,17 +164,35 @@ export const inboxRows = (
   entries.map((entry) => {
     const ageLabel = notificationAgeLabel(entry.createdAt, now);
     const unread = entry.readAt === undefined;
+    const kind = NOTIFICATION_KIND_LABEL[entry.kind];
+    const kindLabel = entry.title.toLowerCase().includes(kind.toLowerCase()) ? '' : kind;
+    // Older inbox entries repeat the title. Preserve personal messages and
+    // custom text, including the place, rank and points in weekly summaries.
+    const body =
+      entry.kind === 'friend_request' &&
+      !kindLabel &&
+      entry.body === 'Someone sent you a friend request.'
+        ? ''
+        : entry.kind === 'territory_season' && entry.title === 'Your week in Turf'
+          ? entry.body.replace(/^Week summary: /, '')
+          : entry.body;
     return {
       id: entry.id,
-      kindLabel: NOTIFICATION_KIND_LABEL[entry.kind],
+      kindLabel,
       title: entry.title,
-      body: entry.body,
+      body,
       ageLabel,
       unread,
       target: notificationTarget(entry),
-      accessibilityLabel: `${unread ? 'Unread. ' : ''}${NOTIFICATION_KIND_LABEL[entry.kind]}. ${
-        entry.title
-      }. ${entry.body} ${ageLabel}.`
+      accessibilityLabel: [
+        unread && 'Unread.',
+        kindLabel && `${kindLabel}.`,
+        `${entry.title}.`,
+        body,
+        ageLabel && `${ageLabel}.`
+      ]
+        .filter(Boolean)
+        .join(' ')
     };
   });
 

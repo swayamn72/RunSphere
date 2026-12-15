@@ -40,6 +40,7 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 - ✅ Removed duplicate headings and repeated status text in Achievements, Devices and Social.
   The Global board keeps the runner’s rank when it falls outside the visible standings.
   Checked these screens on the Android emulator.
+- ✅ Inbox rows skip duplicate labels and generic friend-request text while preserving personal messages.
 - ✅ Friend tips now point to username search and invite links. Challenge invites show the
   seven-day expiry. Device imports still explain read access and the effect of deleting runs.
 

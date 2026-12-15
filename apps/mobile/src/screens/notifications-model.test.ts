@@ -63,12 +63,36 @@ const preferences = (
 });
 
 describe('inbox rows', () => {
-  it('names the kind and marks an unread entry for a screen reader', () => {
+  it('announces unread entries without repeating the kind in the title', () => {
     const [row] = inboxRows([entry()], NOW);
-    expect(row!.kindLabel).toBe('Challenge');
+    expect(row!.kindLabel).toBe('');
     expect(row!.unread).toBe(true);
-    expect(row!.accessibilityLabel).toContain('Unread. Challenge. New challenge invite.');
+    expect(row!.accessibilityLabel).toContain('Unread. New challenge invite.');
     expect(row!.accessibilityLabel).toContain('30 minutes ago');
+  });
+
+  it('drops generic repeats while keeping personal and weekly details', () => {
+    const request = entry({
+      kind: 'friend_request',
+      title: 'New friend request',
+      body: 'Someone sent you a friend request.'
+    });
+    const [generic, personal, weekly] = inboxRows(
+      [
+        request,
+        { ...request, body: 'Maya wants to add you.' },
+        entry({
+          kind: 'territory_season',
+          title: 'Your week in Turf',
+          body: 'Week summary: Rank #4 in Mumbai · 314 Turf points held.'
+        })
+      ],
+      NOW
+    );
+    expect(generic!.body).toBe('');
+    expect(generic!.accessibilityLabel).toBe('Unread. New friend request. 30 minutes ago.');
+    expect(personal!.body).toBe('Maya wants to add you.');
+    expect(weekly!.body).toBe('Rank #4 in Mumbai · 314 Turf points held.');
   });
 
   it('does not announce a read entry as unread', () => {

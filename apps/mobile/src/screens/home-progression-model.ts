@@ -191,5 +191,5 @@ export const seasonDaysLeft = (now: Date): number => {
 
 export const seasonCountdown = (now: Date): string => {
   const days = seasonDaysLeft(now);
-  return `Season resets in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return `Turf resets in ${days} ${days === 1 ? 'day' : 'days'}`;
 };

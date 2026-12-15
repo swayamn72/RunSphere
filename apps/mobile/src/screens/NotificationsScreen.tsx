@@ -221,12 +221,15 @@ export function NotificationsScreen({
                 style={styles.cardTopline}
               >
                 <View style={styles.flexCopy}>
-                  <Text style={[styles.eyebrow, !row.unread && styles.muted]}>
-                    {row.kindLabel.toUpperCase()}
-                    {row.unread ? ' · NEW' : ''}
-                  </Text>
+                  {(row.kindLabel || row.unread) && (
+                    <Text style={[styles.eyebrow, !row.unread && styles.muted]}>
+                      {[row.kindLabel.toUpperCase(), row.unread && 'NEW']
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  )}
                   <Text style={styles.rowTitle}>{row.title}</Text>
-                  <Text style={styles.rowDetail}>{row.body}</Text>
+                  {row.body ? <Text style={styles.rowDetail}>{row.body}</Text> : null}
                 </View>
                 <Text style={styles.settingValue}>{row.ageLabel}</Text>
               </View>
