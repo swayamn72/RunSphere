@@ -198,7 +198,7 @@ export const HEART_RATE_MATCH_MS = 15_000;
 const MIN_BPM = 25;
 const MAX_BPM = 250;
 
-/** Points per chunk, as for runs recorded on the phone (`SYNC_CHUNK_SIZE`). */
+/** Health Connect rebuilds its own chunks independently of the phone recorder. */
 const CHUNK_POINTS = 250;
 
 export interface SyncedPoint {

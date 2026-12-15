@@ -44,6 +44,7 @@ import {
   processQuestRecommendRetrain,
   readMlTrainerConfig
 } from './ml-retrain-job.js';
+import { createWakeSignal, startActivityListener } from './activity-wake.js';
 import { createConfiguredDelivery } from './delivery.js';
 import type { DeliveryHandler } from './push-delivery.js';
 
@@ -144,8 +145,6 @@ export interface WorkerStartupResult {
   status: 'ready';
   queuedJobs: number;
 }
-const sleep = (milliseconds: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 const safeWorkerError = (error: unknown): string => {
   const message = error instanceof Error ? error.message : 'unknown worker error';
   return message
@@ -863,9 +862,14 @@ export const runWorker = async (): Promise<void> => {
   const once = process.env.WORKER_ONCE === 'true';
   const interval = maintenanceIntervalFrom(process.env);
   const state: WorkerCycleState = { lastMaintenanceAt: 0 };
+  // A finalized run wakes the idle wait at once; the poll stays as the safety
+  // net. A single sweep (WORKER_ONCE) never waits, so it never listens.
+  const wake = createWakeSignal();
+  const listener = once ? undefined : startActivityListener(db, wake, logger);
   let stopping = false;
   const shutdown = () => {
     stopping = true;
+    wake.notify();
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
@@ -877,11 +881,13 @@ export const runWorker = async (): Promise<void> => {
         undefined,
         interval
       );
-      if (!once && !stopping && processed === 0) await sleep(pollMilliseconds);
+      if (!once && !stopping && processed === 0) await wake.wait(pollMilliseconds);
     } while (!once && !stopping);
   } finally {
     process.off('SIGTERM', shutdown);
     process.off('SIGINT', shutdown);
+    // Before `db.end()`, which waits for every checked-out client.
+    listener?.stop();
     await db.end();
   }
 };

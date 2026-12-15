@@ -5,6 +5,8 @@
 - Turf keeps the hidden map for 15 to 120 seconds depending on device memory.
   Claim views reuse a 12.5% margin on each side. Cell grids load from zoom 15.5.
   Physical Android memory and frame-time checks remain open.
+- New phone runs use 500-point chunks and skip recovery on a confirmed creation. Finalization
+  wakes the worker through PostgreSQL, with the existing poll as a fallback.
 - Combined the audited application and production changes, including ordered claim locks.
 - Applied Turf privacy settings across boards and recommendations and made blocking end safety shares.
 - Added deterministic upload checks and staff visibility for flagged runs. ML stays deferred.

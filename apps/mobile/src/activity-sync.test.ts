@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canTransition, type ActivitySession } from './activity-recorder-core.js';
 import { createActivitySyncCoordinator, samplesToChunks } from './activity-sync.js';
-import { ApiFailure, MobileApiClient } from './api-client.js';
+import { aggregateChecksum, ApiFailure, chunkChecksum, MobileApiClient } from './api-client.js';
 import { AuthFailure } from './auth-failure.js';
 import { createAuthStorage } from './auth-storage-core.js';
 
@@ -178,6 +178,95 @@ describe('activity sync coordinator', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
     return { auth, fetcher, api: new MobileApiClient('https://api.runsphere.test', fetcher, auth) };
   };
+
+  const trace = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...samples[index % samples.length]!,
+      recordedAt: new Date(Date.parse(session.startedAt) + index * 5000).toISOString()
+    }));
+
+  it.each([251, 360, 500, 501])(
+    'sends %i points in groups of 500 without a recovery GET on a new run',
+    async (count) => {
+      const { auth, fetcher, api } = realClient();
+      await auth.save(accountSession(session.accountId));
+      const stored = { ...session, uploadChunkSize: 500 as const };
+      const local = recorder(stored);
+      const fixes = trace(count);
+      local.samples.mockResolvedValue(fixes);
+      const chunks = samplesToChunks(fixes);
+      expect(chunks.map((chunk) => chunk.points.length)).toEqual(count <= 500 ? [count] : [500, 1]);
+      expect(chunks.flatMap((chunk) => chunk.points.map((point) => point.recordedAt))).toEqual(
+        fixes.map((fix) => fix.recordedAt)
+      );
+      fetcher.mockResolvedValueOnce(
+        Response.json({ id: 'remote', status: 'received' }, { status: 201 })
+      );
+      chunks.forEach(() => fetcher.mockResolvedValueOnce(new Response(null, { status: 204 })));
+      fetcher.mockResolvedValueOnce(
+        Response.json({ id: 'remote', status: 'validating' }, { status: 202 })
+      );
+      const result = await createActivitySyncCoordinator(api, local as never).sync({ ...stored });
+      expect(result.status?.status).toBe('validating');
+      expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual([
+        'POST',
+        ...chunks.map(() => 'PUT'),
+        'POST'
+      ]);
+      expect(local.setRemote).toHaveBeenCalledWith(
+        session.id,
+        session.accountId,
+        'remote',
+        'received'
+      );
+      for (const chunk of chunks) {
+        const init = fetcher.mock.calls[chunk.sequence + 1]![1]!;
+        expect(JSON.parse(String(init.body))).toEqual(chunk);
+        expect(new Headers(init.headers).get('x-chunk-checksum')).toBe(chunkChecksum(chunk));
+      }
+      expect(JSON.parse(String(fetcher.mock.calls.at(-1)![1]!.body))).toEqual({
+        expectedChunkCount: chunks.length,
+        checksum: aggregateChecksum(chunks)
+      });
+    }
+  );
+
+  it.each([250, 500] as const)(
+    'recovers a replayed create and keeps %i-point boundaries on retry',
+    async (uploadChunkSize) => {
+      const { auth, fetcher, api } = realClient();
+      await auth.save(accountSession(session.accountId));
+      const stored = { ...session, uploadChunkSize };
+      const local = recorder(stored);
+      const fixes = trace(uploadChunkSize + 1);
+      local.samples.mockResolvedValue(fixes);
+      const chunks = samplesToChunks(fixes, false, uploadChunkSize);
+      const remote = { id: 'remote', status: 'received' };
+      fetcher
+        .mockResolvedValueOnce(Response.json(remote, { status: 200 }))
+        .mockResolvedValueOnce(Response.json({ ...remote, missingSequences: [1] }))
+        .mockRejectedValueOnce(new TypeError('connection lost'))
+        .mockResolvedValueOnce(Response.json({ ...remote, missingSequences: [] }))
+        .mockResolvedValueOnce(Response.json({ ...remote, status: 'validating' }, { status: 202 }));
+      const sync = createActivitySyncCoordinator(api, local as never);
+      const failed = await sync.sync({ ...stored });
+      expect(failed.session).toMatchObject({ state: 'failed', remoteId: 'remote' });
+      const result = await sync.sync({ ...stored });
+      expect(result.status?.status).toBe('validating');
+      expect(fetcher.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual([
+        'activities',
+        'sync?expectedChunkCount=2',
+        'chunks',
+        'sync?expectedChunkCount=2',
+        'finalize'
+      ]);
+      expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual(chunks[1]);
+      expect(JSON.parse(String(fetcher.mock.calls[4]![1]!.body))).toEqual({
+        expectedChunkCount: 2,
+        checksum: aggregateChecksum(chunks)
+      });
+    }
+  );
 
   it('does not create a legacy no-mode run under an account signed in during sample loading', async () => {
     const { auth, fetcher, api } = realClient();

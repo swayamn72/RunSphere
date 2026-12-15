@@ -1,4 +1,9 @@
-import type { ActivityRecorder, ActivitySession, LocationSample } from './activity-recorder-core';
+import {
+  SYNC_CHUNK_SIZE,
+  type ActivityRecorder,
+  type ActivitySession,
+  type LocationSample
+} from './activity-recorder-core';
 import {
   ApiFailure,
   prepareUploadChunk,
@@ -10,7 +15,7 @@ import {
 import { runStartFallback } from './run-start';
 import { isKnownRemoteStatus, type SyncActivityStatus } from './screens/activity-results-model';
 
-export const SYNC_CHUNK_SIZE = 250;
+export { SYNC_CHUNK_SIZE };
 /**
  * `withAltitude` only for runs recorded from recorder schema 11 (see
  * `ActivitySession.uploadsAltitude`): the chunks of an older run must stay byte
@@ -18,14 +23,15 @@ export const SYNC_CHUNK_SIZE = 250;
  */
 export const samplesToChunks = (
   samples: readonly LocationSample[],
-  withAltitude = false
+  withAltitude = false,
+  chunkSize: NonNullable<ActivitySession['uploadChunkSize']> = SYNC_CHUNK_SIZE
 ): ActivityChunk[] => {
   const chunks: ActivityChunk[] = [];
-  for (let index = 0; index < samples.length; index += SYNC_CHUNK_SIZE)
+  for (let index = 0; index < samples.length; index += chunkSize)
     chunks.push({
       sequence: chunks.length,
       points: samples
-        .slice(index, index + SYNC_CHUNK_SIZE)
+        .slice(index, index + chunkSize)
         .map(({ latitude, longitude, recordedAt, accuracy, altitude, heartRateBpm, mocked }) => ({
           latitude,
           longitude,
@@ -112,7 +118,7 @@ const createRemote = async (
   api: MobileApiClient,
   recorder: ActivityRecorder,
   session: ActivitySession
-): Promise<ActivityStatus> => {
+): ReturnType<MobileApiClient['createActivity']> => {
   const create = (start: ActivitySession['runStart']) =>
     api.createActivity(
       session.movementType,
@@ -181,10 +187,12 @@ export const createActivitySyncCoordinator = (
     try {
       const chunks = samplesToChunks(
         await recorder.samples(session.id, session.accountId),
-        session.uploadsAltitude === true
+        session.uploadsAltitude === true,
+        session.uploadChunkSize
       );
       if (!chunks.length) throw new Error('No recorded samples are available to upload.');
       let remoteId = session.remoteId;
+      let fresh: ActivityStatus | undefined;
       if (!remoteId) {
         // The verification was taken at the start of the run, which on an
         // offline-first client may have been days before this upload. It
@@ -193,8 +201,12 @@ export const createActivitySyncCoordinator = (
         const created = await createRemote(api, recorder, session);
         remoteId = created.id;
         await recorder.setRemote(session.id, session.accountId, remoteId, created.status);
+        if (created.created && created.status === 'received') fresh = created;
       }
-      const remote = await api.recoverActivitySync(remoteId, chunks.length, session.accountId);
+      // Only a confirmed insert has an empty upload. On replay or restart,
+      // ask what survived before sending anything again.
+      const remote =
+        fresh ?? (await api.recoverActivitySync(remoteId, chunks.length, session.accountId));
       if (!isKnownRemoteStatus(remote.status)) {
         await recorder.transition(
           session.id,
@@ -209,10 +221,12 @@ export const createActivitySyncCoordinator = (
         await settleRemoteStatus(recorder, session, remote.status, 'syncing');
         return { session: (await recorder.get(session.id, session.accountId))!, status: remote };
       }
-      await recorder.setRemoteStatus(session.id, session.accountId, remote.status);
-      const pending = (remote.missingSequences ?? []).filter(
-        (sequence) => Number.isInteger(sequence) && sequence >= 0 && sequence < chunks.length
-      );
+      if (!fresh) await recorder.setRemoteStatus(session.id, session.accountId, remote.status);
+      const pending = fresh
+        ? chunks.map(({ sequence }) => sequence)
+        : (remote.missingSequences ?? []).filter(
+            (sequence) => Number.isInteger(sequence) && sequence >= 0 && sequence < chunks.length
+          );
       // Every request is bound to this run's account, not to whoever is signed
       // in when it goes out (see `ApiRequest.account`).
       for (const sequence of pending)
