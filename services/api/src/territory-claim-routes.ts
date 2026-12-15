@@ -7,6 +7,7 @@ import {
   TerritoryClaimActivityResponseSchema,
   TerritoryClaimBoundsSchema,
   TerritoryClaimHistoryResponseSchema,
+  TerritoryClaimMapQuerySchema,
   TerritoryClaimMapResponseSchema,
   TerritoryClaimRequestSchema,
   TerritoryClaimResultSchema,
@@ -20,6 +21,7 @@ import {
   type GhostTraceResponse,
   type GhostTraceUnavailable,
   type TerritoryClaimBounds,
+  type TerritoryClaimMapQuery,
   type TerritoryClaimMapResponse,
   type TerritoryClaimRequest,
   type TerritoryClaimResult,
@@ -739,13 +741,13 @@ export const registerTerritoryClaimRoutes = ({
    * every other social read in this product treats them: a suspension pauses
    * being visible to other people, and a name on a map is exactly that.
    */
-  routes.get<{ Querystring: TerritoryClaimBounds }>(
+  routes.get<{ Querystring: TerritoryClaimMapQuery }>(
     '/v1/territory/claims',
     {
       schema: {
         tags: ['territory'],
         headers: ActivityAuthorizationHeadersSchema,
-        querystring: TerritoryClaimBoundsSchema,
+        querystring: TerritoryClaimMapQuerySchema,
         response: {
           200: TerritoryClaimMapResponseSchema,
           401: ErrorResponseSchema,
@@ -759,6 +761,8 @@ export const registerTerritoryClaimRoutes = ({
       if (!accountId) return;
 
       const { west, south, east, north } = request.query;
+      // `grid=0`: a zoomed-out app draws polygons only, so skip the cell rings.
+      const wantsGrid = request.query.grid !== '0';
       if (east - west > MAP_MAX_SPAN_DEGREES || north - south > MAP_MAX_SPAN_DEGREES) {
         const tooWide: TerritoryClaimMapResponse = {
           claims: [],
@@ -810,7 +814,8 @@ export const registerTerritoryClaimRoutes = ({
           if (!view) return [];
           const cells = row.h3_cell_set ?? [];
           const polygons = cachedHeldPolygons(row.id, cells);
-          const includeCells = polygons.length > 0 && cells.length <= Math.min(256, gridBudget);
+          const includeCells =
+            wantsGrid && polygons.length > 0 && cells.length <= Math.min(256, gridBudget);
           if (includeCells) gridBudget -= cells.length;
           const revenge = row.revenge_available && !view.owner.isSelf;
           const revengeCell = revenge && polygons.length > 0 && row.revenge_cell;

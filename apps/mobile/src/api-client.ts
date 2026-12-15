@@ -962,8 +962,14 @@ export class MobileApiClient {
    * this one names holders: it carries display name, avatar, and the loop time
    * to beat.
    */
-  async getTerritoryClaims(bounds: TerritoryClaimBounds): Promise<TerritoryClaimMapResponse> {
-    return this.request(`/v1/territory/claims?${boundsQuery(bounds)}`, { method: 'GET' });
+  async getTerritoryClaims(
+    bounds: TerritoryClaimBounds,
+    includeGrid = true
+  ): Promise<TerritoryClaimMapResponse> {
+    // `grid=0` asks for polygons only, without cell rings (zoomed-out map). The full
+    // query is the read-cache key, so the two shapes never answer for each other.
+    const grid = includeGrid ? '' : '&grid=0';
+    return this.request(`/v1/territory/claims?${boundsQuery(bounds)}${grid}`, { method: 'GET' });
   }
   /**
    * Claim the ground a run enclosed. A run that was not a loop, or was slower

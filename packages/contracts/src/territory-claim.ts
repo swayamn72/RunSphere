@@ -231,6 +231,23 @@ export const TerritoryClaimBoundsSchema = Type.Object(
   { ...Strict, $id: 'TerritoryClaimBounds' }
 );
 
+/**
+ * The live map read: a viewport, plus whether to send the per-cell grid.
+ *
+ * Its own schema rather than a widened `TerritoryClaimBounds`, because the
+ * cluster and recommendation reads share that one and have no grid to drop.
+ * `grid=0` leaves `heldCellRings` out (polygons are still sent): a zoomed-out
+ * map cannot draw single cells legibly, so building and shipping them is waste.
+ * Omitted means the grid is sent, which is what every older app expects.
+ */
+export const TerritoryClaimMapQuerySchema = Type.Object(
+  {
+    ...TerritoryClaimBoundsSchema.properties,
+    grid: Type.Optional(Type.Union([Type.Literal('0'), Type.Literal('1')]))
+  },
+  { ...Strict, $id: 'TerritoryClaimMapQuery' }
+);
+
 /** Claiming from a run that has already been validated and derived. */
 export const TerritoryClaimRequestSchema = Type.Object(
   { activityId: UuidSchema },
@@ -430,6 +447,7 @@ export type TerritoryClaimOwner = Static<typeof TerritoryClaimOwnerSchema>;
 export type TerritoryClaim = Static<typeof TerritoryClaimSchema>;
 export type TerritoryClaimMapResponse = Static<typeof TerritoryClaimMapResponseSchema>;
 export type TerritoryClaimBounds = Static<typeof TerritoryClaimBoundsSchema>;
+export type TerritoryClaimMapQuery = Static<typeof TerritoryClaimMapQuerySchema>;
 export type TerritoryClaimRequest = Static<typeof TerritoryClaimRequestSchema>;
 export type TerritoryCarve = Static<typeof TerritoryCarveSchema>;
 export type TerritoryClaimResult = Static<typeof TerritoryClaimResultSchema>;

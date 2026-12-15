@@ -98,6 +98,29 @@ describe('mobile API read reuse', () => {
       'https://api.runsphere.test/v1/activities?season=current'
     ]);
   });
+
+  it('asks for Turf claims with or without the grid and reuses each shape per session', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [] }));
+    const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+    const bounds = { west: 72.8, south: 19, east: 72.9, north: 19.1 };
+
+    await client.getTerritoryClaims(bounds);
+    await client.getTerritoryClaims(bounds, true);
+    await client.getTerritoryClaims(bounds, false);
+    await client.getTerritoryClaims(bounds, false);
+    await storage.save({ ...session, accessToken: 'different-account' });
+    await client.getTerritoryClaims(bounds, false);
+
+    const base =
+      'https://api.runsphere.test/v1/territory/claims?west=72.8&south=19&east=72.9&north=19.1';
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+      base,
+      `${base}&grid=0`,
+      `${base}&grid=0`
+    ]);
+  });
 });
 
 describe('mobile API auth client', () => {

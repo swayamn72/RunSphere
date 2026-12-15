@@ -355,6 +355,55 @@ describe('GET /v1/territory/claims', () => {
     expect(calls.find((call) => call.sql.includes('ST_MakeEnvelope'))?.values?.[6]).toBe(ME);
   });
 
+  describe('grid=0 for a zoomed-out map', () => {
+    const gridClaim = () => claimRow({ h3_cell_set: ['8b608b0b619dfff'], revenge_available: true });
+
+    it('still sends the cell grid when grid is omitted or 1', async () => {
+      for (const url of [MAP_URL, `${MAP_URL}&grid=1`]) {
+        stubs = { mapClaims: [gridClaim()] };
+        const response = await app.inject({ method: 'GET', url, headers: auth });
+        expect(response.statusCode).toBe(200);
+        const [claim] = response.json().claims;
+        expect(claim.heldCellRings).toHaveLength(1);
+        expect(claim.heldPolygons).toHaveLength(1);
+      }
+    });
+
+    it('leaves out the cell grid but keeps polygons, owner and badges', async () => {
+      stubs = { mapClaims: [gridClaim()] };
+      const response = await app.inject({
+        method: 'GET',
+        url: `${MAP_URL}&grid=0`,
+        headers: auth
+      });
+      expect(response.statusCode).toBe(200);
+      const [claim] = response.json().claims;
+      expect(claim).not.toHaveProperty('heldCellRings');
+      expect(claim.heldPolygons[0][0]).toHaveLength(7);
+      expect(claim.owner).toMatchObject({ id: RIVAL, displayName: 'Ravi' });
+      expect(claim.revengeAvailable).toBe(true);
+    });
+
+    it('still hides ground the holder chose not to draw', async () => {
+      stubs = { mapClaims: [claimRow({ draw_ground: false })] };
+      const response = await app.inject({
+        method: 'GET',
+        url: `${MAP_URL}&grid=0`,
+        headers: auth
+      });
+      expect(response.json().claims).toEqual([]);
+    });
+
+    it('rejects any other grid value', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `${MAP_URL}&grid=no`,
+        headers: auth
+      });
+      expect(response.statusCode).toBe(400);
+    });
+  });
+
   it('leaves out anybody under a sharing suspension', async () => {
     await read();
 
