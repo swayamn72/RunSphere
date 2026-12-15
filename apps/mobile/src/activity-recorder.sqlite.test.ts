@@ -210,6 +210,41 @@ describe('a run replayed on a real database', () => {
     expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(12);
   });
 
+  it('preserves upload boundaries across an upgrade and subsequent restarts', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema.replace(/upload_chunk_size INTEGER NOT NULL DEFAULT 250,/, '')
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at,
+         last_heartbeat_at, remote_id) VALUES (?, ?, 'run', 'syncing', ?, ?, ?, 'partial')`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    await recorder.create({
+      id: 'new-run',
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'queued',
+      startedAt: at(70),
+      updatedAt: at(90),
+      lastHeartbeatAt: at(90)
+    });
+    const reopened = sqliteRecorder(sqlite).recorder;
+    await reopened.initialize();
+    expect(await reopened.get(ID, ACCOUNT)).toMatchObject({
+      remoteId: 'partial',
+      uploadChunkSize: 250
+    });
+    expect(await reopened.get('new-run', ACCOUNT)).toMatchObject({ uploadChunkSize: 500 });
+    expect((await reopened.list(ACCOUNT)).map((run) => run.uploadChunkSize).sort()).toEqual([
+      250, 500
+    ]);
+    sqlite.close();
+  });
+
   it('keeps a strap reading on each point, and none where there was none (ADR-0020 6b)', async () => {
     const { recorder } = sqliteRecorder();
     await recorder.initialize();

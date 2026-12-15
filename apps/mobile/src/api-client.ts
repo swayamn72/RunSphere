@@ -627,8 +627,8 @@ export class MobileApiClient {
     startedAt?: string,
     start?: RunStart,
     account?: string
-  ): Promise<ActivityStatus> {
-    return this.request('/v1/activities', {
+  ): Promise<ActivityStatus & { created: boolean }> {
+    const { body, status } = await this.requestWithStatus<ActivityStatus>('/v1/activities', {
       method: 'POST',
       ...(account ? { account } : {}),
       headers: { 'idempotency-key': idempotencyKey },
@@ -639,6 +639,8 @@ export class MobileApiClient {
         ...(start ? runStartFields(start) : {})
       }
     });
+    // A 200 can be a replay after a lost response, even when still 'received'.
+    return { ...body, created: status === 201 };
   }
   /**
    * Start the server-side record of a run synced from Health Connect
@@ -1380,6 +1382,14 @@ export class MobileApiClient {
   }
 
   private async request<T>(path: string, request: ApiRequest, authenticated = true): Promise<T> {
+    return (await this.requestWithStatus<T>(path, request, authenticated)).body;
+  }
+
+  private async requestWithStatus<T>(
+    path: string,
+    request: ApiRequest,
+    authenticated = true
+  ): Promise<{ body: T; status: number }> {
     if (!this.baseUrl) throw new AuthFailure('configuration');
     const session = authenticated ? await this.auth?.readCurrent() : undefined;
     if (authenticated && !session) throw new AuthFailure('invalid-credentials');
@@ -1400,7 +1410,7 @@ export class MobileApiClient {
     request: ApiRequest,
     session: StoredAuthSession | undefined,
     retried = false
-  ): Promise<T> {
+  ): Promise<{ body: T; status: number }> {
     if (session) this.requireCurrentSession(session);
     let response: Response;
     const fetcher = request.file ? this.uploadFetcher : this.fetcher;
@@ -1448,7 +1458,7 @@ export class MobileApiClient {
     if (request.method !== 'GET') this.reads.afterWrite(path);
     const result = request.empty ? (undefined as T) : await jsonBody<T>(response, path);
     if (session) this.requireCurrentSession(session);
-    return result;
+    return { body: result, status: response.status };
   }
 
   private async authRequest(

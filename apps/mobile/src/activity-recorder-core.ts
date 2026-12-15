@@ -101,6 +101,8 @@ export interface ActivitySession {
    * checksums, so the server would refuse to finalize it.
    */
   uploadsAltitude?: boolean | undefined;
+  /** Immutable for the life of the recording, including retries after an app upgrade. */
+  uploadChunkSize?: 250 | 500;
   /**
    * The run's stopwatch (schema 12): seconds recorded in stretches already
    * ended by a pause or finish, and when the current stretch began. Real time,
@@ -121,6 +123,7 @@ export interface RecorderDatabase {
 }
 
 export const ACTIVITY_RECORDER_SCHEMA_VERSION = 12;
+export const SYNC_CHUNK_SIZE = 500;
 export const MAX_SAMPLE_ACCURACY_METERS = 50;
 export const MAX_SEGMENT_SPEED_METERS_PER_SECOND = 25_000 / 3_600;
 export const EXCLUDED_GAP_SECONDS = 60;
@@ -162,6 +165,7 @@ export const activityRecorderSchema = `
     quest_id TEXT,
     ghost_claim_id TEXT,
     refused_run_mode TEXT CHECK (refused_run_mode IN ('quest', 'ghost')),
+    upload_chunk_size INTEGER NOT NULL DEFAULT 250,
     -- 1 on runs recorded from schema 11, whose chunks carry altitude.
     upload_altitude INTEGER NOT NULL DEFAULT 0,
     -- The stopwatch (schema 12): see ActivitySession.activeSeconds.
@@ -219,6 +223,7 @@ const rowToSession = (row: Record<string, unknown>): ActivitySession => ({
   runStart: runStartFromColumns(row.runMode, row.questId, row.ghostClaimId),
   refusedRunMode: (row.refusedRunMode as RunMode | null) ?? undefined,
   uploadsAltitude: Boolean(row.uploadAltitude),
+  uploadChunkSize: row.uploadChunkSize === 500 ? 500 : 250,
   activeSeconds: row.activeSeconds === undefined ? undefined : Number(row.activeSeconds),
   activeSince: (row.activeSince as string | null | undefined) ?? undefined
 });
@@ -307,7 +312,8 @@ const sessionSelect = `SELECT id, account_id AS accountId, movement_type AS move
   accepted_samples AS acceptedSamples, last_heartbeat_at AS lastHeartbeatAt, remote_id AS remoteId, remote_status AS remoteStatus, sync_error AS syncError,
   verification_method AS verificationMethod, verified_at AS verifiedAt, verification_device_id AS verificationDeviceId,
   run_mode AS runMode, quest_id AS questId, ghost_claim_id AS ghostClaimId, refused_run_mode AS refusedRunMode,
-  upload_altitude AS uploadAltitude, active_seconds AS activeSeconds, active_since AS activeSince FROM recorded_activities`;
+  upload_chunk_size AS uploadChunkSize, upload_altitude AS uploadAltitude,
+  active_seconds AS activeSeconds, active_since AS activeSince FROM recorded_activities`;
 
 const migrationChecksum = (
   rows: readonly Pick<ActivitySession, 'id' | 'remoteId' | 'updatedAt'>[]
@@ -465,6 +471,15 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN active_since TEXT;');
       }
       if (current > 0) {
+        // Existing rows may have chunks on the server. Their sequence numbers
+        // and checksums must still refer to the original groups of 250 points.
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        if (!activityColumns.some((column) => column.name === 'upload_chunk_size'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN upload_chunk_size INTEGER NOT NULL DEFAULT 250;'
+          );
         // No schema version of its own: version 13 is already taken by
         // another branch (feat/ios-app), and a metadata check on every start
         // is cheap and safe to repeat. Points saved before it have none.
@@ -507,8 +522,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const mode = session.runStart ? runStartFields(session.runStart) : undefined;
       await database.runAsync(
         `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, paused_at, pause_reason, completed_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at,
-         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_altitude)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1)`,
+         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_chunk_size, upload_altitude)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ${SYNC_CHUNK_SIZE}, 1)`,
         session.id,
         session.accountId,
         session.movementType,
