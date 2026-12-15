@@ -4,9 +4,9 @@ import { tabEmphasis, tabIcons } from './tab-style.js';
 import { landingTab, tabs } from './types.js';
 
 describe('four-tab foundation', () => {
-  it('keeps the product tab order, with Run an action rather than a tab', () => {
-    expect(tabs).toEqual(['Home', 'Map', 'Social', 'Profile']);
-    expect(tabs).not.toContain('Run');
+  it('keeps the product tab order, with one map under Run', () => {
+    expect(tabs).toEqual(['Home', 'Run', 'Social', 'Profile']);
+    expect(tabs).not.toContain('Map');
     expect(landingTab).toBe('Home');
     expect(tabs).toContain(landingTab);
   });

@@ -9,6 +9,8 @@ import {
   StyleSheet,
   View
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dockClearance } from '../navigation/dock';
 import { useAppTheme } from '../theme/theme';
 import { tutorialTargets } from '../tutorial-targets';
 
@@ -32,6 +34,7 @@ export function KeyboardSafe({ children }: { children: React.ReactNode }) {
 /** Scrolling tab screens own their scroll view and reserve the visible tab bar. */
 export function TabScrollShell({ children }: { children: React.ReactNode }) {
   const { tokens } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollView>(null);
   const offset = useRef(0);
   // The guided tour scrolls a spotlit target to about a third of the way down
@@ -55,7 +58,13 @@ export function TabScrollShell({ children }: { children: React.ReactNode }) {
         onScroll={(event) => {
           offset.current = event.nativeEvent.contentOffset.y;
         }}
-        contentContainerStyle={[styles.tabContent, { backgroundColor: tokens.background.canvas }]}
+        contentContainerStyle={[
+          styles.tabContent,
+          {
+            backgroundColor: tokens.background.canvas,
+            paddingBottom: dockClearance(insets.bottom) + space.sm
+          }
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         // A settled scroll has moved every tour target on the tab (M9 9.22).
@@ -72,7 +81,7 @@ export function TabScrollShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Preparation, detail, and results can reflow safely at large Android font scales. */
+/** Detail and results can reflow safely at large Android font scales. */
 export function FocusedScrollShell({ children }: { children: React.ReactNode }) {
   const { tokens } = useAppTheme();
   return (
@@ -114,8 +123,8 @@ export function FocusedFlexShell({
 
 const styles = StyleSheet.create({
   keyboardSafe: { flex: 1 },
-  tabContent: { flexGrow: 1, padding: space.xl, paddingBottom: 118 },
-  focusedContent: { flexGrow: 1, padding: space.xl, paddingBottom: 36 },
+  tabContent: { flexGrow: 1, padding: space.xl },
+  focusedContent: { flexGrow: 1, padding: space.xl },
   focusedFlex: { flex: 1, padding: space.xl, paddingBottom: space.lg },
   fullBleed: { flex: 1 }
 });

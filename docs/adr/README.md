@@ -23,3 +23,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0020: Runs and heart rate from wearables and files](0020-wearable-and-imported-runs.md) — **lifts the wearables deferral in `docs/gameplay.md`**; keeps ADR-0005 (heart rate never scores)
 - [ADR-0022: Anonymous Turf holders](0022-turf-holder-privacy.md)
 - [ADR-0023: One-tap runs and optional Turf claims](0023-one-tap-runs.md)
+- [ADR-0024: Start from the run map](0024-run-map.md) — replaces the separate Map tab and countdown in ADR-0023

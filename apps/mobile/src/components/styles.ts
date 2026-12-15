@@ -386,7 +386,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     /** Clips the hold fill to the pill (HoldToConfirmButton). */
     holdButton: { overflow: 'hidden' },
     /** Discard sits well clear of Save, so a slip of the thumb lands on neither. */
-    discardLink: { marginTop: space.xxl },
+    discardLink: { color: t.text.danger, fontSize: 15, fontWeight: '600' },
     /** The fill that grows across a held button; its width is animated. */
     holdFill: {
       backgroundColor: t.scrim.subtle,
@@ -847,22 +847,13 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     statSuffix: { color: t.text.secondary, fontSize: 12, fontWeight: '700', marginLeft: 3 },
     statDetail: { color: t.status.success, fontSize: 11, fontWeight: '700', marginTop: 5 },
-    /** Evenly divided read-only numbers (Run Summary, Zone Details, Profile). */
-    metricRow: {
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginBottom: space.md,
-      paddingVertical: 14
-    },
     metricCell: { alignItems: 'center', flex: 1, paddingHorizontal: 6 },
     metricCellValue: {
       fontVariant: ['tabular-nums'],
       color: t.text.primary,
       fontSize: 20,
       fontWeight: '700',
+      textAlign: 'center',
       letterSpacing: -0.5
     },
     metricCellLabel: {
@@ -930,7 +921,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 44,
       paddingHorizontal: space.md
     },
-    runDetailBody: { gap: space.md, padding: space.lg, paddingBottom: space.xxxl },
+    runDetailBody: { gap: space.lg, padding: space.lg },
     runDetailRouteArea: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
@@ -964,7 +955,28 @@ export const createAppStyles = (t: SemanticTokens) =>
       flexWrap: 'wrap',
       paddingVertical: space.sm
     },
-    runStatCell: { alignItems: 'center', paddingVertical: space.sm, width: '33.33%' },
+    runStatCell: { alignItems: 'center', flexGrow: 1, paddingVertical: space.sm },
+    runStatNote: {
+      color: t.text.secondary,
+      width: '100%',
+      textAlign: 'center',
+      fontSize: 13,
+      paddingHorizontal: space.md,
+      paddingVertical: space.sm
+    },
+    resultPage: { gap: space.lg },
+    resultHeader: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+    resultTitle: {
+      color: t.text.primary,
+      fontWeight: '700',
+      fontSize: 24,
+      letterSpacing: -0.6,
+      flex: 1
+    },
+    resultAction: { justifyContent: 'center', alignItems: 'center', minHeight: 48, minWidth: 48 },
+    resultActionText: { color: t.text.accent, fontSize: 15, fontWeight: '700' },
+    resultCopy: { color: t.text.secondary, fontSize: 14, lineHeight: 20 },
+    resultMap: { height: 224, borderRadius: radius.card, overflow: 'hidden' },
     splitBarTrack: {
       backgroundColor: t.background.surfaceInset,
       borderRadius: 3,
@@ -982,13 +994,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       padding: space.md
     },
     runSectionTitle: { color: t.text.primary, fontSize: 17, fontWeight: '700' },
-    runAnalysisRow: { borderBottomWidth: 0 },
     runAnalysisDivider: { borderTopColor: t.border.subtle, borderTopWidth: 1 },
     runDetailActions: { gap: space.sm },
     runDetailShare: { borderRadius: radius.control, marginTop: 0 },
     runDetailReplay: { borderRadius: radius.control },
     runDeleteArea: { borderTopColor: t.border.subtle, borderTopWidth: 1, paddingTop: space.sm },
-    runDeleteAction: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    runDeleteAction: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 48 },
     runDeleteText: { color: t.text.danger, fontSize: 14, fontWeight: '600' },
     chartHeader: {
       alignItems: 'baseline',
@@ -1031,22 +1042,13 @@ export const createAppStyles = (t: SemanticTokens) =>
     /** One km split on the run result (M9 9.12): label left, pace and climb right. */
     splitRow: {
       alignItems: 'center',
-      borderBottomColor: t.border.subtle,
-      borderBottomWidth: 1,
       flexDirection: 'row',
+      flexWrap: 'wrap',
+      rowGap: space.xs,
       justifyContent: 'space-between',
       paddingVertical: space.sm
     },
     splitLabel: { color: t.text.primary, fontSize: 14, fontWeight: '700' },
-    effortBlock: { marginBottom: space.md },
-    effortTitle: {
-      color: t.text.secondary,
-      fontSize: 12,
-      fontWeight: '700',
-      letterSpacing: 0.5,
-      marginBottom: space.xs,
-      marginTop: space.md
-    },
     splitValue: { color: t.text.secondary, fontSize: 14, fontVariant: ['tabular-nums'] },
     sectionHeader: {
       alignItems: 'center',
@@ -1313,7 +1315,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderTopRightRadius: 28,
       gap: space.sm,
       padding: 18,
-      paddingBottom: 26
+      paddingBottom: space.lg
     },
     /** The grab bar on the run panel: drag it down to see the whole map. */
     liveHandleArea: {

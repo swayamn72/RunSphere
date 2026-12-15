@@ -24,6 +24,7 @@ export const selectAppShell = ({
   /** The zone map owns its own gestures, so it gets flex while keeping the bar. */
   mapInteractive: boolean;
 }): AppShell => {
+  if (activityRoute === 'prepare' && !hasRecording) return 'focused-map';
   if (hasRecording && liveInteractive) return 'focused-flex';
   // A quest opens on its own map, edge to edge, with its stops and nothing
   // else: it owns its gestures, and its back button is the way out.
@@ -33,8 +34,6 @@ export const selectAppShell = ({
     hasRecording ||
     hasSelectedQuest ||
     focus !== 'none' ||
-    // Prepare has its own Start and its own way back; the bar would repeat both.
-    activityRoute === 'prepare' ||
     activityRoute === 'live' ||
     activityRoute === 'result'
   )

@@ -61,6 +61,22 @@ export const liveRouteGeometry = (
     : { type: 'MultiLineString', coordinates: lines };
 };
 
+export const runnerLocationLayers = (center?: [number, number]): readonly LocalGeoJsonLayer[] =>
+  center
+    ? [
+        {
+          id: 'private-runner-location',
+          kind: 'runner-location',
+          data: {
+            type: 'FeatureCollection',
+            features: [
+              { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: center } }
+            ]
+          }
+        }
+      ]
+    : [];
+
 export const liveRouteLayers = (
   samples: readonly RecordedLocationSample[]
 ): readonly LocalGeoJsonLayer[] => {

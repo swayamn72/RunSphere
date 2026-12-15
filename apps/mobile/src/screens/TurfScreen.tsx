@@ -41,6 +41,8 @@ import type {
   TerritoryRecommendation
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dockClearance } from '../navigation/dock';
 import { useAppTheme } from '../theme/theme';
 import { resolveMapRenderPlan } from '../maps/map-config';
 import {
@@ -135,6 +137,7 @@ export interface TurfScreenProps {
   requestedRunId?: string;
   readonly api: MobileApiClient;
   readonly accountId?: string;
+  readonly onBackToRun?: () => void;
   readonly onOpenRun?: () => void;
   readonly onClaimed?: () => void;
   readonly onOpenProfile?: () => void;
@@ -217,6 +220,7 @@ export function TurfScreen({
   api,
   requestedRunId,
   accountId,
+  onBackToRun,
   onOpenRun,
   onClaimed,
   onOpenProfile,
@@ -230,6 +234,7 @@ export function TurfScreen({
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
   const world = useGameWorld();
   const styles = useMemo(() => createStyles(tokens, world), [tokens, world]);
+  const dockOffset = dockClearance(useSafeAreaInsets().bottom);
   const buildings = useMapBuildings();
   const day = colorScheme === 'light';
   const renderPlan = useMemo(() => resolveMapRenderPlan(), []);
@@ -802,7 +807,7 @@ export function TurfScreen({
   // that is a decision, and a decision should not look like a tooltip.
   if (ghostClaimId && chosen && onGhostRace)
     return (
-      <View style={[styles.root, styles.detailFrame]}>
+      <View style={[styles.root, styles.detailFrame, { paddingBottom: dockOffset }]}>
         <GhostRaceSheet
           api={api}
           claimId={ghostClaimId}
@@ -822,7 +827,7 @@ export function TurfScreen({
 
   if (showDetail && chosen)
     return (
-      <View style={[styles.root, styles.detailFrame]}>
+      <View style={[styles.root, styles.detailFrame, { paddingBottom: dockOffset }]}>
         {hudProgression && (
           <View style={styles.detailStatus}>
             <ProgressionBadge summary={hudProgression} turf hud={world.hud} />
@@ -1102,6 +1107,18 @@ export function TurfScreen({
         */}
         <View style={styles.zoneBar} pointerEvents="box-none">
           <View style={styles.hudHeader} pointerEvents="box-none">
+            {onBackToRun && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back to run map"
+                style={[styles.toolbar, styles.control]}
+                onPress={onBackToRun}
+              >
+                <View style={{ transform: [{ rotate: '180deg' }] }}>
+                  <NavigationIcon name="chevron" color={world.hud.tool} />
+                </View>
+              </Pressable>
+            )}
             <Pressable
               style={styles.playerPill}
               disabled={!onOpenProfile}
@@ -1225,7 +1242,7 @@ export function TurfScreen({
         </View>
 
         {ghostHint && onGhostRace && !chosen ? (
-          <View style={styles.banner} accessibilityLiveRegion="polite">
+          <View style={[styles.banner, { bottom: dockOffset }]} accessibilityLiveRegion="polite">
             <Text style={styles.bannerText}>{ghostRaceHint(claims, summary?.ghostRacesLeft)}</Text>
           </View>
         ) : null}
@@ -1234,24 +1251,24 @@ export function TurfScreen({
             accessibilityRole="button"
             accessibilityLabel={`${onlyBubble.accessibilityLabel} Zoom into this area.`}
             onPress={() => zoomIntoCluster(onlyBubble.lngLat)}
-            style={styles.banner}
+            style={[styles.banner, { bottom: dockOffset }]}
           >
             <Text style={styles.bannerText}>Zoom in to see territories</Text>
           </Pressable>
         ) : TIER_HINT[tier] ? (
-          <View style={styles.banner}>
+          <View style={[styles.banner, { bottom: dockOffset }]}>
             <Text style={styles.bannerText}>{TIER_HINT[tier]}</Text>
           </View>
         ) : null}
         {truncated && !clustered && (
-          <View style={styles.banner}>
+          <View style={[styles.banner, { bottom: dockOffset }]}>
             <Text style={styles.bannerText}>{TRUNCATED_NOTE}</Text>
           </View>
         )}
       </View>
 
       {mapInfoOpen ? (
-        <View style={[styles.sheet, styles.infoSheet]}>
+        <View style={[styles.sheet, styles.infoSheet, { bottom: dockOffset }]}>
           <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
             <View style={styles.cardHeader}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -1401,7 +1418,7 @@ export function TurfScreen({
           </ScrollView>
         </View>
       ) : chosen || claimableRunId || notice || celebration ? (
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { bottom: dockOffset }]}>
           <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
             {notice && !celebration ? (
               <View style={styles.cardHeader}>
@@ -1679,7 +1696,7 @@ function PlayerBeacon({
 const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: GameWorldPalette) =>
   StyleSheet.create({
     root: { backgroundColor: tokens.background.canvas, flex: 1 },
-    detailFrame: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 82 },
+    detailFrame: { paddingHorizontal: space.lg, paddingTop: space.md },
     legend: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginTop: 6 },
     legendItem: { alignItems: 'center', flexDirection: 'row', gap: 6 },
     legendSwatch: { borderRadius: 3, height: 12, width: 12 },
@@ -1867,7 +1884,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     banner: {
       backgroundColor: tokens.map.scrim,
       borderRadius: radius.control,
-      bottom: 96,
       left: 12,
       padding: 10,
       position: 'absolute',
@@ -1882,7 +1898,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       position: 'absolute',
       left: 12,
       right: 12,
-      bottom: 96,
       maxHeight: '44%'
     },
     infoSheet: { maxHeight: '56%' },

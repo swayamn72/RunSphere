@@ -82,7 +82,7 @@ describe('activity flow', () => {
       activeTab: 'Profile',
       focus: 'none'
     });
-    expect(activityOriginReturn({ kind: 'map' })).toEqual({ activeTab: 'Map', focus: 'none' });
+    expect(activityOriginReturn({ kind: 'map' })).toEqual({ activeTab: 'Run', focus: 'none' });
     expect(activityOriginReturn({ kind: 'home' })).toEqual({ activeTab: 'Home', focus: 'none' });
   });
 

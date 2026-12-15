@@ -77,6 +77,7 @@ import { TurfStoryScreen } from './src/screens/TurfStoryScreen';
 import { markTurfStorySeen, setTurfStoryStore } from './src/screens/turf-story-model';
 import { registerForPush, revokePushRegistration } from './src/push-registration';
 import { nativePushTokenSource, pushRegistrationStore } from './src/push-registration.native';
+import { RunMapScreen } from './src/screens/RunMapScreen';
 import { TabBar } from './src/navigation/TabBar';
 import { isTabBarVisible, selectAppShell } from './src/navigation/app-shell';
 import {
@@ -89,7 +90,7 @@ import {
 import { TURF_RUN, type RunStart } from './src/run-start';
 import { landingTab, type Tab } from './src/navigation/types';
 import { initialOnboardingState, onboardingReducer } from './src/onboarding';
-import { ActivityPreparation, ActivityRecording } from './src/screens/ActivityScreens';
+import { ActivityRecording } from './src/screens/ActivityScreens';
 import { Onboarding } from './src/screens/OnboardingScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { createSafetyShareSender } from './src/safety-share-sender';
@@ -125,8 +126,6 @@ const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
 const safetyShareSender = createSafetyShareSender(apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
-
-const tabRunOrigin = { Home: 'home', Map: 'map', Social: 'social', Profile: 'profile' } as const;
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
 /** How long Home waits for the terms check before opening anyway. */
@@ -174,7 +173,7 @@ if (TaskManager) {
 }
 
 /**
- * What the screen switch below returns for the Map tab. The Turf screen itself
+ * What the screen switch below returns for Turf on the Run tab. The Turf screen itself
  * is drawn outside the switch so it can stay mounted while hidden; this marker
  * tells the shell that the map is the screen being shown.
  */
@@ -207,9 +206,19 @@ function RunSphereApp() {
   const styles = useAppStyles();
   const [onboarding, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
   const [activeTab, setActiveTab] = useState<Tab>(landingTab);
-  const [claimRunId, setClaimRunId] = useState<string>();
+  const [turf, setTurf] = useState<{ runId?: string }>();
+  const openTurf = (runId?: string) => {
+    setTurf(runId ? { runId } : {});
+    setFocus('none');
+    setSelectedQuest(undefined);
+    setActiveTab('Run');
+  };
+  const openRunMap = () => {
+    setTurf(undefined);
+    setActiveTab('Run');
+  };
   useEffect(() => {
-    if (activeTab !== 'Map') setClaimRunId(undefined);
+    if (activeTab !== 'Run') setTurf(undefined);
   }, [activeTab]);
   const [activityRoute, dispatchActivityRoute] = useReducer(
     activityFlowReducer,
@@ -245,7 +254,7 @@ function RunSphereApp() {
   });
   /** The How Turf works story, over everything while it plays. */
   const [storyOpen, setStoryOpen] = useState(false);
-  // Fetch the Map tab's dark style once signed in, so the first visit opens on it.
+  // Fetch the run map's dark style once signed in, so the first visit opens on it.
   useEffect(() => {
     if (accountId) prefetchTurfWorldStyle();
   }, [accountId]);
@@ -654,7 +663,7 @@ function RunSphereApp() {
     ),
     focus,
     mapInteractive:
-      activeTab === 'Map' &&
+      activeTab === 'Run' &&
       !selectedQuest &&
       focus === 'none' &&
       activityRoute.screen === 'idle' &&
@@ -670,9 +679,7 @@ function RunSphereApp() {
         {...(questRun ? { quest: questRun } : {})}
         onOpenMap={(runId) => {
           exitActivity();
-          setClaimRunId(runId);
-          setActiveTab('Map');
-          setFocus('none');
+          openTurf(runId);
         }}
         onChange={(session) => {
           if (session?.state === 'completed-local') {
@@ -694,19 +701,21 @@ function RunSphereApp() {
         sync={activitySync}
       />
     ) : activityRoute.screen === 'prepare' && accountId ? (
-      <ActivityPreparation
-        accountId={accountId}
-        start={activityRoute.start}
-        {...(activityRoute.origin.kind === 'quest-detail'
-          ? { questTitle: activityRoute.origin.quest.title }
-          : {})}
-        {...(originLabel ? { originLabel } : {})}
-        {...(routeGuide ? { guide: routeGuide } : {})}
-        onChange={(session) => {
-          dispatchActivityRoute({ type: 'recording-active' });
-          setRecording(session);
+      <RunMapScreen
+        preparation={{
+          accountId,
+          start: activityRoute.start,
+          ...(activityRoute.origin.kind === 'quest-detail'
+            ? { questTitle: activityRoute.origin.quest.title }
+            : {}),
+          ...(originLabel ? { originLabel } : {}),
+          ...(routeGuide ? { guide: routeGuide } : {}),
+          onChange: (session) => {
+            dispatchActivityRoute({ type: 'recording-active' });
+            setRecording(session);
+          },
+          onExit: exitActivity
         }}
-        onExit={exitActivity}
       />
     ) : focus === 'route-preview' ? (
       <RoutePreviewScreen
@@ -752,16 +761,13 @@ function RunSphereApp() {
       />
     ) : activeTab === 'Home' ? (
       <HomeScreen
-        onOpenClaim={(runId) => {
-          setClaimRunId(runId);
-          setActiveTab('Map');
-        }}
+        onOpenClaim={openTurf}
         api={apiClient}
-        onStart={() => openActivity('home')}
+        onStart={openRunMap}
         onOpenChallenges={() => setFocus('challenges')}
         onOpenQuests={() => setFocus('quests')}
         onSelectQuest={setSelectedQuest}
-        onOpenMap={() => setActiveTab('Map')}
+        onOpenMap={() => openTurf()}
         onOpenNotifications={() => {
           setProfileEntry('notifications');
           setActiveTab('Profile');
@@ -776,8 +782,12 @@ function RunSphereApp() {
         }}
         onSessionExpired={expireSession}
       />
-    ) : activeTab === 'Map' ? (
-      MAP_SLOT
+    ) : activeTab === 'Run' ? (
+      turf ? (
+        MAP_SLOT
+      ) : (
+        <RunMapScreen onStart={() => openActivity('map')} onOpenTurf={() => openTurf()} />
+      )
     ) : activeTab === 'Social' ? (
       <PlayScreen
         key={socialEntry}
@@ -802,7 +812,8 @@ function RunSphereApp() {
             // and quests open over Home (`NOTIFICATION_TARGET_FOCUS`).
             setSocialEntry(target === 'friends' ? 'friends' : 'feed');
             setFocus(NOTIFICATION_TARGET_FOCUS[target]);
-            setActiveTab(NOTIFICATION_TARGET_TAB[target]);
+            if (target === 'map') openTurf();
+            else setActiveTab(NOTIFICATION_TARGET_TAB[target]);
           }}
         />
       </>
@@ -812,7 +823,10 @@ function RunSphereApp() {
 
   return (
     <ForceTheme>
-      <SafeAreaView edges={['top']} style={styles.screen}>
+      <SafeAreaView
+        edges={isTabBarVisible(shell) ? ['top'] : ['top', 'bottom']}
+        style={styles.screen}
+      >
         <RunDetailProvider
           renderDetail={(props) => (
             <RunDetailScreen
@@ -832,7 +846,10 @@ function RunSphereApp() {
             importantForAccessibility={tour || runOpen ? 'no-hide-descendants' : 'auto'}
           >
             {/* Recording needs its own map. Release Turf as soon as a run starts. */}
-            {accountId && !recording ? (
+            {accountId &&
+            !recording &&
+            activityRoute.screen !== 'prepare' &&
+            (activeTab !== 'Run' || mapShown) ? (
               <TurfTabRetention key={accountId} visible={mapShown}>
                 <View
                   style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
@@ -842,7 +859,8 @@ function RunSphereApp() {
                     <TurfScreen
                       api={apiClient}
                       visible={mapShown}
-                      {...(claimRunId ? { requestedRunId: claimRunId } : {})}
+                      {...(turf?.runId ? { requestedRunId: turf.runId } : {})}
+                      onBackToRun={openRunMap}
                       accountId={accountId}
                       onOpenRun={() => openActivity('map')}
                       onClaimed={() => {
@@ -864,9 +882,7 @@ function RunSphereApp() {
             ) : null}
             {mapShown ? null : shell === 'tab-scroll' ? (
               <TabScrollShell>{content}</TabScrollShell>
-            ) : shell === 'tab-map' ? (
-              <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
-            ) : shell === 'focused-map' ? (
+            ) : shell === 'tab-map' || shell === 'focused-map' ? (
               <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
             ) : shell === 'focused-scroll' ? (
               <FocusedScrollShell>{content}</FocusedScrollShell>
@@ -876,7 +892,6 @@ function RunSphereApp() {
             {isTabBarVisible(shell) && (
               <TabBar
                 activeTab={activeTab}
-                onStartRun={() => openActivity(tabRunOrigin[activeTab])}
                 onChange={(tab) => {
                   setSelectedQuest(undefined);
                   setFocus('none');
@@ -884,7 +899,8 @@ function RunSphereApp() {
                   if (tab !== 'Social') setSocialEntry('feed');
                   if (tab !== 'Profile') setProfileEntry('profile');
                   dispatchActivityRoute({ type: 'select-tab' });
-                  setActiveTab(tab);
+                  if (tab === 'Run') openRunMap();
+                  else setActiveTab(tab);
                 }}
               />
             )}

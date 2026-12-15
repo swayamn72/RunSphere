@@ -22,7 +22,7 @@ describe('guided tour (M9 9.21)', () => {
   });
 
   it('only spotlights buttons that are on screen on the step’s tab', () => {
-    const bar = ['tab-run', ...tabs.map((tab) => `tab-${tab.toLowerCase()}`)];
+    const bar = tabs.map((tab) => `tab-${tab.toLowerCase()}`);
     const home = readFileSync('src/screens/HomeScreen.tsx', 'utf8');
     for (const step of TOUR_STEPS) {
       expect(tabs).toContain(step.tab);
@@ -33,7 +33,7 @@ describe('guided tour (M9 9.21)', () => {
           hasRecording: false,
           hasSelectedQuest: false,
           liveInteractive: false,
-          mapInteractive: step.tab === 'Map'
+          mapInteractive: step.tab === 'Run'
         });
         expect(isTabBarVisible(shell)).toBe(true);
       } else {
@@ -54,7 +54,7 @@ describe('guided tour (M9 9.21)', () => {
   });
 
   it('never opens the map: loading it stalled the step it was on', () => {
-    expect(TOUR_STEPS.some((step) => step.tab === 'Map')).toBe(false);
+    expect(TOUR_STEPS.some((step) => step.tab === 'Run')).toBe(false);
   });
 
   it('moves next and back, and skip or the last Next ends it', () => {

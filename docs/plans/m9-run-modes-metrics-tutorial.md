@@ -1,6 +1,6 @@
 # M9 — Independent run modes, run metrics, run log and detail, guided tour
 
-> **First-launch scope:** Ghost Race is deferred. The [one-tap run decision](../adr/0023-one-tap-runs.md) supersedes the picker and Run tab in section 1 and the historical handoff below. Start from a quest for quest credit. Other runs check for a loop when saved. The Map and territory detail have no race actions, and the guided tour skips Ghost Race. The design and completed implementation below are retained for future work. The API, saved Ghost Race history and privacy opt-out remain supported.
+> **First-launch scope:** Ghost Race is deferred. The [run map](../adr/0024-run-map.md) and [optional claims](../adr/0023-one-tap-runs.md) supersede the picker and tab layout in section 1 and the historical handoff below. Start from a quest for quest credit. Other runs check for a loop when saved. The Map and territory detail have no race actions, and the guided tour skips Ghost Race. The design and completed implementation below are retained for future work. The API, saved Ghost Race history and privacy opt-out remain supported.
 
 > Written 2026-11-22 with the owner. This is the working plan for the 15-day closed beta that starts
 > 2026-11-23. Each task is one small PR: branch from `main`, lint, typecheck, affected tests (PostGIS

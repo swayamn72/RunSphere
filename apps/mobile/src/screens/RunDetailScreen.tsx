@@ -18,14 +18,14 @@ import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
 import { useAppTheme } from '../theme/theme';
 import type { RunDetailSlotProps } from './RunDetailHost';
+import { BestEfforts, DeleteRunAction, RunSplits, RunStatGrid } from './RunSummary';
 import { RunDetailMap } from './RunDetailMap';
 import { RunReplayScreen } from './RunReplayScreen';
 import { RunChart } from './RunCharts';
-import { RunShareSheet } from './RunShareSheet';
+import { RunShareAction } from './RunShareSheet';
 import { runShareCard } from './run-share-model';
 import { SECTION_RISE, SECTION_STAGGER_MS } from './run-detail-model';
 import {
-  DELETE_CONFIRM,
   DELETE_FAILED,
   ROUTE_HIDDEN,
   bestEffortRows,
@@ -73,10 +73,8 @@ export function RunDetailScreen({
   const [fullLines, setFullLines] = useState<[number, number][][]>();
   const [loading, setLoading] = useState(run.owner);
   const [scrub, setScrub] = useState<Scrub>();
-  const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState('');
-  const [shareOpen, setShareOpen] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
 
   useEffect(() => {
@@ -199,7 +197,7 @@ export function RunDetailScreen({
       <Animated.ScrollView
         onScroll={onScroll}
         scrollEventThrottle={16}
-        contentContainerStyle={styles.runDetailBody}
+        contentContainerStyle={[styles.runDetailBody, { paddingBottom: insets.bottom + space.xl }]}
       >
         {lines.length ? (
           <Animated.View style={[styles.runDetailRouteArea, area]}>
@@ -261,62 +259,11 @@ export function RunDetailScreen({
             )
           : null}
 
-        {section(
-          <View style={styles.runStatGrid}>
-            {statCells(run.item, metrics).map((cell) => (
-              <View key={cell.label} style={styles.runStatCell}>
-                <Text style={styles.metricCellValue}>{cell.value}</Text>
-                <Text style={styles.metricCellLabel}>{cell.label}</Text>
-              </View>
-            ))}
-          </View>
-        )}
+        {section(<RunStatGrid cells={statCells(run.item, metrics)} />)}
 
         {loading ? <Text style={styles.muted}>Loading your splits…</Text> : null}
 
-        {splits.length
-          ? section(
-              <View style={styles.runAnalysisCard}>
-                <Text accessibilityRole="header" style={styles.runSectionTitle}>
-                  Splits
-                </Text>
-                {splits.map((split, index) => (
-                  <View
-                    key={split.label}
-                    style={[
-                      styles.splitRow,
-                      styles.runAnalysisRow,
-                      index > 0 && styles.runAnalysisDivider
-                    ]}
-                    accessible
-                    accessibilityLabel={[
-                      split.label,
-                      `${split.pace} per km`,
-                      split.climb,
-                      split.fastest ? 'best km' : null
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
-                  >
-                    <Text style={styles.splitLabel}>
-                      {split.fastest ? `${split.label} · Best` : split.label}
-                    </Text>
-                    <View style={styles.splitBarTrack}>
-                      <View
-                        style={[
-                          styles.splitBar,
-                          { width: `${Math.round(split.bar * 100)}%` as `${number}%` }
-                        ]}
-                      />
-                    </View>
-                    <Text style={styles.splitValue}>
-                      {split.climb ? `${split.pace} · ${split.climb}` : split.pace}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )
-          : null}
+        {splits.length ? section(<RunSplits rows={splits} />) : null}
 
         {metrics && metrics.paceSeries.length > 1
           ? section(
@@ -341,28 +288,7 @@ export function RunDetailScreen({
             )
           : null}
 
-        {efforts.length
-          ? section(
-              <View style={styles.runAnalysisCard}>
-                <Text accessibilityRole="header" style={styles.runSectionTitle}>
-                  Best efforts
-                </Text>
-                {efforts.map((effort, index) => (
-                  <View
-                    key={effort.label}
-                    style={[
-                      styles.splitRow,
-                      styles.runAnalysisRow,
-                      index > 0 && styles.runAnalysisDivider
-                    ]}
-                  >
-                    <Text style={styles.splitLabel}>{effort.label}</Text>
-                    <Text style={styles.splitValue}>{effort.value}</Text>
-                  </View>
-                ))}
-              </View>
-            )
-          : null}
+        {efforts.length ? section(<BestEfforts rows={efforts} />) : null}
 
         {shareCard
           ? section(
@@ -381,65 +307,14 @@ export function RunDetailScreen({
                     <Text style={styles.secondaryText}>Replay your run</Text>
                   </Pressable>
                 ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Share your run as an image"
-                  onPress={() => setShareOpen(true)}
-                  style={({ pressed }) => [
-                    styles.primaryButton,
-                    styles.runDetailShare,
-                    pressed && styles.buttonPressed
-                  ]}
-                >
-                  <Text style={styles.primaryText}>Share your run</Text>
-                </Pressable>
-                {shareOpen ? (
-                  <RunShareSheet card={shareCard} visible onClose={() => setShareOpen(false)} />
-                ) : null}
+                <RunShareAction card={shareCard} />
               </View>
             )
           : null}
 
         {run.owner
           ? section(
-              <View style={styles.runDeleteArea}>
-                {confirming ? (
-                  <>
-                    <Text style={styles.rowDetail}>{DELETE_CONFIRM}</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={deleting}
-                      style={styles.runDeleteAction}
-                      onPress={() => void remove()}
-                    >
-                      <Text style={styles.runDeleteText}>
-                        {deleting ? 'Deleting…' : 'Yes, delete it'}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={deleting}
-                      style={styles.runDeleteAction}
-                      onPress={() => setConfirming(false)}
-                    >
-                      <Text style={styles.secondaryText}>Keep it</Text>
-                    </Pressable>
-                  </>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.runDeleteAction}
-                    onPress={() => setConfirming(true)}
-                  >
-                    <Text style={styles.runDeleteText}>Delete run</Text>
-                  </Pressable>
-                )}
-                {notice !== '' ? (
-                  <Text style={styles.rowDetail} accessibilityLiveRegion="polite">
-                    {notice}
-                  </Text>
-                ) : null}
-              </View>
+              <DeleteRunAction busy={deleting} error={notice} onDelete={() => void remove()} />
             )
           : null}
       </Animated.ScrollView>

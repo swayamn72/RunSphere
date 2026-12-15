@@ -15,6 +15,10 @@ if (typeof require !== 'undefined' && require.extensions) {
 // a route line render it as plain host elements here; a test that inspects the
 // drawing mocks it itself (see RunLogSection.render.test.tsx).
 import { vi } from 'vitest';
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 24, bottom: 24, left: 0, right: 0 })
+}));
+
 vi.mock('react-native-svg', async () => {
   const React = await import('react');
   const host =

@@ -18,6 +18,7 @@ import Animated, {
   withTiming
 } from 'react-native-reanimated';
 import { radius, space, springs, type SemanticTokens } from '@runsphere/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../theme/theme';
 import { followDrag, shouldCloseOnDrag, startsCloseDrag } from './drag-model';
 import { sheetMotion } from './motion';
@@ -54,6 +55,7 @@ export function BottomSheet({
 }) {
   const { tokens, reduceMotion } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const timing = sheetMotion(reduceMotion);
   // Mounted outlives `visible` by the length of the closing animation.
@@ -129,7 +131,10 @@ export function BottomSheet({
             style={styles.scrim}
           />
         </Animated.View>
-        <Animated.View accessibilityViewIsModal style={[styles.sheet, sheetStyle]}>
+        <Animated.View
+          accessibilityViewIsModal
+          style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }, sheetStyle]}
+        >
           <View {...drag.panHandlers} style={styles.grabArea}>
             <View style={styles.handle} />
             <Text accessibilityRole="header" style={styles.title}>
@@ -155,7 +160,6 @@ const createStyles = (t: SemanticTokens) =>
       borderTopLeftRadius: radius.sheet,
       borderTopRightRadius: radius.sheet,
       maxHeight: '85%',
-      paddingBottom: space.xl,
       paddingHorizontal: space.xl,
       paddingTop: space.md
     },

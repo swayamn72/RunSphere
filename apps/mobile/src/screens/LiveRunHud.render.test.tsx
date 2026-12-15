@@ -28,6 +28,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
     Linking: { openSettings: vi.fn() },
     PanResponder: {
@@ -62,7 +63,7 @@ vi.mock('../components/BottomSheet', () => ({ BottomSheet: () => null }));
 vi.mock('../components/LoopCallout', () => ({ LoopCallout: () => null }));
 vi.mock('../components/primitives', () => ({ PrimaryButton: () => null, Stat: () => null }));
 vi.mock('./QuestStopMarkers', () => ({ QuestStopMarkers: () => null }));
-vi.mock('./RunShareSheet', () => ({ RunShareSheet: () => null }));
+vi.mock('./RunShareSheet', () => ({ RunShareAction: () => null }));
 vi.mock('../maps/MapSurface', async () => {
   const React = await import('react');
   return {

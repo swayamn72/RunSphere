@@ -1,5 +1,15 @@
 import { useRef, useState } from 'react';
-import { Modal, Pressable, View, type TextStyle, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAppTheme } from '../theme/theme';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type TextStyle,
+  type ViewStyle
+} from 'react-native';
 import { radius, space, typeScale } from '@runsphere/ui';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { captureRef } from 'react-native-view-shot';
@@ -21,6 +31,34 @@ import {
 export const SHARE_UNAVAILABLE = "Sharing isn't available on this phone.";
 export const SHARE_FAILED = "Couldn't make the image. Try again.";
 
+export function RunShareAction({
+  card,
+  secondary = false
+}: {
+  card: RunShareCard;
+  secondary?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const styles = useAppStyles();
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Share your run as an image"
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => [
+          secondary ? styles.secondaryButton : styles.primaryButton,
+          styles.runDetailShare,
+          pressed && styles.buttonPressed
+        ]}
+      >
+        <Text style={secondary ? styles.secondaryText : styles.primaryText}>Share your run</Text>
+      </Pressable>
+      {open && <RunShareSheet card={card} visible onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 /**
  * The run as an image to share (see `run-share-model.ts`): a preview of the
  * card, and Share, which captures exactly what the preview shows.
@@ -35,6 +73,11 @@ export function RunShareSheet({
   onClose: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // Scale the preview's parent only, keeping the exported card at its native size.
+  const scale = Math.min(1, (width - 2 * space.lg - insets.left - insets.right) / SHARE_CARD_WIDTH);
   const cardRef = useRef<View>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -68,9 +111,26 @@ export function RunShareSheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[local.backdrop, { backgroundColor: gameWorld.hud.sheet }]}>
-        <View ref={cardRef} collapsable={false} accessible accessibilityLabel={card.summary}>
-          <ShareCardFace card={card} />
+      <ScrollView
+        style={{ backgroundColor: tokens.background.canvas }}
+        contentContainerStyle={[
+          local.backdrop,
+          { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.lg }
+        ]}
+      >
+        <View
+          style={{
+            height: SHARE_CARD_HEIGHT * scale,
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '100%'
+          }}
+        >
+          <View style={{ transform: [{ scale }] }}>
+            <View ref={cardRef} collapsable={false} accessible accessibilityLabel={card.summary}>
+              <ShareCardFace card={card} />
+            </View>
+          </View>
         </View>
         {notice ? (
           <Text style={styles.provisional} accessibilityLiveRegion="polite">
@@ -84,11 +144,15 @@ export function RunShareSheet({
             disabled={busy}
             onPress={() => void share()}
           />
-          <Pressable accessibilityRole="button" onPress={onClose} style={styles.secondaryButton}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onClose}
+            style={[styles.secondaryButton, styles.runDetailReplay]}
+          >
             <Text style={styles.secondaryText}>Close</Text>
           </Pressable>
         </View>
-      </View>
+      </ScrollView>
     </Modal>
   );
 }
@@ -103,11 +167,17 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
       <View style={local.header}>
         <View style={local.wordmark}>
           <TurfrMark color={gameWorld.route.quick} />
-          <Text style={[local.brand, { color: gameWorld.hud.text }]}>TURFR</Text>
+          <Text allowFontScaling={false} style={[local.brand, { color: gameWorld.hud.text }]}>
+            TURFR
+          </Text>
         </View>
-        <Text style={[local.date, { color: gameWorld.hud.textSoft }]}>{card.dateLabel}</Text>
+        <Text allowFontScaling={false} style={[local.date, { color: gameWorld.hud.textSoft }]}>
+          {card.dateLabel}
+        </Text>
       </View>
-      <Text style={[local.title, { color: gameWorld.hud.text }]}>{card.title}</Text>
+      <Text allowFontScaling={false} style={[local.title, { color: gameWorld.hud.text }]}>
+        {card.title}
+      </Text>
       <View style={local.route}>
         {card.route ? (
           <Svg width={SHARE_ROUTE_SIZE} height={SHARE_ROUTE_SIZE}>
@@ -141,8 +211,15 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
       <View style={local.stats}>
         {card.stats.map((stat) => (
           <View key={stat.label} style={local.stat}>
-            <Text style={[local.statValue, { color: gameWorld.hud.text }]}>{stat.value}</Text>
-            <Text style={[local.statLabel, { color: gameWorld.hud.textSoft }]}>{stat.label}</Text>
+            <Text allowFontScaling={false} style={[local.statValue, { color: gameWorld.hud.text }]}>
+              {stat.value}
+            </Text>
+            <Text
+              allowFontScaling={false}
+              style={[local.statLabel, { color: gameWorld.hud.textSoft }]}
+            >
+              {stat.label}
+            </Text>
           </View>
         ))}
       </View>
@@ -151,7 +228,7 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
 }
 
 const local: Record<string, ViewStyle | TextStyle> = {
-  backdrop: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: space.lg },
+  backdrop: { alignItems: 'center', flexGrow: 1, justifyContent: 'center', padding: space.lg },
   actions: { alignSelf: 'stretch', gap: space.sm, marginTop: space.lg },
   card: {
     borderRadius: radius.card,

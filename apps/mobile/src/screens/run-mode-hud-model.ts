@@ -84,7 +84,7 @@ export const prepareCopy = (
   return {
     eyebrow: MODE_LABEL.turf,
     title: 'Getting ready',
-    points: ['Once GPS is ready, your run starts after a three-second countdown.']
+    points: ['Your run starts as soon as GPS is ready.']
   };
 };
 
@@ -105,7 +105,7 @@ export const resultCopy = (mode: HudMode): ResultCopy => {
   if (mode === 'ghost')
     return {
       title: 'Race done',
-      lead: 'Save it. Once your run counts, claim the ground on the Map.'
+      lead: 'Save it. Once your run counts, open Turf on the run map to claim your ground.'
     };
   return {
     title: 'Run done',
@@ -124,7 +124,7 @@ export const pendingCopy = (mode: HudMode): string =>
 /** Once the run counts: what this mode's run leads to next. */
 export const countedNext = (mode: HudMode): string | undefined =>
   canClaim(mode)
-    ? 'Open the Map to claim the ground inside your loop.'
+    ? 'Open Turf on the run map to claim the ground inside your loop.'
     : mode === 'quest'
       ? 'Your quest shows as done once every stop is found on your run.'
       : undefined;

@@ -224,7 +224,7 @@ function Stat({
 const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
     root: { backgroundColor: tokens.background.canvas, flex: 1 },
-    content: { gap: space.md, padding: space.lg, paddingBottom: 96 },
+    content: { gap: space.md, padding: space.lg },
     header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
     backButton: {
       alignItems: 'center',

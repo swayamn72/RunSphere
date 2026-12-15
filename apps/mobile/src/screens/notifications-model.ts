@@ -83,7 +83,7 @@ export const notificationTarget = (entry: InboxEntry): NotificationTarget | unde
 export const NOTIFICATION_TARGET_TAB: Readonly<Record<NotificationTarget, Tab>> = {
   challenges: 'Home',
   friends: 'Social',
-  map: 'Map',
+  map: 'Run',
   quests: 'Home',
   home: 'Home',
   // Safety & privacy is a Profile sub-screen; the inbox is on Profile too and

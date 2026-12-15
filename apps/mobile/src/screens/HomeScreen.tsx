@@ -391,7 +391,9 @@ export function HomeScreen({
         <HomeStartButton onPress={onStart} />
       </TutorialTarget>
 
-      <HomeTurfCard points={turf && formatTurfPoints(turf.totalAreaSqm)} onPress={onOpenMap} />
+      <TutorialTarget id="home-turf">
+        <HomeTurfCard points={turf && formatTurfPoints(turf.totalAreaSqm)} onPress={onOpenMap} />
+      </TutorialTarget>
       {readyClaim && onOpenClaim ? (
         <HomeLinkRow
           icon="map"

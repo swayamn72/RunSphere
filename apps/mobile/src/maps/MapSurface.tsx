@@ -9,6 +9,7 @@ import {
   type ViewStateChangeEvent
 } from '@maplibre/maplibre-react-native';
 import { AppState, Pressable, StyleSheet, View, type AppStateStatus } from 'react-native';
+import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { LocalGeoJsonLayers, type LocalGeoJsonLayer } from './LocalGeoJsonLayers';
@@ -286,7 +287,11 @@ export function MapSurface({
 
   return (
     <View
-      style={[styles.root, compactControls && { minHeight: 0 }, { backgroundColor: groundColour }]}
+      style={[
+        styles.root,
+        (compactControls || !showControls) && { minHeight: 0 },
+        { backgroundColor: groundColour }
+      ]}
     >
       {showMap && providerConfig.kind === 'provider' && worldStyle === undefined ? null : showMap &&
         providerConfig.kind === 'provider' ? (
@@ -354,9 +359,11 @@ export function MapSurface({
       {showAttribution && isProviderMap && providerConfig.kind === 'provider' && (
         <Text
           accessible
+          maxFontSizeMultiplier={1.3}
           accessibilityLabel={`Map attribution: ${providerConfig.provider.attribution}`}
           style={[
             styles.attribution,
+            !showControls && { right: space.sm, maxWidth: '100%' },
             { backgroundColor: tokens.map.scrim, color: tokens.map.controlText }
           ]}
         >
@@ -500,9 +507,7 @@ function MapControls({
           onPress={onRecenter}
           style={[...control, recenterDisabled && styles.controlDisabled]}
         >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
-            ◎
-          </Text>
+          <NavigationIcon name="locate" color={tokens.map.controlText} />
         </Pressable>
       </View>
     </>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contrastRatio, radius, semanticTokens } from '@runsphere/ui';
+import { contrastRatio, semanticTokens } from '@runsphere/ui';
 import { tutorialTargets } from '../tutorial-targets.js';
 import type { Tab } from './types.js';
 
@@ -41,29 +41,20 @@ const { TabBar } = await import('./TabBar.js');
 
 type Node = ReactTestRenderer['root'];
 const hosts = (root: Node, type: string) => root.findAll((node) => (node.type as unknown) === type);
-const styleOf = (node: Node) =>
-  Object.assign({}, ...[node.props.style].flat(3)) as Record<string, unknown>;
-
 let renderer: ReactTestRenderer | undefined;
 const render = async (activeTab: Tab = 'Home') => {
   const onChange = vi.fn();
-  const onStartRun = vi.fn();
   await act(async () => {
-    renderer = create(
-      <TabBar activeTab={activeTab} onChange={onChange} onStartRun={onStartRun} />,
-      {
-        createNodeMock: () => ({
-          measureInWindow: (report: (x: number, y: number, w: number, h: number) => void) =>
-            report(174, 720, 52, 52)
-        })
-      }
-    );
+    renderer = create(<TabBar activeTab={activeTab} onChange={onChange} />, {
+      createNodeMock: () => ({
+        measureInWindow: (report: (x: number, y: number, w: number, h: number) => void) =>
+          report(174, 720, 52, 52)
+      })
+    });
   });
   const root = renderer!.root;
-  const run = hosts(root, 'Pressable').find(
-    (node) => node.props.accessibilityLabel === 'Start run'
-  )!;
-  return { root, run, onChange, onStartRun };
+  const run = hosts(root, 'Pressable').find((node) => node.props.accessibilityLabel === 'Run')!;
+  return { root, run, onChange };
 };
 
 afterEach(async () => {
@@ -72,8 +63,8 @@ afterEach(async () => {
 });
 
 describe('bottom bar', () => {
-  it('puts one Start run button between two pairs of tabs', async () => {
-    const { root } = await render('Map');
+  it('has one Run tab for the map and recording', async () => {
+    const { root } = await render('Run');
     expect(
       hosts(root, 'Pressable').map((node) => [
         node.props.accessibilityRole,
@@ -81,44 +72,31 @@ describe('bottom bar', () => {
       ])
     ).toEqual([
       ['tab', 'Home'],
-      ['tab', 'Map'],
-      ['button', 'Start run'],
+      ['tab', 'Run'],
       ['tab', 'Social'],
       ['tab', 'Profile']
     ]);
     const selected = hosts(root, 'Pressable').filter(
       (node) => node.props.accessibilityState?.selected
     );
-    expect(selected.map((node) => node.props.accessibilityLabel)).toEqual(['Map']);
+    expect(selected.map((node) => node.props.accessibilityLabel)).toEqual(['Run']);
   });
 
-  it('starts a run without changing tab, and changes tab without starting a run', async () => {
-    const { root, run, onChange, onStartRun } = await render();
+  it('opens the Run destination without starting a recording', async () => {
+    const { run, onChange } = await render();
     await act(async () => run.props.onPress());
-    expect(onStartRun).toHaveBeenCalledTimes(1);
-    expect(onChange).not.toHaveBeenCalled();
-
-    for (const tab of hosts(root, 'Pressable').filter((node) => node !== run))
-      await act(async () => tab.props.onPress());
-    expect(onChange.mock.calls).toEqual([['Home'], ['Map'], ['Social'], ['Profile']]);
-    expect(onStartRun).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls).toEqual([['Run']]);
   });
 
   it.each(['light', 'dark'] as const)(
-    'draws Run as a lime circle with a dark runner in the %s theme',
+    'uses the selected tab accent for the runner in the %s theme',
     async (scheme) => {
       theme.scheme = scheme;
-      const { run } = await render();
+      const { run } = await render('Run');
       const tokens = semanticTokens[scheme];
-      const circle = hosts(run, 'View')
-        .map(styleOf)
-        .find((style) => style.borderRadius === radius.pill)!;
-      expect(circle.backgroundColor).toBe(tokens.brand.lime);
-      expect(circle.width).toBe(circle.height);
-      expect(circle.width).toBeGreaterThanOrEqual(48);
       const ink = hosts(run, 'Path')[0]!.props.stroke as string;
-      expect(ink).toBe(tokens.text.onSelected);
-      expect(contrastRatio(ink, tokens.brand.lime)).toBeGreaterThanOrEqual(4.5);
+      expect(ink).toBe(tokens.text.accent);
+      expect(contrastRatio(ink, tokens.background.surfaceRaised)).toBeGreaterThanOrEqual(4.5);
     }
   );
 
@@ -127,7 +105,7 @@ describe('bottom bar', () => {
     await act(async () => {
       for (const view of hosts(root, 'View')) view.props.onLayout?.();
     });
-    for (const id of ['tab-home', 'tab-map', 'tab-run', 'tab-social', 'tab-profile'])
+    for (const id of ['tab-home', 'tab-run', 'tab-social', 'tab-profile'])
       expect(tutorialTargets.rect(id), id).toEqual({ x: 174, y: 720, width: 52, height: 52 });
   });
 });

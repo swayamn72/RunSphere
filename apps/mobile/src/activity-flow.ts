@@ -80,7 +80,7 @@ export const activityOriginReturn = (
   if (origin.kind === 'quests') return { activeTab: 'Home', focus: 'quests' };
   if (origin.kind === 'social') return { activeTab: 'Social', focus: 'none' };
   if (origin.kind === 'profile') return { activeTab: 'Profile', focus: 'none' };
-  if (origin.kind === 'map') return { activeTab: 'Map', focus: 'none' };
+  if (origin.kind === 'map') return { activeTab: 'Run', focus: 'none' };
   return { activeTab: 'Home', focus: 'none' };
 };
 

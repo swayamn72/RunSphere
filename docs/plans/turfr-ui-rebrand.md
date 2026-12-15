@@ -25,8 +25,8 @@ The [Play submission guide](../play-store-submission.md) covers launch assets an
   your Turf and active tabs. Preserve the distinct warning, rival and quest
   accents. Home metrics and quest rows, Social standings and Profile stats use
   warm off-white cards with dark text.
-- The centre Run button starts preparation directly (ADR-0023). Start quests
-  from their details. After saving a loop, review it on Map to claim it.
+- Run opens the street map (ADR-0024). Tap Start a run there to begin the checks.
+  Start quests from their details. Review a saved loop in Turf to claim it.
   Ghost Race entry points are
   deferred. Keep existing race history, API behavior and privacy opt-out intact.
   The separate H3 cell-season engine remains gated.

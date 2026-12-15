@@ -19,7 +19,7 @@ describe('app shell selection', () => {
     );
   });
 
-  it('prepares a run on a focused, scrollable screen without the tab bar', () => {
+  it('prepares a run on the map without the tab bar', () => {
     // Wherever the run was started from: a tab, the map, or a quest.
     for (const from of [
       { mapInteractive: false },
@@ -27,7 +27,7 @@ describe('app shell selection', () => {
       { mapInteractive: false, hasSelectedQuest: true }
     ]) {
       const shell = selectAppShell({ ...standard, ...from, activityRoute: 'prepare' });
-      expect(shell).toBe('focused-scroll');
+      expect(shell).toBe('focused-map');
       expect(isTabBarVisible(shell)).toBe(false);
     }
   });

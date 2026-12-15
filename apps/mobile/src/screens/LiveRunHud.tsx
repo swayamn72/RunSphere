@@ -280,7 +280,7 @@ export function LiveRunPanel({
   const gpsWarning = gps.state !== 'strong' && gps.state !== 'paused';
 
   return (
-    <View style={[styles.liveOverlay, { paddingBottom: 26 + space.lg }]}>
+    <View style={styles.liveOverlay}>
       {/* Swipe anywhere above the buttons, or tap the handle. */}
       <View {...(locked ? {} : drag.panHandlers)} style={{ gap: space.sm }}>
         {locked ? null : (

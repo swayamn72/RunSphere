@@ -153,7 +153,7 @@ describe('deep-link target', () => {
   it('routes each destination to its own surface rather than everything to one tab', () => {
     // What `App.tsx` used to do: anything that was not a friend request went
     // to Play, which would have opened Play for a carve notice.
-    expect(NOTIFICATION_TARGET_TAB.map).toBe('Map');
+    expect(NOTIFICATION_TARGET_TAB.map).toBe('Run');
     expect(NOTIFICATION_TARGET_TAB.friends).toBe('Social');
     expect(NOTIFICATION_TARGET_TAB.home).toBe('Home');
     // Challenges and quests open over Home, so the tab alone is not enough.

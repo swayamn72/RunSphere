@@ -63,11 +63,14 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
     Linking: { openSettings: vi.fn() },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     Pressable: native('Pressable'),
     Text: native('Text'),
+    StyleSheet: { create: (styles: unknown) => styles },
+    ScrollView: native('ScrollView'),
     View: native('View')
   };
 });
@@ -98,6 +101,8 @@ vi.mock('../theme/theme', () => ({
     colorScheme: 'light',
     reduceMotion: true,
     tokens: {
+      map: { control: 'surface', controlText: 'ink' },
+      background: { surface: 'surface' },
       border: { subtle: '#E2DED6' },
       status: { success: '#075F52', warning: '#8A5A00', error: '#A83E2B', info: '#246D84' }
     }
@@ -124,6 +129,18 @@ vi.mock('../maps/MapSurface', async () => {
   };
 });
 
+const mapPosition = vi.hoisted(() =>
+  vi.fn(() => ({ position: undefined, requestPosition: vi.fn() }))
+);
+vi.mock('../maps/use-turf-position', () => ({ useTurfPosition: mapPosition }));
+vi.mock('./HomeDashboard', async () => {
+  const React = await import('react');
+  return {
+    HomeStartButton: (props: Record<string, unknown>) =>
+      React.createElement('StartButton' as React.ElementType, props)
+  };
+});
+const { RunMapScreen } = await import('./RunMapScreen.js');
 const { ActivityDetail, ActivityPreparation, ActivityRecording, reseedActivityDetailSession } =
   await import('./ActivityScreens.js');
 
@@ -156,6 +173,46 @@ describe('activity render lifecycle regressions', () => {
     mocks.recorder.get.mockResolvedValue(session);
     mocks.recorder.heartbeat.mockResolvedValue(undefined);
     mocks.recorder.transition.mockResolvedValue(true);
+  });
+
+  it('keeps the run map open through preparation and only warms up after Start', async () => {
+    const onStart = vi.fn();
+    const onOpenTurf = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<RunMapScreen onStart={onStart} onOpenTurf={onOpenTurf} />);
+    });
+    const map = () => renderer.root.findByType('MapSurface' as React.ElementType);
+    const initialMap = map();
+    expect(initialMap.props).toMatchObject({ tilt: true, compactControls: true });
+    expect(mapPosition).toHaveBeenLastCalledWith(true, false, false);
+    expect(mocks.warmUp).not.toHaveBeenCalled();
+    const turf = renderer.root.findByProps({ accessibilityLabel: 'Open Turf map' });
+    await act(async () => turf.props.onPress());
+    expect(onOpenTurf).toHaveBeenCalledOnce();
+    expect(onStart).not.toHaveBeenCalled();
+    await act(async () =>
+      renderer.root.findByType('StartButton' as React.ElementType).props.onPress()
+    );
+    expect(onStart).toHaveBeenCalledOnce();
+    await act(async () => {
+      renderer.update(
+        <RunMapScreen
+          preparation={{
+            accountId: session.accountId,
+            start: { mode: 'turf' },
+            onChange: vi.fn(),
+            onExit: vi.fn()
+          }}
+        />
+      );
+    });
+    expect(map()).toBe(initialMap);
+    expect(mapPosition).toHaveBeenLastCalledWith(false, false, false);
+    expect(mocks.warmUp).toHaveBeenCalledOnce();
+    expect(renderer.root.findAllByType('StartButton' as React.ElementType)).toHaveLength(0);
+    expect(mocks.recorder.create).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
   });
 
   it('lets the runner retry if Android never finishes setting up the GPS watcher', async () => {
@@ -196,7 +253,7 @@ describe('activity render lifecycle regressions', () => {
   });
 
   it.each([true, false])(
-    'starts once after GPS and a cancellable countdown (cancel %s)',
+    'starts once as soon as GPS is ready unless cancelled while acquiring (cancel %s)',
     async (cancel) => {
       vi.useFakeTimers();
       try {
@@ -218,19 +275,22 @@ describe('activity render lifecycle regressions', () => {
         expect(mocks.warmUp).toHaveBeenCalledTimes(1);
         const fix = mocks.warmUp.mock.calls[0]![0];
         await act(async () => {
-          for (let i = 0; i < 4; i++) fix({ accuracy: 5 });
-          await vi.advanceTimersByTimeAsync(2999);
+          fix({ accuracy: 5 });
+          fix({ accuracy: 5 });
+        });
+        expect(mocks.recorder.create).not.toHaveBeenCalled();
+        expect(text(renderer)).toContain('Finding a clear GPS signal');
+        if (cancel) {
+          await act(async () =>
+            renderer.root.findByType('Pressable' as React.ElementType).props.onPress()
+          );
+        }
+        await act(async () => {
+          fix({ accuracy: 5 });
+          fix({ accuracy: 5 });
         });
         expect(remove).toHaveBeenCalledTimes(1);
-        expect(mocks.recorder.create).not.toHaveBeenCalled();
-        expect(text(renderer)).toContain('Starting in 1');
-        if (cancel)
-          await act(async () => {
-            renderer.root.findByType('Pressable' as React.ElementType).props.onPress();
-          });
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(1001);
-        });
+        expect(text(renderer)).not.toContain('Starting in');
         expect(mocks.recorder.create).toHaveBeenCalledTimes(cancel ? 0 : 1);
         expect(onChange).toHaveBeenCalledTimes(cancel ? 0 : 1);
         expect(onExit).toHaveBeenCalledTimes(cancel ? 1 : 0);
@@ -601,8 +661,13 @@ describe('activity render lifecycle regressions', () => {
             .findAllByType('Text' as React.ElementType)
             .some((node) => node.children.includes(label))
         )!;
+    await act(async () => deleteButton('Delete run').props.onPress());
+    expect(sync.delete).not.toHaveBeenCalled();
+    await act(async () => deleteButton('Keep it').props.onPress());
+    expect(sync.delete).not.toHaveBeenCalled();
+    await act(async () => deleteButton('Delete run').props.onPress());
     await act(async () => {
-      const tap = deleteButton('Delete run').props.onPress;
+      const tap = deleteButton('Yes, delete it').props.onPress;
       tap();
       tap();
     });

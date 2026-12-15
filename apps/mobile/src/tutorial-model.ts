@@ -36,8 +36,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'tab-run',
     tab: 'Home',
     title: 'Start a run',
-    // The button shows only a runner, so the line names what they can see.
-    rhoLine: 'Tap the runner in the middle to head out. I’ll keep count of the distance.',
+    rhoLine: 'Open Run to see your map. Tap Start a run there when you’re ready.',
     placement: 'above'
   },
   {
@@ -45,18 +44,16 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'home-start',
     tab: 'Home',
     title: 'Just run',
-    rhoLine: 'Tap to run. If you close a loop, you can claim it after you save.',
+    rhoLine: 'This opens the run map too. Close a loop and you can claim it after you save.',
     placement: 'below'
   },
   {
     id: 'map',
-    targetId: 'tab-map',
-    // The Map button is in the tab bar on every tab. Opening the map itself
-    // mid-tour stalled the step while the map loaded, for nothing the step shows.
+    targetId: 'home-turf',
     tab: 'Home',
     title: 'Your ground',
-    rhoLine: 'Closed a loop? Open the map after your run to claim the ground inside.',
-    placement: 'above'
+    rhoLine: 'See who holds each loop here, or open Turf from the run map.',
+    placement: 'below'
   },
   {
     id: 'quests',

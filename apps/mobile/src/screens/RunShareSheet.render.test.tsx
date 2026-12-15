@@ -17,6 +17,8 @@ vi.mock('react-native', async () => {
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
     Modal: native('Modal'),
+    ScrollView: native('ScrollView'),
+    useWindowDimensions: () => ({ width: 320, height: 600 }),
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {} },
     Text: native('Text'),

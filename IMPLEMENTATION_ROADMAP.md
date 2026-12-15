@@ -126,7 +126,7 @@ The [TURFR mobile handoff](docs/plans/turfr-ui-rebrand.md) records the approved 
 
 Ghost Race entry points are deferred until after the first launch. Quest runs start from a quest.
 
-- ✅ 2026-12-13 — [One-tap runs](docs/adr/0023-one-tap-runs.md). The centre action starts verification, GPS acquisition and a countdown. Live stats expand over the map, with a pocket lock and pause before finish. Saving checks for a loop. Claiming still requires confirmation on Map. Device checks remain open.
+- ✅ 2026-12-15 — [Run map](docs/adr/0024-run-map.md). Run opens the street map. Start checks identity and GPS, then records immediately. Live stats expand over the map, with a pocket lock and pause before finish. Saving checks for a loop. Claiming still requires confirmation in Turf. Device checks remain open.
 
 UX.10 is better after M2.4 (atomic ghost limit), so "races left this hour" is exact.
 

@@ -9,30 +9,9 @@ import { TutorialTarget } from '../components/TutorialTarget';
 
 import { NavigationIcon } from '../components/NavigationIcon';
 
-const tabIcons = {
-  Home: 'home',
-  Map: 'map',
-  Social: 'social',
-  Profile: 'profile'
-} as const satisfies Record<Tab, string>;
+import { tabIcons } from './tab-style';
 
-/** Run sits between the two halves of the bar. */
-const RUN_POSITION = tabs.length / 2;
-/**
- * As large as the dock takes without growing much: screens reserve a fixed
- * space for it, and Android drops taps on anything drawn outside it.
- */
-const RUN_SIZE = 52;
-
-export function TabBar({
-  activeTab,
-  onChange,
-  onStartRun
-}: {
-  activeTab: Tab;
-  onChange: (tab: Tab) => void;
-  onStartRun: () => void;
-}) {
+export function TabBar({ activeTab, onChange }: { activeTab: Tab; onChange: (tab: Tab) => void }) {
   const { tokens } = useAppTheme();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -53,7 +32,11 @@ export function TabBar({
               name={tabIcons[tab]}
               color={selected ? tokens.text.accent : tokens.text.primary}
             />
-            <Text numberOfLines={1} style={[styles.label, selected && styles.selectedLabel]}>
+            <Text
+              maxFontSizeMultiplier={1.5}
+              numberOfLines={1}
+              style={[styles.label, selected && styles.selectedLabel]}
+            >
               {tab}
             </Text>
           </View>
@@ -73,21 +56,7 @@ export function TabBar({
       ]}
       accessibilityRole="tablist"
     >
-      {tabs.slice(0, RUN_POSITION).map(destination)}
-      <Pressable
-        onPress={onStartRun}
-        accessibilityRole="button"
-        accessibilityLabel="Start run"
-        style={({ pressed }) => [styles.runItem, pressed && styles.pressed]}
-      >
-        {/* Only the circle is the target, so the tour's ring hugs it. */}
-        <TutorialTarget id="tab-run">
-          <View style={styles.runCircle}>
-            <NavigationIcon name="runner" color={tokens.text.onSelected} size={28} />
-          </View>
-        </TutorialTarget>
-      </Pressable>
-      {tabs.slice(RUN_POSITION).map(destination)}
+      {tabs.map(destination)}
     </View>
   );
 }
@@ -128,24 +97,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       maxWidth: '100%'
     },
     selectedLabel: { color: tokens.text.accent, fontWeight: '700' },
-    runItem: {
-      alignItems: 'center',
-      flex: 1,
-      justifyContent: 'center',
-      minHeight: RUN_SIZE
-    },
-    // `brand.lime`, not `action.primary`, which is near-black in the light
-    // theme. The hairline gives lime an edge on the white dock.
-    runCircle: {
-      alignItems: 'center',
-      backgroundColor: tokens.brand.lime,
-      borderColor: tokens.border.strong,
-      borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      height: RUN_SIZE,
-      justifyContent: 'center',
-      width: RUN_SIZE
-    },
     pressed: {
       opacity: 0.74,
       transform: [{ scale: 0.94 }]
