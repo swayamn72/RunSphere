@@ -105,6 +105,7 @@ import {
 } from './src/screens/notifications-model';
 import { TurfScreen } from './src/screens/TurfScreen';
 import { prefetchTurfWorldStyle } from './src/maps/turf-world-style-cache';
+import { TurfTabRetention } from './src/maps/TurfTabRetention';
 import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
 import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
@@ -242,12 +243,6 @@ function RunSphereApp() {
     api: apiClient,
     onAdded: refreshRuns
   });
-  /**
-   * The Map tab stays mounted, hidden, once it has been opened, so coming back
-   * doesn't rebuild the map and refetch everything. Released on sign-out and
-   * during a recorded run, when the live map and GPS need the phone more.
-   */
-  const [mapOpened, setMapOpened] = useState(false);
   /** The How Turf works story, over everything while it plays. */
   const [storyOpen, setStoryOpen] = useState(false);
   // Fetch the Map tab's dark style once signed in, so the first visit opens on it.
@@ -433,7 +428,6 @@ function RunSphereApp() {
     setRouteGuide(undefined);
     setHomeLoop(undefined);
     setRecording(undefined);
-    setMapOpened(false);
     setStoryOpen(false);
     setAccountId(undefined);
     dispatch({ type: 'logoutComplete' });
@@ -815,11 +809,6 @@ function RunSphereApp() {
     );
 
   const mapShown = content === MAP_SLOT;
-  // Adjusting state while rendering (React's "previous render" pattern): hooks
-  // can't run here, below the early returns.
-  if (mapShown && !mapOpened && !recording) setMapOpened(true);
-  if (recording && mapOpened) setMapOpened(false);
-  const keepMap = Boolean(accountId) && !recording && (mapShown || mapOpened);
 
   return (
     <ForceTheme>
@@ -842,34 +831,36 @@ function RunSphereApp() {
             // TalkBack while the tour is over it (found on a phone, M9 9.29).
             importantForAccessibility={tour || runOpen ? 'no-hide-descendants' : 'auto'}
           >
-            {keepMap ? (
-              <View
-                key={accountId}
-                style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
-                importantForAccessibility={mapShown ? 'auto' : 'no-hide-descendants'}
-              >
-                <FocusedFlexShell fullBleed>
-                  <TurfScreen
-                    api={apiClient}
-                    visible={mapShown}
-                    {...(claimRunId ? { requestedRunId: claimRunId } : {})}
-                    {...(accountId ? { accountId } : {})}
-                    onOpenRun={() => openActivity('map')}
-                    onClaimed={() => {
-                      profileCache?.turf.invalidate();
-                      profileCache?.progression.invalidate();
-                      profileCache?.runs.invalidate();
-                    }}
-                    onOpenProfile={() => {
-                      setProfileEntry('profile');
-                      setActiveTab('Profile');
-                    }}
-                    onSessionExpired={expireSession}
-                    onOpenStory={openStory}
-                    storyBlocked={Boolean(tour)}
-                  />
-                </FocusedFlexShell>
-              </View>
+            {/* Recording needs its own map. Release Turf as soon as a run starts. */}
+            {accountId && !recording ? (
+              <TurfTabRetention key={accountId} visible={mapShown}>
+                <View
+                  style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
+                  importantForAccessibility={mapShown ? 'auto' : 'no-hide-descendants'}
+                >
+                  <FocusedFlexShell fullBleed>
+                    <TurfScreen
+                      api={apiClient}
+                      visible={mapShown}
+                      {...(claimRunId ? { requestedRunId: claimRunId } : {})}
+                      accountId={accountId}
+                      onOpenRun={() => openActivity('map')}
+                      onClaimed={() => {
+                        profileCache?.turf.invalidate();
+                        profileCache?.progression.invalidate();
+                        profileCache?.runs.invalidate();
+                      }}
+                      onOpenProfile={() => {
+                        setProfileEntry('profile');
+                        setActiveTab('Profile');
+                      }}
+                      onSessionExpired={expireSession}
+                      onOpenStory={openStory}
+                      storyBlocked={Boolean(tour)}
+                    />
+                  </FocusedFlexShell>
+                </View>
+              </TurfTabRetention>
             ) : null}
             {mapShown ? null : shell === 'tab-scroll' ? (
               <TabScrollShell>{content}</TabScrollShell>
