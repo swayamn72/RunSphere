@@ -151,10 +151,7 @@ export function PrivacySettingsScreen({
 
   return (
     <>
-      <BackHeader label="SETTINGS" onBack={onBack} />
-      <Text accessibilityRole="header" style={styles.formHeading}>
-        Privacy & visibility
-      </Text>
+      <BackHeader label="Privacy & visibility" onBack={onBack} prominent />
       {notice !== '' && (
         <Text accessibilityLiveRegion="polite" style={styles.settingsHint}>
           {notice}
@@ -195,7 +192,9 @@ export function PrivacySettingsScreen({
         >
           <View style={styles.flexCopy}>
             <Text style={styles.rowTitle}>Your area</Text>
-            <Text style={styles.rowDetail}>A neighbourhood, never an address. Optional.</Text>
+            <Text style={styles.rowDetail}>
+              Optional. Enter a neighbourhood, not a street address.
+            </Text>
           </View>
           <Text style={styles.settingValue}>{identity?.homeArea ?? 'Not set'}</Text>
         </Pressable>

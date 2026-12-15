@@ -37,16 +37,16 @@ describe('reporting', () => {
   });
 
   it('says what a report covers and that no outcome comes back', () => {
-    expect(REPORT_CONSEQUENCE_HINT).toContain('like a name or a profile');
-    expect(REPORT_CONSEQUENCE_HINT).toContain('will not hear the outcome');
+    expect(REPORT_CONSEQUENCE_HINT).toContain('review reported profiles');
+    expect(REPORT_CONSEQUENCE_HINT).toContain('won’t see the outcome');
     // Blocking and reporting answer different needs, and both stay available.
-    expect(REPORT_CONSEQUENCE_HINT).toContain('Blocking is separate');
+    expect(REPORT_CONSEQUENCE_HINT).toContain('You can also block');
   });
 
   it('never claims a report was sent when it was not', () => {
-    expect(reportFailureNotice(new ApiFailure(400, 'no'))).toContain('Nothing was sent');
-    expect(reportFailureNotice(new AuthFailure('network'))).toContain('Nothing was sent');
-    expect(reportFailureNotice(new Error('boom'))).toContain('Nothing was sent');
+    expect(reportFailureNotice(new ApiFailure(400, 'no'))).toContain('try again');
+    expect(reportFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(reportFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 
@@ -74,7 +74,7 @@ describe('a sanction as the account reads it', () => {
     const [row] = sanctionRows([warning()]);
 
     expect(row?.kindLabel).toBe('Warning');
-    expect(row?.effectLabel).toContain('Nothing has changed');
+    expect(row?.effectLabel).toContain('Your account still works as usual');
     expect(row?.endsLabel).toBe('A record, with no end date');
   });
 
@@ -132,7 +132,7 @@ describe('a sanction as the account reads it', () => {
 describe('appealing', () => {
   it('says the one-attempt rule before it is used', () => {
     expect(APPEAL_CONSEQUENCE).toContain('once');
-    expect(APPEAL_CONSEQUENCE).toContain('the decision and the reason');
+    expect(APPEAL_CONSEQUENCE).toContain('explain the decision');
   });
 
   it('needs words, and not too many of them', () => {
@@ -147,8 +147,8 @@ describe('appealing', () => {
   it('explains a refusal without claiming the appeal went through', () => {
     expect(appealFailureNotice(new ApiFailure(409, 'no'))).toContain('cannot be appealed');
     expect(appealFailureNotice(new ApiFailure(404, 'no'))).toContain('Reload to refresh');
-    expect(appealFailureNotice(new AuthFailure('network'))).toContain('Nothing was sent');
-    expect(appealFailureNotice(new Error('boom'))).toContain('Nothing was sent');
+    expect(appealFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(appealFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 

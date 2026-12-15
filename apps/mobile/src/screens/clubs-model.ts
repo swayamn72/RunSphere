@@ -155,16 +155,16 @@ export const joinFailureNotice = (error: unknown): string => {
     if (error.status === 409) return 'You are already a member of that club.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Joining a club needs a connection. Nothing changed.';
-  return 'That club could not be joined. Nothing changed.';
+    return 'Offline. Reconnect to join this club.';
+  return 'Couldn’t join this club. Try again.';
 };
 
 export const leaveFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 409)
     return 'You own this club. Hand it to an admin or archive it before leaving.';
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Leaving a club needs a connection. Nothing changed.';
-  return 'You could not be removed from that club. Nothing changed.';
+    return 'Offline. Reconnect to leave this club.';
+  return 'Couldn’t leave this club. Try again.';
 };
 
 export const moderationFailureNotice = (error: unknown): string => {
@@ -173,21 +173,21 @@ export const moderationFailureNotice = (error: unknown): string => {
     if (error.status === 404) return 'That member is no longer in the club. Reload to refresh.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'That change needs a connection. Nothing changed.';
-  return 'That change could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to save changes.';
+  return 'Couldn’t save changes. Try again.';
 };
 
 export const createFailureNotice = (error: unknown): string =>
   error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls')
-    ? 'Creating a club needs a connection. Nothing was created.'
-    : 'That club could not be created. Nothing was created.';
+    ? 'Offline. Reconnect to create a club.'
+    : 'Couldn’t create the club. Try again.';
 
 /**
  * What archiving actually does, said before it is done. It is the one action
  * in this tab that cannot be undone from the app.
  */
 export const ARCHIVE_CONSEQUENCE =
-  'Archiving ends access for every member, including you. The club and its history are kept, but nobody can open it again from the app.';
+  'Archiving keeps the club history but removes access for everyone, including you.';
 
 export const clubsStatusMessage = (
   state: ClubsRemoteState,
@@ -285,8 +285,8 @@ export const relayFailureNotice = (error: unknown): string => {
     if (error.status === 403) return 'Only a club owner or admin can set the relay target.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Setting the target needs a connection. Nothing changed.';
-  return 'That target could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to set the target.';
+  return 'Couldn’t save the target. Try again.';
 };
 
 /**
@@ -294,7 +294,7 @@ export const relayFailureNotice = (error: unknown): string => {
  * club sees totals rather than individuals, and that pace plays no part.
  */
 export const RELAY_EXPLANATION =
-  'A relay adds up the counted active minutes of everyone in the club toward one weekly target. Each member counts up to a published weekly ceiling, so it takes several people rather than one. Nobody sees another member’s minutes — only the club total.';
+  'Each runner can contribute up to the weekly limit. Members see only the club total.';
 
 /**
  * A club-board entry as the tab presents it (milestone 3.3). An entry carries
@@ -327,24 +327,14 @@ export const clubBoardRows = (entries: readonly ClubBoardEntry[]): readonly Club
     };
   });
 
-/**
- * What the board is, said where it is shown. Two things have to be explicit:
- * the score is counted minutes rather than pace or distance, and only members
- * who joined the board appear on it.
- */
-export const CLUB_BOARD_EXPLANATION =
-  'The board ranks this week’s counted active minutes of the club members who joined it. Pace, distance, and where you moved play no part, and a member who has not joined does not appear.';
+export const CLUB_BOARD_EXPLANATION = 'Ranked by weekly active minutes.';
 
 /**
  * Said before joining. Joining publishes your weekly minutes to every club you
  * are in — the switch is one decision, not one per club — and it is revocable.
  */
 export const CLUB_BOARD_JOIN_CONSEQUENCE =
-  'Joining shows your weekly counted minutes to the members of every club you are in, and shows you theirs. It is off until you turn it on, and you can leave at any time.';
-
-/** Why an opted-out member sees no names: reading a board means being on it. */
-export const CLUB_BOARD_OFF_EXPLANATION =
-  'You are not on club boards, so there is nothing to show. Members who joined are ranked by counted active minutes; reading their scores means publishing yours.';
+  'Join to see standings and share your weekly minutes with every club you’re in. Leave anytime.';
 
 export const clubBoardEmptyMessage = (ruleVersion: string | undefined): string =>
   ruleVersion === undefined
@@ -357,8 +347,8 @@ export const clubBoardFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 404)
     return 'That club is no longer available to you. Reload to refresh.';
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'That change needs a connection. Nothing changed.';
-  return 'That change could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to save changes.';
+  return 'Couldn’t save changes. Try again.';
 };
 
 /**
@@ -367,7 +357,7 @@ export const clubBoardFailureNotice = (error: unknown): string => {
  * only the members who are in it.
  */
 export const CLUB_CHALLENGE_MODE_LABEL: Readonly<Record<ClubChallengeMode, string>> = {
-  active_minutes: 'Counted minutes',
+  active_minutes: 'Active minutes',
   active_days: 'Active days'
 };
 
@@ -464,23 +454,11 @@ export const clubChallengeStandingRows = (
 export const canOpenClubChallenge = (role: ClubRole): boolean => canManageClubChallenge(role);
 
 /**
- * What a club challenge is, said where it is shown: it counts the same
- * pace-neutral minutes as everything else, and only the members who joined it
- * appear in it.
- */
-export const CLUB_CHALLENGE_EXPLANATION =
-  'A club challenge ranks the members who joined it over one fixed window. It counts the same active minutes as the rest of TURFR — pace, distance, and where you moved play no part.';
-
-/**
  * Said before joining, because joining is retroactive within the window: it is
  * the one part of this that a member could otherwise be surprised by.
  */
 export const CLUB_CHALLENGE_JOIN_CONSEQUENCE =
-  'Joining shows your score for this challenge to the other members in it, including the days of the window that have already passed — everyone is scored over the same days. You can leave at any time, and you stop being counted and shown from that moment.';
-
-/** Why a non-participant sees no names: the same rule the club board follows. */
-export const CLUB_CHALLENGE_OFF_EXPLANATION =
-  'You are not in this challenge, so there is nothing to show. Reading the other members’ scores means publishing your own.';
+  'Join to share scores with other entrants. Scores include earlier days of this challenge. Leave anytime to hide yours.';
 
 export const clubChallengeEmptyMessage = (canOpen: boolean): string =>
   canOpen
@@ -499,13 +477,13 @@ export const clubChallengeFailureNotice = (error: unknown): string => {
     if (error.status === 404) return 'That challenge is no longer available. Reload to refresh.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'That change needs a connection. Nothing changed.';
-  return 'That change could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to save changes.';
+  return 'Couldn’t save changes. Try again.';
 };
 
 /** What cancelling does, said before it is done. */
 export const CLUB_CHALLENGE_CANCEL_CONSEQUENCE =
-  'Cancelling ends the challenge for everyone in it. Nothing is scored and no result is kept, so nobody is ranked in it.';
+  'Cancelling ends the challenge for everyone. No results will be saved.';
 
 /** The message the share sheet sends for a club invite code. */
 export const clubShareMessage = (clubName: string, inviteCode: string): string =>

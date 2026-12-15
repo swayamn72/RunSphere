@@ -41,17 +41,16 @@ export const REPORT_REASONS_IN_ORDER: readonly ReportReason[] = [
  * for an answer that would breach the other account's privacy to give.
  */
 export const REPORT_CONSEQUENCE_HINT =
-  'A report goes to our moderators and covers what someone published, like a name or a profile. You will not hear the outcome, because it concerns someone else’s account. Blocking is separate and stays available.';
+  'Moderators review reported profiles privately. You won’t see the outcome. You can also block this account.';
 
-export const REPORT_ACKNOWLEDGED_NOTICE =
-  'Report sent. Our moderators will look at it. You can also block this account.';
+export const REPORT_ACKNOWLEDGED_NOTICE = 'Report sent for review.';
 
 export const reportFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 400)
-    return 'That report could not be filed. Nothing was sent.';
+    return 'Check the report details and try again.';
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Reporting needs a connection. Nothing was sent.';
-  return 'That report could not be sent. Nothing was sent.';
+    return 'Offline. Reconnect to report this account.';
+  return 'Couldn’t send the report. Try again.';
 };
 
 /** What each sanction actually does, in the words the sanctioned account reads. */
@@ -62,7 +61,7 @@ export const SANCTION_KIND_LABEL: Readonly<Record<SanctionKind, string>> = {
 };
 
 export const SANCTION_KIND_EFFECT: Readonly<Record<SanctionKind, string>> = {
-  warning: 'Nothing has changed about your account. This is on your record.',
+  warning: 'Warning recorded. Your account still works as usual.',
   social_suspension:
     'Boards, challenges, and competitions are paused for you. You can still run, and your history and export are untouched.',
   account_suspension: 'Your account cannot be used while this applies.'
@@ -116,11 +115,10 @@ export const sanctionRows = (sanctions: readonly Sanction[]): readonly SanctionR
   });
 
 /** Said where an account has nothing against it. */
-export const NO_SANCTIONS_MESSAGE = 'Nothing has been raised about your account.';
+export const NO_SANCTIONS_MESSAGE = 'No warnings or restrictions.';
 
 /** Said before appealing, so the one-attempt rule is not a surprise. */
-export const APPEAL_CONSEQUENCE =
-  'You can appeal once. Write what you want a moderator to know, and you will be told the decision and the reason for it.';
+export const APPEAL_CONSEQUENCE = 'You can appeal once. A moderator will explain the decision.';
 
 export const validateAppeal = (
   raw: string
@@ -138,6 +136,6 @@ export const appealFailureNotice = (error: unknown): string => {
     if (error.status === 404) return 'That decision is no longer listed. Reload to refresh.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Appealing needs a connection. Nothing was sent.';
-  return 'That appeal could not be sent. Nothing was sent.';
+    return 'Offline. Reconnect to send your appeal.';
+  return 'Couldn’t send the appeal. Try again.';
 };

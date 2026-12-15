@@ -13,12 +13,7 @@ export const BRAND_NAMES: Record<WearableProviderId, string> = {
   wahoo: 'Wahoo'
 };
 
-export const BRANDS_TITLE = 'Polar account';
-export const BRANDS_INTRO =
-  'Sign in to your watch’s own account, and new runs from it come in by themselves.';
-// Said before connecting, as brands' terms ask (Polar's API agreement 3.1.2).
-export const BRANDS_READS =
-  'TURFR reads your runs, their routes and your heart rate from it. Nothing else. Disconnect any time.';
+export const BRANDS_TITLE = 'Polar';
 
 export const connectLabel = (provider: WearableProviderId) => `Connect ${BRAND_NAMES[provider]}`;
 export const CONNECT_AGAIN_LABEL = 'Connect again';
@@ -27,13 +22,13 @@ export const FINISHING_LABEL = 'Finishing sign-in…';
 
 /** Said once under the brand, where it matters: what comes in and what doesn't. */
 export const brandNote = (provider: WearableProviderId): string | undefined =>
-  provider === 'polar' ? 'Only runs you finish after connecting come in.' : undefined;
+  provider === 'polar' ? 'Auto-import new runs only' : undefined;
 
 export const accessLostNote = (provider: WearableProviderId) =>
-  `${BRAND_NAMES[provider]} stopped sharing your runs. Connect again to keep them coming.`;
+  `${BRAND_NAMES[provider]} access lost. Reconnect to import runs.`;
 
 export const brandDisconnectQuestion = (provider: WearableProviderId) =>
-  `Keep the runs ${BRAND_NAMES[provider]} added?`;
+  `Keep runs from ${BRAND_NAMES[provider]}?`;
 
 export const connectFailed = (provider: WearableProviderId) =>
   `Couldn’t open ${BRAND_NAMES[provider]}’s sign-in. Try again in a moment.`;
@@ -48,17 +43,17 @@ export const finishNotice = (
   const name = BRAND_NAMES[provider];
   switch (result) {
     case 'connected':
-      return `${name} is connected. Your next run from it comes in by itself.`;
+      return `${name} connected.`;
     case 'denied':
-      return `Nothing was connected. Allow access on ${name}’s page to add your runs.`;
+      return `Allow access in ${name} to import runs.`;
     case 'taken':
       return `That ${name} account is connected to another TURFR account. Disconnect it there first.`;
     case 'expired':
-      return `That sign-in took too long. Tap ${connectLabel(provider)} again.`;
+      return `Sign-in expired. Try again.`;
     case 'consent':
       return provider === 'polar'
-        ? 'Polar needs your OK to share your training. Accept it at account.polar.com, then connect again.'
-        : `${name} needs your OK to share your training. Accept it in your ${name} account, then connect again.`;
+        ? 'Allow training data sharing at account.polar.com, then reconnect.'
+        : `Allow training data sharing in your ${name} account, then reconnect.`;
     case 'failed':
       return `Couldn’t connect ${name}. Try again in a moment.`;
   }

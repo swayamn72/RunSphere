@@ -80,15 +80,15 @@ export const TOGGLES: Readonly<
     {
       key: 'friendBoard',
       label: 'Friend board',
-      help: 'Off: you leave your friends’ weekly board and don’t see it.'
+      help: 'Turn off to leave the weekly board and hide it.'
     }
   ]
 };
 
 export const PROFILE_HELP: Readonly<Record<Audience, string>> = {
-  everyone: 'Anyone can open your profile: your name, @username, avatar and area.',
+  everyone: 'Anyone can see your name, @username, avatar and area.',
   friends: 'Only friends can open your profile.',
-  only_me: 'Nobody can open your profile. You still show by username on boards you join.'
+  only_me: 'Your profile is private. Boards you join still show your username.'
 };
 
 /**
@@ -96,16 +96,16 @@ export const PROFILE_HELP: Readonly<Record<Audience, string>> = {
  * the route including start and finish unless "Hide start and finish" is on.
  */
 export const RUNS_HELP: Readonly<Record<Audience, string>> = {
-  everyone: 'Anyone can see your runs that count: distance, time, pace, route and the day.',
-  friends: 'Friends see your runs that count: distance, time, pace, route and the day.',
+  everyone: 'Anyone can see the date, distance, time, pace and route of verified runs.',
+  friends: 'Friends can see the date, distance, time, pace and route of verified runs.',
   only_me: 'Only you see your runs.'
 };
 
 /** Shown under the runs choice: what is cut whatever the choice. */
-export const RUNS_ALWAYS_CUT = 'Anything near your privacy zones is always cut from your routes.';
+export const RUNS_ALWAYS_CUT = 'Routes always hide your privacy zones.';
 
 export const NEVER_SHARED =
-  'Never shared, whatever you choose: your live location, anything inside your privacy zones, raw GPS, date of birth and email.';
+  'Your profile never shows your live location, privacy zones, raw GPS data, date of birth or email.';
 
 /** Apply a change locally before the server confirms, so switches feel instant. */
 export const applyChange = (

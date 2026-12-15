@@ -163,13 +163,13 @@ describe('Notifications screen', () => {
 
   it('says the inbox still works when push cannot be delivered', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('not being delivered yet');
-    expect(text(renderer)).toContain('Everything still arrives here');
+    expect(text(renderer)).toContain('Push alerts aren’t available yet');
+    expect(text(renderer)).toContain('Alerts still reach your inbox');
   });
 
   it('marks toggles that nothing produces yet rather than implying the feature exists', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('Nothing sends this yet');
+    expect(text(renderer)).toContain('alerts aren’t available yet');
   });
 
   it('keeps save disabled until something actually changed', async () => {
@@ -286,11 +286,11 @@ describe('Notifications screen', () => {
       ).onPress()
     );
 
-    expect(text(renderer)).toContain('Nothing changed');
+    expect(text(renderer)).toContain('Couldn’t save notification settings');
   });
 
   it('shows an empty inbox as nothing yet, not as a failure', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('Nothing yet');
+    expect(text(renderer)).toContain('No notifications yet.');
   });
 });

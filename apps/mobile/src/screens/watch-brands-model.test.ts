@@ -6,7 +6,7 @@ describe('watch-brand words (ADR-0020 5c)', () => {
     for (const result of ['connected', 'denied', 'taken', 'expired', 'consent', 'failed'] as const)
       expect(finishNotice('polar', result)).toMatch(/\S/);
     expect(finishNotice('garmin', 'consent')).toBe(
-      'Garmin needs your OK to share your training. Accept it in your Garmin account, then connect again.'
+      'Allow training data sharing in your Garmin account, then reconnect.'
     );
   });
 

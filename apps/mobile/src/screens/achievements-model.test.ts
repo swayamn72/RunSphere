@@ -45,28 +45,42 @@ describe('rows', () => {
       achievement({ earned: true, awardedAt: '2026-09-03T19:30:00.000Z' })
     ]);
     // 19:30Z is past midnight IST, so the award lands on the 4th.
-    expect(row!.earnedOn).toBe('2026-09-04');
-    expect(row!.accessibilityLabel).toContain('Earned on 2026-09-04.');
+    expect(row!.earnedOn).toBe('4 Sep 2026');
+    expect(row!.accessibilityLabel).toContain('Earned 4 Sep 2026 · 20 XP.');
   });
 
   it('says an unearned achievement is not earned yet, never that it is close', () => {
     const [row] = achievementRows([achievement()]);
     expect(row!.earned).toBe(false);
     expect(row!.earnedOn).toBeUndefined();
-    expect(row!.accessibilityLabel).toContain('Not earned yet.');
+    expect(row!.accessibilityLabel).toContain('Locked · 20 XP.');
     expect(row!.accessibilityLabel).not.toMatch(/progress|almost|nearly/i);
   });
 
-  it('names the reward as cosmetic XP, and says so when there is none', () => {
-    expect(achievementRows([achievement({ rewardXp: 20 })])[0]!.rewardLabel).toBe('20 cosmetic XP');
-    expect(achievementRows([achievement({ rewardXp: 0 })])[0]!.rewardLabel).toBe('No XP');
+  it('shows XP only for a positive reward', () => {
+    expect(achievementRows([achievement({ rewardXp: 20 })])[0]!.statusLabel).toBe('Locked · 20 XP');
+    expect(achievementRows([achievement({ rewardXp: 0 })])[0]!.statusLabel).toBe('Locked');
+  });
+
+  it('uses plain descriptions on screen and in speech for the original awards only', () => {
+    const level = achievement({
+      key: 'level_three',
+      ruleVersion: '2026-08',
+      description: 'Reach cosmetic level three.'
+    });
+    const [row] = achievementRows([level]);
+    expect(row!.description).toBe('Reach level 3.');
+    expect(row!.accessibilityLabel).not.toContain('cosmetic');
+    expect(achievementRows([{ ...level, earned: true }])[0]!.description).toBe('');
+    const updated = { ...level, ruleVersion: '2', description: 'New rule.' };
+    expect(achievementRows([updated])[0]!.description).toBe(updated.description);
   });
 
   it('tolerates an earned award with no or an unusable timestamp', () => {
     expect(awardedDate(undefined)).toBeUndefined();
     expect(awardedDate('not a date')).toBeUndefined();
     const [row] = achievementRows([achievement({ earned: true })]);
-    expect(row!.accessibilityLabel).toContain('Earned.');
+    expect(row!.accessibilityLabel).toContain('Earned · 20 XP.');
   });
 });
 
@@ -81,14 +95,14 @@ describe('summary', () => {
 
 describe('sync', () => {
   it('reports only what the server says it awarded', () => {
-    expect(syncNotice(0)).toBe('Nothing new to award yet.');
+    expect(syncNotice(0)).toBe('No new achievements.');
     expect(syncNotice(1)).toBe('One new achievement.');
     expect(syncNotice(3)).toBe('3 new achievements.');
   });
 
-  it('says nothing changed when the check could not run', () => {
-    expect(syncFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(syncFailureNotice(new Error('boom'))).toContain('Nothing changed');
+  it('gives a next step when the check could not run', () => {
+    expect(syncFailureNotice(new AuthFailure('network'))).toContain('Connect to the internet');
+    expect(syncFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 

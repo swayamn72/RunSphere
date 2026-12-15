@@ -373,7 +373,7 @@ export function ProfileScreen({
         api={api}
         onBack={goBack}
         onOpenTarget={(target) => {
-          // Safety & privacy is a screen here on Profile, not another tab.
+          // Location & safety is a screen here on Profile, not another tab.
           if (target === 'safety') {
             setScreen('safety');
             return;
@@ -405,10 +405,12 @@ export function ProfileScreen({
     );
   if (screen === 'clubs' && CLUBS_ENABLED)
     return (
-      <>
-        <BackHeader label="CLUBS" onBack={() => setScreen('settings')} />
-        <ClubsScreen api={api} accountId={accountId} onSessionExpired={onSessionExpired} />
-      </>
+      <ClubsScreen
+        api={api}
+        accountId={accountId}
+        onBack={() => setScreen('settings')}
+        onSessionExpired={onSessionExpired}
+      />
     );
   const settingsView = (
     <>
@@ -425,12 +427,12 @@ export function ProfileScreen({
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
         <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
-        <Setting label="Safety & privacy" onPress={() => setScreen('safety')} />
-        <Setting label="Fair Play & Privacy" onPress={() => setFairPlayOpen(true)} />
+        <Setting label="Location & safety" onPress={() => setScreen('safety')} />
+        <Setting label="How run checks work" onPress={() => setFairPlayOpen(true)} />
       </SettingsGroup>
       <BottomSheet
         visible={fairPlayOpen}
-        title="Fair Play & Privacy"
+        title="How run checks work"
         onClose={() => setFairPlayOpen(false)}
         actions={<PrimaryButton label="Done" onPress={() => setFairPlayOpen(false)} />}
       >
@@ -446,13 +448,13 @@ export function ProfileScreen({
         </SettingsGroup>
       )}
       <SettingsGroup title="Goals & runs">
-        <Setting label="Weekly progress" onPress={() => openFrom('settings', 'goals')} />
+        <Setting label="Weekly goals" onPress={() => openFrom('settings', 'goals')} />
         <Setting label="Achievements" onPress={() => openFrom('settings', 'achievements')} />
         {WEARABLES_ENABLED && accountId && (
           <Setting label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
         )}
       </SettingsGroup>
-      <SettingsGroup title="Your standing">
+      <SettingsGroup title="Account status">
         {sanctionsLoaded && sanctions.length === 0 && (
           <Text style={styles.settingsHint}>{NO_SANCTIONS_MESSAGE}</Text>
         )}
@@ -667,8 +669,7 @@ function DeleteAccountScreen({
   };
   return (
     <>
-      <BackHeader label="DELETE ACCOUNT" onBack={onBack} />
-      <Text style={styles.homeTitle}>{DELETION_TITLE}</Text>
+      <BackHeader label={DELETION_TITLE} onBack={onBack} prominent compactTitle />
       <Text style={styles.lead}>{DELETION_EXPLANATION}</Text>
       <Text style={styles.privateNote}>{DELETION_RETENTION_NOTE}</Text>
       {proof === 'google' ? (
@@ -750,11 +751,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   };
   return (
     <>
-      <BackHeader label="WEEKLY GOALS" onBack={onBack} />
-      <Text style={styles.homeTitle}>Progress at your pace</Text>
-      <Text style={styles.lead}>
-        Only checked runs count. There are no speed or calorie rewards.
-      </Text>
+      <BackHeader label="Weekly goals" onBack={onBack} prominent />
       {state === 'loading' && <Text style={styles.privateNote}>Loading weekly progress…</Text>}
       {state === 'error' && <ErrorState copy="We couldn't load your goal." onRetry={load} />}
       {goal && (
@@ -763,7 +760,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
             label="ACTIVE MIN"
             value={`${goal.activeMinutes.actual}`}
             suffix={goal.activeMinutes.goal ? `/${goal.activeMinutes.goal}` : ''}
-            detail="Validated"
+            detail="This week"
           />
           <Stat
             label="DISTANCE"
@@ -772,7 +769,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
             detail={
               goal.distanceMeters.goal
                 ? `of ${(goal.distanceMeters.goal / 1000).toFixed(1)} km`
-                : 'Validated'
+                : 'This week'
             }
           />
         </View>
@@ -828,7 +825,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   const [contactEmail, setContactEmail] = useState('');
   const [contacts, setContacts] = useState<readonly SafetyContactResponse[]>([]);
   const [state, setState] = useState<RemoteState>('loading');
-  const [shareStatus, setShareStatus] = useState('Off by default for every run');
+  const [shareStatus, setShareStatus] = useState('Sharing is off by default');
   const loadContacts = useCallback(async () => {
     try {
       const next = await api.listSafetyContacts();
@@ -917,7 +914,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         durationMinutes: 60
       });
       setActiveShares((current) => withShare(current, share));
-      setShareStatus('Sharing for 60 min. Your runs send updates while it lasts');
+      setShareStatus('Sharing during runs for 60 min');
     } catch (error) {
       Alert.alert(
         'Share unavailable',
@@ -936,7 +933,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   };
   const title =
     section === 'overview'
-      ? 'Safety & privacy'
+      ? 'Location & safety'
       : section === 'zones'
         ? 'Privacy zones'
         : section === 'contacts'
@@ -952,8 +949,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       />
       {section === 'overview' ? (
         <>
-          <Text style={styles.safetyBody}>Control your privacy and who you share runs with.</Text>
-          <SettingsGroup title="Privacy & safety">
+          <SettingsGroup title="Location sharing">
             <Setting
               label="Privacy zones"
               value={
@@ -1013,13 +1009,12 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </>
       ) : section === 'contacts' ? (
         <>
-          <SettingsGroup title="Verified safety contact">
+          <SettingsGroup title="Invite a contact">
             <SafetyInvitations api={api} />
             <SharedWithYou api={api} />
             <Text style={styles.settingsHint}>
-              Invite anyone by email. If they're not on TURFR yet, the invite waits until they join
-              and confirm their email. A contact never receives exact coordinates, exact route, or
-              access to past runs.
+              Contacts must join TURFR and verify their email to accept. They can’t see your exact
+              location, route or past runs.
             </Text>
             <View style={styles.settingStack}>
               <TextInput
@@ -1032,7 +1027,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                 placeholder="contact@example.com"
                 placeholderTextColor={tokens.text.secondary}
               />
-              <PrimaryButton label="Invite verified contact" onPress={() => void invite()} />
+              <PrimaryButton label="Send invite" onPress={() => void invite()} />
             </View>
             {state === 'loading' && (
               <Text style={styles.privateNote}>Loading safety contacts…</Text>
@@ -1053,7 +1048,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                     accessibilityRole="button"
                     onPress={() => void startShare(contact)}
                   >
-                    <Text style={styles.link}>Start share</Text>
+                    <Text style={styles.link}>Start sharing</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -1061,10 +1056,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
             <View style={styles.notice}>
               <Text style={styles.noticeIcon}>⌖</Text>
               <View style={styles.flexCopy}>
-                <Text style={styles.noticeTitle}>Delayed coarse sharing</Text>
+                <Text style={styles.noticeTitle}>Approximate location</Text>
                 <Text style={styles.noticeCopy}>
-                  {shareStatus}. Locations are always at least 15 minutes delayed and 500 m or
-                  coarser.
+                  {shareStatus}. Updates are delayed by at least 15 minutes and show an area at
+                  least 500 m across.
                 </Text>
               </View>
             </View>

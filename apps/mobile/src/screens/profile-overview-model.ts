@@ -53,10 +53,10 @@ export const achievementMedallions = (
       };
     });
 
-export const XP_INFO_COPY = 'XP earns profile levels. Everyone follows the same Turf rules.';
+export const XP_INFO_COPY = 'XP raises your profile level.';
 
 export const FAIR_PLAY_PRIVACY = [
-  'GPS and pace checks keep Turf fair. Verified runs can be submitted for claims on Map.',
-  'Your phone confirms it is you before you run. Your face, fingerprint, and passcode stay on your device.',
-  'Your run starts privately. Publishing a Turf claim shares the loop on the map, with privacy protections applied.'
+  'TURFR checks GPS and pace before you can claim a loop.',
+  'Your phone checks your identity. Biometrics and passcodes stay on your device.',
+  'Runs start private. Claiming turf shares your loop on the map with privacy zones hidden.'
 ] as const;

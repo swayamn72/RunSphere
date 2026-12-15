@@ -228,9 +228,7 @@ describe('ProfileTraining', () => {
       view: { distance: '0.0 km', runs: '—', pace: '—', best5k: '—', weeks }
     });
     expect(byTestId(renderer, 'training-bar')).toHaveLength(0);
-    expect(texts(renderer)).toContain(
-      'No distance in these weeks yet. Your next run starts the chart.'
-    );
+    expect(texts(renderer)).toContain('No distance recorded for these weeks.');
     expect(labels(renderer)).toEqual(
       expect.arrayContaining(['No runs to show yet', 'No average pace yet', 'Best 5K, no time yet'])
     );

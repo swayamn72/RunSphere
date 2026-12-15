@@ -25,7 +25,6 @@ import {
   competitionRows,
   competitionStandingRows,
   currentCompetition,
-  globalBoardEmptyMessage,
   globalBoardRows,
   globalBoardState,
   globalDivisionLabel,
@@ -227,7 +226,7 @@ describe('standings', () => {
       [2, 'Maya (you)', '120 min']
     ]);
     expect(rows[1]?.isSelf).toBe(true);
-    expect(rows[1]?.accessibilityLabel).toBe('Rank 2, Maya (you), 120 counted active minutes');
+    expect(rows[1]?.accessibilityLabel).toBe('Rank 2, Maya (you), 120 active minutes');
     // A board row is one score: never pace, distance, or where anyone went.
     expect(JSON.stringify(rows)).not.toMatch(/pace|speed|distance|km|route|latitude|longitude/i);
   });
@@ -300,7 +299,7 @@ describe('global board rows', () => {
 
     expect(rows.map((row) => row.rank)).toEqual([1, 2]);
     expect(rows[1]?.nameLabel).toBe('Maya (you)');
-    expect(rows[0]?.accessibilityLabel).toBe('Rank 1, Ravi, 200 counted active minutes');
+    expect(rows[0]?.accessibilityLabel).toBe('Rank 1, Ravi, 200 active minutes');
   });
 
   it('keeps a gap when a blocked account is missing from the page', () => {
@@ -328,18 +327,10 @@ describe('global board rows', () => {
     return next;
   };
 
-  it('shows the reader own standing only once the server has ranked them', () => {
-    expect(globalSelfLabel(board())).toBe('You are #2 with 120 min');
+  it('shows a separate standing only if ranked outside the page', () => {
+    expect(globalSelfLabel(board())).toBeUndefined();
+    expect(globalSelfLabel(board({ entries: [] }))).toBe('Your rank · #2 · 120 min');
     expect(globalSelfLabel(unranked())).toBeUndefined();
-  });
-
-  it('separates "nobody else yet" from "you are not ranked yet"', () => {
-    expect(globalBoardEmptyMessage(board({ entries: [] }))).toContain(
-      'Nobody else in your division'
-    );
-    expect(globalBoardEmptyMessage(unranked({ entries: [] }))).toContain(
-      'Your first counted minutes'
-    );
   });
 
   it('treats an unloaded board as loading and an unjoined one as empty', () => {
@@ -389,9 +380,9 @@ describe('scheduled competitions', () => {
     const clears = competitionRows([summary({ minPriorActiveWeeks: 4, eligible: true })])[0];
     const misses = competitionRows([summary({ minPriorActiveWeeks: 4, eligible: false })])[0];
 
-    expect(clears?.eligibilityLabel).toContain('4 or more earlier active weeks');
-    expect(clears?.eligibilityLabel).not.toContain('not you yet');
-    expect(misses?.eligibilityLabel).toContain('not you yet');
+    expect(clears?.eligibilityLabel).toContain('4 active weeks required');
+    expect(clears?.eligibilityLabel).not.toContain('Entry locked');
+    expect(misses?.eligibilityLabel).toContain('Entry locked');
     // An account that cannot enter is not offered a control that would fail.
     expect(misses?.canEnter).toBe(false);
     // An open competition states no band at all rather than an empty one.
@@ -461,8 +452,8 @@ describe('scheduled competitions', () => {
   });
 
   it('says what entering publishes, including that the whole window counts', () => {
-    expect(COMPETITION_ENTRY_CONSEQUENCE).toContain('however late you enter');
-    expect(COMPETITION_ENTRY_CONSEQUENCE).toContain('leave at any time');
+    expect(COMPETITION_ENTRY_CONSEQUENCE).toContain('even if you join late');
+    expect(COMPETITION_ENTRY_CONSEQUENCE).toContain('Leave anytime');
   });
 
   it('passes the published eligibility message through and says nothing changed otherwise', () => {
@@ -472,7 +463,7 @@ describe('scheduled competitions', () => {
       )
     ).toContain('8 earlier active weeks');
     expect(competitionFailureNotice(new ApiFailure(409, 'closed'))).toContain('not open for entry');
-    expect(competitionFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(competitionFailureNotice(new Error('boom'))).toContain('Nothing changed');
+    expect(competitionFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(competitionFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });

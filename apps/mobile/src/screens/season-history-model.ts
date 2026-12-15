@@ -40,8 +40,8 @@ export interface RecapView {
 }
 
 export const RECAP_EMPTY: Readonly<Record<'no_finished_season' | 'held_nothing', string>> = {
-  no_finished_season: 'No season has finished yet. Your recap lands when this one resets.',
-  held_nothing: "You didn't hold any ground last season. Close a loop to start this one."
+  no_finished_season: 'Your recap will be ready after the first season.',
+  held_nothing: 'No turf held at the end of last season.'
 };
 
 export const recapView = (
@@ -85,7 +85,7 @@ export const recordRows = (response: TerritoryHallOfFameResponse): readonly Reco
 
 export const HALL_EMPTY: Readonly<Record<'no_place_yet' | 'none', string>> = {
   no_place_yet: 'Records appear once your ground is on the map.',
-  none: 'No records yet. The first big loop sets one.'
+  none: 'No records yet.'
 };
 
 export const hallEmptyMessage = (response: TerritoryHallOfFameResponse): string | undefined =>

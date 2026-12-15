@@ -48,8 +48,7 @@ export const validateInviteEmail = (raw: string): InviteValidation => {
   const email = raw.trim().toLowerCase();
   if (!email) return { ok: false, message: 'Enter the email address your friend signed up with.' };
   if (email.length > 320) return { ok: false, message: 'That address is too long to be valid.' };
-  if (!EMAIL_PATTERN.test(email))
-    return { ok: false, message: 'That does not look like an email address.' };
+  if (!EMAIL_PATTERN.test(email)) return { ok: false, message: 'Enter a valid email address.' };
   return { ok: true, email };
 };
 
@@ -58,8 +57,7 @@ export const validateInviteEmail = (raw: string): InviteValidation => {
  * exists and could receive it. Saying "sent" would leak that the address is
  * registered; saying "not found" would leak the opposite.
  */
-export const INVITE_RECORDED_NOTICE =
-  'Done. If that address belongs to a TURFR account that can receive it, it will appear in their requests. You will see them in your friends list once they accept.';
+export const INVITE_RECORDED_NOTICE = 'If they accept, you’ll see them in Friends.';
 
 export const inviteFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 429)
@@ -70,27 +68,27 @@ export const inviteFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 403) return error.message;
   if (error instanceof AuthFailure) {
     if (error.kind === 'network' || error.kind === 'tls')
-      return 'Friend requests need a connection. Nothing was sent.';
+      return 'Offline. Reconnect to send a request.';
     if (error.kind === 'configuration')
       return "Friend requests aren't available right now. Try again later.";
   }
-  return 'That request didn’t go through. Nothing was sent.';
+  return 'Couldn’t send the request. Try again.';
 };
 
 export const respondFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 404)
     return 'That request is no longer open. Pull to refresh.';
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Answering a request needs a connection. Nothing changed.';
-  return 'That request could not be answered. Nothing changed.';
+    return 'Offline. Reconnect to respond.';
+  return 'Couldn’t save your response. Try again.';
 };
 
 export const blockFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure && error.status === 404)
-    return 'That account is no longer available. Nothing changed.';
+    return 'Account unavailable. Refresh your friends list.';
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'Blocking needs a connection. Nothing changed.';
-  return 'That block could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to update blocked accounts.';
+  return 'Couldn’t update blocked accounts. Try again.';
 };
 
 export interface FriendRow {

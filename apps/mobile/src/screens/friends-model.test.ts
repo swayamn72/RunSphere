@@ -64,7 +64,7 @@ describe('invite confirmation', () => {
   it('never claims the request reached anyone', () => {
     // The route answers 202 for a missing account, an existing friend, a
     // pending request, and a block alike, so the copy cannot imply delivery.
-    expect(INVITE_RECORDED_NOTICE).toContain('If that address belongs to');
+    expect(INVITE_RECORDED_NOTICE).toContain('If they accept');
     expect(INVITE_RECORDED_NOTICE).not.toMatch(/\bsent\b|\bdelivered\b|\bnot found\b|\bexists\b/i);
   });
 
@@ -75,8 +75,8 @@ describe('invite confirmation', () => {
   });
 
   it('says nothing was sent on a transport failure', () => {
-    expect(inviteFailureNotice(new AuthFailure('network'))).toContain('Nothing was sent');
-    expect(inviteFailureNotice(new Error('boom'))).toContain('Nothing was sent');
+    expect(inviteFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(inviteFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 
@@ -88,8 +88,8 @@ describe('answering a request', () => {
   });
 
   it('says nothing changed when the answer could not be recorded', () => {
-    expect(respondFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(respondFailureNotice(new Error('boom'))).toContain('Nothing changed');
+    expect(respondFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(respondFailureNotice(new Error('boom'))).toContain('Try again');
   });
 
   it('offers only pending requests, since the route returns incoming pending only', () => {
@@ -104,9 +104,9 @@ describe('answering a request', () => {
 
 describe('blocking', () => {
   it('says nothing changed when a block could not be saved', () => {
-    expect(blockFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
+    expect(blockFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
     expect(blockFailureNotice(new ApiFailure(404, 'Account not found'))).toContain(
-      'no longer available'
+      'Account unavailable'
     );
   });
 });

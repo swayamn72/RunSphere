@@ -213,7 +213,7 @@ describe('Friends screen', () => {
 
     expect(text(renderer)).toContain('Requests for you');
     expect(byLabel(renderer, (label) => label === 'Ravi. Friend.')).toHaveLength(0);
-    expect(text(renderer)).toContain('That request could not be answered. Nothing changed.');
+    expect(text(renderer)).toContain('Couldn’t save your response. Try again.');
   });
 
   it('shows one Friends heading and offers adding runners by username or invite link', async () => {
@@ -272,7 +272,7 @@ describe('Friends screen', () => {
     } as unknown as MobileApiClient;
     const renderer = await render(api);
 
-    expect(text(renderer)).toContain('Nothing was changed');
+    expect(text(renderer)).toContain('Couldn’t load friends.');
     expect(byLabel(renderer, (label) => label === 'Try again')).toHaveLength(1);
   });
 
@@ -321,7 +321,7 @@ describe('reporting', () => {
     expect(rendered).toContain('Harassment or bullying');
     expect(rendered).toContain('Pretending to be someone else');
     // The screen says plainly that no outcome comes back.
-    expect(rendered).toContain('You will not hear the outcome');
+    expect(rendered).toContain('You won’t see the outcome');
   });
 
   it('files the chosen reason and promises no follow-up', async () => {
@@ -369,6 +369,6 @@ describe('reporting', () => {
       ).onPress()
     );
 
-    expect(text(renderer)).toContain('Nothing was sent');
+    expect(text(renderer)).toContain('Check the report details');
   });
 });

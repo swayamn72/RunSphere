@@ -212,9 +212,7 @@ function WeeklyBars({
   if (longest === 0)
     return (
       <View style={styles.empty}>
-        <Text style={styles.message}>
-          No distance in these weeks yet. Your next run starts the chart.
-        </Text>
+        <Text style={styles.message}>No distance recorded for these weeks.</Text>
       </View>
     );
 

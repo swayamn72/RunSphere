@@ -104,10 +104,10 @@ describe('Heart rate strap in Watches and devices (ADR-0020 6b)', () => {
     await press(renderer, 'Primary', 'Add heart rate strap');
     expect(strap.requestAccess).toHaveBeenCalledTimes(1);
     expect(settingLabels(renderer)).toEqual(['Polar H10', 'TICKR']);
-    expect(texts(renderer)).toContain('Tap yours to add it.');
+    expect(texts(renderer)).toContain('Select a device.');
     await press(renderer, 'Setting', 'Polar H10');
     expect(stop).toHaveBeenCalled();
-    expect(texts(renderer)).toContain('Polar H10 added. It joins your next run.');
+    expect(texts(renderer)).toContain('Polar H10 added.');
     expect(settingLabels(renderer)).toEqual(['Polar H10', 'Remove strap']);
     expect(await store.getItemAsync('turfr.hr-strap.v1.account-1')).toContain('AA:BB');
   });
@@ -117,9 +117,7 @@ describe('Heart rate strap in Watches and devices (ADR-0020 6b)', () => {
     const renderer = await mount(strap);
     await press(renderer, 'Primary', 'Add heart rate strap');
     await act(async () => finish());
-    expect(texts(renderer)).toContain(
-      'Nothing found. Put your strap on or turn on heart rate sharing on your watch, keep it close to your phone and try again.'
-    );
+    expect(texts(renderer)).toContain('No devices found. Move closer and try again.');
   });
 
   it('stops at a refused permission or Bluetooth off, without searching', async () => {
@@ -127,9 +125,7 @@ describe('Heart rate strap in Watches and devices (ADR-0020 6b)', () => {
     let renderer = await mount(refused.strap);
     await press(renderer, 'Primary', 'Add heart rate strap');
     expect(refused.strap.scan).not.toHaveBeenCalled();
-    expect(texts(renderer)).toContain(
-      'Nothing was added. Allow nearby devices when Android asks, to find your strap.'
-    );
+    expect(texts(renderer)).toContain('Allow Nearby devices access to find your strap.');
 
     const off = source([H10], { bluetooth: vi.fn(async () => 'off' as const) });
     renderer = await mount(off.strap);

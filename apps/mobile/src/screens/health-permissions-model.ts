@@ -16,10 +16,10 @@ export const isHealthPermissionsLink = (url: string | null | undefined): boolean
 export const HEALTH_PERMISSIONS_TITLE = 'Why TURFR asks for Health Connect';
 
 export const HEALTH_PERMISSIONS_LINES = [
-  'TURFR reads two things from Health Connect, and only after you tap Connect: your runs, with their routes, and your heart rate during them.',
-  'Runs your watch saved come in like runs you record in TURFR. Your heart rate is only for you. It never changes your score, XP or turf.',
-  'TURFR never writes to Health Connect, and never reads steps, sleep, weight or anything else.',
-  'Disconnect any time in Watches and devices. You choose whether the runs it added stay.'
+  'After you connect, TURFR reads your watch runs, routes and heart rate to add them to your run log.',
+  'Only you can see your heart rate. It has no effect on scores, XP or turf.',
+  'TURFR reads no other data and never writes to Health Connect.',
+  'Disconnect in Settings under Devices & connections. You can keep or delete imported runs.'
 ] as const;
 
 export const READ_PRIVACY_NOTICE = 'Read the privacy notice';

@@ -13,9 +13,7 @@ import {
   ARCHIVE_CONSEQUENCE,
   CLUB_BOARD_EXPLANATION,
   CLUB_BOARD_JOIN_CONSEQUENCE,
-  CLUB_BOARD_OFF_EXPLANATION,
   CLUB_CHALLENGE_CANCEL_CONSEQUENCE,
-  CLUB_CHALLENGE_EXPLANATION,
   CLUB_CHALLENGE_JOIN_CONSEQUENCE,
   RELAY_EXPLANATION,
   canOpenClubChallenge,
@@ -150,8 +148,8 @@ describe('club actions', () => {
   });
 
   it('says what archiving costs before it is offered', () => {
-    expect(ARCHIVE_CONSEQUENCE).toContain('every member, including you');
-    expect(ARCHIVE_CONSEQUENCE).toContain('kept');
+    expect(ARCHIVE_CONSEQUENCE).toContain('everyone, including you');
+    expect(ARCHIVE_CONSEQUENCE).toContain('keeps the club history');
   });
 });
 
@@ -185,11 +183,11 @@ describe('failure notices', () => {
   });
 
   it('says nothing changed for every other failure', () => {
-    expect(joinFailureNotice(new Error('boom'))).toContain('Nothing changed');
-    expect(leaveFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(moderationFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(moderationFailureNotice(new Error('boom'))).toContain('Nothing changed');
-    expect(createFailureNotice(new Error('boom'))).toContain('Nothing was created');
+    expect(joinFailureNotice(new Error('boom'))).toContain('Try again');
+    expect(leaveFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(moderationFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(moderationFailureNotice(new Error('boom'))).toContain('Try again');
+    expect(createFailureNotice(new Error('boom'))).toContain('Try again');
   });
 
   it('reports a refused moderation action as a role limit, not a bug', () => {
@@ -301,7 +299,7 @@ describe('relay authority in the tab', () => {
   });
 
   it('explains that a relay is cooperative and shows no individual minutes', () => {
-    expect(RELAY_EXPLANATION).toContain('takes several people rather than one');
+    expect(RELAY_EXPLANATION).toContain('weekly limit');
     expect(RELAY_EXPLANATION).toContain('only the club total');
   });
 });
@@ -329,8 +327,8 @@ describe('relay target validation', () => {
 
   it('names the role limit and says nothing changed otherwise', () => {
     expect(relayFailureNotice(new ApiFailure(403, 'no'))).toContain('owner or admin');
-    expect(relayFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(relayFailureNotice(new Error('boom'))).toContain('Nothing changed');
+    expect(relayFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(relayFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 
@@ -379,18 +377,18 @@ describe('club board rows', () => {
   });
 
   it('says what joining publishes and what the board is scored on', () => {
-    expect(CLUB_BOARD_JOIN_CONSEQUENCE).toContain('every club you are in');
-    expect(CLUB_BOARD_JOIN_CONSEQUENCE).toContain('leave at any time');
-    expect(CLUB_BOARD_EXPLANATION).toContain('Pace, distance, and where you moved play no part');
-    expect(CLUB_BOARD_OFF_EXPLANATION).toContain('reading their scores means publishing yours');
+    expect(CLUB_BOARD_JOIN_CONSEQUENCE).toContain('every club you’re in');
+    expect(CLUB_BOARD_JOIN_CONSEQUENCE).toContain('Leave anytime');
+    expect(CLUB_BOARD_EXPLANATION).toContain('weekly active minutes');
+    expect(CLUB_BOARD_JOIN_CONSEQUENCE).toContain('see standings and share');
   });
 
   it('reports a failed change without claiming anything happened', () => {
     expect(clubBoardFailureNotice(new ApiFailure(404, 'Club not found'))).toContain(
       'Reload to refresh'
     );
-    expect(clubBoardFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(clubBoardFailureNotice(new Error('boom'))).toContain('Nothing changed');
+    expect(clubBoardFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(clubBoardFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 
@@ -413,7 +411,7 @@ describe('club challenge rows', () => {
   it('describes the contest by mode, window, status, and how many are in it', () => {
     const [row] = clubChallengeRows([summary({ joined: true })]);
 
-    expect(row?.modeLabel).toBe('Counted minutes');
+    expect(row?.modeLabel).toBe('Active minutes');
     expect(row?.windowLabel).toBe('7 days from 2026-08-31');
     expect(row?.statusLabel).toBe('Running');
     expect(row?.participantLabel).toBe('3 members in it');
@@ -475,12 +473,10 @@ describe('club challenge rows', () => {
   });
 
   it('says joining is retroactive within the window, and that leaving works', () => {
-    expect(CLUB_CHALLENGE_JOIN_CONSEQUENCE).toContain('already passed');
-    expect(CLUB_CHALLENGE_JOIN_CONSEQUENCE).toContain('leave at any time');
-    expect(CLUB_CHALLENGE_EXPLANATION).toContain(
-      'pace, distance, and where you moved play no part'
-    );
-    expect(CLUB_CHALLENGE_CANCEL_CONSEQUENCE).toContain('no result is kept');
+    expect(CLUB_CHALLENGE_JOIN_CONSEQUENCE).toContain('earlier days');
+    expect(CLUB_CHALLENGE_JOIN_CONSEQUENCE).toContain('Leave anytime');
+    expect(CLUB_CHALLENGE_JOIN_CONSEQUENCE).toContain('share scores');
+    expect(CLUB_CHALLENGE_CANCEL_CONSEQUENCE).toContain('No results will be saved');
   });
 
   it('passes the server own words through for a 422 or a 403', () => {
@@ -500,8 +496,8 @@ describe('club challenge rows', () => {
       )
     ).toBe('Sharing is paused while we look at your name.');
     expect(clubChallengeFailureNotice(new ApiFailure(409, 'no'))).toContain('no longer running');
-    expect(clubChallengeFailureNotice(new AuthFailure('network'))).toContain('Nothing changed');
-    expect(clubChallengeFailureNotice(new Error('boom'))).toContain('Nothing changed');
+    expect(clubChallengeFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
+    expect(clubChallengeFailureNotice(new Error('boom'))).toContain('Try again');
   });
 });
 

@@ -180,7 +180,14 @@ const stubApi = (
 const render = async (api: MobileApiClient): Promise<ReactTestRenderer> => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
-    renderer = create(<ClubsScreen api={api} accountId={ME} onSessionExpired={() => undefined} />);
+    renderer = create(
+      <ClubsScreen
+        onBack={() => undefined}
+        api={api}
+        accountId={ME}
+        onSessionExpired={() => undefined}
+      />
+    );
   });
   await act(async () => undefined);
   return renderer;
@@ -211,17 +218,18 @@ const openClub = async (renderer: ReactTestRenderer) => {
 };
 
 describe('clubs', () => {
-  it('says clubs are private and offers no directory to browse', async () => {
+  it('offers invite codes without a directory', async () => {
     const renderer = await render(stubApi());
     const rendered = text(renderer);
 
-    expect(rendered).toContain('There is no directory and no search');
+    expect(rendered).toContain('Anyone with your invite code can join');
     expect(rendered).not.toMatch(/nearby|discover|popular|browse/i);
   });
 
-  it('explains an empty state instead of showing a placeholder future', async () => {
+  it('offers both actions directly when the club list is empty', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('You are not in a club yet');
+    expect(text(renderer)).toContain('Join with a code');
+    expect(text(renderer)).toContain('Start a club');
     expect(text(renderer)).not.toContain('coming later');
   });
 
@@ -358,19 +366,19 @@ describe('Club detail', () => {
 
     await press(renderer, 'Archive this club');
     expect(api.archiveClub).not.toHaveBeenCalled();
-    expect(text(renderer)).toContain('ends access for every member, including you');
+    expect(text(renderer)).toContain('removes access for everyone, including you');
 
     await press(renderer, 'Confirm archiving this club');
     expect(api.archiveClub).toHaveBeenCalledWith(CLUB);
   });
 
-  it('shows the invite code and says it works like a key', async () => {
+  it('shows the invite code and who can use it', async () => {
     const api = stubApi({ clubs: [club({ role: 'owner' })] });
     const renderer = await render(api);
     await openClub(renderer);
 
     expect(text(renderer)).toContain('ABCDEFGHJK');
-    expect(text(renderer)).toContain('treat it');
+    expect(text(renderer)).toContain('Anyone with this code can join');
     // Spelled out so a screen reader does not run the characters together.
     expect(byLabel(renderer, (label) => label === 'Invite code A B C D E F G H J K')).toHaveLength(
       1
@@ -385,17 +393,17 @@ describe('Club detail', () => {
     const renderer = await render(api);
     await openClub(renderer);
 
-    expect(text(renderer)).toContain('count above still counts everyone');
+    expect(text(renderer)).toContain('Blocked members are hidden but included in the total');
   });
 
-  it('says which club surfaces still do not exist rather than implying they do', async () => {
+  it('shows what the board scores and what stays private', async () => {
     const api = stubApi({ clubs: [club()] });
     const renderer = await render(api);
     await openClub(renderer);
 
-    expect(text(renderer)).toContain('only the counted minutes of members who joined them');
-    expect(text(renderer)).toContain('never see a member');
-    expect(text(renderer)).toContain('route, pace, or location');
+    expect(text(renderer)).toContain('Ranked by weekly active minutes');
+    expect(text(renderer)).toContain('Clubs can’t see');
+    expect(text(renderer)).toContain('pace, route or location');
   });
 });
 
@@ -454,7 +462,7 @@ describe('Club relay', () => {
     await openClub(renderer);
 
     const rendered = text(renderer);
-    expect(rendered).toContain('takes several people rather than one');
+    expect(rendered).toContain('weekly limit');
     expect(rendered).toContain('only the club total');
   });
 
@@ -512,7 +520,7 @@ describe('Club relay', () => {
     const renderer = await render(api);
     await openClub(renderer);
 
-    expect(text(renderer)).toContain('No relay target has been set yet');
+    expect(text(renderer)).toContain('No target this week');
     expect(text(renderer)).toContain('An owner or admin can set one');
   });
 });
@@ -546,7 +554,7 @@ describe('the club weekly board', () => {
     await openClub(renderer);
 
     const rendered = text(renderer);
-    expect(rendered).toContain('You are not on club boards');
+    expect(rendered).toContain('Join to see standings and share');
     expect(rendered).not.toContain('Ravi');
     expect(byLabel(renderer, (label) => label === 'Join club boards')).toHaveLength(1);
   });
@@ -559,7 +567,7 @@ describe('the club weekly board', () => {
     const renderer = await render(api);
     await openClub(renderer);
 
-    expect(text(renderer)).toContain('Joining shows your weekly counted minutes');
+    expect(text(renderer)).toContain('share your weekly minutes with every club');
   });
 
   it('joins the board and reloads what the server will now return', async () => {
@@ -573,7 +581,7 @@ describe('the club weekly board', () => {
 
     expect(api.setClubBoardParticipation).toHaveBeenCalledWith(true);
     expect(api.getClubBoard).toHaveBeenCalledTimes(2);
-    expect(text(renderer)).toContain('You are on club boards');
+    expect(text(renderer)).toContain('Weekly minutes shared with your clubs');
   });
 
   it('leaves the board without deleting anything the member cannot get back', async () => {
@@ -583,7 +591,7 @@ describe('the club weekly board', () => {
     await press(renderer, 'Leave club boards');
 
     expect(api.setClubBoardParticipation).toHaveBeenCalledWith(false);
-    expect(text(renderer)).toContain('You have left club boards');
+    expect(text(renderer)).toContain('Weekly minutes hidden from your clubs');
   });
 
   it('says why the board is empty when nobody else has joined', async () => {
@@ -642,7 +650,7 @@ describe('the club challenge', () => {
     await press(renderer, 'Open challenge');
 
     expect(api.openClubChallenge).toHaveBeenCalledWith(CLUB, 'active_days', 14);
-    expect(text(renderer)).toContain('Members join it for themselves');
+    expect(text(renderer)).toContain('Challenge opened.');
   });
 
   it('shows the standings to a member who is in the contest', async () => {
@@ -672,7 +680,7 @@ describe('the club challenge', () => {
     await openClub(renderer);
 
     const rendered = text(renderer);
-    expect(rendered).toContain('including the days of the window that have already passed');
+    expect(rendered).toContain('Scores include earlier days of this challenge');
     expect(rendered).not.toContain('Ravi');
     expect(byLabel(renderer, (label) => label === 'Join challenge')).toHaveLength(1);
   });
@@ -685,7 +693,7 @@ describe('the club challenge', () => {
 
     expect(api.setClubChallengeParticipation).toHaveBeenCalledWith(CLUB, CHALLENGE, true);
     expect(api.listClubChallenges).toHaveBeenCalledTimes(2);
-    expect(text(renderer)).toContain('You are in the challenge');
+    expect(text(renderer)).toContain('Challenge joined. Other entrants can see your score.');
   });
 
   it('lets a member leave and says they are no longer counted', async () => {
@@ -695,7 +703,7 @@ describe('the club challenge', () => {
     await press(renderer, 'Leave challenge');
 
     expect(api.setClubChallengeParticipation).toHaveBeenCalledWith(CLUB, CHALLENGE, false);
-    expect(text(renderer)).toContain('no longer counted or shown');
+    expect(text(renderer)).toContain('Your score is hidden');
   });
 
   it('says what cancelling costs before an admin does it', async () => {
@@ -703,10 +711,10 @@ describe('the club challenge', () => {
     const renderer = await render(api);
     await openClub(renderer);
 
-    expect(text(renderer)).toContain('Nothing is scored and no result is kept');
+    expect(text(renderer)).toContain('No results will be saved');
     await press(renderer, 'Cancel challenge');
     expect(api.cancelClubChallenge).toHaveBeenCalledWith(CLUB, CHALLENGE);
-    expect(text(renderer)).toContain('Nothing was scored and no result was kept');
+    expect(text(renderer)).toContain('No results saved');
   });
 
   it('offers no join control once the window has closed', async () => {

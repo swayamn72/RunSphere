@@ -32,8 +32,7 @@ export type DeletionProof = 'password' | 'google';
 export const deletionProofFor = (identity: { hasPassword?: boolean } | undefined): DeletionProof =>
   identity?.hasPassword === false ? 'google' : 'password';
 
-export const DELETION_GOOGLE_NOTE =
-  'You signed up with Google, so you’ll confirm with your Google account.';
+export const DELETION_GOOGLE_NOTE = 'Confirm with the Google account you used to sign up.';
 
 /**
  * The button stays disabled until a password has been typed (or, with Google,
@@ -79,7 +78,7 @@ export const deletionFailure = (
   if (error instanceof ApiFailure && error.status === 429)
     return { message: 'Too many attempts. Wait a minute and try again.', sessionExpired: false };
   return {
-    message: 'Your account could not be deleted right now. Nothing was changed. Try again shortly.',
+    message: 'Couldn’t delete your account. Try again shortly.',
     sessionExpired: false
   };
 };

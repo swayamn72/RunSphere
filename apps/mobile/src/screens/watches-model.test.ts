@@ -22,21 +22,21 @@ describe('Watches and devices words (ADR-0020 4c)', () => {
     expect(resultLines({ ...nothing, added: 1 })).toEqual(['Added 1 run.']);
     expect(resultLines({ ...nothing, added: 2, needRoute: [session], skipped: 3 })).toEqual([
       'Added 2 runs.',
-      '1 run needs your OK for the route. Tap Get new runs and allow each one.',
-      'Left out 3 runs with no route, like treadmill runs.'
+      'Tap Get new runs to allow route access for 1 run.',
+      'Skipped 3 runs without a route.'
     ]);
     expect(resultLines({ ...nothing, stopped: 'offline' })).toEqual([
-      'No connection. The rest come in next time; nothing was lost.'
+      'Offline. Try again when connected.'
     ]);
     expect(resultLines({ ...nothing, stopped: 'no-access' })[0]).toMatch(/access is off/);
   });
 
   it('explains a phone that can’t connect, and a no from Android', () => {
     expect(availabilityNotice('available')).toBeUndefined();
-    expect(availabilityNotice('unavailable')).toMatch(/isn’t on this phone/);
-    expect(availabilityNotice('needs-update')).toMatch(/needs an update/);
+    expect(availabilityNotice('unavailable')).toMatch(/Install Health Connect/);
+    expect(availabilityNotice('needs-update')).toMatch(/Update Health Connect/);
     expect(connectNotice('connected')).toBeUndefined();
-    expect(connectNotice('not-allowed')).toMatch(/Nothing was connected/);
+    expect(connectNotice('not-allowed')).toMatch(/Allow exercise access/);
   });
 
   it('shows when runs were last checked', () => {
@@ -47,9 +47,7 @@ describe('Watches and devices words (ADR-0020 4c)', () => {
   });
 
   it('says what happened to the runs on disconnect (ADR-0020 decision 7)', () => {
-    expect(disconnectedNote('kept')).toBe(
-      'Disconnected. Your runs stay; delete any from its page.'
-    );
+    expect(disconnectedNote('kept')).toBe('Disconnected. Runs kept.');
     expect(disconnectedNote(0)).toBe('Disconnected. There were no runs to delete.');
     expect(disconnectedNote(1)).toBe('Disconnected. Deleted 1 run.');
     expect(disconnectedNote(4)).toBe('Disconnected. Deleted 4 runs.');

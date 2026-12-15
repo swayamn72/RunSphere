@@ -120,9 +120,7 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const api = fakeApi([polar()]);
     const openUrl = vi.fn(async () => undefined);
     const renderer = await mount(api, createBrandReturnInbox(), { openUrl });
-    expect(texts(renderer)).toContain('Only runs you finish after connecting come in.');
-    // What TURFR reads is said before the runner signs in (Polar's terms, 3.1.2).
-    expect(texts(renderer).some((line) => line.startsWith('TURFR reads your runs'))).toBe(true);
+    expect(texts(renderer)).toContain('Auto-import new runs only');
     await press(renderer, 'Primary', 'Connect Polar');
     expect(api.connectWearable).toHaveBeenCalledWith('polar');
     expect(openUrl).toHaveBeenCalledWith('https://flow.polar.com/oauth2/x');
@@ -136,9 +134,7 @@ describe('watch accounts (ADR-0020 5c)', () => {
       inbox.put({ provider: 'polar', state: 's-1', code: 'c-1' });
     });
     expect(api.finishWearable).toHaveBeenCalledWith('polar', { state: 's-1', code: 'c-1' });
-    expect(texts(renderer)).toContain(
-      'Polar is connected. Your next run from it comes in by itself.'
-    );
+    expect(texts(renderer)).toContain('Polar connected.');
     const status = find(renderer, 'Setting', 'Polar')[0]!;
     expect(status.props.value).toBe('No runs yet');
     expect(find(renderer, 'Primary', 'Connect Polar')).toHaveLength(0);
@@ -154,9 +150,7 @@ describe('watch accounts (ADR-0020 5c)', () => {
       state: 's-1',
       error: 'access_denied'
     });
-    expect(texts(renderer)).toContain(
-      'Nothing was connected. Allow access on Polar’s page to add your runs.'
-    );
+    expect(texts(renderer)).toContain('Allow access in Polar to import runs.');
   });
 
   it('says where to give Polar its OK when consents are missing', async () => {
@@ -172,9 +166,7 @@ describe('watch accounts (ADR-0020 5c)', () => {
 
   it('asks the runner to connect again when the brand stopped sharing', async () => {
     const renderer = await mount(fakeApi([polar({ connected: true, needsReconnect: true })]));
-    expect(texts(renderer)).toContain(
-      'Polar stopped sharing your runs. Connect again to keep them coming.'
-    );
+    expect(texts(renderer)).toContain('Polar access lost. Reconnect to import runs.');
     expect(find(renderer, 'Primary', 'Connect again')).toHaveLength(1);
   });
 
@@ -184,8 +176,8 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const renderer = await mount(api, createBrandReturnInbox(), { onRunsDeleted });
     await press(renderer, 'Setting', 'Disconnect Polar');
     expect(api.disconnectWearable).not.toHaveBeenCalled();
-    expect(texts(renderer)).toContain('Keep the runs Polar added?');
-    await press(renderer, 'Setting', 'Delete them and disconnect');
+    expect(texts(renderer)).toContain('Keep runs from Polar?');
+    await press(renderer, 'Setting', 'Delete runs and disconnect');
     expect(api.disconnectWearable).toHaveBeenCalledWith('polar', 'delete');
     expect(texts(renderer)).toContain('Disconnected. Deleted 3 runs.');
     expect(onRunsDeleted).toHaveBeenCalledTimes(1);
@@ -197,10 +189,10 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const renderer = await mount(api);
     await press(renderer, 'Setting', 'Disconnect Polar');
     await press(renderer, 'Setting', 'Cancel');
-    expect(texts(renderer)).not.toContain('Keep the runs Polar added?');
+    expect(texts(renderer)).not.toContain('Keep runs from Polar?');
     await press(renderer, 'Setting', 'Disconnect Polar');
-    await press(renderer, 'Setting', 'Keep them and disconnect');
+    await press(renderer, 'Setting', 'Keep runs and disconnect');
     expect(api.disconnectWearable).toHaveBeenCalledWith('polar', 'keep');
-    expect(texts(renderer)).toContain('Disconnected. Your runs stay; delete any from its page.');
+    expect(texts(renderer)).toContain('Disconnected. Runs kept.');
   });
 });

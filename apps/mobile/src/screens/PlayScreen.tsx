@@ -1,6 +1,6 @@
 import { seasonCountdown } from './home-progression-model';
 import { weekTitle } from './run-log-model';
-import { kolkataDate } from '@runsphere/domain';
+import { kolkataDate, TERRITORY_CAPTURE_NOTE } from '@runsphere/domain';
 import { radius, space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -23,7 +23,6 @@ import type { MobileApiClient } from '../api-client';
 import { ApiFailure } from '../api-client';
 import { FriendsScreen } from './FriendsScreen';
 import { LoopCallout } from '../components/LoopCallout';
-import { LoopMascot } from '../components/Mascot';
 import { BackHeader, PrimaryButton } from '../components/primitives';
 import { TerritoryPanel } from './TerritoryPanel';
 import { SeasonHistory } from './SeasonHistory';
@@ -55,7 +54,7 @@ import {
   currentCompetition,
   territoryFailureNotice,
   territorySeasonRow,
-  globalBoardEmptyMessage,
+  GLOBAL_BOARD_EMPTY,
   globalBoardRows,
   globalBoardState,
   globalDivisionLabel,
@@ -491,6 +490,7 @@ export function PlayScreen({
   const today = kolkataDate(new Date());
   const available = useMemo(() => invitableFriends(friends, challenges), [friends, challenges]);
   const rows = standings ? standingRows(standings) : [];
+  const ownGlobalRank = globalBoard && globalSelfLabel(globalBoard);
   const globalRows = globalBoard ? globalBoardRows(globalBoard) : [];
   const seasonRow = territory?.season ? territorySeasonRow(territory.season) : undefined;
   const competitionCards = competitionRows(competitions);
@@ -551,10 +551,6 @@ export function PlayScreen({
             {groups.incoming.map((challenge) => (
               <View key={challenge.id} style={styles.card}>
                 <ChallengeHeading styles={styles} challenge={challenge} today={today} />
-                <Text style={styles.body}>
-                  {challenge.opponent.displayName} invited you to a {challenge.lengthDays}-day{' '}
-                  {CHALLENGE_MODE_LABEL[challenge.mode].toLowerCase()} challenge.
-                </Text>
                 <View style={styles.actionRow}>
                   <Pressable
                     accessibilityRole="button"
@@ -587,10 +583,7 @@ export function PlayScreen({
             {groups.active.map((challenge) => (
               <View key={challenge.id} style={styles.card}>
                 <ChallengeHeading styles={styles} challenge={challenge} today={today} />
-                <Text style={styles.body}>
-                  With {challenge.opponent.displayName}. Scores are counted once the challenge ends,
-                  so neither of you sees a running total.
-                </Text>
+                <Text style={styles.body}>Scores appear when the challenge ends.</Text>
               </View>
             ))}
           </Section>
@@ -603,10 +596,7 @@ export function PlayScreen({
             {groups.outgoing.map((challenge) => (
               <View key={challenge.id} style={styles.card}>
                 <ChallengeHeading styles={styles} challenge={challenge} today={today} />
-                <Text style={styles.body}>
-                  {challenge.opponent.displayName} has not answered yet. An invite expires after
-                  seven days.
-                </Text>
+                <Text style={styles.body}>Invites expire after 7 days.</Text>
               </View>
             ))}
           </Section>
@@ -630,20 +620,16 @@ export function PlayScreen({
             })}
           </Section>
 
-          {challengeState === 'empty' && !composing && (
-            <>
-              <View style={styles.guide}>
-                <LoopMascot variant="empty" accessibility={{ mode: 'decorative' }} size={48} />
-                <View style={styles.flexCopy}>
-                  <Text style={styles.body}>
-                    No challenges yet. Invite a friend to a short, pace-neutral challenge.
-                  </Text>
-                </View>
-              </View>
-              {guidance.cue === 'play-empty' && (
-                <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
-              )}
-            </>
+          {challengeTab === 'active' &&
+            challengeState === 'empty' &&
+            !composing &&
+            (guidance.cue === 'play-empty' ? (
+              <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
+            ) : (
+              <Text style={styles.body}>No active challenges.</Text>
+            ))}
+          {challengeTab === 'completed' && !groups.finished.length && (
+            <Text style={styles.body}>No completed challenges.</Text>
           )}
         </>
       )}
@@ -782,16 +768,10 @@ export function PlayScreen({
               <Text style={styles.standingScore}>{row.minutesLabel}</Text>
             </View>
           ))}
-          {!globalRows.length && (
-            <Text style={styles.body}>{globalBoardEmptyMessage(globalBoard)}</Text>
+          {!globalRows.length && !ownGlobalRank && (
+            <Text style={styles.body}>{GLOBAL_BOARD_EMPTY}</Text>
           )}
-          {globalSelfLabel(globalBoard) && (
-            <Text style={styles.helper}>{globalSelfLabel(globalBoard)}</Text>
-          )}
-          <Text style={styles.helper}>
-            You are ranked in your division, which is decided by how many weeks you have been active
-            — never by pace, distance, or place.
-          </Text>
+          {ownGlobalRank && <Text style={styles.helper}>{ownGlobalRank}</Text>}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Leave the global board"
@@ -841,9 +821,7 @@ export function PlayScreen({
       )}
       {territory && !territory.season && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>No season is running</Text>
           <Text style={styles.body}>{TERRITORY_NO_SEASON_MESSAGE}</Text>
-          <Text style={styles.helper}>{territory.captureNote}</Text>
         </View>
       )}
       {territory?.season && seasonRow && (
@@ -862,11 +840,11 @@ export function PlayScreen({
           {!seasonRow.enrolled && seasonRow.canJoin ? (
             <Text style={styles.body}>{TERRITORY_JOIN_CONSEQUENCE}</Text>
           ) : null}
-          {/*
-            The note is shown to anybody looking at a season, joined or not:
-            the word "season" promises a map, and there is no map yet.
-          */}
-          <Text style={styles.helper}>{territory.captureNote}</Text>
+          <Text style={styles.helper}>
+            {territory.captureNote === TERRITORY_CAPTURE_NOTE
+              ? 'No location tracking, claims or rankings this season.'
+              : territory.captureNote}
+          </Text>
           {seasonRow.canJoin ? (
             <PrimaryButton
               label={seasonRow.enrolled ? 'Leave the season' : 'Take part'}
@@ -914,11 +892,7 @@ export function PlayScreen({
       )}
       {competitionsRemoteState === 'empty' && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>No competition is scheduled</Text>
-          <Text style={styles.body}>
-            Competitions are announced in advance with their window, eligibility, and rewards. There
-            is nothing to enter right now.
-          </Text>
+          <Text style={styles.body}>No upcoming competitions.</Text>
         </View>
       )}
       {competitionCards.map((row) => (
@@ -965,11 +939,7 @@ export function PlayScreen({
                   <Text style={styles.standingScore}>{entry.scoreLabel}</Text>
                 </View>
               ))}
-              {!competitionEntries.length && (
-                <Text style={styles.helper}>
-                  No entrant has counted minutes in this window yet.
-                </Text>
-              )}
+              {!competitionEntries.length && <Text style={styles.helper}>No scores yet.</Text>}
             </>
           )}
         </View>
@@ -1003,7 +973,7 @@ export function PlayScreen({
       {screen === 'play' ? (
         <>
           {onBack ? (
-            <BackHeader label="CHALLENGES" onBack={onBack} />
+            <BackHeader label="Challenges" onBack={onBack} prominent />
           ) : (
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -1011,10 +981,6 @@ export function PlayScreen({
               </Text>
             </View>
           )}
-          <Text style={styles.lead}>
-            Challenges count active minutes and active days. Never pace, speed, or where you went.
-          </Text>
-
           {/* Two windows, not two lists of the same thing: one is open and
               unscored, the other is finished and settled. */}
           <View accessibilityRole="tablist" style={styles.segmented}>
@@ -1202,10 +1168,7 @@ function ComposeChallenge({
       <Text style={styles.cardTitle}>Challenge a friend</Text>
       {!hasFriends && (
         <>
-          <Text style={styles.body}>
-            A challenge needs a mutual friend. Adding someone takes the exact email they signed up
-            with, and they choose whether to accept.
-          </Text>
+          <Text style={styles.body}>Search by username or share an invite link.</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Manage friends"
@@ -1217,7 +1180,7 @@ function ComposeChallenge({
         </>
       )}
       {hasFriends && !friends.length && (
-        <Text style={styles.body}>Every mutual friend already has a challenge open with you.</Text>
+        <Text style={styles.body}>You already have a challenge with each friend.</Text>
       )}
       {friends.length > 0 && (
         <>
@@ -1272,9 +1235,7 @@ function ComposeChallenge({
               </Pressable>
             ))}
           </View>
-          <Text style={styles.helper}>
-            The window starts when your friend accepts, so a slow reply costs them nothing.
-          </Text>
+          <Text style={styles.helper}>Starts when your friend accepts.</Text>
           <PrimaryButton
             label={saving ? 'Sending…' : 'Send invite'}
             disabled={saving || !friendId}

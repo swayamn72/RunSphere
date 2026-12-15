@@ -7,12 +7,11 @@ import type { StrapLinkStatus, StrapSearchReadiness } from '../heart-rate-strap-
  */
 export const STRAP_GROUP_TITLE = 'Heart rate strap';
 export const STRAP_INTRO =
-  'Wear a chest strap, an armband or a watch that shares heart rate on phone runs, and see your heart rate on the run page. Put it on (on a watch, turn on heart rate sharing), then tap Add.';
+  'Wear your strap or armband, or turn on heart rate sharing on your watch.';
 export const ADD_STRAP_LABEL = 'Add heart rate strap';
 export const LOOKING_LABEL = 'Looking for straps…';
-export const PICK_STRAP = 'Tap yours to add it.';
-export const NO_STRAP_FOUND =
-  'Nothing found. Put your strap on or turn on heart rate sharing on your watch, keep it close to your phone and try again.';
+export const PICK_STRAP = 'Select a device.';
+export const NO_STRAP_FOUND = 'No devices found. Move closer and try again.';
 export const REMOVE_STRAP_LABEL = 'Remove strap';
 export const STRAP_REMOVED = 'Strap removed.';
 export const STRAP_FAILED = 'Couldn’t add your strap. Try again in a moment.';
@@ -20,14 +19,14 @@ export const STRAP_FAILED = 'Couldn’t add your strap. Try again in a moment.';
 /** Why the search for straps can't start, or nothing when it can. */
 export const searchNotice = (readiness: StrapSearchReadiness): string | undefined =>
   readiness === 'not-allowed'
-    ? 'Nothing was added. Allow nearby devices when Android asks, to find your strap.'
+    ? 'Allow Nearby devices access to find your strap.'
     : readiness === 'off'
       ? 'Bluetooth is off. Turn it on, then try again.'
       : readiness === 'unavailable'
         ? 'This phone can’t use a heart rate strap.'
         : undefined;
 
-export const strapAdded = (name: string) => `${name} added. It joins your next run.`;
+export const strapAdded = (name: string) => `${name} added.`;
 
 /** The line under distance, time and pace while a strap is set, or nothing when none is. */
 export const liveStrapLine = (

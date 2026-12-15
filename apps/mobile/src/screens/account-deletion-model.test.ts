@@ -29,6 +29,6 @@ describe('account deletion model (ADR-0012)', () => {
   it('separates connectivity and rate limits from refusals', () => {
     expect(deletionFailure(new AuthFailure('network')).message).toMatch(/could not be reached/);
     expect(deletionFailure(new ApiFailure(429, 'Too many attempts')).message).toMatch(/Too many/);
-    expect(deletionFailure(new Error('boom')).message).toMatch(/Nothing was changed/);
+    expect(deletionFailure(new Error('boom')).message).toMatch(/Couldn’t delete your account/);
   });
 });

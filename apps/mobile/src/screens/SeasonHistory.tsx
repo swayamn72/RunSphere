@@ -119,7 +119,6 @@ export function SeasonHistory({
                 </View>
               ))
             )}
-            <Text style={styles.helper}>{hall.note}</Text>
           </View>
         </>
       )}

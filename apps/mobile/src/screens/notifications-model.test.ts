@@ -198,7 +198,7 @@ describe('categories', () => {
   it('says so where a toggle currently governs nothing', () => {
     // Quests are never assigned and nothing counts consecutive runs, so
     // `progress` has no producer yet. A silent switch would imply otherwise.
-    expect(NOTIFICATION_CATEGORY_HINT.progress).toContain('Nothing sends this yet');
+    expect(NOTIFICATION_CATEGORY_HINT.progress).toContain('alerts aren’t available yet');
   });
 
   it('flips one category and leaves the rest alone', () => {
@@ -335,9 +335,9 @@ describe('campaign email consent', () => {
   });
 
   it('says what consent covers, and that account messages are unaffected', () => {
-    expect(MARKETING_CONSENT_HINT).toContain('Off unless you turn it on');
-    expect(MARKETING_CONSENT_HINT).toContain('any email we send');
-    expect(MARKETING_CONSENT_HINT).toContain('your own account are not affected');
+    expect(MARKETING_CONSENT_HINT).toContain('Off by default');
+    expect(MARKETING_CONSENT_HINT).toContain('any news email');
+    expect(MARKETING_CONSENT_HINT).toContain('Account emails still arrive');
   });
 
   it('keeps consent when quiet hours are switched off', () => {

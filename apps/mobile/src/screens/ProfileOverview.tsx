@@ -167,7 +167,7 @@ export function AchievementStrip({
           ))}
         </View>
       ) : (
-        <Text style={styles.muted}>No achievements yet. They arrive as you run.</Text>
+        <Text style={styles.muted}>No achievements yet.</Text>
       )}
       {earnedCount > medallions.length && (
         <Text style={styles.settingsHint}>{`${earnedCount - medallions.length} more earned.`}</Text>

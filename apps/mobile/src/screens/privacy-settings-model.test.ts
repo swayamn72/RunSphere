@@ -50,7 +50,7 @@ describe('privacy settings screen (SI.5)', () => {
       'friends_of_friends',
       'nobody'
     ]);
-    expect(PROFILE_HELP.only_me).toMatch(/Nobody/);
+    expect(PROFILE_HELP.only_me).toMatch(/private/);
   });
 
   it('says what is never shared', () => {

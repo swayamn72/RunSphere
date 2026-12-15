@@ -65,9 +65,9 @@ describe('why TURFR asks for Health Connect (ADR-0020 4d)', () => {
       openUrl
     });
     expect(texts(renderer)).toContain('Why TURFR asks for Health Connect');
-    expect(texts(renderer).some((line) => line.includes('your runs, with their routes'))).toBe(
-      true
-    );
+    expect(
+      texts(renderer).some((line) => line.includes('your watch runs, routes and heart rate'))
+    ).toBe(true);
     const link = renderer.root.find(
       (node) =>
         (node.type as unknown) === 'Setting' && node.props.label === 'Read the privacy notice'

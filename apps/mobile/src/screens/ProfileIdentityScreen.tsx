@@ -87,8 +87,8 @@ export function ProfileIdentityScreen({
     } catch (error) {
       setNotice(
         error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls')
-          ? 'Saving a display name needs a connection. Nothing changed.'
-          : 'That display name could not be saved. Nothing changed.'
+          ? 'Offline. Reconnect to save your name.'
+          : 'Couldn’t save your name. Try again.'
       );
     }
     if (mounted.current) setBusy(false);
@@ -96,18 +96,15 @@ export function ProfileIdentityScreen({
 
   return (
     <>
-      <BackHeader label="DISPLAY NAME" onBack={onBack} />
+      <BackHeader label="Display name" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {notice}
       </Text>
-      <Text style={styles.eyebrow}>HOW FRIENDS SEE YOU</Text>
-      <Text accessibilityRole="header" style={styles.formHeading}>
-        Display name
-      </Text>
-      <Text style={styles.lead}>
-        Friends, challenges, and the friend board show this name. Until you set one, a friend
-        request cannot reach you and you will not appear on a board.
-      </Text>
+      {state === 'unset' && (
+        <Text style={styles.settingsHint}>
+          Set a name to receive friend requests and appear on boards.
+        </Text>
+      )}
 
       {notice !== '' && (
         <View style={styles.notice}>
@@ -121,9 +118,8 @@ export function ProfileIdentityScreen({
       {state === 'loading' && <Text style={styles.rowDetail}>Loading your display name.</Text>}
 
       {(state === 'ready' || state === 'unset') && (
-        <SettingsGroup title={state === 'unset' ? 'Choose a name' : 'Your name'}>
+        <SettingsGroup title="Name shown to other runners">
           <View style={styles.settingStack}>
-            <Text style={styles.fieldLabel}>Display name</Text>
             <TextInput
               accessibilityLabel="Display name"
               autoCapitalize="words"
@@ -142,7 +138,7 @@ export function ProfileIdentityScreen({
               confirmed={confirmed}
             />
             <Text style={styles.rowDetail}>
-              Up to {DISPLAY_NAME_MAX} characters. Your email address is never shown to anyone.
+              {draft.length}/{DISPLAY_NAME_MAX} characters
             </Text>
           </View>
         </SettingsGroup>
@@ -153,12 +149,11 @@ export function ProfileIdentityScreen({
           <Text style={styles.noticeIcon}>i</Text>
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
-              {state === 'configuration' ? 'Profile needs setup' : 'Profile is unavailable'}
-            </Text>
-            <Text style={styles.noticeCopy}>
               {state === 'configuration'
-                ? 'TURFR needs an API URL before your profile can load.'
-                : 'Your display name could not load. Nothing was changed.'}
+                ? 'Display name unavailable. Try again later.'
+                : state === 'offline'
+                  ? 'Offline. Check your connection.'
+                  : 'Couldn’t load display name.'}
             </Text>
             {state !== 'configuration' && (
               <Pressable

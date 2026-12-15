@@ -119,7 +119,7 @@ const useNotificationsData = (
         if (mounted.current) setSaved(next);
         return undefined;
       } catch {
-        return 'Those notification settings could not be saved. Nothing changed.';
+        return 'Couldn’t save notification settings. Try again.';
       }
     },
     [api, saved]
@@ -209,17 +209,7 @@ export function NotificationsScreen({
 
       {state === 'loading' && <Text style={styles.rowDetail}>Loading notifications.</Text>}
 
-      {state === 'empty' && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>Nothing yet</Text>
-            <Text style={styles.noticeCopy}>
-              Friend requests and challenge updates will appear here.
-            </Text>
-          </View>
-        </View>
-      )}
+      {state === 'empty' && <Text style={styles.rowDetail}>No notifications yet.</Text>}
 
       {rows.length > 0 && (
         <SettingsGroup title="Recent">
@@ -257,7 +247,7 @@ export function NotificationsScreen({
 
       {edited && (
         <>
-          <SettingsGroup title="What you hear about">
+          <SettingsGroup title="Categories">
             {NOTIFICATION_CATEGORY_ORDER.map((category) => (
               <View key={category} style={styles.setting}>
                 <View style={styles.flexCopy}>
@@ -275,7 +265,7 @@ export function NotificationsScreen({
             ))}
           </SettingsGroup>
 
-          <SettingsGroup title="How you hear about it">
+          <SettingsGroup title="Delivery">
             <View style={styles.setting}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Push to this phone</Text>
@@ -332,14 +322,14 @@ export function NotificationsScreen({
                   value={edited.quietHours.end}
                 />
                 <Text style={styles.rowDetail}>
-                  Quiet hours hold a push back; the notification still arrives in this inbox.
+                  Quiet hours delay push alerts. Your inbox still updates.
                 </Text>
               </View>
             )}
             <View style={styles.settingStack}>
-              <Text style={styles.fieldLabel}>MOST PUSHES PER DAY</Text>
+              <Text style={styles.fieldLabel}>DAILY PUSH LIMIT</Text>
               <TextInput
-                accessibilityLabel="Most pushes per day"
+                accessibilityLabel="Daily push limit"
                 keyboardType="number-pad"
                 onChangeText={editCap}
                 placeholder="50"
@@ -348,8 +338,7 @@ export function NotificationsScreen({
                 value={capDraft}
               />
               <Text style={styles.rowDetail}>
-                Between 1 and 200. Beyond the cap a notification still arrives here, without waking
-                your phone.
+                1–200 per day. Extra alerts go to your inbox only.
               </Text>
             </View>
           </SettingsGroup>
@@ -370,13 +359,10 @@ export function NotificationsScreen({
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
               {state === 'configuration'
-                ? 'Notifications need setup'
-                : 'Notifications are unavailable'}
-            </Text>
-            <Text style={styles.noticeCopy}>
-              {state === 'configuration'
-                ? 'TURFR needs an API URL before notifications can load.'
-                : 'Your inbox and settings could not load. Nothing was changed.'}
+                ? 'Notifications unavailable. Try again later.'
+                : state === 'offline'
+                  ? 'Offline. Check your connection.'
+                  : 'Couldn’t load notifications.'}
             </Text>
             {state !== 'configuration' && (
               <Pressable

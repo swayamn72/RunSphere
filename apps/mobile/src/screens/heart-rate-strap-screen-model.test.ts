@@ -13,6 +13,6 @@ describe('heart rate strap words (ADR-0020 6b)', () => {
   it('says why a search could not start, and nothing when it can', () => {
     expect(searchNotice('ready')).toBeUndefined();
     expect(searchNotice('unavailable')).toBe('This phone can’t use a heart rate strap.');
-    expect(strapAdded('Polar H10')).toBe('Polar H10 added. It joins your next run.');
+    expect(strapAdded('Polar H10')).toBe('Polar H10 added.');
   });
 });

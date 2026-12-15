@@ -440,12 +440,11 @@ export function FriendsScreen({
           <Text style={styles.noticeIcon}>i</Text>
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
-              {state === 'configuration' ? 'Friends need setup' : 'Friends are unavailable'}
-            </Text>
-            <Text style={styles.noticeCopy}>
               {state === 'configuration'
-                ? 'TURFR needs an API URL before friends can load.'
-                : 'Your friends, requests, and blocks could not load. Nothing was changed.'}
+                ? 'Friends unavailable. Try again later.'
+                : state === 'offline'
+                  ? 'Offline. Check your connection.'
+                  : 'Couldn’t load friends.'}
             </Text>
             {state !== 'configuration' && (
               <Pressable
