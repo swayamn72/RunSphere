@@ -89,8 +89,12 @@ Docker image excludes the API package and Fastify.
 2. **Upload** (`activity-sync.ts`): `POST /v1/activities` (Idempotency-Key + request fingerprint) →
    `PUT /v1/activities/:id/chunks` (≤500 points, `X-Chunk-Checksum` = SHA-256 of canonical JSON) →
    `POST /v1/activities/:id/finalize` (aggregate checksum). `GET .../sync?expectedChunkCount=N` reports
-   missing sequences for resume. Replays are idempotent (204), conflicts 409.
-3. **Finalize** sets status `validating` and writes an `activity.finalized` outbox event.
+   missing sequences for resume and for a replayed create (200). A fresh create (201) skips that
+   read. The recorder saves 500 points per chunk for new runs. Older rows keep 250 so a retry
+   reproduces the original checksums. Replayed chunks are idempotent (204), conflicts 409.
+3. **Finalize** sets status `validating` and writes an `activity.finalized` outbox event. On commit,
+   PostgreSQL signals `runsphere_activity_finalized` with an empty payload. Each continuous worker
+   reserves one session for `LISTEN` and polls every five seconds when idle, including during reconnects.
 4. **Worker** `processNextActivity` claims the event (`FOR UPDATE SKIP LOCKED`, 5 attempts, 5-min stale
    reclaim) → `processActivity` (`packages/application/src/activity.ts`):
    - drops points within 200 m of the owner's privacy zones (PostGIS `ST_DWithin`),

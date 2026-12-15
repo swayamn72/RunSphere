@@ -10,7 +10,7 @@ import {
   type Database
 } from '@runsphere/db';
 import type { RunMetrics } from '@runsphere/domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.js';
 import { chunkHash, MAX_RUN_POINTS, MAX_RUN_UPLOAD_BYTES, processActivity } from './activity.js';
 import { weeklyGoalResponse } from './quest-routes.js';
@@ -169,6 +169,33 @@ const failingOn = (fragment: string): Database => ({
 });
 
 describePostgis('activity processing (B8, B9)', () => {
+  it('accepts a full 500-point chunk and signals the committed outbox without a payload', async () => {
+    const token = await register();
+    const listener = await db.connect();
+    try {
+      const notifications: string[] = [];
+      listener.on('notification', ({ channel, payload }) => {
+        if (channel === 'runsphere_activity_finalized') notifications.push(payload ?? '');
+      });
+      await listener.query('LISTEN runsphere_activity_finalized');
+      const trace = Array.from({ length: 500 }, (_, index) => ({
+        latitude: 1 + index * 0.0001,
+        longitude: 1,
+        recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, index * 5)).toISOString(),
+        accuracyMeters: 5
+      }));
+      const id = await finalizedActivity(token, false, undefined, trace);
+      await vi.waitFor(() => expect(notifications).toContain(''));
+      const queued = await listener.query(
+        "SELECT aggregate_id FROM outbox_events WHERE topic = 'activity.finalized' AND aggregate_id = $1",
+        [id]
+      );
+      expect(queued.rows).toEqual([{ aggregate_id: id }]);
+    } finally {
+      listener.release(true);
+    }
+  });
+
   it('offers only a qualifying loop, even when the run continues past the start', async () => {
     const token = await register();
     const headers = { authorization: `Bearer ${token}` };

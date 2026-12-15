@@ -38,7 +38,7 @@ import {
 } from '@runsphere/domain';
 import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { requireAccount } from './auth-routes.js';
-import { chunkHash, MAX_RUN_UPLOAD_BYTES } from './activity.js';
+import { ACTIVITY_FINALIZED_CHANNEL, chunkHash, MAX_RUN_UPLOAD_BYTES } from './activity.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
 import { zoneClippedRouteSql } from './privacy-zone-clip.js';
 
@@ -752,13 +752,20 @@ export const registerActivityRoutes = ({
             rawTraceRetentionInterval
           ]
         );
+        // PostgreSQL delivers the wake-up only on commit. The outbox remains
+        // authoritative if no worker is listening, and a replay sends no signal.
         await client.query(
-          `INSERT INTO outbox_events (topic, aggregate_id, payload) VALUES ($1, $2, $3)
-           ON CONFLICT (topic, aggregate_id) WHERE topic = 'activity.finalized' DO NOTHING`,
+          `WITH queued AS (
+             INSERT INTO outbox_events (topic, aggregate_id, payload) VALUES ($1, $2, $3)
+             ON CONFLICT (topic, aggregate_id) WHERE topic = 'activity.finalized' DO NOTHING
+             RETURNING 1
+           )
+           SELECT pg_notify($4, '') FROM queued`,
           [
             'activity.finalized',
             updated.rows[0]!.id,
-            JSON.stringify({ activityId: updated.rows[0]!.id })
+            JSON.stringify({ activityId: updated.rows[0]!.id }),
+            ACTIVITY_FINALIZED_CHANNEL
           ]
         );
         return updated.rows[0]!;

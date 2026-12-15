@@ -12,6 +12,13 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+### Phone run uploads — 2026-12-15
+
+- ✅ A replayed create or interrupted upload still checks for missing chunks. Existing
+  recordings retain their original 250-point boundaries across the upgrade.
+- The immediate worker wake-up needs a session-capable PostgreSQL connection. The five-second
+  poll still runs if notifications are unavailable. Device testing on weak mobile data remains open.
+
 ### Performance profile — 2026-12-13
 
 - ✅ The owner’s training summary covers counted runs beyond the first page of

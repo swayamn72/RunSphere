@@ -2,6 +2,8 @@
 
 ## December release review
 
+- New phone runs use 500-point chunks and skip recovery on a confirmed creation. Finalization
+  wakes the worker through PostgreSQL, with the existing poll as a fallback.
 - Combined the audited application and production changes, including ordered claim locks.
 - Applied Turf privacy settings across boards and recommendations and made blocking end safety shares.
 - Added deterministic upload checks and staff visibility for flagged runs. ML stays deferred.

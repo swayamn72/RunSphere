@@ -15,6 +15,9 @@ import { PRIVACY_ZONE_LINE_MARGIN_METRES, zoneClippedRouteSql } from './privacy-
 
 type Queryable = Pick<Database, 'query'>;
 
+/** A payload-free hint to check the activity.finalized outbox after commit. */
+export const ACTIVITY_FINALIZED_CHANNEL = 'runsphere_activity_finalized';
+
 export interface TracePoint {
   latitude: number;
   longitude: number;
