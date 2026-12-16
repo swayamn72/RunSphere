@@ -16,9 +16,9 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
   matches the 0.2.0 and 0.2.3 bundles. Bundletool validation and 16 KB alignment checks passed.
-- 🟡 At build time the public notice still showed `2026-11-26`. Deploy the API change in
-  `b1733ae` and check that `/privacy` covers Health Connect, Polar and heart rate. Confirm Play's
-  Health Connect approval and Data safety answers, then run the phone checks in
+- ✅ Railway deployed the API and worker from `main` at `c9e2c26`. Both health and readiness
+  checks passed. The live notice now shows `2026-12-16` and covers Health Connect, Polar and heart rate.
+- 🟡 Confirm Play's Health Connect approval and Data safety answers, then run the phone checks in
   `docs/plans/wearables.md`. The minimum Android version rose from 7.0 in 0.2.0 to 8.0.
   The manifest also declares Bluetooth permissions while the strap feature is off.
 - ✅ Agreeing to a new notice no longer refuses an older app's version (409): the API records the
