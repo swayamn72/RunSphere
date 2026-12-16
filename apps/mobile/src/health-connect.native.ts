@@ -51,6 +51,7 @@ const initialized = () => {
 const onAndroid = Platform.OS === 'android';
 
 export const healthConnect: HealthConnectSource = {
+  supported: onAndroid,
   availability: async () => {
     if (!onAndroid) return 'unavailable';
     try {

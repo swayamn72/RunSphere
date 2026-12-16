@@ -5,6 +5,7 @@ import type { HealthConnectSource } from './health-connect-model';
  * web and iOS have no Health Connect.
  */
 export const healthConnect: HealthConnectSource = {
+  supported: false,
   availability: async () => 'unavailable',
   requestAccess: async () => ({ exercise: false, heartRate: false }),
   grantedAccess: async () => ({ exercise: false, heartRate: false }),

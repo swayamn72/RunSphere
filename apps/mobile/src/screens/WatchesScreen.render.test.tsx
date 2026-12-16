@@ -176,6 +176,16 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     ).toHaveLength(0);
   });
 
+  it('leaves Health Connect out on a phone that can never have it (iPhone)', async () => {
+    const renderer = await mount(source({ supported: false }));
+    expect(
+      renderer.root.findAll(
+        (node) => (node.type as unknown) === 'Group' && node.props.title === 'Health Connect'
+      )
+    ).toHaveLength(0);
+    expect(texts(renderer).some((line) => line.includes('Play Store'))).toBe(false);
+  });
+
   it('asks before disconnecting, and Cancel leaves everything as it was', async () => {
     const health = source();
     const renderer = await mount(health);

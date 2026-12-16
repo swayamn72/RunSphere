@@ -337,6 +337,16 @@ describe('challenge list render', () => {
     expect(nearby).not.toHaveBeenCalled();
     expect(challenges).not.toHaveBeenCalled();
   });
+  it('keeps the last friend standings on screen while coming back to Friends reloads them', async () => {
+    const api = stubApi({});
+    const renderer = await renderGlobalBoard(api);
+    // The reload after coming back never answers within this test.
+    vi.spyOn(api, 'getFriendStandings').mockImplementation(() => new Promise(() => undefined));
+    await act(async () => byLabelText(renderer, 'Friends')[0]!.props.onPress());
+    await act(async () => undefined);
+    expect(renderedText(renderer)).toContain('Active minutes');
+    expect(renderedText(renderer)).not.toContain('Loading standings.');
+  });
   // Guidance caps are per installation, so each case starts from a clean slate
   // rather than inheriting the cue budget the previous case spent.
   beforeEach(() => setGuidanceStore(createMemoryGuidanceStore()));

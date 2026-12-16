@@ -688,7 +688,10 @@ export function PlayScreen({
       <Text accessibilityRole="header" style={styles.sectionTitle}>
         Friend standings
       </Text>
-      {standingsRemoteState === 'loading' && (
+      {/* Placeholders only on a first load: a refresh (coming back to the
+          tab) keeps the last standings on screen instead of stacking grey
+          rows above them for a moment. */}
+      {standingsRemoteState === 'loading' && !standings && (
         <View style={styles.friendBoardCard}>
           <View style={[styles.skeleton, styles.skeletonLine]} />
           <View style={[styles.skeleton, styles.skeletonLine]} />
@@ -742,7 +745,7 @@ export function PlayScreen({
           Global board
         </Text>
       </View>
-      {globalBoardRemoteState === 'loading' && (
+      {globalBoardRemoteState === 'loading' && !globalBoard && (
         <View style={styles.card}>
           <View style={[styles.skeleton, styles.skeletonLine]} />
           <Text style={styles.helper}>Loading the global board.</Text>

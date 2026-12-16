@@ -61,6 +61,11 @@ export interface HeartRateSample {
 }
 
 export interface HealthConnectSource {
+  /**
+   * False on a phone that can never have Health Connect (iPhone): the screen
+   * leaves it out rather than pointing to the Play Store. Absent means true.
+   */
+  readonly supported?: boolean;
   availability(): Promise<HealthConnectAvailability>;
   /** Shows Android's own permission sheet. Only from a tap on "Connect". */
   requestAccess(): Promise<HealthConnectAccess>;

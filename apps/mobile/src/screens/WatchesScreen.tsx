@@ -155,66 +155,76 @@ export function WatchesScreen({
     <View>
       <BackHeader label={WATCHES_TITLE} onBack={onBack} prominent />
       <Text style={styles.settingsHint}>{WATCHES_INTRO}</Text>
-      <SettingsGroup title="Health Connect">
-        {availability === undefined ? null : unavailable ? (
-          <>
-            <Text style={styles.settingsHint}>{unavailable}</Text>
-            <Setting
-              label={OPEN_PLAY_STORE}
-              onPress={() => void Linking.openURL(HEALTH_CONNECT_PLAY_URL).catch(() => undefined)}
-            />
-          </>
-        ) : connected ? (
-          <>
-            <Setting label="Connected" value={lastCheckedLabel(lastSyncedAt)} />
-            <PrimaryButton
-              label={busy ? GETTING_RUNS_LABEL : GET_RUNS_LABEL}
-              accessibilityLabel={GET_RUNS_LABEL}
-              disabled={busy}
-              onPress={() => void getRuns(true)}
-            />
-            {choosing ? (
+      {source.supported === false ? null : (
+        <>
+          <SettingsGroup title="Health Connect">
+            {availability === undefined ? null : unavailable ? (
               <>
-                <Text style={styles.settingsHint}>{DISCONNECT_QUESTION}</Text>
-                <Text style={styles.settingsHint}>{DISCONNECT_DELETE_HINT}</Text>
+                <Text style={styles.settingsHint}>{unavailable}</Text>
                 <Setting
-                  label={KEEP_RUNS_LABEL}
-                  disabled={busy}
-                  onPress={() => void disconnect('keep')}
+                  label={OPEN_PLAY_STORE}
+                  onPress={() =>
+                    void Linking.openURL(HEALTH_CONNECT_PLAY_URL).catch(() => undefined)
+                  }
                 />
-                <Setting
-                  label={deleting ? DELETING_RUNS_LABEL : DELETE_RUNS_LABEL}
-                  destructive
+              </>
+            ) : connected ? (
+              <>
+                <Setting label="Connected" value={lastCheckedLabel(lastSyncedAt)} />
+                <PrimaryButton
+                  label={busy ? GETTING_RUNS_LABEL : GET_RUNS_LABEL}
+                  accessibilityLabel={GET_RUNS_LABEL}
                   disabled={busy}
-                  onPress={() => void disconnect('delete')}
+                  onPress={() => void getRuns(true)}
                 />
-                <Setting label={CANCEL_LABEL} disabled={busy} onPress={() => setChoosing(false)} />
+                {choosing ? (
+                  <>
+                    <Text style={styles.settingsHint}>{DISCONNECT_QUESTION}</Text>
+                    <Text style={styles.settingsHint}>{DISCONNECT_DELETE_HINT}</Text>
+                    <Setting
+                      label={KEEP_RUNS_LABEL}
+                      disabled={busy}
+                      onPress={() => void disconnect('keep')}
+                    />
+                    <Setting
+                      label={deleting ? DELETING_RUNS_LABEL : DELETE_RUNS_LABEL}
+                      destructive
+                      disabled={busy}
+                      onPress={() => void disconnect('delete')}
+                    />
+                    <Setting
+                      label={CANCEL_LABEL}
+                      disabled={busy}
+                      onPress={() => setChoosing(false)}
+                    />
+                  </>
+                ) : (
+                  <Setting
+                    label={DISCONNECT_LABEL}
+                    destructive
+                    disabled={busy}
+                    onPress={() => setChoosing(true)}
+                  />
+                )}
               </>
             ) : (
-              <Setting
-                label={DISCONNECT_LABEL}
-                destructive
-                disabled={busy}
-                onPress={() => setChoosing(true)}
-              />
+              <View style={styles.connectionRow}>
+                <View style={styles.connectionCopy}>
+                  <Text style={styles.connectionDescription}>Import runs from Android</Text>
+                </View>
+                <PrimaryButton
+                  label={CONNECT_LABEL}
+                  displayLabel="Connect"
+                  compact
+                  outlined
+                  disabled={busy}
+                  onPress={() => void connect()}
+                />
+              </View>
             )}
-          </>
-        ) : (
-          <View style={styles.connectionRow}>
-            <View style={styles.connectionCopy}>
-              <Text style={styles.connectionDescription}>Import runs from Android</Text>
-            </View>
-            <PrimaryButton
-              label={CONNECT_LABEL}
-              displayLabel="Connect"
-              compact
-              outlined
-              disabled={busy}
-              onPress={() => void connect()}
-            />
-          </View>
-        )}
-      </SettingsGroup>
+          </SettingsGroup>
+        </>
+      )}
       {lines.map((line) => (
         <Text key={line} accessibilityLiveRegion="polite" style={styles.settingsHint}>
           {line}
