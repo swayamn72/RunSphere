@@ -41,6 +41,13 @@ jobs:
       - name: Build workspace packages the app imports
         run: pnpm --filter @runsphere/ui --filter @runsphere/contracts --filter @runsphere/domain build
 
+      - name: Regenerate the native project
+        # Same as ios.yml: without prebuild the podspec checksums differ from
+        # Podfile.lock and `pod install --deployment` refuses to run.
+        run: |
+          pnpm --filter @runsphere/mobile prebuild:ios
+          git restore --worktree -- apps/mobile/ios/Podfile.lock
+
       - name: App settings for the bundle
         working-directory: apps/mobile
         env:
