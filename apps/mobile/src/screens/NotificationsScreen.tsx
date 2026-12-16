@@ -28,6 +28,7 @@ import {
   toggleCategory,
   unreadIds,
   MARKETING_CONSENT_HINT,
+  NOTIFICATIONS_EMPTY,
   type NotificationsRemoteState,
   type NotificationTarget
 } from './notifications-model';
@@ -142,6 +143,8 @@ export function NotificationsScreen({
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
+  // The same track as the privacy switches, so on/off reads alike everywhere.
+  const switchTrack = { false: tokens.border.subtle, true: tokens.status.success };
   const { entries, state, saved, reload, markRead, save } = useNotificationsData(
     api,
     onSessionExpired
@@ -207,14 +210,18 @@ export function NotificationsScreen({
         </View>
       )}
 
-      {state === 'loading' && <Text style={styles.rowDetail}>Loading notifications.</Text>}
-
-      {state === 'empty' && <Text style={styles.rowDetail}>No notifications yet.</Text>}
+      {state === 'loading' || state === 'empty' ? (
+        <View style={[styles.card, styles.emptyCard, styles.notificationsEmpty]}>
+          <Text style={styles.emptyCardText}>
+            {state === 'loading' ? 'Loading notifications.' : NOTIFICATIONS_EMPTY}
+          </Text>
+        </View>
+      ) : null}
 
       {rows.length > 0 && (
         <SettingsGroup title="Recent">
           {rows.map((row) => (
-            <View key={row.id} style={styles.settingStack}>
+            <View key={row.id} style={styles.settingBlock}>
               <View
                 accessible
                 accessibilityLabel={row.accessibilityLabel}
@@ -252,7 +259,7 @@ export function NotificationsScreen({
         <>
           <SettingsGroup title="Categories">
             {NOTIFICATION_CATEGORY_ORDER.map((category) => (
-              <View key={category} style={styles.setting}>
+              <View key={category} style={[styles.setting, styles.settingGap]}>
                 <View style={styles.flexCopy}>
                   <Text style={styles.rowTitle}>{NOTIFICATION_CATEGORY_LABEL[category]}</Text>
                   {NOTIFICATION_CATEGORY_HINT[category] && (
@@ -263,13 +270,14 @@ export function NotificationsScreen({
                   accessibilityLabel={NOTIFICATION_CATEGORY_LABEL[category]}
                   onValueChange={() => setEdited(toggleCategory(edited, category))}
                   value={edited.categories[category] === true}
+                  trackColor={switchTrack}
                 />
               </View>
             ))}
           </SettingsGroup>
 
           <SettingsGroup title="Delivery">
-            <View style={styles.setting}>
+            <View style={[styles.setting, styles.settingGap]}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Push to this phone</Text>
                 <Text style={styles.rowDetail}>{PUSH_UNAVAILABLE_HINT}</Text>
@@ -278,9 +286,10 @@ export function NotificationsScreen({
                 accessibilityLabel="Push to this phone"
                 onValueChange={(next) => setEdited(setPushEnabled(edited, next))}
                 value={edited.channels.push}
+                trackColor={switchTrack}
               />
             </View>
-            <View style={styles.setting}>
+            <View style={[styles.setting, styles.settingGap]}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Product news by email</Text>
                 <Text style={styles.rowDetail}>{MARKETING_CONSENT_HINT}</Text>
@@ -289,9 +298,10 @@ export function NotificationsScreen({
                 accessibilityLabel="Product news by email"
                 onValueChange={(next) => setEdited(setMarketingConsent(edited, next))}
                 value={edited.marketingConsent}
+                trackColor={switchTrack}
               />
             </View>
-            <View style={styles.setting}>
+            <View style={[styles.setting, styles.settingGap]}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Quiet hours</Text>
                 <Text style={styles.rowDetail}>{quietHoursSummary(edited)}</Text>
@@ -300,37 +310,44 @@ export function NotificationsScreen({
                 accessibilityLabel="Quiet hours"
                 onValueChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
                 value={edited.quietHours !== undefined}
+                trackColor={switchTrack}
               />
             </View>
             {edited.quietHours && (
-              <View style={styles.settingStack}>
-                <Text style={styles.fieldLabel}>QUIET FROM</Text>
-                <TextInput
-                  accessibilityLabel="Quiet hours start, 24 hour clock"
-                  keyboardType="numbers-and-punctuation"
-                  onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
-                  placeholder="22:00"
-                  placeholderTextColor={tokens.text.secondary}
-                  style={styles.input}
-                  value={edited.quietHours.start}
-                />
-                <Text style={styles.fieldLabel}>QUIET UNTIL</Text>
-                <TextInput
-                  accessibilityLabel="Quiet hours end, 24 hour clock"
-                  keyboardType="numbers-and-punctuation"
-                  onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
-                  placeholder="07:00"
-                  placeholderTextColor={tokens.text.secondary}
-                  style={styles.input}
-                  value={edited.quietHours.end}
-                />
+              <View style={styles.settingBlock}>
+                <View style={styles.fieldPair}>
+                  <View style={styles.fieldPairItem}>
+                    <Text style={styles.rowDetail}>From</Text>
+                    <TextInput
+                      accessibilityLabel="Quiet hours start, 24 hour clock"
+                      keyboardType="numbers-and-punctuation"
+                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
+                      placeholder="22:00"
+                      placeholderTextColor={tokens.text.secondary}
+                      style={styles.input}
+                      value={edited.quietHours.start}
+                    />
+                  </View>
+                  <View style={styles.fieldPairItem}>
+                    <Text style={styles.rowDetail}>Until</Text>
+                    <TextInput
+                      accessibilityLabel="Quiet hours end, 24 hour clock"
+                      keyboardType="numbers-and-punctuation"
+                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
+                      placeholder="07:00"
+                      placeholderTextColor={tokens.text.secondary}
+                      style={styles.input}
+                      value={edited.quietHours.end}
+                    />
+                  </View>
+                </View>
                 <Text style={styles.rowDetail}>
                   Quiet hours delay push alerts. Your inbox still updates.
                 </Text>
               </View>
             )}
-            <View style={styles.settingStack}>
-              <Text style={styles.fieldLabel}>DAILY PUSH LIMIT</Text>
+            <View style={styles.settingBlock}>
+              <Text style={styles.rowTitle}>Daily push limit</Text>
               <TextInput
                 accessibilityLabel="Daily push limit"
                 keyboardType="number-pad"

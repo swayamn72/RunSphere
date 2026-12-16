@@ -177,7 +177,9 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
       <Text accessibilityRole="header" style={styles.settingsTitle}>
         {title}
       </Text>
-      {children}
+      {/* Pulled down a pixel so the last row's divider sits under the card's
+          own border instead of drawing a second line above it. */}
+      <View style={{ marginBottom: -1 }}>{children}</View>
     </View>
   );
 }

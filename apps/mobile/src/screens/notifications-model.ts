@@ -382,3 +382,7 @@ export const notificationsStatusMessage = (
   if (unread > 1) return `${unread} unread notifications.`;
   return '';
 };
+
+/** The inbox before anything has arrived: say what will show up, not just that nothing has. */
+export const NOTIFICATIONS_EMPTY =
+  'No notifications yet. Friend requests, Turf news and quest progress show up here.';

@@ -7,7 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
-import type { NotificationTarget } from './notifications-model';
+import { NOTIFICATIONS_EMPTY, type NotificationTarget } from './notifications-model';
 import { haptic } from '../haptics';
 
 vi.mock('react-native', async () => {
@@ -32,7 +32,11 @@ vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
     colorScheme: 'light',
     reduceMotion: true,
-    tokens: { text: { primary: '#111', secondary: '#555', inverse: '#fff' } }
+    tokens: {
+      text: { primary: '#111', secondary: '#555', inverse: '#fff' },
+      border: { subtle: '#333' },
+      status: { success: '#0f0' }
+    }
   })
 }));
 
@@ -291,6 +295,6 @@ describe('Notifications screen', () => {
 
   it('shows an empty inbox as nothing yet, not as a failure', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('No notifications yet.');
+    expect(text(renderer)).toContain(NOTIFICATIONS_EMPTY);
   });
 });

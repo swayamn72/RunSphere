@@ -273,6 +273,11 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 36
     },
     segmentActive: { backgroundColor: t.action.primary },
+    // Settings rows space their own content, so a choice or chip row inside
+    // one drops its trailing margin. Each option is sized to its label so
+    // "Friends of friends" fits on one line.
+    flushBottom: { marginBottom: 0 },
+    segmentFit: { flexBasis: 'auto', paddingHorizontal: space.md },
     segmentText: { color: t.text.secondary, fontSize: 13, fontWeight: '700' },
     segmentTextActive: { color: t.text.onAccent },
     filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.md },
@@ -1409,6 +1414,25 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingTop: 7
     },
     settingStack: { padding: 15 },
+    // A stacked row (label, then a control under it) with the same edges and
+    // divider as a one-line setting, so a card reads as one list instead of
+    // rows that drift a pixel and blocks with or without lines between them.
+    settingBlock: {
+      borderBottomColor: t.border.subtle,
+      borderBottomWidth: 1,
+      gap: space.sm,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md
+    },
+    /** A value and arrow that take only the room they need beside a row's text. */
+    settingTrailFit: { flex: 0, flexShrink: 1, maxWidth: '50%' },
+    /** Keeps a switch or value clear of the text beside it. */
+    settingGap: { gap: space.md },
+    /** The inbox's empty card sits above the settings with the groups' spacing. */
+    notificationsEmpty: { marginBottom: space.lg },
+    /** Two fields side by side, as From and Until. */
+    fieldPair: { flexDirection: 'row', gap: space.md },
+    fieldPairItem: { flex: 1, gap: space.xs },
     destructive: { color: t.text.danger },
 
     /* ---------------------------------------------------------------- *
