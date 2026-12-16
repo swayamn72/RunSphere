@@ -23,7 +23,9 @@ concurrency:
 jobs:
   device-build:
     name: Build unsigned .ipa
-    runs-on: macos-15
+    # Same runner as ios.yml: Podfile.lock checksums match Xcode 26, and
+    # ExpoModulesJSI requires Swift tools 6.2 or newer.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
