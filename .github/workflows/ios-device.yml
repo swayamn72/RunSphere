@@ -1,0 +1,88 @@
+name: iOS device build (unsigned)
+
+# Builds an unsigned .ipa for a real iPhone without a Mac at hand. The owner
+# signs and installs it from Windows with a free Apple ID (Sideloadly), which
+# Apple limits to 7 days per install; see apps/mobile/DEVELOPMENT.md "iOS".
+# Manual only: macOS minutes cost ~10x Linux.
+#
+# The API address comes from the repo variable IOS_API_BASE_URL, not from git
+# (.env.example: never commit a deployment URL). The Google sign-in client id is
+# left out on purpose: iOS has no Google client of its own yet, and an empty id
+# hides the button, so testers sign in with email.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device-build:
+    name: Build unsigned .ipa
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages the app imports
+        run: pnpm --filter @runsphere/ui --filter @runsphere/contracts --filter @runsphere/domain build
+
+      - name: App settings for the bundle
+        working-directory: apps/mobile
+        env:
+          API_BASE_URL: ${{ vars.IOS_API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "Set the repo variable IOS_API_BASE_URL first." >&2
+            exit 1
+          fi
+          {
+            echo "EXPO_PUBLIC_API_BASE_URL=$API_BASE_URL"
+            echo "EXPO_PUBLIC_APP_ENV=production"
+            echo "EXPO_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/positron"
+            echo "EXPO_PUBLIC_MAP_STYLE_ORIGINS=https://tiles.openfreemap.org"
+            echo 'EXPO_PUBLIC_MAP_ATTRIBUTION="© OpenFreeMap © OpenStreetMap contributors"'
+          } > .env
+
+      - uses: actions/cache@v4
+        with:
+          path: apps/mobile/ios/Pods
+          key: pods-${{ hashFiles('apps/mobile/ios/Podfile.lock') }}
+
+      - name: Install locked native dependencies
+        working-directory: apps/mobile/ios
+        run: pod install --deployment
+
+      - name: Build for iPhone (no signing)
+        working-directory: apps/mobile/ios
+        run: |
+          xcodebuild -workspace TURFR.xcworkspace -scheme TURFR -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: Package .ipa
+        working-directory: apps/mobile/ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/TURFR.app Payload/
+          zip -qry TURFR-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TURFR-unsigned-ipa
+          path: apps/mobile/ios/TURFR-unsigned.ipa
+          retention-days: 14

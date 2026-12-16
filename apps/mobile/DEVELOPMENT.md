@@ -73,6 +73,7 @@ pnpm --filter @runsphere/mobile ios:build:simulator   # CLI build, no signing (w
 - **Background recording:** the `location` background mode (When-In-Use permission, no "Always") is the iOS counterpart of Android's foreground service. `NSMotionUsageDescription` is stripped on purpose; nothing reads motion data.
 - **Push:** `GoogleService-Info.plist` is optional and untracked; `app.config.ts` omits it when absent, same as `google-services.json`. APNs also needs the Push Notifications capability and an APNs key uploaded to Firebase/EAS.
 - **Signing and release:** `eas build -p ios --profile production`, then `eas submit -p ios`. Set `ascAppId` in `eas.json` first. Free Apple IDs cannot use the location background mode on devices reliably; use a paid team.
+- **On your own iPhone from Windows (free Apple ID):** run the `iOS device build (unsigned)` workflow (needs the repo variable `IOS_API_BASE_URL`), download the `TURFR-unsigned-ipa` artifact, and install it with Sideloadly signed by your Apple ID. Then trust the developer in Settings → General → VPN & Device Management and turn on Developer Mode. Apple expires free installs after 7 days; reinstall to renew. Push notifications and Google sign-in are off in this build.
 - **Not yet verified on hardware:** run recording with the screen locked, SQLCipher, biometric prompt and push delivery. Check these on a physical iPhone before TestFlight.
 
 ## Prerequisites
