@@ -71,8 +71,12 @@ name, never an address). Used to run your account and let friends find you.</li>
 or older. We check it and then discard it; we keep only the fact that the check passed.</li>
 <li><strong>Runs:</strong> while you are recording a run, your phone's precise location (GPS
 points with times). We use it to measure your distance and time, check the run is genuine, and work
-out the ground you claim in Turf. We record only while a run is in progress, never in the background
-otherwise.</li>
+out the ground you claim in Turf. While you record, Android shows a notification so the run keeps
+recording when you switch apps or lock your screen; pausing, finishing or swiping TURFR away stops it.
+Opening the map may also use your location to show where you are. We never track you in the
+background otherwise.</li>
+<li><strong>Watch runs and heart rate (optional):</strong> if you connect a watch service, the runs
+it recorded and their heart rate. See "Watch runs and heart rate" below.</li>
 <li><strong>Privacy zones:</strong> places you mark (for example home). We cut the part of every run
 near them on our servers before anything is saved or shown.</li>
 <li><strong>Run verification:</strong> if you choose to verify a run, your phone asks for your screen
@@ -84,10 +88,30 @@ whether they accepted.</li>
 <li><strong>Notifications:</strong> a push token for your device, and your notification and email
 choices.</li>
 <li><strong>Technical records:</strong> request logs with your IP address and device type, kept to
-run and protect the service. They never contain your location or sign-in codes.</li>
+run and protect the service. They never contain your location, heart rate or sign-in codes.</li>
 </ul>
-<p>We don't use advertising or analytics trackers, we don't sell your data, and we don't collect
-photos, contacts from your address book, or health data such as heart rate.</p>
+<p>We don't use advertising or analytics trackers, we don't sell your data, we never use watch data
+for advertising, and we don't collect photos or contacts from your address book.</p>
+
+<h2>Watch runs and heart rate</h2>
+<p>Connecting a watch service is optional: you can record runs on your phone without one. Choose a
+source in Profile → Settings → Devices &amp; connections. Each connection asks for your permission
+first.</p>
+<ul>
+<li><strong>Health Connect on Android:</strong> we ask to read exercise sessions and heart rate. We
+import only runs and ignore other workouts. The first import looks back up to 30 days. Android may
+ask you to allow each run's route. We read the run's heart rate if you allow it. TURFR never writes to
+Health Connect.</li>
+<li><strong>Polar:</strong> you sign in with Polar and let TURFR read your training data. Polar tells
+us about new workouts, and we import runs finished after you connect. We keep your Polar account id
+and encrypted access keys to stay connected. We never see your Polar password.</li>
+</ul>
+<p>An imported run can include its source and id, the device, start and end times, timed route
+points, elevation and heart rate. We use these to skip duplicates, measure the run, show your route
+and splits, and check whether the run counts toward your totals and Turf, just like a phone run.</p>
+<p>Heart rate is shown only to you, as the average and maximum on your own run page. It never affects
+XP, rankings, challenges or Turf, and it never appears on your profile, leaderboards or shared run
+cards.</p>
 
 <h2>What other people can see</h2>
 <ul>
@@ -116,14 +140,18 @@ emergency service.</li>
 <h2>Who processes data for us</h2>
 <p>We use service providers who process data only on our instructions: our hosting provider
 ${named(contact.hostingProvider)}, ${emailProviderClause(contact)}and Google Firebase Cloud Messaging for
-push notifications (which receives a device token and a notification id, never your location). Map
+push notifications (which receives a device token and a notification id, never your location or
+heart rate). Map
 images load straight from OpenFreeMap, which sees your IP address and the part of the map you are
 looking at. We share data with authorities only when Indian law requires it.</p>
 
 <h2>How long we keep it</h2>
 <ul>
-<li>Raw GPS points from a run: 30 days, then deleted. The trimmed route and run summary stay until
-you delete the run or your account.</li>
+<li>Raw GPS points from a run, and the heart rate readings that come with them: 30 days, then
+deleted. The trimmed route and run summary (including average and maximum heart rate, when there is
+one) stay until you delete the run or your account.</li>
+<li>Watch connection keys: while the service is connected. Disconnecting deletes them and stops new
+imports, and you choose whether to keep or delete the runs it already added.</li>
 <li>Your account and everything linked to it: until you delete your account. Deletion signs you
 out everywhere and erases your data within minutes.</li>
 <li>After deletion we keep only a minimal record that an account was deleted (to prevent abuse),
@@ -134,14 +162,18 @@ that no longer identify you.</li>
 <h2>Your choices and rights</h2>
 <ul>
 <li><strong>See and download your data:</strong> Profile → Settings → Data and account → Export
-your data. It covers your account, settings, privacy zones, runs, ground, XP, badges, friends,
+your data. It covers your account, settings, privacy zones, runs and their heart rate summaries,
+ground, XP, badges, friends,
 blocks, safety contacts, reports you made, notification choices and what you agreed to.</li>
+<li><strong>Disconnect a watch:</strong> in Devices &amp; connections, tap Disconnect and choose
+whether to keep or delete its runs. Removing access in Health Connect or Polar alone stops new imports
+but keeps earlier runs in TURFR. Deleting a run in TURFR doesn't delete it from the watch service.</li>
 <li><strong>Correct it:</strong> edit your profile, username and settings in the app.</li>
 <li><strong>Delete it:</strong> open a run and tap Delete run to delete that run, or delete
 your whole account in the app (Profile → Settings → Data and account → Delete account) or
 ${webDeletionRoute(contact)}, which erases all your runs too.</li>
 <li><strong>Withdraw consent:</strong> turn off location for TURFR in Android settings (you can
-still browse), turn off leaderboards, safety sharing and news emails in the app, or delete your
+still browse), disconnect watch services, turn off leaderboards, safety sharing and news emails in the app, or delete your
 account. Withdrawing doesn't undo what was done before.</li>
 <li><strong>Nominate someone</strong> to use these rights for you if you die or can't act: write to
 the grievance officer.</li>
@@ -151,7 +183,7 @@ complain to the Data Protection Board of India.</li>
 
 <h2>How we protect it</h2>
 <p>Runs waiting to upload are stored encrypted on your phone. Everything travels over HTTPS.
-Passwords are hashed, staff access is limited by role and logged, and sign-in codes and locations
+Passwords are hashed, watch connection keys are encrypted, staff access is limited by role and logged, and sign-in codes and locations
 are kept out of our logs. If a breach affects your data, we will tell you and the Data Protection
 Board as the law requires.</p>
 

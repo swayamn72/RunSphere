@@ -82,13 +82,21 @@ describePostgis('agreeing to updated legal text (M9 9.26)', () => {
       needsAcceptance: true
     });
 
-    const stale = await app.inject({
+    // An app built before the notice changed sends its older version. It
+    // isn't refused, or the app's blocking prompt would have no way through;
+    // the text in force is what gets recorded.
+    const oldApp = await app.inject({
       method: 'POST',
       url: '/v1/legal/consent',
       headers,
       payload: { policyVersion: '2026-11-22-draft' }
     });
-    expect(stale.statusCode).toBe(409);
+    expect(oldApp.statusCode).toBe(200);
+    expect(oldApp.json()).toEqual({
+      currentVersion: LEGAL_POLICY_VERSION,
+      acceptedVersion: LEGAL_POLICY_VERSION,
+      needsAcceptance: false
+    });
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const agreed = await app.inject({

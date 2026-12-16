@@ -11,7 +11,9 @@
 // 2026-11-22b: others may see your runs and routes per your settings (M9 9.26, ADR-0015).
 // 2026-11-26: friend board and Ghost Races named, what the export covers, processors and
 // courts from config, app labels corrected. Published (no longer a draft) for launch.
-export const LEGAL_POLICY_VERSION = '2026-11-26';
+// 2026-12-16: watch runs and heart rate from Health Connect and Polar (ADR-0020), the run
+// notification, map location, watch keys and disconnecting. Published for 0.2.3.
+export const LEGAL_POLICY_VERSION = '2026-12-16';
 
 export const LEGAL_PAGES = {
   privacy: '/privacy',

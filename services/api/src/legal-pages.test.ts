@@ -51,7 +51,9 @@ describe('legal pages', () => {
   it('states the facts the code enforces', async () => {
     const privacy = (await get('/privacy')).body;
 
-    expect(privacy).toContain('Raw GPS points from a run: 30 days');
+    expect(privacy).toContain(
+      'Raw GPS points from a run, and the heart rate readings that come with them: 30 days'
+    );
     expect(privacy).toContain('we keep only the fact that the check passed');
     expect(privacy).toContain('at least 500 m across');
     expect(privacy).toContain('Data Protection Board of India');
@@ -60,6 +62,11 @@ describe('legal pages', () => {
     expect(privacy).toContain('Data and account → Export');
     expect(privacy).toContain('friend board');
     expect(privacy).toContain('Ghost Races');
+    // Watch imports (ADR-0020): Play's health declaration needs the notice to cover them.
+    expect(privacy).toContain('Watch runs and heart rate');
+    expect(privacy).toContain('Health Connect');
+    expect(privacy).toContain('Heart rate is shown only to you');
+    expect(privacy).not.toContain('health data such as heart rate');
   });
 
   it('names the processors and the courts from config', async () => {

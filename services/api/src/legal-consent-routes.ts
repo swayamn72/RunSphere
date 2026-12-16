@@ -76,7 +76,6 @@ export const registerLegalConsentRoutes = ({
         response: {
           200: LegalConsentStatusSchema,
           401: ErrorResponseSchema,
-          409: ErrorResponseSchema,
           503: ErrorResponseSchema
         }
       }
@@ -85,10 +84,11 @@ export const registerLegalConsentRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      // Agreeing to text that is no longer in force would record consent to
-      // something the runner wasn't shown; the app reloads and asks again.
-      if (request.body.policyVersion !== LEGAL_POLICY_VERSION)
-        return reply.code(409).send({ message: 'The terms changed again. Have another look.' });
+      // The server's version is recorded, not the one the app sent, as at
+      // sign-up: the prompt links to the live pages, which always show this
+      // text. An app built before a notice change sends its own older version;
+      // refusing it (409, as before 2026-12-16) left that app's blocking prompt
+      // with no way through until the runner updated from the store.
       const status = await legalConsentStatus(database, accountId);
       if (status.needsAcceptance)
         await database.query(

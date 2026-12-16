@@ -14,11 +14,13 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ### Closed test 0.2.3 — watch data disclosure — 2026-12-16
 
-- Open. The production privacy notice dated 2026-11-26 excludes heart rate, but the Android app
-  imports watch runs and heart rate. Keep the Play upload on hold. Review the Health Connect
-  declaration, Data safety answers and phone checks in `docs/plans/wearables.md`.
-- A notice revision needs a matching `LEGAL_POLICY_VERSION` in the API and mobile app.
-  Rebuild and verify the signed bundle with the approved version before distribution.
+- 🟡 The privacy notice `2026-12-16` covers Health Connect, Polar and heart rate (owner go-ahead
+  2026-12-16). Left: deploy it, rebuild and verify the signed bundle with this version, fill in
+  Play's Health Connect declaration and Data safety answers, and the phone checks in
+  `docs/plans/wearables.md`.
+- ✅ Agreeing to a new notice no longer refuses an older app's version (409): the API records the
+  text in force, as sign-up does. Without this, 0.2.0 testers would have been stuck on the agree
+  prompt until they updated.
 
 ### Turf map retention and viewport loading — 2026-12-15
 
