@@ -215,6 +215,27 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('shows the GPS warm-up as a progress bar, not a count of fixes', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityPreparation
+          accountId={session.accountId}
+          start={FREE_RUN}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+        />
+      );
+    });
+    const [bar] = renderer.root.findAll(
+      (node) => typeof node.type === 'string' && node.props.accessibilityRole === 'progressbar'
+    );
+    expect(bar?.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 0 });
+    expect(text(renderer)).toContain('Hold still while GPS locks on.');
+    expect(text(renderer)).not.toContain('usable fixes');
+    await act(async () => renderer.unmount());
+  });
+
   it('lets the runner retry if Android never finishes setting up the GPS watcher', async () => {
     vi.useFakeTimers();
     try {
@@ -242,7 +263,7 @@ describe('activity render lifecycle regressions', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
-      expect(text(renderer)).toContain("Couldn't get a clear GPS signal in 30 seconds");
+      expect(text(renderer)).toContain("Couldn't find a clear GPS signal.");
       await act(async () => finishWatcher({ remove }));
       expect(remove).toHaveBeenCalledTimes(1);
       expect(onChange).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  acquisitionStatusCopy,
+  acquisitionProgress,
   beginPreparationAcquisition,
   preparationFix,
   preparationInterrupted,
@@ -28,8 +28,15 @@ describe('preparation orchestration model', () => {
     });
   });
 
-  it('communicates that acquisition fixes are not retained as route data', () => {
-    expect(acquisitionStatusCopy(beginPreparationAcquisition(0))).toContain('not saved');
+  it('shows the warm-up as progress, starting empty and filling with each usable fix', () => {
+    let state = beginPreparationAcquisition(0);
+    expect(acquisitionProgress(state)).toEqual({
+      percent: 0,
+      label: 'GPS signal, 0 of 3 checks done'
+    });
+    state = preparationFix(state, fix(8), 1_000);
+    state = preparationFix(state, fix(8), 2_000);
+    expect(acquisitionProgress(state)).toMatchObject({ percent: 67 });
   });
 
   it('returns timeout recovery without producing a durable session', () => {

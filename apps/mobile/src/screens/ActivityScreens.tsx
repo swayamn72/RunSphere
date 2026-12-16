@@ -27,7 +27,8 @@ import {
 } from '../location-adapter';
 import { ACQUISITION_TIMEOUT_MS, type AcquisitionState } from '../activity-acquisition';
 import {
-  acquisitionStatusCopy,
+  ACQUISITION_HINT,
+  acquisitionProgress,
   beginPreparationAcquisition,
   preparationFix,
   preparationInterrupted,
@@ -114,6 +115,13 @@ import { HEART_RATE_STRAP_ENABLED } from '../launch-features';
 import { heartRateStrap, strapStore } from '../heart-rate-strap';
 import { useStrapDuringRun } from '../heart-rate-strap-live';
 import { liveStrapLine } from './heart-rate-strap-screen-model';
+
+/**
+ * Why a start stopped, in a few words: the Try again button under it is the
+ * next step, so the message doesn't repeat it, and nothing is ever saved
+ * before the run starts, so it doesn't say that either.
+ */
+const NO_GPS_SIGNAL = "Couldn't find a clear GPS signal.";
 
 export function ActivityPreparation({
   accountId,
@@ -235,7 +243,7 @@ export function ActivityPreparation({
       if (mounted.current) {
         setPermission('failure');
         setAcquisition(undefined);
-        setMessage("Your run couldn't start. Nothing was saved. Try again.");
+        setMessage("Your run couldn't start.");
       }
     } finally {
       activationStarted.current = false;
@@ -256,9 +264,7 @@ export function ActivityPreparation({
       if (next.status === 'timed-out') {
         cleanup();
         starting.current = false;
-        setMessage(
-          "Couldn't get a clear GPS signal in 30 seconds. Nothing was saved. Try again outside."
-        );
+        setMessage(NO_GPS_SIGNAL);
       }
     }, ACQUISITION_TIMEOUT_MS);
     try {
@@ -272,7 +278,7 @@ export function ActivityPreparation({
         if (next.status === 'ready') {
           if (preparationInterrupted(AppState.currentState)) {
             cancelAcquiring();
-            setMessage('The app was in the background. Tap Try again to start.');
+            setMessage('The app was in the background.');
             return;
           }
           // Activation closes the watcher and invalidates late callbacks synchronously.
@@ -281,7 +287,7 @@ export function ActivityPreparation({
         if (next.status === 'timed-out') {
           cleanup();
           starting.current = false;
-          setMessage('GPS took too long. Nothing was saved. Try again outside.');
+          setMessage(NO_GPS_SIGNAL);
         }
       });
       if (!mounted.current || !starting.current || generation !== acquisitionGeneration.current) {
@@ -294,7 +300,7 @@ export function ActivityPreparation({
       cleanup();
       starting.current = false;
       setPermission('failure');
-      setMessage('We could not read your location. No route or distance was created. Try again.');
+      setMessage("Couldn't read your location.");
     }
   };
   /**
@@ -357,8 +363,8 @@ export function ActivityPreparation({
         starting.current = false;
         setMessage(
           next === 'approximate'
-            ? 'TURFR needs precise location to map your run. Nothing was saved.'
-            : 'Location was not granted. No route or distance was created.'
+            ? 'TURFR needs precise location to map your run.'
+            : 'Location is off for TURFR.'
         );
         return;
       }
@@ -367,9 +373,7 @@ export function ActivityPreparation({
       starting.current = false;
       if (mounted.current) {
         setPermission('failure');
-        setMessage(
-          'We could not check location permission. No route or distance was created. Try again.'
-        );
+        setMessage("Couldn't check location access.");
       }
     }
   };
@@ -408,8 +412,8 @@ export function ActivityPreparation({
         : permission === 'requesting'
           ? 'Checking location access'
           : 'Starting your run';
-  const detail =
-    message ?? gate.message ?? (isAcquiring ? acquisitionStatusCopy(acquisition) : undefined);
+  const detail = message ?? gate.message ?? (isAcquiring ? ACQUISITION_HINT : undefined);
+  const progress = isAcquiring && !message ? acquisitionProgress(acquisition) : undefined;
   return (
     <View style={styles.runDetailActions}>
       {mode !== 'turf' && <Text style={styles.eyebrow}>{copy.title}</Text>}
@@ -417,6 +421,17 @@ export function ActivityPreparation({
         <Text accessibilityRole="header" style={styles.runSectionTitle}>
           {title}
         </Text>
+        {progress ? (
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={progress.label}
+            accessibilityValue={{ min: 0, max: 100, now: progress.percent }}
+            style={styles.progressTrack}
+          >
+            <View style={[styles.progressFill, { width: `${progress.percent}%` }]} />
+          </View>
+        ) : null}
         {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
       </View>
       {guide && livePanels(mode).routeGuide && (

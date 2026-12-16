@@ -23,8 +23,24 @@ export const preparationFix = (
 export const preparationTimeout = (state: AcquisitionState, nowMs: number): AcquisitionState =>
   acquisitionTimeout(state, nowMs);
 
-export const acquisitionStatusCopy = (state: AcquisitionState): string =>
-  `${state.usableFixes} of ${state.requiredFixes} usable fixes. These checks are not saved as part of your route.`;
+/** Said under the GPS progress bar while the warm-up runs. */
+export const ACQUISITION_HINT = 'Hold still while GPS locks on.';
+
+/**
+ * The warm-up as a bar: how far along it is, and what a screen reader says.
+ * "2 of 3 usable fixes" was accurate but read like a debug line; the bar says
+ * the same thing at a glance. Warm-up fixes still never become route points.
+ */
+export const acquisitionProgress = (
+  state: AcquisitionState
+): { percent: number; label: string } => {
+  const required = Math.max(1, state.requiredFixes);
+  const done = Math.min(state.usableFixes, required);
+  return {
+    percent: Math.round((done / required) * 100),
+    label: `GPS signal, ${done} of ${required} checks done`
+  };
+};
 
 /**
  * Whether a run that has just passed the GPS gate must not start because the
