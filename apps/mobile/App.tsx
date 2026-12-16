@@ -675,6 +675,7 @@ function RunSphereApp() {
   const content =
     recording && accountId ? (
       <ActivityRecording
+        api={apiClient}
         session={recording}
         accountId={accountId}
         safetyShares={safetyShareSender}

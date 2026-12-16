@@ -56,6 +56,31 @@ const { MapSurface } = await import('./MapSurface.js');
 const { resetTurfWorldStyleCache } = await import('./turf-world-style-cache.js');
 
 describe('map render interaction', () => {
+  it('passes settled viewports to the host and can follow from a wider scale', async () => {
+    const viewport = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <MapSurface
+          accessibilityLabel="Preview"
+          world={false}
+          initialFollow
+          initialFollowZoom={14}
+          liveCenter={[1, 1]}
+          onViewportChange={viewport}
+          controlOverlay={<React.Fragment>Extra control</React.Fragment>}
+        />
+      );
+    });
+    expect(
+      renderer.root.findByType('Camera' as React.ElementType).props.initialViewState.zoom
+    ).toBe(14);
+    const map = renderer.root.findByType('Map' as React.ElementType);
+    const event = { bounds: [0, 0, 2, 2], zoom: 14, pitch: 0, bearing: 0, userInteraction: false };
+    await act(async () => map.props.onRegionDidChange({ nativeEvent: event }));
+    expect(viewport).toHaveBeenCalledWith(event.bounds, 14);
+    await act(async () => renderer.unmount());
+  });
   it('reports follow to free-pan and delegates explicit recenter requests', async () => {
     const onEnterFreePan = vi.fn();
     const onRequestRecenter = vi.fn();

@@ -29,6 +29,7 @@ export interface LocalGeoJsonLayer {
     | 'line'
     | 'circle'
     | 'fill'
+    | 'live-turf'
     | 'guide'
     | 'ghost'
     | 'ghost-head'
@@ -49,6 +50,9 @@ export interface LocalGeoJsonLayer {
   readonly gradient?: unknown[];
   /** Markers only: hidden markers stay in place at radius 0, so they can pop in. */
   readonly visible?: boolean;
+  /** Live territory taps resolve the holder from memory. Only the claim id is on the map. */
+  readonly onClaimPress?: (claimId: string) => void;
+  readonly selectedClaimId?: string;
 }
 
 const decimateGeometry = (geometry: Geometry): Geometry => {
@@ -115,6 +119,52 @@ const sameLayer = (left: LocalGeoJsonLayer, right: LocalGeoJsonLayer): boolean =
 
 const RendererLayer = memo(
   function RendererLayer({ layer, tokens, world, beforeId }: RendererLayerProps) {
+    if (layer.kind === 'live-turf') {
+      // Both edges and fills belong under every trail chunk, including those
+      // already mounted when the network response arrives.
+      const outline = `${layer.id}-outline`;
+      return (
+        <GeoJSONSource
+          id={`${layer.id}-source`}
+          data={rendererJson(layer.data)}
+          onPress={(event) => {
+            const id = event.nativeEvent.features[0]?.properties?.claimId;
+            if (typeof id === 'string') layer.onClaimPress?.(id);
+          }}
+        >
+          <Layer
+            id={`${layer.id}-layer`}
+            beforeId={outline}
+            type="fill"
+            paint={{
+              'fill-color': ['get', 'colour'],
+              'fill-opacity': [
+                'case',
+                ['==', ['get', 'claimId'], layer.selectedClaimId ?? ''],
+                0.35,
+                0.18
+              ]
+            }}
+          />
+          <Layer
+            id={outline}
+            {...(beforeId ? { beforeId } : {})}
+            type="line"
+            layout={{ 'line-join': 'round' }}
+            paint={{
+              'line-color': [
+                'case',
+                ['==', ['get', 'colour'], tokens.zone.owned],
+                world.loop.ready,
+                ['get', 'colour']
+              ],
+              'line-width': 2,
+              'line-opacity': 0.9
+            }}
+          />
+        </GeoJSONSource>
+      );
+    }
     return (
       <GeoJSONSource
         key={layer.id}
@@ -209,10 +259,10 @@ const RendererLayer = memo(
             {...(beforeId ? { beforeId } : {})}
             type="line"
             paint={{
-              'line-color': world.route.quick,
-              'line-width': 13,
-              'line-blur': 5,
-              'line-opacity': 0.6
+              'line-color': world.route.markerRim,
+              'line-width': 9,
+              'line-blur': 1,
+              'line-opacity': 0.9
             }}
           />
         ) : layer.kind === 'loop-return' || layer.kind === 'loop-ready' ? (

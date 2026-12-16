@@ -52,6 +52,11 @@ export interface MapSurfaceProps {
   readonly liveCenter?: LngLat;
   /** Starts or restores camera follow after a usable local fix. */
   readonly initialFollow?: boolean;
+  /** A live Turf run needs room for the next few blocks around the trail. */
+  readonly initialFollowZoom?: number;
+  /** Settled bounds stay local to the host. Never attach them to provider requests. */
+  readonly onViewportChange?: (bounds: ViewStateChangeEvent['bounds'], zoom: number) => void;
+  readonly controlOverlay?: ReactNode;
   /** Called when a native gesture exits follow; no coordinates are reported. */
   readonly onEnterFreePan?: () => void;
   readonly onRequestRecenter?: () => void;
@@ -105,6 +110,9 @@ export function MapSurface({
   initialCenter,
   liveCenter,
   initialFollow = false,
+  initialFollowZoom = FOLLOW_ZOOM,
+  onViewportChange,
+  controlOverlay,
   onEnterFreePan,
   onRequestRecenter,
   fallbackState,
@@ -204,6 +212,7 @@ export function MapSurface({
 
   const onRegionChanged = (event: { nativeEvent: ViewStateChangeEvent }) => {
     const { zoom, bearing, pitch, userInteraction } = event.nativeEvent;
+    if (event.nativeEvent.bounds) onViewportChange?.(event.nativeEvent.bounds, zoom);
     if (userInteraction && cameraMode.current !== 'free-pan') {
       cameraMode.current = 'free-pan';
       onEnterFreePan?.();
@@ -253,8 +262,8 @@ export function MapSurface({
     cameraMode.current = 'follow';
     // Tilted only with 3D buildings on: a tilted flat map loads more tiles
     // towards the horizon and shows nothing standing up.
-    setCamera((current) => startFollowing(current, tilt && buildings));
-  }, [buildings, initialFollow, liveCenter, tilt]);
+    setCamera((current) => startFollowing(current, tilt && buildings, initialFollowZoom));
+  }, [buildings, initialFollow, initialFollowZoom, liveCenter, tilt]);
 
   // Local live centers never enter provider configuration. They only update the native
   // camera while this renderer is already in follow mode.
@@ -279,7 +288,7 @@ export function MapSurface({
       ? // The camera's own tilt, so a remount (back from the lock screen, a
         // theme change) keeps the 2D or 3D the runner chose. Following then
         // eases the street up into 3D once it starts.
-        { ...startView, zoom: FOLLOW_ZOOM, pitch: camera.pitch }
+        { ...startView, zoom: initialFollowZoom, pitch: camera.pitch }
       : startView;
   const mapKey = `${mapInstance}-${worldStyle ? `world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}`;
   const cover = useMapLoadingCover(mapKey);
@@ -356,6 +365,7 @@ export function MapSurface({
           recenterDisabled={!(recenterEnabled ?? Boolean(onRequestRecenter))}
         />
       )}
+      {isProviderMap && showControls && controlOverlay}
       {showAttribution && isProviderMap && providerConfig.kind === 'provider' && (
         <Text
           accessible

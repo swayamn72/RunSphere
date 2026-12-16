@@ -5,7 +5,7 @@ import React from 'react';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import type { SemanticTokens } from '@runsphere/ui';
+import { semanticTokens, type SemanticTokens } from '@runsphere/ui';
 import type { LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { gameWorld } from '../theme/game-world';
 
@@ -250,6 +250,36 @@ describe('stable renderer-local geometry', () => {
 });
 
 describe('native insertion order', () => {
+  it('anchors a late territory response below the route and reports only the tapped id', () => {
+    const trace = line('trace', 'line');
+    const onClaimPress = vi.fn();
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<LocalGeoJsonLayers layers={[trace]} tokens={semanticTokens.light} />);
+    });
+    act(() => {
+      renderer.update(
+        <LocalGeoJsonLayers
+          layers={[{ ...line('turf', 'live-turf'), onClaimPress }, trace]}
+          tokens={semanticTokens.light}
+        />
+      );
+    });
+    expect(
+      renderer.root
+        .findAllByType('Layer' as never)
+        .map((node) => [node.props.id, node.props.beforeId])
+    ).toEqual([
+      ['turf-layer', 'turf-outline'],
+      ['turf-outline', 'trace-layer'],
+      ['trace-layer', 'private-local-overlay-top'],
+      ['private-local-overlay-top', undefined]
+    ]);
+    const source = renderer.root.findByProps({ id: 'turf-source' });
+    source.props.onPress({ nativeEvent: { features: [{ properties: { claimId: 'one' } }] } });
+    expect(onClaimPress).toHaveBeenCalledExactlyOnceWith('one');
+    act(() => renderer.unmount());
+  });
   it('anchors a newly mounted route chunk below existing overlays and every glow below every line', () => {
     const first = line('chunk-0', 'line');
     const firstGlow: LocalGeoJsonLayer = { ...first, id: 'chunk-0-glow', kind: 'run-glow' };

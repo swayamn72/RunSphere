@@ -29,6 +29,8 @@ Map providers are opt-in through an approved HTTPS style origin and exact provid
 
 Style and tile requests may contain only provider resource URLs, ordinary tile coordinates, and provider-required non-user-specific authentication. Account IDs, activity IDs, route samples, checkpoints, and other coordinate-bearing product data must never appear in provider URLs, query parameters, headers, referrers, telemetry, analytics, or logs. Route and checkpoint GeoJSON remains local to the renderer.
 
+During a Turf run the optional overlay asks the TURFR API for public claims in a padded map area. The phone rounds the edges out to a 0.01° grid. This request contains no trail or precise runner position. Hiding Turf or moving the app to the background stops new overlay requests. Recording works independently.
+
 Provider attribution must remain visible and accessible at 12sp or larger. The selected provider’s required attribution URL/tappable behavior is a release-setup requirement and must be recorded after provider approval; no unapproved attribution links are embedded in the app.
 
 ## Location handling and 200 m privacy blur

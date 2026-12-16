@@ -49,6 +49,13 @@ view. Recenter and tapping a cluster return to that scale. The filter row
 shows the zone colours. Map details holds the season, profile, XP and 3D
 building setting. Run keeps its separate street view.
 
+During a Turf run, the live map opens a little wider so nearby boundaries
+fit around the trail. Lime marks your ground, red marks rivals and amber
+marks contested ground. Tap an area to see the holder’s pace. The Turf
+switch hides the areas for this run and leaves the route and location dot
+visible. Opening a pace or toggling the overlay never changes recording or
+claims. The full Turf map still handles claim review after the run.
+
 The account forms use the TURFR mark and wordmark above the page title. A divider
 separates Google sign-in from password or email registration, and recovery and
 privacy setup use the same form headings and surfaces. Social uses a filled

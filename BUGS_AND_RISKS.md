@@ -47,6 +47,8 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ### Friends, Nearby and Turf — 2026-12-16
 
+- ✅ The live map now draws held areas beneath the trail in Turf runs. A failed
+  territory request leaves recording, route and pause controls available.
 - ✅ Opening a profile no longer pushes the search field or the map controls down.
   Clearing a search drops late replies. The profile and search row share the request status.
 - ✅ Nearby separates record values from names and dates. Empty events share one line.

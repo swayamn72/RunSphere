@@ -3,6 +3,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { contrastRatio, semanticTokens } from '@runsphere/ui';
 import type { ActivitySession } from '../activity-recorder-core.js';
+import { previewClaims } from './dashboard-preview.js';
+import type { MobileApiClient } from '../api-client';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -68,7 +70,11 @@ vi.mock('../maps/MapSurface', async () => {
   const React = await import('react');
   return {
     MapSurface: (props: Record<string, unknown>) =>
-      React.createElement('MapSurface' as React.ElementType, props)
+      React.createElement(
+        'MapSurface' as React.ElementType,
+        props,
+        props.showControls ? (props.controlOverlay as React.ReactNode) : null
+      )
   };
 });
 
@@ -151,12 +157,16 @@ describe('the live run’s controls', () => {
     });
   });
 
-  const open = async (state: ActivitySession['state'] = 'active') => {
+  const open = async (
+    state: ActivitySession['state'] = 'active',
+    api?: Pick<MobileApiClient, 'getTerritoryClaims'>
+  ) => {
     stored = { ...stored, state };
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(
         <ActivityRecording
+          {...(api ? { api } : {})}
           session={stored}
           accountId={base.accountId}
           onChange={vi.fn()}
@@ -177,6 +187,80 @@ describe('the live run’s controls', () => {
       .flatMap((node) => node.children)
       .filter((value): value is string => typeof value === 'string')
       .join(' ');
+
+  it('keeps the trace and runner above tappable turf and leaves recording alone when hidden', async () => {
+    const rival = previewClaims[1]!;
+    const rows = rival.boundary.slice(0, 2).map(([longitude, latitude], i) => ({
+      longitude,
+      latitude,
+      disposition: 'usable',
+      accuracy: 5,
+      segmentBreak: false,
+      recordedAt: new Date(Date.parse(base.startedAt) + i * 1000).toISOString()
+    }));
+    mocks.recorder.liveSamplePage.mockResolvedValueOnce(rows);
+    const api = {
+      getTerritoryClaims: vi.fn(async () => ({
+        claims: [...previewClaims],
+        truncated: false,
+        mapNote: ''
+      }))
+    };
+    const renderer = await open('active', api);
+    const map = () => renderer.root.findByType('MapSurface' as React.ElementType).props;
+    const kinds = () => map().localLayers.map((layer: { kind: string }) => layer.kind);
+    expect(map().initialFollowZoom).toBe(14);
+    expect(buttons(renderer, 'Show turf')[0]!.props.accessibilityState.checked).toBe(true);
+    const [x, y] = rival.centroid;
+    await act(async () => {
+      map().onViewportChange([x - 0.01, y - 0.01, x + 0.01, y + 0.01], 14);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(kinds()).toEqual(['live-turf', 'run-glow', 'line', 'runner-location']);
+    const layer = map().localLayers[0];
+    expect(
+      layer.data.features.map(
+        (feature: { properties: { colour: string } }) => feature.properties.colour
+      )
+    ).toEqual([
+      semanticTokens.light.zone.owned,
+      semanticTokens.light.zone.rival,
+      semanticTokens.light.zone.neutral
+    ]);
+    expect(JSON.stringify(layer.data)).not.toContain(rival.owner.displayName);
+    await act(async () => layer.onClaimPress(rival.id));
+    expect(words(renderer)).toContain(rival.owner.displayName);
+    expect(words(renderer)).toContain('Target pace');
+    expect(words(renderer)).toContain('5:11/km');
+    await act(async () => buttons(renderer, 'Close turf details')[0]!.props.onPress());
+    expect(words(renderer)).not.toContain('Target pace');
+    await act(async () => layer.onClaimPress(previewClaims[0]!.id));
+    expect(words(renderer)).toContain('Your turf');
+    await act(async () => buttons(renderer, 'Show turf')[0]!.props.onPress());
+    expect(words(renderer)).not.toContain('Your turf');
+    expect(kinds()).toEqual(['run-glow', 'line', 'runner-location']);
+    expect(mocks.recorder.transition).not.toHaveBeenCalled();
+    await act(async () => buttons(renderer, 'Show turf')[0]!.props.onPress());
+    expect(kinds()[0]).toBe('live-turf');
+    await act(async () => buttons(renderer, 'Lock run controls')[0]!.props.onPress());
+    expect(buttons(renderer, 'Show turf')).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+
+  it('keeps the overlay available while paused and out of Free runs', async () => {
+    const api = { getTerritoryClaims: vi.fn() };
+    const paused = await open('paused', api);
+    expect(buttons(paused, 'Show turf')).toHaveLength(1);
+    await act(async () => paused.unmount());
+    stored = { ...base, runStart: { mode: 'free' } };
+    const free = await open('active', api);
+    expect(buttons(free, 'Show turf')).toHaveLength(0);
+    expect(
+      free.root.findByType('MapSurface' as React.ElementType).props.onViewportChange
+    ).toBeUndefined();
+    expect(api.getTerritoryClaims).not.toHaveBeenCalled();
+    await act(async () => free.unmount());
+  });
 
   it('offers only Pause while running, and Resume and Finish once paused', async () => {
     const renderer = await open();

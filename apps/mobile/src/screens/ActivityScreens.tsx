@@ -48,7 +48,7 @@ import {
 } from '../run-verification';
 import { deviceAuthenticator, verificationDeviceStore } from '../run-verification.native';
 import { type createActivitySyncCoordinator } from '../activity-sync';
-import type { ActivityDetail } from '../api-client';
+import type { ActivityDetail, MobileApiClient } from '../api-client';
 import type { SafetyShareSender } from '../safety-share-sender';
 import {
   activityResultPresentation,
@@ -69,6 +69,7 @@ import { claimableRunId } from './territory-claim-model';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
+import { LiveRunMap } from './LiveRunMap';
 import {
   liveRouteLayers,
   runnerLocationLayers,
@@ -451,6 +452,7 @@ export function ActivityPreparation({
 }
 
 export function ActivityRecording({
+  api,
   session,
   accountId,
   guide: offeredGuide,
@@ -463,6 +465,7 @@ export function ActivityRecording({
   sync,
   safetyShares
 }: {
+  api?: Pick<MobileApiClient, 'getTerritoryClaims'>;
   session: ActivitySession;
   accountId: string;
   /**
@@ -1038,12 +1041,15 @@ export function ActivityRecording({
         pointerEvents={locked ? 'none' : 'auto'}
         importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
       >
-        <MapSurface
+        <LiveRunMap
+          key={`${accountId}:${current.id}`}
+          identity={`${accountId}:${current.id}`}
+          turfApi={mode === 'turf' && (recording || current.state === 'paused') ? api : undefined}
           localLayers={layers}
           accessibilityLabel="Map of your run"
           tilt
           // Large stats leave a short map, where the buttons would overlap.
-          showControls={!largeStats}
+          showControls={!largeStats && !locked}
           compactControls
           approachingStart={Boolean(!closed && loop && loop.gap <= 250)}
           {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
@@ -1058,7 +1064,7 @@ export function ActivityRecording({
           {...(recenterRequest ? { recenterRequest } : {})}
         >
           <QuestStopMarkers stops={questPins} passed={passedStops} />
-        </MapSurface>
+        </LiveRunMap>
       </View>
       <LiveRunChips state={current.state} gps={status} />
       {recording && !locked && (
