@@ -13,7 +13,7 @@ export const BRAND_NAMES: Record<WearableProviderId, string> = {
   wahoo: 'Wahoo'
 };
 
-export const BRANDS_TITLE = 'Polar';
+export const BRANDS_TITLE = 'Watches';
 
 export const connectLabel = (provider: WearableProviderId) => `Connect ${BRAND_NAMES[provider]}`;
 export const CONNECT_AGAIN_LABEL = 'Connect again';
@@ -22,7 +22,10 @@ export const FINISHING_LABEL = 'Finishing sign-in…';
 
 /** Said once under the brand, where it matters: what comes in and what doesn't. */
 export const brandNote = (provider: WearableProviderId): string | undefined =>
-  provider === 'polar' ? 'Auto-import new runs only' : undefined;
+  provider === 'polar' ? 'New runs come in by themselves.' : undefined;
+
+/** Under a connected brand's name: one line instead of a title, a row and a notice. */
+export const connectedStatus = (lastRun: string) => `Connected · ${lastRun}`;
 
 export const accessLostNote = (provider: WearableProviderId) =>
   `${BRAND_NAMES[provider]} access lost. Reconnect to import runs.`;

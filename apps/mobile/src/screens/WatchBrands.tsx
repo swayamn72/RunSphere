@@ -20,6 +20,7 @@ import {
   brandNote,
   connectFailed,
   connectLabel,
+  connectedStatus,
   finishNotice,
   lastRunLabel
 } from './watch-brands-model';
@@ -82,7 +83,8 @@ export function WatchBrands({
         ...(answer.code ? { code: answer.code } : {}),
         ...(answer.error !== undefined ? { error: answer.error } : {})
       });
-      setLines([finishNotice(answer.provider, result)]);
+      // Connected needs no line of its own: the card now says so.
+      setLines(result === 'connected' ? [] : [finishNotice(answer.provider, result)]);
     } catch (error) {
       setLines([failureMessage(error, finishNotice(answer.provider, 'failed'))]);
     } finally {
@@ -144,7 +146,8 @@ export function WatchBrands({
               <View key={provider}>
                 <View style={styles.connectionRow}>
                   <View style={styles.connectionCopy}>
-                    <Text style={styles.connectionDescription}>{note ?? name}</Text>
+                    <Text style={styles.rowTitle}>{name}</Text>
+                    {note ? <Text style={styles.connectionDescription}>{note}</Text> : null}
                   </View>
                   <PrimaryButton
                     label={working ?? connectLabel(provider)}
@@ -160,7 +163,18 @@ export function WatchBrands({
             );
           return (
             <View key={provider}>
-              <Setting label={name} value={working ?? lastRunLabel(brand.lastSyncedAt)} />
+              <View
+                accessible
+                accessibilityLabel={`${name}, ${working ?? connectedStatus(lastRunLabel(brand.lastSyncedAt))}`}
+                style={styles.connectionRow}
+              >
+                <View style={styles.connectionCopy}>
+                  <Text style={styles.rowTitle}>{name}</Text>
+                  <Text style={styles.connectionDescription}>
+                    {working ?? connectedStatus(lastRunLabel(brand.lastSyncedAt))}
+                  </Text>
+                </View>
+              </View>
               {brand.needsReconnect ? (
                 <>
                   <Text style={styles.settingsHint}>{accessLostNote(provider)}</Text>

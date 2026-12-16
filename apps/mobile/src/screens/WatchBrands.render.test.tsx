@@ -120,7 +120,7 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const api = fakeApi([polar()]);
     const openUrl = vi.fn(async () => undefined);
     const renderer = await mount(api, createBrandReturnInbox(), { openUrl });
-    expect(texts(renderer)).toContain('Auto-import new runs only');
+    expect(texts(renderer)).toContain('New runs come in by themselves.');
     await press(renderer, 'Primary', 'Connect Polar');
     expect(api.connectWearable).toHaveBeenCalledWith('polar');
     expect(openUrl).toHaveBeenCalledWith('https://flow.polar.com/oauth2/x');
@@ -134,9 +134,9 @@ describe('watch accounts (ADR-0020 5c)', () => {
       inbox.put({ provider: 'polar', state: 's-1', code: 'c-1' });
     });
     expect(api.finishWearable).toHaveBeenCalledWith('polar', { state: 's-1', code: 'c-1' });
-    expect(texts(renderer)).toContain('Polar connected.');
-    const status = find(renderer, 'Setting', 'Polar')[0]!;
-    expect(status.props.value).toBe('No runs yet');
+    // The card says it once: no separate "Polar connected." line under it.
+    expect(texts(renderer)).not.toContain('Polar connected.');
+    expect(texts(renderer)).toContain('Connected · No runs yet');
     expect(find(renderer, 'Primary', 'Connect Polar')).toHaveLength(0);
   });
 
