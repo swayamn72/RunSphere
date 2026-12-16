@@ -15,6 +15,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Keyboard: { dismiss: vi.fn() },
     Pressable: native('Pressable'),
     Share: { share: (content: { message: string }) => share(content) },
     Text: native('Text'),
@@ -26,7 +27,7 @@ vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
 vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({ tokens: { text: { secondary: '#555' } } })
+  useAppTheme: () => ({ tokens: { text: { secondary: '#555', accent: '#555', onAccent: '#fff' } } })
 }));
 
 const { RunnerSearch } = await import('./RunnerSearch.js');
@@ -99,6 +100,25 @@ describe('runner search', () => {
     });
     await typeAndWait(renderer, 'r');
     expect(api.searchRunners).not.toHaveBeenCalled();
+  });
+
+  it('does not restore cleared results when a slow search returns', async () => {
+    vi.useFakeTimers();
+    const api = stubApi();
+    let finish!: (result: PublicProfile[]) => void;
+    api.searchRunners.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<RunnerSearch api={api} />);
+    });
+    await typeAndWait(renderer, 'ravi');
+    await act(async () => labelled(renderer, 'Clear search').props.onPress());
+    await act(async () => finish([ravi]));
+    expect(texts(renderer)).not.toContain('Ravi');
   });
 
   it('shares an invite link through the share sheet', async () => {

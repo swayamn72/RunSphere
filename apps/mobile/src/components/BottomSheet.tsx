@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   PanResponder,
@@ -43,12 +43,18 @@ export function BottomSheet({
   visible,
   title,
   onClose,
+  onDismiss,
+  inline = false,
   children,
   actions
 }: {
   visible: boolean;
-  title: string;
+  title: string | React.ReactElement;
   onClose: () => void;
+  /** Called after the closing animation, so the host can release the content. */
+  onDismiss?: () => void;
+  /** At the app root, keep the sheet below the animated run detail layer. */
+  inline?: boolean;
   children: React.ReactNode;
   /** Buttons kept in view under the body, primary first. */
   actions?: React.ReactNode;
@@ -65,6 +71,8 @@ export function BottomSheet({
   const dragY = useSharedValue(0);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
   const reduceMotionRef = useRef(reduceMotion);
   reduceMotionRef.current = reduceMotion;
   const drag = useMemo(
@@ -86,6 +94,11 @@ export function BottomSheet({
     [dragY]
   );
 
+  const finishClosing = useCallback(() => {
+    setMounted(false);
+    onDismissRef.current?.();
+  }, []);
+
   useEffect(() => {
     if (visible) setMounted(true);
   }, [visible]);
@@ -103,10 +116,19 @@ export function BottomSheet({
       0,
       { duration: timing.closeMs, easing: Easing.in(Easing.cubic) },
       (finished) => {
-        if (finished) runOnJS(setMounted)(false);
+        if (finished) runOnJS(finishClosing)();
       }
     );
-  }, [visible, mounted, progress, dragY, timing.slides, timing.openMs, timing.closeMs]);
+  }, [
+    visible,
+    mounted,
+    progress,
+    dragY,
+    timing.slides,
+    timing.openMs,
+    timing.closeMs,
+    finishClosing
+  ]);
 
   const scrimStyle = useAnimatedStyle(() => ({
     // The scrim reaches full strength in openMs even while the spring settles.
@@ -120,33 +142,41 @@ export function BottomSheet({
       : { opacity: progress.value, transform: [{ translateY: dragY.value }] }
   );
 
-  return (
-    <Modal transparent animationType="none" visible={mounted} onRequestClose={onClose}>
-      <View style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
-        <Animated.View style={[StyleSheet.absoluteFill, scrimStyle]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            onPress={onClose}
-            style={styles.scrim}
-          />
-        </Animated.View>
-        <Animated.View
-          accessibilityViewIsModal
-          style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }, sheetStyle]}
-        >
-          <View {...drag.panHandlers} style={styles.grabArea}>
-            <View style={styles.handle} />
+  const content = (
+    <View style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
+      <Animated.View style={[StyleSheet.absoluteFill, scrimStyle]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={onClose}
+          style={styles.scrim}
+        />
+      </Animated.View>
+      <Animated.View
+        accessibilityViewIsModal
+        style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }, sheetStyle]}
+      >
+        <View {...drag.panHandlers} style={styles.grabArea}>
+          <View style={styles.handle} />
+          {typeof title === 'string' ? (
             <Text accessibilityRole="header" style={styles.title}>
               {title}
             </Text>
-          </View>
-          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-          {actions ? <View style={styles.actions}>{actions}</View> : null}
-        </Animated.View>
-      </View>
+          ) : (
+            title
+          )}
+        </View>
+        <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+        {actions ? <View style={styles.actions}>{actions}</View> : null}
+      </Animated.View>
+    </View>
+  );
+  if (inline) return mounted ? content : null;
+  return (
+    <Modal transparent animationType="none" visible={mounted} onRequestClose={onClose}>
+      {content}
     </Modal>
   );
 }

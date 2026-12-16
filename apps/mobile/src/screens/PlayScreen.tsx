@@ -22,9 +22,11 @@ import type {
 import type { MobileApiClient } from '../api-client';
 import { ApiFailure } from '../api-client';
 import { FriendsScreen } from './FriendsScreen';
+import type { RunnerSelection } from './RunnerProfileSheet';
 import { LoopCallout } from '../components/LoopCallout';
 import { BackHeader, PrimaryButton } from '../components/primitives';
 import { TerritoryPanel } from './TerritoryPanel';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import { SeasonHistory } from './SeasonHistory';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
@@ -46,12 +48,12 @@ import {
   COMPETITION_ENTRY_CONSEQUENCE,
   GLOBAL_BOARD_JOIN_CONSEQUENCE,
   TERRITORY_JOIN_CONSEQUENCE,
-  TERRITORY_NO_SEASON_MESSAGE,
   competitionFailureNotice,
   competitionProvisionalNotice,
   competitionRows,
   competitionStandingRows,
   currentCompetition,
+  eventAvailability,
   territoryFailureNotice,
   territorySeasonRow,
   GLOBAL_BOARD_EMPTY,
@@ -436,6 +438,10 @@ const SOCIAL_SEGMENTS = [
   { key: 'global', label: 'Global' },
   { key: 'nearby', label: 'Nearby' }
 ] as const;
+const CHALLENGE_TABS = [
+  { key: 'active', label: 'Active', accessibilityLabel: 'Active challenges' },
+  { key: 'completed', label: 'Completed', accessibilityLabel: 'Completed challenges' }
+] as const;
 type SocialSegment = (typeof SOCIAL_SEGMENTS)[number]['key'];
 
 export function PlayScreen({
@@ -443,7 +449,8 @@ export function PlayScreen({
   accountId,
   onSessionExpired,
   onBack,
-  initialScreen = 'play'
+  initialScreen = 'play',
+  onOpenRunner
 }: {
   api: MobileApiClient;
   accountId: string | undefined;
@@ -452,6 +459,7 @@ export function PlayScreen({
   onBack?: () => void;
   /** Opens straight onto friends when arriving from a friend-request notice. */
   initialScreen?: PlaySurface;
+  onOpenRunner?: (runner: RunnerSelection) => void;
 }) {
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -520,6 +528,7 @@ export function PlayScreen({
     return (
       <FriendsScreen
         api={api}
+        onOpenRunner={onOpenRunner}
         onBack={() => {
           setScreen(initialScreen === 'friends' ? 'social' : initialScreen);
           reload();
@@ -806,22 +815,17 @@ export function PlayScreen({
    * and any competition open in it. Grouped because all three answer the same
    * question - what is being contested near me right now.
    */
+  const eventsLoading = territoryRemoteState === 'loading' || competitionsRemoteState === 'loading';
+  const eventsNote = eventsLoading
+    ? 'Loading nearby events…'
+    : eventAvailability(territoryRemoteState === 'empty', competitionsRemoteState === 'empty');
   const nearbyView = (
     <>
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Season
-        </Text>
-      </View>
-      {territoryRemoteState === 'loading' && (
-        <View style={styles.card}>
-          <View style={[styles.skeleton, styles.skeletonLine]} />
-          <Text style={styles.helper}>Loading the season.</Text>
-        </View>
-      )}
-      {territory && !territory.season && (
-        <View style={styles.card}>
-          <Text style={styles.body}>{TERRITORY_NO_SEASON_MESSAGE}</Text>
+      {territory?.season && (
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Season
+          </Text>
         </View>
       )}
       {territory?.season && seasonRow && (
@@ -879,20 +883,11 @@ export function PlayScreen({
         />
       )}
 
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Competitions
-        </Text>
-      </View>
-      {competitionsRemoteState === 'loading' && (
-        <View style={styles.card}>
-          <View style={[styles.skeleton, styles.skeletonLine]} />
-          <Text style={styles.helper}>Loading competitions.</Text>
-        </View>
-      )}
-      {competitionsRemoteState === 'empty' && (
-        <View style={styles.card}>
-          <Text style={styles.body}>No upcoming competitions.</Text>
+      {competitionCards.length > 0 && (
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Competitions
+          </Text>
         </View>
       )}
       {competitionCards.map((row) => (
@@ -960,7 +955,13 @@ export function PlayScreen({
           onAction={reload}
         />
       )}
-      <SeasonHistory api={api} styles={styles} />
+      <SeasonHistory api={api} />
+      {eventsNote && (
+        <View style={styles.eventsNote}>
+          <NavigationIcon name="calendar" color={tokens.text.secondary} size={18} />
+          <Text style={[styles.flexCopy, styles.weekLabel]}>{eventsNote}</Text>
+        </View>
+      )}
     </>
   );
 
@@ -983,23 +984,12 @@ export function PlayScreen({
           )}
           {/* Two windows, not two lists of the same thing: one is open and
               unscored, the other is finished and settled. */}
-          <View accessibilityRole="tablist" style={styles.segmented}>
-            {(['active', 'completed'] as const).map((tab) => (
-              <Pressable
-                key={tab}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: challengeTab === tab }}
-                accessibilityLabel={tab === 'active' ? 'Active challenges' : 'Completed challenges'}
-                onPress={() => setChallengeTab(tab)}
-                style={[styles.segment, challengeTab === tab && styles.segmentActive]}
-              >
-                <Text
-                  style={[styles.segmentText, challengeTab === tab && styles.segmentTextActive]}
-                >
-                  {tab === 'active' ? 'Active' : 'Completed'}
-                </Text>
-              </Pressable>
-            ))}
+          <View style={styles.tabGroup}>
+            <SegmentedTabs
+              tabs={CHALLENGE_TABS}
+              selected={challengeTab}
+              onChange={setChallengeTab}
+            />
           </View>
           {notice !== '' && (
             <View style={styles.noticeCard}>
@@ -1018,26 +1008,12 @@ export function PlayScreen({
             <Text style={styles.seasonLabel}>{seasonCountdown(new Date())}</Text>
           </View>
 
-          <View accessibilityRole="tablist" style={[styles.segmented, styles.socialSegments]}>
-            {SOCIAL_SEGMENTS.map((segment) => (
-              <Pressable
-                key={segment.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: socialSegment === segment.key }}
-                accessibilityLabel={segment.label}
-                onPress={() => setSocialSegment(segment.key)}
-                style={[styles.segment, socialSegment === segment.key && styles.segmentActive]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    socialSegment === segment.key && styles.segmentTextActive
-                  ]}
-                >
-                  {segment.label}
-                </Text>
-              </Pressable>
-            ))}
+          <View style={styles.tabGroup}>
+            <SegmentedTabs
+              tabs={SOCIAL_SEGMENTS}
+              selected={socialSegment}
+              onChange={setSocialSegment}
+            />
           </View>
           {notice !== '' && (
             <View style={styles.noticeCard}>
@@ -1301,28 +1277,8 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       marginBottom: space.lg
     },
     seasonLabel: { color: t.text.secondary, fontSize: 13 },
-    /** Two-or-three-way switch inside a recessed track, as on the shared sheet. */
-    segmented: {
-      backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.card,
-      flexDirection: 'row',
-      gap: space.xs,
-      marginBottom: 14,
-      marginTop: space.xs,
-      padding: space.xs
-    },
-    socialSegments: { marginTop: 0, marginBottom: space.md },
-    segment: {
-      alignItems: 'center',
-      borderRadius: radius.control,
-      flex: 1,
-      justifyContent: 'center',
-      minHeight: 44,
-      paddingHorizontal: space.xs
-    },
-    segmentActive: { backgroundColor: t.action.selected },
-    segmentText: { color: t.text.secondary, fontSize: 13, fontWeight: '700' },
-    segmentTextActive: { color: t.text.onSelected },
+    tabGroup: { marginBottom: space.md },
+    eventsNote: { flexDirection: 'row', gap: space.sm, alignItems: 'center', marginTop: space.lg },
     flexCopy: { flex: 1 },
     eyebrow: { color: t.status.success, fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
     title: {
@@ -1341,7 +1297,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       letterSpacing: 1.2,
       marginTop: space.xl
     },
-    sectionHeader: { marginTop: 26 },
+    sectionHeader: { marginTop: space.md },
     sectionTitle: { color: t.text.primary, fontSize: 20, fontWeight: '700', lineHeight: 26 },
     manageFriends: {
       alignItems: 'center',
@@ -1366,7 +1322,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: 22,
+      borderRadius: radius.card,
       borderWidth: 1,
       marginTop: space.md,
       padding: space.lg

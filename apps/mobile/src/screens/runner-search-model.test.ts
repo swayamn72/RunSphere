@@ -3,6 +3,7 @@ import type { PublicProfile } from '@runsphere/contracts';
 import { ApiFailure } from '../api-client';
 import {
   addFailureMessage,
+  initialsOf,
   inviteShareMessage,
   markRequested,
   runnerAction,
@@ -23,6 +24,12 @@ const profile = (overrides: Partial<PublicProfile> = {}): PublicProfile => ({
 });
 
 describe('runner search (ADR-0014)', () => {
+  it('makes initials from up to two words', () => {
+    expect(initialsOf('maya chen rao')).toBe('MC');
+    expect(initialsOf('  ')).toBe('?');
+    expect(initialsOf('🏃 Ravi')).toBe('🏃R');
+  });
+
   it('reads a typed @handle the way the server does', () => {
     expect(searchQuery('  @Ravi_Runs ')).toBe('ravi_runs');
     expect(shouldSearch('@r')).toBe(false);

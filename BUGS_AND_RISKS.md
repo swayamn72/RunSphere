@@ -45,6 +45,15 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 - Device review remains open for the three chart periods, large text,
   TalkBack and transitions between the latest run and the full log.
 
+### Friends, Nearby and Turf — 2026-12-16
+
+- ✅ Opening a profile no longer pushes the search field or the map controls down.
+  Clearing a search drops late replies. The profile and search row share the request status.
+- ✅ Nearby separates record values from names and dates. Empty events share one line.
+- ✅ The map's history button used dark text on a dark fill in light mode. View history
+  uses the theme's primary button pair. Failed history loads offer a retry and leave
+  unknown counts blank.
+
 ### Mobile screen copy — 2026-12-16
 
 - ✅ Removed duplicate headings and repeated status text in Achievements, Devices and Social.

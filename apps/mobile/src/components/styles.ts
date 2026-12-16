@@ -411,12 +411,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.xl
     },
     secondaryText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
-    /** A primary button after it has done its job (Add friend → Requested): quiet, same shape. */
-    requestedButton: {
-      backgroundColor: t.background.surfaceRaised,
-      borderColor: t.border.subtle,
-      borderWidth: 1
-    },
     textButton: {
       color: t.action.primary,
       fontSize: 15,
@@ -570,8 +564,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       minWidth: 48,
       paddingHorizontal: space.md
     },
-    /** A small icon and its label side by side, e.g. Add → Requested. */
-    inlineAction: { alignItems: 'center', flexDirection: 'row', gap: space.xs, minHeight: 44 },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
       alignItems: 'center',
@@ -732,9 +724,41 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 58,
       paddingHorizontal: 15
     },
-    friendSearch: { gap: space.md, padding: space.lg, paddingTop: space.md },
-    friendSearchField: { backgroundColor: t.background.surfaceInset, borderRadius: radius.control },
-    friendInviteButton: { borderRadius: radius.control, minHeight: 44 },
+    friendSearch: { gap: space.sm, marginBottom: space.md },
+    friendSearchField: { borderRadius: radius.card, minHeight: 50, paddingRight: space.xs },
+    clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    runnerResults: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderWidth: 1,
+      borderRadius: radius.card
+    },
+    friendRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      columnGap: space.md,
+      rowGap: space.xs,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md
+    },
+    friendDivider: { borderTopWidth: 1, borderTopColor: t.border.subtle },
+    runnerResult: {
+      flexGrow: 1,
+      flexBasis: 158,
+      flexDirection: 'row',
+      gap: space.md,
+      alignItems: 'center',
+      minHeight: 48
+    },
+    friendInviteButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      paddingHorizontal: space.lg,
+      minHeight: 44
+    },
+    inviteLabel: { color: t.text.accent, fontSize: 14, fontWeight: '600', flexShrink: 1 },
     friendRequestActions: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -753,7 +777,16 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingVertical: space.sm
     },
-    reportCancel: { padding: space.lg, paddingTop: space.md },
+    reportInSheet: { paddingHorizontal: 0, minHeight: 48 },
+    reportCancel: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 48,
+      marginTop: space.sm,
+      marginBottom: space.sm,
+      backgroundColor: t.background.surfaceInset,
+      borderRadius: radius.control
+    },
 
     /* ---------------------------------------------------------------- *
      * Leaderboards
@@ -1098,35 +1131,77 @@ export const createAppStyles = (t: SemanticTokens) =>
       width: 88
     },
     bigAvatarText: { color: t.text.primary, fontSize: 28, fontWeight: '700' },
-    runnerSheet: {
-      borderTopColor: t.border.subtle,
-      borderTopWidth: 1,
-      gap: space.md,
-      marginTop: space.md,
-      paddingTop: space.md
-    },
-    runnerSheetHeader: {
+    runnerIdentity: {
       alignItems: 'center',
       flexDirection: 'row',
-      justifyContent: 'space-between'
+      gap: space.md,
+      paddingTop: space.xs,
+      paddingBottom: space.lg
     },
-    // textButton's top margin is for a button under a form; the sheet's gap spaces these.
-    runnerSheetLink: { marginTop: 0 },
-    // Friends' settings group has no side padding of its own; its rows bring theirs.
-    runnerSheetInset: { paddingHorizontal: space.lg },
-    runnerIdentity: { alignItems: 'center', flexDirection: 'row', gap: space.md },
-    runnerIdentityText: { flex: 1, gap: space.xxs },
+    runnerIdentityText: { flex: 1, gap: space.xs },
+    runnerSubtitle: { color: t.text.secondary, fontSize: 13, lineHeight: 18 },
+    runnerClose: {
+      width: 44,
+      height: 44,
+      backgroundColor: t.background.surfaceInset,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.pill
+    },
+    runnerActions: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: space.sm,
+      flexWrap: 'wrap',
+      paddingBottom: space.md,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border.subtle
+    },
+    runnerStatus: {
+      flexDirection: 'row',
+      gap: space.xs,
+      alignItems: 'center',
+      minHeight: 44,
+      flexShrink: 1
+    },
+    runnerStatusText: { color: t.text.secondary, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+    runnerAdd: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: space.xs,
+      paddingHorizontal: space.md,
+      minHeight: 44,
+      backgroundColor: t.action.primary,
+      borderRadius: radius.control
+    },
+    runnerAddText: { color: t.text.onAccent, fontWeight: '600', fontSize: 14, flexShrink: 1 },
+    runnerReport: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.xs,
+      minHeight: 44,
+      paddingHorizontal: space.sm
+    },
+    runnerFeedback: {
+      color: t.text.secondary,
+      fontSize: 14,
+      lineHeight: 20,
+      paddingBottom: space.md
+    },
+    runnerLoading: { gap: space.md, minHeight: 128, paddingVertical: space.lg },
     runnerAvatar: {
       alignItems: 'center',
-      backgroundColor: t.background.surfaceRaised,
-      borderColor: t.action.primary,
-      borderRadius: 28,
-      borderWidth: 2,
-      height: 56,
+      backgroundColor: t.background.surfaceInset,
+      borderRadius: radius.pill,
+      height: 40,
       justifyContent: 'center',
-      width: 56
+      width: 40
     },
-    runnerAvatarText: { color: t.text.primary, fontSize: 20, fontWeight: '700' },
+    runnerAvatarLarge: { width: 60, height: 60 },
+    runnerAvatarText: { color: t.text.primary, fontSize: 14, fontWeight: '600' },
+    runnerAvatarTextLarge: { fontSize: 20 },
     runnerName: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
     profileName: {
       color: t.text.primary,

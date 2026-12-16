@@ -1,32 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { BackHandler, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import type { PublicProfile } from '@runsphere/contracts';
 import { ApiFailure, type MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
-import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
+import { BottomSheet } from '../components/BottomSheet';
+import { NavigationIcon } from '../components/NavigationIcon';
+import { Skeleton } from '../components/Skeleton';
+import { RunnerAvatar, RunnerRelationship } from './RunnerIdentity';
 import { useAppTheme } from '../theme/theme';
 import { ReportPanel } from '../components/ReportPanel';
 import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
 import { failureMessage } from '../failure-copy';
 import { RunLogSection } from './RunLogSection';
 import { useOpenRun } from './RunDetailHost';
-import {
-  addFailureMessage,
-  markRequested,
-  runnerAction,
-  runnerSubtitle
-} from './runner-search-model';
-import { TEXT_TAP_SLOP } from '../components/touch';
+import { addFailureMessage, markRequested, runnerSubtitle } from './runner-search-model';
 
-/** Two initials from a display name, for the avatar circle. */
-export const initialsOf = (name: string): string =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join('') || '?';
+export interface RunnerSelection {
+  username: string;
+  /** The search list stays mounted. Reflect changes even if the sheet closes mid-request. */
+  onRequestChange?: (profile: PublicProfile) => void;
+}
 
 /** Why a profile can't be shown: hidden and missing read the same (ADR-0014). */
 export const profileUnavailableMessage = (error: unknown): string =>
@@ -41,13 +35,13 @@ export const profileUnavailableMessage = (error: unknown): string =>
 export function RunnerProfileSheet({
   api,
   username,
+  onRequestChange,
   onClose
-}: {
+}: RunnerSelection & {
   api: Pick<
     MobileApiClient,
     'getRunnerProfile' | 'getRunnerRuns' | 'sendFriendRequest' | 'fileReport'
   >;
-  username: string;
   onClose: () => void;
 }) {
   const styles = useAppStyles();
@@ -56,6 +50,19 @@ export function RunnerProfileSheet({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const close = useCallback(() => setVisible(false), []);
+  useEffect(() => {
+    // Inline so a run can expand above us and shrink back to the same card.
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (reporting) {
+        setReporting(false);
+        setNotice('');
+      } else close();
+      return true;
+    });
+    return () => listener.remove();
+  }, [close, reporting]);
 
   useEffect(() => {
     let active = true;
@@ -82,102 +89,97 @@ export function RunnerProfileSheet({
     if (!profile) return;
     const before = profile;
     setBusy(true);
-    setProfile(markRequested([profile], profile.id)[0]);
-    setNotice('Request sent.');
+    const requested = markRequested([profile], profile.id)[0]!;
+    setProfile(requested);
+    onRequestChange?.(requested);
+    setNotice('');
     try {
       await api.sendFriendRequest({ username: profile.username });
     } catch (error) {
       setProfile((current) => (current?.id === before.id ? before : current));
+      onRequestChange?.(before);
       setNotice(addFailureMessage(error));
     }
     setBusy(false);
   };
 
-  const action = profile ? runnerAction(profile) : undefined;
   const openRun = useOpenRun();
   const loadRuns = useCallback(
     (cursor?: string) => api.getRunnerRuns(username, cursor),
     [api, username]
   );
 
-  return (
-    // A flat section, not a card: both hosts (the Turf claim sheet, Friends'
-    // "Add a friend" group) already draw the card around it.
-    <View style={styles.runnerSheet} accessibilityViewIsModal>
-      <View style={styles.runnerSheetHeader}>
-        <Text style={styles.eyebrow}>RUNNER</Text>
-        <Pressable
-          hitSlop={TEXT_TAP_SLOP}
-          accessibilityRole="button"
-          accessibilityLabel="Close profile"
-          onPress={onClose}
-        >
-          <Text style={[styles.textButton, styles.runnerSheetLink]}>Close</Text>
-        </Pressable>
-      </View>
-      {profile ? (
+  const header = (
+    <View style={styles.runnerIdentity}>
+      {profile && !reporting ? (
         <>
-          <View style={styles.runnerIdentity}>
-            <View style={styles.runnerAvatar}>
-              <Text style={styles.runnerAvatarText}>{initialsOf(profile.displayName)}</Text>
-            </View>
-            <View style={styles.runnerIdentityText}>
-              <Text accessibilityRole="header" numberOfLines={2} style={styles.runnerName}>
-                {profile.displayName}
-              </Text>
-              <Text numberOfLines={2} style={styles.profileHandle}>
-                {runnerSubtitle(profile)}
-              </Text>
-            </View>
+          <RunnerAvatar name={profile.displayName} large />
+          <View style={styles.runnerIdentityText}>
+            <Text numberOfLines={2} accessibilityRole="header" style={styles.runnerName}>
+              {profile.displayName}
+            </Text>
+            <Text numberOfLines={2} style={styles.runnerSubtitle}>
+              {runnerSubtitle(profile)}
+            </Text>
           </View>
-          {action?.kind === 'add' || profile.relationship === 'request_sent' ? (
-            // One button for Add friend and Requested, so the icon crossfades (tip 3).
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                action?.kind === 'add'
-                  ? `Add @${profile.username} as a friend`
-                  : `Requested @${profile.username}`
-              }
-              accessibilityState={{ disabled: action?.kind !== 'add' || busy }}
-              disabled={action?.kind !== 'add' || busy}
-              onPress={() => void add()}
-              style={[styles.primaryButton, action?.kind !== 'add' && styles.requestedButton]}
-            >
-              <AnimatedIconSwap
-                name={action?.kind === 'add' ? 'user-plus' : 'check'}
-                color={action?.kind === 'add' ? tokens.text.onAccent : tokens.text.secondary}
-                size={18}
-              />
-              <Text style={action?.kind === 'add' ? styles.primaryText : styles.secondaryText}>
-                {action?.kind === 'add' ? 'Add friend' : 'Requested'}
-              </Text>
-            </Pressable>
-          ) : action ? (
-            <Text style={styles.settingValue}>{action.label}</Text>
-          ) : null}
-          {profile.relationship !== 'self' &&
-            (reporting ? (
-              <ReportPanel
-                api={api}
-                subject={{ type: 'account', id: profile.id, nameLabel: `@${profile.username}` }}
-                onFinished={(next, sent) => {
-                  setNotice(next);
-                  if (sent) setReporting(false);
-                }}
-                onCancel={() => setReporting(false)}
-              />
-            ) : (
+        </>
+      ) : (
+        <Text accessibilityRole="header" style={[styles.runnerName, styles.flexCopy]}>
+          {reporting ? `Report @${username}` : 'Runner profile'}
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close profile"
+        onPress={close}
+        style={({ pressed }) => [styles.runnerClose, pressed && styles.buttonPressed]}
+      >
+        <NavigationIcon name="close" size={20} color={tokens.text.primary} />
+      </Pressable>
+    </View>
+  );
+
+  return (
+    <BottomSheet inline visible={visible} title={header} onClose={close} onDismiss={onClose}>
+      {notice !== '' && (
+        <Text accessibilityLiveRegion="polite" style={styles.runnerFeedback}>
+          {notice}
+        </Text>
+      )}
+      {profile && reporting ? (
+        <ReportPanel
+          inSheet
+          api={api}
+          subject={{ type: 'account', id: profile.id, nameLabel: `@${profile.username}` }}
+          onFinished={(next, sent) => {
+            setNotice(next);
+            if (sent) setReporting(false);
+          }}
+          onCancel={() => {
+            setReporting(false);
+            setNotice('');
+          }}
+        />
+      ) : profile ? (
+        <>
+          <View style={styles.runnerActions}>
+            <RunnerRelationship profile={profile} busy={busy} full onAdd={() => void add()} />
+            {profile.relationship !== 'self' && (
               <Pressable
-                hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Report @${profile.username}`}
                 accessibilityHint={REPORT_CONSEQUENCE_HINT}
-                onPress={() => setReporting(true)}
+                onPress={() => {
+                  setNotice('');
+                  setReporting(true);
+                }}
+                style={({ pressed }) => [styles.runnerReport, pressed && styles.buttonPressed]}
               >
-                <Text style={[styles.textButton, styles.runnerSheetLink]}>Report</Text>
+                <NavigationIcon name="flag" size={16} color={tokens.text.secondary} />
+                <Text style={styles.runnerStatusText}>Report</Text>
               </Pressable>
-            ))}
+            )}
+          </View>
           <RunLogSection
             load={loadRuns}
             owner={profile.relationship === 'self'}
@@ -196,13 +198,16 @@ export function RunnerProfileSheet({
           />
         </>
       ) : notice === '' ? (
-        <Text style={styles.rowDetail}>Loading…</Text>
+        <View
+          accessible
+          accessibilityLabel="Loading profile"
+          accessibilityState={{ busy: true }}
+          style={styles.runnerLoading}
+        >
+          <Skeleton width="48%" height={16} />
+          <Skeleton width="75%" height={12} />
+        </View>
       ) : null}
-      {notice !== '' && (
-        <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-          {notice}
-        </Text>
-      )}
-    </View>
+    </BottomSheet>
   );
 }

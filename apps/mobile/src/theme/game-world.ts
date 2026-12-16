@@ -92,9 +92,7 @@ export const gameWorld = {
   },
   action: {
     ghost: '#e94977',
-    ghostText: '#140b1d',
-    lineage: '#252525',
-    lineageRim: '#626262'
+    ghostText: '#140b1d'
   }
 } as const;
 

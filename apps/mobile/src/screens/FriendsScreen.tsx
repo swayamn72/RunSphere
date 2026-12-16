@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { RunnerSearch } from './RunnerSearch';
-import { RunnerProfileSheet } from './RunnerProfileSheet';
-import type { BlockedAccount, FriendRequest, Profile, ReportReason } from '@runsphere/contracts';
+import type { RunnerSelection } from './RunnerProfileSheet';
+import { RunnerAvatar } from './RunnerIdentity';
+import { ReportPanel } from '../components/ReportPanel';
+import type { BlockedAccount, FriendRequest, Profile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, SettingsGroup } from '../components/primitives';
 import { LoopCallout } from '../components/LoopCallout';
@@ -28,13 +30,7 @@ import {
   type FriendLists,
   type FriendsRemoteState
 } from './friends-model';
-import {
-  REPORT_ACKNOWLEDGED_NOTICE,
-  REPORT_CONSEQUENCE_HINT,
-  REPORT_REASONS_IN_ORDER,
-  REPORT_REASON_LABEL,
-  reportFailureNotice
-} from './moderation-model';
+import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
@@ -183,10 +179,12 @@ const useFriendsData = (api: MobileApiClient, onSessionExpired: () => void): Fri
 export function FriendsScreen({
   api,
   onBack,
+  onOpenRunner,
   onSessionExpired
 }: {
   api: MobileApiClient;
   onBack: () => void;
+  onOpenRunner?: ((runner: RunnerSelection) => void) | undefined;
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
@@ -195,9 +193,8 @@ export function FriendsScreen({
     api,
     onSessionExpired
   );
-  /** The runner whose profile is open, from search (SI.6). */
-  const [openProfile, setOpenProfile] = useState<string>();
   const [notice, setNotice] = useState('');
+  const [searching, setSearching] = useState(false);
   /**
    * The one action waiting on the server, e.g. `block:<id>`, or none. Only that
    * button waits; the rest of the screen stays usable (tip 10).
@@ -208,22 +205,11 @@ export function FriendsScreen({
   /** The account a reason is being chosen for, or none. */
   const [reporting, setReporting] = useState<{ accountId: string; nameLabel: string }>();
 
-  /**
-   * Filing the report. The notice never says what will happen to the other
-   * account, because nothing will be reported back — saying otherwise would
-   * promise an answer this app must not give.
-   */
-  const sendReport = async (reason: ReportReason) => {
-    if (!reporting) return;
-    setPending('report');
-    try {
-      await api.fileReport('account', reporting.accountId, reason);
-      setNotice(REPORT_ACKNOWLEDGED_NOTICE);
-      setReporting(undefined);
-    } catch (error) {
-      setNotice(reportFailureNotice(error));
-    }
-    setPending(undefined);
+  const [reportError, setReportError] = useState('');
+  const closeActions = () => {
+    setActionsFor(undefined);
+    setReporting(undefined);
+    setReportError('');
   };
 
   const requestList = useMemo(() => requestRows(requests), [requests]);
@@ -296,110 +282,102 @@ export function FriendsScreen({
         </SettingsGroup>
       )}
 
-      <SettingsGroup title="Add a friend">
-        {openProfile ? (
-          <View style={styles.runnerSheetInset}>
-            <RunnerProfileSheet
-              api={api}
-              username={openProfile}
-              onClose={() => setOpenProfile(undefined)}
-            />
-          </View>
-        ) : null}
-        <RunnerSearch api={api} onOpenProfile={setOpenProfile} />
-      </SettingsGroup>
+      <RunnerSearch api={api} onOpenProfile={onOpenRunner} onSearching={setSearching} />
 
-      <SettingsGroup title="Connections">
-        {friendList.map((row) => (
-          <View key={row.accountId} style={styles.contactRow}>
-            <View style={styles.flexCopy}>
-              <Text accessibilityLabel={row.accessibilityLabel} style={styles.rowTitle}>
-                {row.nameLabel}
-              </Text>
-            </View>
-            {/* Report and Block are rare and serious, so they wait behind one
+      {!searching && (friendList.length > 0 || state === 'ready' || state === 'empty') && (
+        <SettingsGroup title="Connections">
+          {friendList.map((row, index) => (
+            <View key={row.accountId} style={[styles.friendRow, index > 0 && styles.friendDivider]}>
+              <RunnerAvatar name={row.nameLabel} />
+              <View style={styles.flexCopy}>
+                <Text accessibilityLabel={row.accessibilityLabel} style={styles.rowTitle}>
+                  {row.nameLabel}
+                </Text>
+              </View>
+              {/* Report and Block are rare and serious, so they wait behind one
                 More button instead of filling every row (tip 9). */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`More for ${row.nameLabel}`}
-              accessibilityState={{ busy: pending === `block:${row.accountId}` }}
-              style={[styles.friendRowAction, styles.moreButton]}
-              onPress={() => setActionsFor({ accountId: row.accountId, nameLabel: row.nameLabel })}
-            >
-              <Icon name="ellipsis" color={tokens.text.secondary} />
-            </Pressable>
-          </View>
-        ))}
-        <BottomSheet
-          visible={actionsFor !== undefined}
-          title={actionsFor?.nameLabel ?? ''}
-          onClose={() => setActionsFor(undefined)}
-        >
-          {actionsFor ? (
-            <>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Report ${actionsFor.nameLabel}`}
-                accessibilityHint={REPORT_CONSEQUENCE_HINT}
-                style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
-                onPress={() => {
-                  setReporting(actionsFor);
-                  setActionsFor(undefined);
-                }}
+                accessibilityLabel={`More for ${row.nameLabel}`}
+                accessibilityState={{ busy: pending === `block:${row.accountId}` }}
+                style={[styles.friendRowAction, styles.moreButton]}
+                onPress={() =>
+                  setActionsFor({ accountId: row.accountId, nameLabel: row.nameLabel })
+                }
               >
-                <Text style={styles.rowTitle}>Report</Text>
+                <Icon name="ellipsis" color={tokens.text.secondary} />
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Block ${actionsFor.nameLabel}`}
-                accessibilityHint={BLOCK_CONSEQUENCE_HINT}
-                style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
-                onPress={() => {
-                  const { accountId } = actionsFor;
-                  setActionsFor(undefined);
-                  void act(`block:${accountId}`, () => block(accountId));
-                }}
-              >
-                <Text style={[styles.rowTitle, styles.destructive]}>Block</Text>
-                <Text style={styles.settingsHint}>{BLOCK_CONSEQUENCE_HINT}</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </BottomSheet>
-        {!friendList.length && state !== 'loading' && (
-          <Text style={styles.friendEmpty}>No friends yet.</Text>
-        )}
-      </SettingsGroup>
-
-      {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
-
-      {reporting && (
-        <SettingsGroup title={`Report ${reporting.nameLabel}`}>
-          <Text style={styles.settingsHint}>{REPORT_CONSEQUENCE_HINT}</Text>
-          {REPORT_REASONS_IN_ORDER.map((reason) => (
-            <Pressable
-              key={reason}
-              accessibilityRole="button"
-              accessibilityLabel={`Report for ${REPORT_REASON_LABEL[reason]}`}
-              disabled={pending === 'report'}
-              onPress={() => void sendReport(reason)}
-              style={({ pressed }) => [styles.reportReason, pressed && styles.buttonPressed]}
-            >
-              <Text style={styles.rowTitle}>{REPORT_REASON_LABEL[reason]}</Text>
-            </Pressable>
+            </View>
           ))}
-          <View style={styles.reportCancel}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Cancel the report"
-              onPress={() => setReporting(undefined)}
-              style={[styles.secondaryButton, styles.friendInviteButton]}
-            >
-              <Text style={styles.secondaryText}>Cancel</Text>
-            </Pressable>
-          </View>
+          {!friendList.length && <Text style={styles.friendEmpty}>No friends yet.</Text>}
         </SettingsGroup>
       )}
+
+      {!searching && guidance.cue && (
+        <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
+      )}
+
+      <BottomSheet
+        visible={Boolean(actionsFor || reporting)}
+        title={reporting ? `Report ${reporting.nameLabel}` : (actionsFor?.nameLabel ?? '')}
+        onClose={closeActions}
+      >
+        {reporting ? (
+          <>
+            {reportError !== '' && (
+              <Text accessibilityLiveRegion="polite" style={styles.runnerFeedback}>
+                {reportError}
+              </Text>
+            )}
+            <ReportPanel
+              inSheet
+              api={api}
+              subject={{ type: 'account', id: reporting.accountId, nameLabel: reporting.nameLabel }}
+              onCancel={closeActions}
+              onFinished={(next, sent) => {
+                if (sent) {
+                  closeActions();
+                  setNotice(next);
+                } else setReportError(next);
+              }}
+            />
+          </>
+        ) : actionsFor ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Report ${actionsFor.nameLabel}`}
+              accessibilityHint={REPORT_CONSEQUENCE_HINT}
+              style={({ pressed }) => [
+                styles.reportReason,
+                styles.reportInSheet,
+                pressed && styles.buttonPressed
+              ]}
+              onPress={() => setReporting(actionsFor)}
+            >
+              <Text style={styles.rowTitle}>Report</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Block ${actionsFor.nameLabel}`}
+              accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+              style={({ pressed }) => [
+                styles.reportReason,
+                styles.reportInSheet,
+                pressed && styles.buttonPressed
+              ]}
+              onPress={() => {
+                const { accountId } = actionsFor;
+                closeActions();
+                void act(`block:${accountId}`, () => block(accountId));
+              }}
+            >
+              <Text style={[styles.rowTitle, styles.destructive]}>Block</Text>
+              <Text style={styles.rowDetail}>{BLOCK_CONSEQUENCE_HINT}</Text>
+            </Pressable>
+          </>
+        ) : null}
+      </BottomSheet>
 
       {blockList.length > 0 && (
         <SettingsGroup title="Blocked accounts">

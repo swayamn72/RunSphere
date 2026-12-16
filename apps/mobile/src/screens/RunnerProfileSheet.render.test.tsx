@@ -14,7 +14,16 @@ vi.mock('react-native', async () => {
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { Pressable: native('Pressable'), Text: native('Text'), View: native('View') };
+  return {
+    BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
+    PanResponder: { create: () => ({ panHandlers: {} }) },
+    StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {} },
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
+    ScrollView: native('ScrollView'),
+    Pressable: native('Pressable'),
+    Text: native('Text'),
+    View: native('View')
+  };
 });
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
@@ -22,9 +31,8 @@ vi.mock('../components/styles', () => ({
 // The runner's Runs section has its own render test; here it just has to mount.
 vi.mock('./RunLogSection', () => ({ RunLogSection: () => null }));
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock')).themeMock());
-vi.mock('../components/AnimatedIconSwap', () => ({ AnimatedIconSwap: () => null }));
 
-const { RunnerProfileSheet, initialsOf } = await import('./RunnerProfileSheet.js');
+const { RunnerProfileSheet } = await import('./RunnerProfileSheet.js');
 
 const ravi: PublicProfile = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -48,16 +56,25 @@ const open = async (getRunnerProfile: (u: string) => Promise<PublicProfile>) => 
     sendFriendRequest: vi.fn(async () => ({ status: 'recorded' as const })),
     fileReport: vi.fn(async () => ({ received: true, message: 'Thanks.' }))
   };
+  const onClose = vi.fn();
+  const onRequestChange = vi.fn();
   let renderer!: ReactTestRenderer;
   await act(async () => {
-    renderer = create(<RunnerProfileSheet api={api} username="ravi_runs" onClose={() => {}} />);
+    renderer = create(
+      <RunnerProfileSheet
+        api={api}
+        username="ravi_runs"
+        onRequestChange={onRequestChange}
+        onClose={onClose}
+      />
+    );
   });
-  return { api, renderer };
+  return { api, renderer, onClose, onRequestChange };
 };
 
 describe('runner profile sheet (SI.6)', () => {
   it('shows the runner and lets the reader add them', async () => {
-    const { api, renderer } = await open(async () => ravi);
+    const { api, renderer, onRequestChange } = await open(async () => ravi);
     expect(texts(renderer)).toEqual(
       expect.arrayContaining(['RS', 'Ravi Shah', '@ravi_runs · Kurla West'])
     );
@@ -69,6 +86,10 @@ describe('runner profile sheet (SI.6)', () => {
     await act(async () => (add.props as { onPress: () => void }).onPress());
     expect(api.sendFriendRequest).toHaveBeenCalledWith({ username: 'ravi_runs' });
     expect(texts(renderer)).toContain('Requested');
+    expect(onRequestChange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ravi.id, relationship: 'request_sent' })
+    );
+    expect(texts(renderer)).not.toContain('Request sent.');
   });
 
   it('says a hidden profile is private, without confirming it exists', async () => {
@@ -102,8 +123,30 @@ describe('runner profile sheet (SI.6)', () => {
     ).toHaveLength(0);
   });
 
-  it('makes initials from up to two words', () => {
-    expect(initialsOf('maya chen rao')).toBe('MC');
-    expect(initialsOf('  ')).toBe('?');
+  it('shows a request as a status and closes the sheet without adding again', async () => {
+    const { api, renderer, onClose } = await open(async () => ({
+      ...ravi,
+      relationship: 'request_sent',
+      canSendRequest: false
+    }));
+    const status = renderer.root.find(
+      (node) => node.props.accessibilityLabel === 'Requested @ravi_runs'
+    );
+    expect(status.props.accessibilityRole).not.toBe('button');
+    const close = renderer.root.find((node) => node.props.accessibilityLabel === 'Close profile');
+    await act(async () => close.props.onPress());
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(api.sendFriendRequest).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the search row with the sheet if adding fails', async () => {
+    const { api, renderer, onRequestChange } = await open(async () => ravi);
+    api.sendFriendRequest.mockRejectedValueOnce(new Error('offline'));
+    const add = renderer.root.find(
+      (node) => node.props.accessibilityLabel === 'Add @ravi_runs as a friend'
+    );
+    await act(async () => add.props.onPress());
+    expect(onRequestChange).toHaveBeenLastCalledWith(ravi);
+    expect(texts(renderer)).toContain('Add friend');
   });
 });

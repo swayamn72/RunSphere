@@ -557,7 +557,20 @@ describe('the turf map', () => {
       await Promise.resolve();
     });
 
-    expect(textOf(renderer)).toContain('Target pace: 8:20/km');
+    expect(byLabel(renderer, 'Target pace: 8:20/km').length).toBeGreaterThan(0);
+    expect(textOf(renderer)).toContain('View history');
+    expect(textOf(renderer)).not.toContain('Lineage');
+    const [historyButton] = byLabel(renderer, 'View history');
+    const style = historyButton!.props.style({ pressed: false });
+    expect(Object.assign({}, ...style).backgroundColor).toBe('#0A6');
+    const label = historyButton!.find(
+      (node) => typeof node.type === 'string' && node.props.children === 'View history'
+    );
+    expect(label.props.style.color).toBe('#fff');
+    await act(async () => historyButton!.props.onPress());
+    expect(textOf(renderer)).toContain('Turf history');
+    await act(async () => byLabel(renderer, 'Back to the map')[0]!.props.onPress());
+    expect(textOf(renderer)).toContain('View history');
   });
 
   it('warns the holder that a faster runner takes their ground', async () => {
@@ -579,7 +592,7 @@ describe('the turf map', () => {
       await Promise.resolve();
     });
 
-    expect(textOf(renderer)).toContain('Somebody who runs this loop faster than you takes it.');
+    expect(textOf(renderer)).toContain('A faster loop can take your turf.');
   });
 
   it('does not fetch ground while zoomed out to the globe', async () => {

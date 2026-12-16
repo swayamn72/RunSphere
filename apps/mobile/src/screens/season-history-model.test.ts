@@ -65,8 +65,11 @@ describe('season recap, hall of fame and seasons (M2.5, M2.6)', () => {
       note: 'x'
     };
     expect(recordRows(response)[0]).toMatchObject({
-      title: expect.stringMatching(/^Most ground held, /),
-      detail: 'Ravi · October 2026'
+      title: 'Most ground held',
+      holder: 'Ravi',
+      points: '2,500',
+      month: 'October 2026',
+      accessibilityLabel: 'Most ground held, 2,500 Turf points. Ravi · October 2026'
     });
     expect(hallEmptyMessage(response)).toBeUndefined();
     expect(hallEmptyMessage({ ...response, entries: [] })).toBe(HALL_EMPTY.none);
@@ -107,6 +110,15 @@ describe('season recap, hall of fame and seasons (M2.5, M2.6)', () => {
       'September 2026'
     ]);
     expect(rows[0]!.detail).toBe('Running now');
-    expect(rows[2]!.detail).toBe('1 claim held at the end');
+    expect(rows[2]!.detail).toBe('1 claim held');
+  });
+
+  it('keeps fractional Turf points and an anonymous holder in the record', () => {
+    const rows = recordRows({
+      scope: 'city',
+      entries: [entry({ displayName: 'Runner', valueSqm: 80 })],
+      note: 'x'
+    });
+    expect(rows[0]).toMatchObject({ holder: 'Runner', points: '<1', unit: 'Turf point' });
   });
 });

@@ -12,19 +12,15 @@ vi.mock('react-native', async () => {
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { Text: native('Text'), View: native('View') };
+  return {
+    StyleSheet: { create: <T,>(styles: T) => styles },
+    Text: native('Text'),
+    View: native('View')
+  };
 });
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock')).themeMock('light'));
 
 const { SeasonHistory } = await import('./SeasonHistory.js');
-
-const styles = {
-  sectionHeader: {},
-  sectionTitle: {},
-  card: {},
-  cardTitle: {},
-  body: {},
-  helper: {}
-};
 
 const texts = (renderer: ReactTestRenderer) =>
   renderer.root
@@ -34,7 +30,7 @@ const texts = (renderer: ReactTestRenderer) =>
 const render = async (api: React.ComponentProps<typeof SeasonHistory>['api']) => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
-    renderer = create(<SeasonHistory api={api} styles={styles} />);
+    renderer = create(<SeasonHistory api={api} />);
   });
   return renderer;
 };
@@ -82,7 +78,9 @@ describe('season history (M2.5, M2.6)', () => {
     });
     const shown = texts(renderer).join(' | ');
     expect(shown).toContain('October 2026 recap');
-    expect(shown).toContain('Ravi · October 2026');
+    expect(shown).toContain('Most ground held | Ravi | October 2026 | 3,000 | Turf points');
+    expect(shown).toContain('Hall of Fame');
+    expect(shown.indexOf('Hall of Fame')).toBeLessThan(shown.indexOf('October 2026 recap'));
     expect(shown).toContain('Running now');
   });
 
@@ -104,6 +102,6 @@ describe('season history (M2.5, M2.6)', () => {
     const shown = texts(renderer).join(' | ');
     expect(shown).not.toContain('Last season');
     expect(shown).toContain('Records appear once your ground is on the map.');
-    expect(shown).not.toContain('Seasons');
+    expect(shown).not.toContain('Turf seasons');
   });
 });

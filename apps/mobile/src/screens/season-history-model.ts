@@ -4,7 +4,7 @@ import type {
   TerritoryHallOfFameEntry,
   TerritoryHallOfFameResponse
 } from '@runsphere/contracts';
-import { formatArea } from './territory-claim-model';
+import { formatArea, formatTurfPoints } from './territory-claim-model';
 
 /**
  * Season recap, hall of fame and the list of seasons (M2.5, M2.6). The server
@@ -41,7 +41,7 @@ export interface RecapView {
 
 export const RECAP_EMPTY: Readonly<Record<'no_finished_season' | 'held_nothing', string>> = {
   no_finished_season: 'Your recap will be ready after the first season.',
-  held_nothing: 'No turf held at the end of last season.'
+  held_nothing: 'You held no turf when last season ended.'
 };
 
 export const recapView = (
@@ -73,15 +73,27 @@ export const recordLabel = (entry: TerritoryHallOfFameEntry): string =>
 export interface RecordRow {
   readonly key: string;
   readonly title: string;
-  readonly detail: string;
+  readonly holder: string;
+  readonly month: string;
+  readonly points: string;
+  readonly unit: string;
+  readonly accessibilityLabel: string;
 }
 
 export const recordRows = (response: TerritoryHallOfFameResponse): readonly RecordRow[] =>
-  response.entries.map((entry) => ({
-    key: `${entry.recordType}:${entry.seasonMonth}`,
-    title: recordLabel(entry),
-    detail: `${entry.displayName} · ${monthLabel(entry.seasonMonth)}`
-  }));
+  response.entries.map((entry) => {
+    const points = formatTurfPoints(entry.valueSqm);
+    const month = monthLabel(entry.seasonMonth);
+    return {
+      key: `${entry.recordType}:${entry.seasonMonth}`,
+      title: RECORD_NAME[entry.recordType],
+      holder: entry.displayName,
+      month,
+      points,
+      unit: points === '1' || points === '<1' ? 'Turf point' : 'Turf points',
+      accessibilityLabel: `${recordLabel(entry)}. ${entry.displayName} · ${month}`
+    };
+  });
 
 export const HALL_EMPTY: Readonly<Record<'no_place_yet' | 'none', string>> = {
   no_place_yet: 'Records appear once your ground is on the map.',
@@ -97,6 +109,8 @@ export interface SeasonRow {
   readonly key: string;
   readonly title: string;
   readonly detail: string;
+  readonly current: boolean;
+  readonly claims: number;
 }
 
 /** Newest first, the current season marked as running. */
@@ -106,9 +120,11 @@ export const seasonRows = (list: TerritoryClaimSeasonListResponse): readonly Sea
     .map((season) => ({
       key: season.seasonMonth,
       title: monthLabel(season.seasonMonth),
+      current: season.isCurrent,
+      claims: season.claimsArchived,
       detail: season.isCurrent
         ? 'Running now'
-        : `${season.claimsArchived} ${season.claimsArchived === 1 ? 'claim' : 'claims'} held at the end`
+        : `${season.claimsArchived} ${season.claimsArchived === 1 ? 'claim' : 'claims'} held`
     }));
 
 export const SEASONS_EMPTY = 'No seasons yet.';

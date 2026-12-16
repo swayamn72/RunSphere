@@ -52,9 +52,10 @@ import {
 } from '../maps/turf-world-style-cache';
 import { useTurfPosition } from '../maps/use-turf-position';
 import { CrewMascot } from '../components/CrewMascot';
+import { TurfHolder, TurfStats } from './TurfSummary';
 import { TerritoryDetailScreen } from './TerritoryDetailScreen';
 import { GhostRaceSheet } from './GhostRaceSheet';
-import { RunnerProfileSheet } from './RunnerProfileSheet';
+import type { RunnerSelection } from './RunnerProfileSheet';
 import { seasonDaysLeft } from './home-progression-model';
 import {
   dashboardPreviewEnabled,
@@ -68,7 +69,7 @@ import { ghostRaceHint } from './run-mode-model';
 import { CLAIM_PUBLISHES_NOTICE, FIRST_CLAIM_PRIVACY_PROMPT } from '@runsphere/domain';
 import {
   TIER_HINT,
-  formatArea,
+  formatTurfPoints,
   isContested,
   activeEvents,
   efficiencyLabel,
@@ -100,7 +101,6 @@ import {
   showsClusters,
   mapPixelDistance,
   spacedClaimAvatars,
-  statusLabel,
   summaryLine,
   takeoverLine,
   targetPaceLabel,
@@ -141,6 +141,7 @@ export interface TurfScreenProps {
   readonly onOpenRun?: () => void;
   readonly onClaimed?: () => void;
   readonly onOpenProfile?: () => void;
+  readonly onOpenRunner?: (runner: RunnerSelection) => void;
   /**
    * Leaves the tab to start a run with a ghost on the map. Optional, so a
    * caller that has nowhere to send the runner simply never shows the button.
@@ -224,6 +225,7 @@ export function TurfScreen({
   onOpenRun,
   onClaimed,
   onOpenProfile,
+  onOpenRunner,
   onGhostRace,
   ghostHint = false,
   onSessionExpired,
@@ -313,9 +315,6 @@ export function TurfScreen({
   const [zoom, setZoom] = useState(startCamera.zoom);
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<string>();
-  /** A holder's profile opened from the claim card (SI.6). */
-  const [holderProfile, setHolderProfile] = useState<string>();
-  useEffect(() => setHolderProfile(undefined), [selected]);
   /** The zone bar: which ground is drawn, and the name being looked for. */
   const [zoneFilter, setZoneFilter] = useState<ZoneFilter>('all');
   const [claimableRunId, setClaimableRunId] = useState<string>();
@@ -343,7 +342,8 @@ export function TurfScreen({
   }, [api, claimableRunId, requestedRunId]);
   const [claiming, setClaiming] = useState(false);
   const [clusters, setClusters] = useState<readonly TerritoryCluster[]>(restored?.clusters ?? []);
-  const [history, setHistory] = useState<TerritoryClaimHistoryResponse>();
+  const [history, setHistory] = useState<TerritoryClaimHistoryResponse | null>();
+  const [historyRetry, setHistoryRetry] = useState(0);
   /**
    * The claim whose ghost is being confirmed.
    *
@@ -762,6 +762,7 @@ export function TurfScreen({
       setHistory(claim ? previewClaimHistory(claim) : undefined);
       return;
     }
+    setHistory(undefined);
     let current = true;
     void api
       .getTerritoryClaimHistory(selected)
@@ -769,12 +770,12 @@ export function TurfScreen({
         if (current && mounted.current) setHistory(next);
       })
       .catch(() => {
-        if (current && mounted.current) setHistory(undefined);
+        if (current && mounted.current) setHistory(null);
       });
     return () => {
       current = false;
     };
-  }, [api, selected]);
+  }, [api, selected, historyRetry]);
 
   const recenter = async () => {
     restoreLocationZoom.current = true;
@@ -827,13 +828,10 @@ export function TurfScreen({
 
   if (showDetail && chosen)
     return (
-      <View style={[styles.root, styles.detailFrame, { paddingBottom: dockOffset }]}>
-        {hudProgression && (
-          <View style={styles.detailStatus}>
-            <ProgressionBadge summary={hudProgression} turf hud={world.hud} />
-          </View>
-        )}
+      <View style={[styles.root, { paddingBottom: dockOffset }]}>
         <TerritoryDetailScreen
+          headerAction={<ProgressionBadge summary={hudProgression} turf hud={world.hud} />}
+          onRetry={() => setHistoryRetry((count) => count + 1)}
           claim={chosen}
           history={history}
           onBack={() => setShowDetail(false)}
@@ -847,6 +845,7 @@ export function TurfScreen({
 
   const playerName = dashboardPreviewEnabled ? 'Maya Chen' : (profile?.displayName ?? 'Runner');
   const avatarKey = dashboardPreviewEnabled ? 'loop-1' : profile?.cosmetic?.avatarKey;
+  const targetPace = chosen && targetPaceLabel(chosen.speedMps);
   const ghost = chosen && onGhostRace ? ghostOffer(chosen, summary?.ghostRacesLeft) : undefined;
   const selectClaim = (id: string) => {
     setMapInfoOpen(false);
@@ -1461,30 +1460,33 @@ export function TurfScreen({
 
             {chosen ? (
               <View style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.playerCopy}>
-                    <Text style={styles.hudDetail}>{statusLabel(chosen)}</Text>
-                    <Text accessibilityRole="header" style={styles.title}>
-                      {chosen.cityTag ??
-                        (chosen.owner.isSelf ? 'Your turf' : `${chosen.owner.displayName}’s turf`)}
-                    </Text>
-                  </View>
+                <TurfHolder claim={chosen} onOpenRunner={onOpenRunner}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Close claim details"
                     onPress={() => setSelected(undefined)}
                     style={styles.smallButton}
                   >
-                    <Text style={styles.toolText}>×</Text>
+                    <NavigationIcon name="close" color={world.hud.tool} size={20} />
                   </Pressable>
-                </View>
-                <Text style={styles.body}>
-                  {formatArea(chosen.areaSqm)} · {chosen.captureCount}{' '}
-                  {chosen.captureCount === 1 ? 'capture' : 'captures'}
-                </Text>
-                <Text style={styles.helper}>
-                  Held by {chosen.owner.isSelf ? 'you' : chosen.owner.displayName}
-                </Text>
+                </TurfHolder>
+                <TurfStats
+                  items={[
+                    { label: 'Turf points', value: formatTurfPoints(chosen.areaSqm) },
+                    ...(targetPace
+                      ? [
+                          {
+                            label: chosen.owner.isSelf ? 'Your pace' : 'Target pace',
+                            value: targetPace
+                          }
+                        ]
+                      : []),
+                    {
+                      label: chosen.captureCount === 1 ? 'Capture' : 'Captures',
+                      value: String(chosen.captureCount)
+                    }
+                  ]}
+                />
                 {chosenMarker?.crowned && (
                   <Text style={styles.helper}>Held for at least seven days.</Text>
                 )}
@@ -1497,29 +1499,8 @@ export function TurfScreen({
                 {chosenMarker?.revenge && (
                   <Text style={styles.helper}>Revenge available. This rival took your turf.</Text>
                 )}
-                {!chosen.owner.isSelf && chosen.owner.username ? (
-                  <Pressable
-                    hitSlop={TEXT_TAP_SLOP}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open @${chosen.owner.username}'s profile`}
-                    onPress={() => setHolderProfile(chosen.owner.username)}
-                  >
-                    <Text style={styles.link}>{`View @${chosen.owner.username}`}</Text>
-                  </Pressable>
-                ) : null}
-                {holderProfile ? (
-                  <RunnerProfileSheet
-                    api={api}
-                    username={holderProfile}
-                    onClose={() => setHolderProfile(undefined)}
-                  />
-                ) : null}
-                {chosen.owner.isSelf ? (
-                  <Text style={styles.helper}>
-                    Somebody who runs this loop faster than you takes it.
-                  </Text>
-                ) : (
-                  <Text style={styles.helper}>{targetPaceLabel(chosen.speedMps)}</Text>
+                {chosen.owner.isSelf && (
+                  <Text style={styles.helper}>A faster loop can take your turf.</Text>
                 )}
                 {ghost?.kind === 'rate_limited' && <Text style={styles.helper}>{ghost.note}</Text>}
                 <View style={styles.cardActions}>
@@ -1535,14 +1516,19 @@ export function TurfScreen({
                   )}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Open the full history of this territory"
+                    accessibilityLabel="View history"
                     onPress={() => {
                       setMapInfoOpen(false);
                       setShowDetail(true);
                     }}
-                    style={[styles.primary, styles.lineageAction]}
+                    style={({ pressed }) => [
+                      styles.primary,
+                      styles.historyButton,
+                      pressed && styles.historyPressed
+                    ]}
                   >
-                    <Text style={styles.hudLabel}>Lineage</Text>
+                    <Text style={styles.primaryText}>View history</Text>
+                    <NavigationIcon name="chevron" size={18} color={tokens.text.onAccent} />
                   </Pressable>
                 </View>
               </View>
@@ -1800,7 +1786,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       borderColor: world.hud.progress,
       backgroundColor: world.hud.avatar
     },
-    detailStatus: { paddingHorizontal: space.lg, paddingVertical: space.xs },
     seasonPill: {
       alignItems: 'center',
       backgroundColor: world.hud.glass,
@@ -1919,12 +1904,14 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     smallButton: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
     ghostAction: { flex: 1, backgroundColor: world.action.ghost },
     ghostActionText: { color: world.action.ghostText, fontSize: 15, fontWeight: '700' },
-    lineageAction: {
+    historyButton: {
       flex: 1,
-      backgroundColor: world.action.lineage,
-      borderColor: world.action.lineageRim,
-      borderWidth: 1
+      flexDirection: 'row',
+      gap: space.xs,
+      borderRadius: radius.control,
+      paddingHorizontal: space.sm
     },
+    historyPressed: { backgroundColor: tokens.action.primaryPressed },
     primary: {
       alignItems: 'center',
       backgroundColor: tokens.action.primary,

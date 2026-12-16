@@ -55,6 +55,7 @@ import { isHealthPermissionsLink } from './src/screens/health-permissions-model'
 import { InviteAcceptSheet } from './src/screens/InviteAcceptSheet';
 import { RunsSharingPrompt } from './src/screens/RunsSharingPrompt';
 import { RunDetailProvider } from './src/screens/RunDetailHost';
+import { RunnerProfileSheet, type RunnerSelection } from './src/screens/RunnerProfileSheet';
 import { RunDetailScreen } from './src/screens/RunDetailScreen';
 import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-prompt-model';
 import { PrimaryButton } from './src/components/primitives';
@@ -226,6 +227,7 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  const [runner, setRunner] = useState<RunnerSelection>();
   // Only the newest authenticated recovery may restore a local route.
   const recoveryAttempt = useRef(0);
   const profileCache = useMemo(
@@ -439,6 +441,7 @@ function RunSphereApp() {
     setRecording(undefined);
     setStoryOpen(false);
     setAccountId(undefined);
+    setRunner(undefined);
     dispatch({ type: 'logoutComplete' });
   }, []);
   const expireSession = useCallback(() => {
@@ -756,6 +759,7 @@ function RunSphereApp() {
         api={apiClient}
         accountId={accountId}
         initialScreen="play"
+        onOpenRunner={setRunner}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
       />
@@ -794,6 +798,7 @@ function RunSphereApp() {
         api={apiClient}
         accountId={accountId}
         initialScreen={socialEntry === 'friends' ? 'friends' : 'social'}
+        onOpenRunner={setRunner}
         onSessionExpired={expireSession}
       />
     ) : (
@@ -843,7 +848,8 @@ function RunSphereApp() {
             style={styles.screen}
             // Android has no accessibilityViewIsModal: hide the app from
             // TalkBack while the tour is over it (found on a phone, M9 9.29).
-            importantForAccessibility={tour || runOpen ? 'no-hide-descendants' : 'auto'}
+            importantForAccessibility={tour || runOpen || runner ? 'no-hide-descendants' : 'auto'}
+            accessibilityElementsHidden={Boolean(runner)}
           >
             {/* Recording needs its own map. Release Turf as soon as a run starts. */}
             {accountId &&
@@ -859,6 +865,7 @@ function RunSphereApp() {
                     <TurfScreen
                       api={apiClient}
                       visible={mapShown}
+                      onOpenRunner={setRunner}
                       {...(turf?.runId ? { requestedRunId: turf.runId } : {})}
                       onBackToRun={openRunMap}
                       accountId={accountId}
@@ -905,6 +912,19 @@ function RunSphereApp() {
               />
             )}
           </BlurTargetView>
+          {runner && (
+            <View
+              style={StyleSheet.absoluteFill}
+              importantForAccessibility={runOpen ? 'no-hide-descendants' : 'auto'}
+            >
+              <RunnerProfileSheet
+                key={runner.username}
+                api={apiClient}
+                {...runner}
+                onClose={() => setRunner(undefined)}
+              />
+            </View>
+          )}
           {tour ? (
             <TutorialOverlay
               blurTarget={tourBlurTarget}

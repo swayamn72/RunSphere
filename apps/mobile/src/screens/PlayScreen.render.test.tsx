@@ -313,6 +313,18 @@ const hostsMatching = (
   );
 
 describe('challenge list render', () => {
+  it('switches selected tabs immediately with reduced motion, including after layout', async () => {
+    const renderer = await renderNearby(stubApi({}));
+    const track = renderer.root.find((node) => node.props.accessibilityRole === 'tablist');
+    const row = track.find((node) => typeof node.props.onLayout === 'function');
+    await act(async () => row.props.onLayout({ nativeEvent: { layout: { width: 330 } } }));
+    expect(byLabelText(renderer, 'Nearby')[0]!.props.accessibilityState.selected).toBe(true);
+    expect(track.findAll((node) => (node.type as unknown) === 'Animated.View')).toHaveLength(0);
+    await act(async () => byLabelText(renderer, 'Friends')[0]!.props.onPress());
+    expect(byLabelText(renderer, 'Friends')[0]!.props.accessibilityState.selected).toBe(true);
+    expect(byLabelText(renderer, 'Nearby')[0]!.props.accessibilityState.selected).toBe(false);
+  });
+
   it('loads only the visible Social panel, then fetches Global on selection', async () => {
     const api = stubApi({});
     const friends = vi.spyOn(api, 'getFriendStandings');
@@ -621,7 +633,7 @@ describe('the global board', () => {
 
 describe('scheduled competitions', () => {
   it('says nothing is scheduled rather than showing an empty list', async () => {
-    const renderer = await renderNearby(stubApi({}));
+    const renderer = await renderNearby(stubApi({ territory: season() }));
 
     expect(renderedText(renderer)).toContain('No upcoming competitions.');
   });
@@ -707,7 +719,8 @@ describe('the territory season', () => {
     const renderer = await renderNearby(stubApi({}));
     const rendered = renderedText(renderer);
 
-    expect(rendered).toContain('No active season.');
+    expect(rendered).toContain('No events to join right now.');
+    expect(rendered).not.toContain('No active season.');
     expect(rendered).not.toContain('Territory capture');
     // A season is not a permanent fixture, so nothing promises one is coming.
     expect(rendered).not.toMatch(/coming soon|next season starts/i);

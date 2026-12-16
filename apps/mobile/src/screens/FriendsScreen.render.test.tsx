@@ -242,6 +242,18 @@ describe('Friends screen', () => {
     expect(api.blockAccount).toHaveBeenCalledWith({ accountId: RAVI });
   });
 
+  it('keeps the connections list out of search and restores it on clear', async () => {
+    const renderer = await render(stubApi({ friends: [profile(RAVI, 'Ravi')] }));
+    const search = byLabel(renderer, (label) => label === 'Search runners by username')[0]!;
+    await act(async () => search.props.onChangeText('ravi'));
+    expect(text(renderer)).not.toContain('Connections');
+    await act(async () =>
+      byLabel(renderer, (label) => label === 'Clear search')[0]!.props.onPress()
+    );
+    expect(text(renderer)).toContain('Connections');
+    expect(text(renderer)).toContain('Ravi');
+  });
+
   it('keeps a block reversible by listing it', async () => {
     const api = stubApi({ blocks: [blocked(profile(ANA, 'Ana'))] });
     const renderer = await render(api);

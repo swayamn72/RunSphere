@@ -30,7 +30,7 @@ import {
   efficiencyLabel,
   eventFeatures,
   eventLine,
-  historyLine,
+  historyRow,
   leaderboardRows,
   recommendationLine,
   showsClusters,
@@ -385,7 +385,7 @@ describe('what a territory card says', () => {
 
   it('reads a line of the ground history', () => {
     expect(
-      historyLine({
+      historyRow({
         claimId: 'c1',
         owner: { id: RIVAL, displayName: 'Ravi', avatarKey: 'orbit-04', isSelf: false },
         durationSeconds: 900,
@@ -393,7 +393,7 @@ describe('what a territory card says', () => {
         claimedAt: '2026-09-01T05:00:00.000Z',
         releasedAt: '2026-09-04T05:00:00.000Z'
       })
-    ).toBe('Ravi — 15:00, held from 2026-09-01');
+    ).toEqual({ who: 'Ravi', time: '15:00', when: '1 Sep 2026 – 4 Sep 2026' });
   });
 });
 
@@ -808,7 +808,7 @@ describe('claimableRunId (B4)', () => {
 
 describe('rival target pace', () => {
   it('formats the confirmed pace per kilometre and omits an invalid target', () => {
-    expect(targetPaceLabel(2)).toBe('Target pace: 8:20/km');
+    expect(targetPaceLabel(2)).toBe('8:20/km');
     expect(targetPaceLabel(0)).toBeUndefined();
   });
 });

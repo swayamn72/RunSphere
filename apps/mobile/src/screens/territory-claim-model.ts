@@ -1,4 +1,5 @@
 import {
+  kolkataDate,
   runSourceRules,
   seasonMonthFor,
   turfPointsLabel,
@@ -24,6 +25,7 @@ import { crewCharacters, type CrewCharacter } from '../crew';
 import { ApiFailure } from '../api-client';
 import { failureMessage } from '../failure-copy';
 import { CLUBS_ENABLED } from '../launch-features';
+import { dayLabel } from './run-log-model';
 
 /**
  * The turf map as the app draws it (Phase 5, milestone 5.1; ADR-0011).
@@ -446,7 +448,7 @@ export const statusLabel = (claim: TerritoryClaim): string => {
  * has been fought over.
  */
 export const targetPaceLabel = (speedMps: number): string | undefined =>
-  speedMps > 0 ? `Target pace: ${formatLoopTime(Math.round(1_000 / speedMps))}/km` : undefined;
+  speedMps > 0 ? `${formatLoopTime(Math.round(1_000 / speedMps))}/km` : undefined;
 
 export const territoryFacts = (claim: TerritoryClaim): string => {
   const parts = [formatArea(claim.areaSqm), `record ${formatLoopTime(claim.durationSeconds)}`];
@@ -458,14 +460,18 @@ export const territoryFacts = (claim: TerritoryClaim): string => {
   return parts.join(' · ');
 };
 
-/** One line of a territory's story. */
-export const historyLine = (entry: TerritoryClaimHistoryEntry): string => {
-  const who = entry.owner?.isSelf ? 'You' : (entry.owner?.displayName ?? 'A runner');
-  const when = entry.claimedAt.slice(0, 10);
-  return entry.releasedAt
-    ? `${who} — ${formatLoopTime(entry.durationSeconds)}, held from ${when}`
-    : `${who} — ${formatLoopTime(entry.durationSeconds)}, holding since ${when}`;
+const historyDate = (instant: string) => {
+  const date = kolkataDate(new Date(instant));
+  return `${dayLabel(date).slice(4)} ${date.slice(0, 4)}`;
 };
+
+export const historyRow = (entry: TerritoryClaimHistoryEntry) => ({
+  who: entry.owner?.isSelf ? 'You' : (entry.owner?.displayName ?? 'A runner'),
+  time: formatLoopTime(entry.durationSeconds),
+  when: entry.releasedAt
+    ? `${historyDate(entry.claimedAt)} – ${historyDate(entry.releasedAt)}`
+    : `Since ${historyDate(entry.claimedAt)}`
+});
 
 /**
  * A recommendation, worded as an estimate somebody can disagree with.

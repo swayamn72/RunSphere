@@ -20,14 +20,6 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
-vi.mock('react-native-svg', async () => {
-  const React = await import('react');
-  const native =
-    (name: string) =>
-    ({ children, ...props }: Record<string, unknown>) =>
-      React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { default: native('Svg'), Path: native('Path'), Circle: native('Circle') };
-});
 vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
 vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
@@ -168,6 +160,7 @@ describe('run log section (M9 9.15)', () => {
       />
     );
     expect(texts(hidden)).toContain('Runs are private.');
+    expect(texts(hidden)).not.toContain('Runs');
     const empty = await mount(
       <RunLogSection load={async () => ({ data: [], nextCursor: null })} owner />
     );

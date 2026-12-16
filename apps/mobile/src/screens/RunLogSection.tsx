@@ -3,6 +3,7 @@ import type { View as NativeView } from 'react-native';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { Skeleton } from '../components/Skeleton';
+import { Icon } from '../components/Icon';
 import { space } from '@runsphere/ui';
 import Svg, { Circle, Path } from 'react-native-svg';
 import type { RunLogItem } from '@runsphere/contracts';
@@ -117,6 +118,35 @@ export function RunLogSection({
     />
   );
 
+  // A public profile may have no visible cards. Reserve just the privacy row
+  // until the first page arrives so the sheet doesn't expand and collapse.
+  if (!owner && state === 'loading' && items.length === 0) {
+    return (
+      <View
+        accessible
+        accessibilityLabel="Loading runs"
+        accessibilityState={{ busy: true }}
+        style={{ paddingVertical: space.xl }}
+      >
+        <Skeleton width="42%" height={17} />
+      </View>
+    );
+  }
+  if (!owner && state === 'ready' && !visible) {
+    return (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.sm,
+          paddingVertical: space.xl
+        }}
+      >
+        <Icon name="eye-off" color={tokens.text.secondary} size={18} />
+        <Text style={styles.muted}>{runLogEmptyCopy(false, false)}</Text>
+      </View>
+    );
+  }
   return (
     <View accessibilityLabel="Runs">
       <View style={styles.sectionHeader}>

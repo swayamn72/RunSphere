@@ -1,18 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, Share, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Keyboard, Pressable, Share, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import type { PublicProfile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { useAppStyles } from '../components/styles';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { useAppTheme } from '../theme/theme';
-import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
+import { Icon } from '../components/Icon';
+import { RunnerAvatar, RunnerRelationship } from './RunnerIdentity';
+import type { RunnerSelection } from './RunnerProfileSheet';
 import { failureMessage } from '../failure-copy';
 import {
   addFailureMessage,
   inviteShareMessage,
   markRequested,
-  runnerAction,
   runnerSubtitle,
   searchEmptyMessage,
   searchQuery,
@@ -28,10 +29,12 @@ const SEARCH_DEBOUNCE_MS = 300;
  */
 export function RunnerSearch({
   api,
+  onSearching,
   onOpenProfile
 }: {
   api: Pick<MobileApiClient, 'searchRunners' | 'sendFriendRequest' | 'createFriendInvite'>;
-  onOpenProfile?: (username: string) => void;
+  onOpenProfile?: ((runner: RunnerSelection) => void) | undefined;
+  onSearching?: (searching: boolean) => void;
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
@@ -40,49 +43,58 @@ export function RunnerSearch({
   const [searched, setSearched] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const latest = useRef(0);
+  const query = shouldSearch(typed) ? searchQuery(typed) : '';
+  const changeQuery = (value: string) => {
+    setTyped(value);
+    onSearching?.(shouldSearch(value));
+  };
 
   useEffect(() => {
-    if (!shouldSearch(typed)) {
-      setResults([]);
-      setSearched('');
-      return;
-    }
-    const ticket = (latest.current += 1);
+    setNotice('');
+    setResults([]);
+    setSearched('');
+    if (!query) return;
+    // Clearing the field must also invalidate a search that has already started.
+    let active = true;
     const timer = setTimeout(() => {
       void api
-        .searchRunners(searchQuery(typed))
+        .searchRunners(query)
         .then((found) => {
-          // Only the newest search may write, so a slow answer can't
-          // overwrite the results for what was typed after it.
-          if (ticket !== latest.current) return;
+          if (!active) return;
           setResults(found);
-          setSearched(typed);
-          setNotice('');
+          setSearched(query);
         })
         .catch((error: unknown) => {
-          if (ticket === latest.current)
-            setNotice(failureMessage(error, "Couldn't search right now. Try again."));
+          if (active) setNotice(failureMessage(error, "Couldn't search right now. Try again."));
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [api, typed]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [api, query]);
+
+  const updateRelationship = (updated: PublicProfile) => {
+    setResults((current) => current.map((row) => (row.id === updated.id ? updated : row)));
+  };
 
   /** Shows Requested at once and puts Add back if the request fails (tip 10). */
   const add = async (profile: PublicProfile) => {
     setBusy(true);
     setResults((current) => markRequested(current, profile.id));
-    setNotice(`Request sent to @${profile.username}.`);
+    setNotice('');
     try {
       await api.sendFriendRequest({ username: profile.username });
     } catch (error) {
-      setResults((current) => current.map((row) => (row.id === profile.id ? profile : row)));
+      updateRelationship(profile);
       setNotice(addFailureMessage(error));
     }
     setBusy(false);
   };
 
   const shareInvite = async () => {
+    Keyboard.dismiss();
+    setNotice('');
     setBusy(true);
     try {
       const invite = await api.createFriendInvite();
@@ -101,61 +113,56 @@ export function RunnerSearch({
           accessibilityLabel="Search runners by username"
           autoCapitalize="none"
           autoCorrect={false}
-          onChangeText={setTyped}
-          placeholder="Search by username"
+          onChangeText={changeQuery}
+          placeholder="Search runners by username"
           placeholderTextColor={tokens.text.secondary}
           style={styles.searchInput}
           value={typed}
         />
+        {typed !== '' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            style={styles.clearSearch}
+            onPress={() => changeQuery('')}
+          >
+            <NavigationIcon name="close" size={18} color={tokens.text.secondary} />
+          </Pressable>
+        )}
       </View>
       {notice !== '' && (
-        <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
+        <Text accessibilityLiveRegion="polite" style={styles.runnerFeedback}>
           {notice}
         </Text>
       )}
-      {results.map((profile) => {
-        const action = runnerAction(profile);
-        return (
-          <View key={profile.id} style={styles.contactRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${profile.displayName}'s profile`}
-              disabled={!onOpenProfile}
-              onPress={() => onOpenProfile?.(profile.username)}
-              style={styles.flexCopy}
-            >
-              <Text style={styles.rowTitle}>{profile.displayName}</Text>
-              <Text style={styles.rowDetail}>{runnerSubtitle(profile)}</Text>
-            </Pressable>
-            {action.kind === 'add' || profile.relationship === 'request_sent' ? (
-              // One element for both states, so the icon can crossfade (tip 3).
+      {results.length > 0 && (
+        <View style={styles.runnerResults}>
+          {results.map((profile, index) => (
+            <View key={profile.id} style={[styles.friendRow, index > 0 && styles.friendDivider]}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={
-                  action.kind === 'add'
-                    ? `Add @${profile.username} as a friend`
-                    : `Requested @${profile.username}`
-                }
-                accessibilityState={{ disabled: action.kind !== 'add' || busy }}
-                disabled={action.kind !== 'add' || busy}
-                onPress={() => void add(profile)}
-                style={styles.inlineAction}
+                accessibilityLabel={`Open ${profile.displayName}'s profile`}
+                disabled={!onOpenProfile}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  onOpenProfile?.({
+                    username: profile.username,
+                    onRequestChange: updateRelationship
+                  });
+                }}
+                style={({ pressed }) => [styles.runnerResult, pressed && styles.buttonPressed]}
               >
-                <AnimatedIconSwap
-                  name={action.kind === 'add' ? 'user-plus' : 'check'}
-                  color={action.kind === 'add' ? tokens.text.accent : tokens.text.secondary}
-                  size={18}
-                />
-                <Text style={action.kind === 'add' ? styles.link : styles.settingValue}>
-                  {action.label}
-                </Text>
+                <RunnerAvatar name={profile.displayName} />
+                <View style={styles.flexCopy}>
+                  <Text style={styles.rowTitle}>{profile.displayName}</Text>
+                  <Text style={styles.rowDetail}>{runnerSubtitle(profile)}</Text>
+                </View>
               </Pressable>
-            ) : (
-              <Text style={styles.settingValue}>{action.label}</Text>
-            )}
-          </View>
-        );
-      })}
+              <RunnerRelationship profile={profile} busy={busy} onAdd={() => void add(profile)} />
+            </View>
+          ))}
+        </View>
+      )}
       {searched !== '' && results.length === 0 && (
         <Text style={styles.rowDetail}>{searchEmptyMessage(searched)}</Text>
       )}
@@ -164,13 +171,10 @@ export function RunnerSearch({
         accessibilityLabel="Share an invite link"
         disabled={busy}
         onPress={() => void shareInvite()}
-        style={({ pressed }) => [
-          styles.secondaryButton,
-          styles.friendInviteButton,
-          pressed && styles.buttonPressed
-        ]}
+        style={({ pressed }) => [styles.friendInviteButton, pressed && styles.buttonPressed]}
       >
-        <Text style={styles.secondaryText}>Invite with a link</Text>
+        <Icon name="user-plus" size={20} color={tokens.text.accent} />
+        <Text style={styles.inviteLabel}>Invite with a link</Text>
       </Pressable>
     </View>
   );

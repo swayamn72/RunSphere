@@ -475,8 +475,12 @@ export const DIVISION_LABEL: Readonly<Record<string, string>> = {
 export const TERRITORY_JOIN_CONSEQUENCE =
   'Joining saves your entry and group, based on your active weeks. Leave anytime.';
 
-/** Said when there is no season. A season is not a permanent fixture. */
-export const TERRITORY_NO_SEASON_MESSAGE = 'No active season.';
+/** Monthly Turf continues even when the separate opt-in season is closed. */
+export const eventAvailability = (noSeason: boolean, noCompetitions: boolean) => {
+  if (noSeason && noCompetitions) return 'No events to join right now.';
+  if (noSeason) return 'No season to join right now.';
+  return noCompetitions ? 'No upcoming competitions.' : undefined;
+};
 
 export const territoryFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure) {
