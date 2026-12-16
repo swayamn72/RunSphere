@@ -101,8 +101,10 @@ export function RunnerProfileSheet({
   );
 
   return (
-    <View style={styles.recordCard} accessibilityViewIsModal>
-      <View style={styles.contactRow}>
+    // A flat section, not a card: both hosts (the Turf claim sheet, Friends'
+    // "Add a friend" group) already draw the card around it.
+    <View style={styles.runnerSheet} accessibilityViewIsModal>
+      <View style={styles.runnerSheetHeader}>
         <Text style={styles.eyebrow}>RUNNER</Text>
         <Pressable
           hitSlop={TEXT_TAP_SLOP}
@@ -110,18 +112,24 @@ export function RunnerProfileSheet({
           accessibilityLabel="Close profile"
           onPress={onClose}
         >
-          <Text style={styles.textButton}>Close</Text>
+          <Text style={[styles.textButton, styles.runnerSheetLink]}>Close</Text>
         </Pressable>
       </View>
       {profile ? (
         <>
-          <View style={styles.bigAvatar}>
-            <Text style={styles.bigAvatarText}>{initialsOf(profile.displayName)}</Text>
+          <View style={styles.runnerIdentity}>
+            <View style={styles.runnerAvatar}>
+              <Text style={styles.runnerAvatarText}>{initialsOf(profile.displayName)}</Text>
+            </View>
+            <View style={styles.runnerIdentityText}>
+              <Text accessibilityRole="header" numberOfLines={2} style={styles.runnerName}>
+                {profile.displayName}
+              </Text>
+              <Text numberOfLines={2} style={styles.profileHandle}>
+                {runnerSubtitle(profile)}
+              </Text>
+            </View>
           </View>
-          <Text accessibilityRole="header" style={styles.profileName}>
-            {profile.displayName}
-          </Text>
-          <Text style={styles.profileHandle}>{runnerSubtitle(profile)}</Text>
           {action?.kind === 'add' || profile.relationship === 'request_sent' ? (
             // One button for Add friend and Requested, so the icon crossfades (tip 3).
             <Pressable
@@ -167,7 +175,7 @@ export function RunnerProfileSheet({
                 accessibilityHint={REPORT_CONSEQUENCE_HINT}
                 onPress={() => setReporting(true)}
               >
-                <Text style={styles.textButton}>Report</Text>
+                <Text style={[styles.textButton, styles.runnerSheetLink]}>Report</Text>
               </Pressable>
             ))}
           <RunLogSection

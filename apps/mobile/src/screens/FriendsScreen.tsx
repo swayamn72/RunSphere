@@ -298,11 +298,13 @@ export function FriendsScreen({
 
       <SettingsGroup title="Add a friend">
         {openProfile ? (
-          <RunnerProfileSheet
-            api={api}
-            username={openProfile}
-            onClose={() => setOpenProfile(undefined)}
-          />
+          <View style={styles.runnerSheetInset}>
+            <RunnerProfileSheet
+              api={api}
+              username={openProfile}
+              onClose={() => setOpenProfile(undefined)}
+            />
+          </View>
         ) : null}
         <RunnerSearch api={api} onOpenProfile={setOpenProfile} />
       </SettingsGroup>

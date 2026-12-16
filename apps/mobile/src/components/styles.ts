@@ -1098,6 +1098,36 @@ export const createAppStyles = (t: SemanticTokens) =>
       width: 88
     },
     bigAvatarText: { color: t.text.primary, fontSize: 28, fontWeight: '700' },
+    runnerSheet: {
+      borderTopColor: t.border.subtle,
+      borderTopWidth: 1,
+      gap: space.md,
+      marginTop: space.md,
+      paddingTop: space.md
+    },
+    runnerSheetHeader: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between'
+    },
+    // textButton's top margin is for a button under a form; the sheet's gap spaces these.
+    runnerSheetLink: { marginTop: 0 },
+    // Friends' settings group has no side padding of its own; its rows bring theirs.
+    runnerSheetInset: { paddingHorizontal: space.lg },
+    runnerIdentity: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+    runnerIdentityText: { flex: 1, gap: space.xxs },
+    runnerAvatar: {
+      alignItems: 'center',
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.action.primary,
+      borderRadius: 28,
+      borderWidth: 2,
+      height: 56,
+      justifyContent: 'center',
+      width: 56
+    },
+    runnerAvatarText: { color: t.text.primary, fontSize: 20, fontWeight: '700' },
+    runnerName: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
     profileName: {
       color: t.text.primary,
       fontSize: 24,
