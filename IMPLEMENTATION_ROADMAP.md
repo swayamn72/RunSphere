@@ -2,7 +2,7 @@
 
 ## December release review
 
-- TURFR 0.2.3 uses Android version code 6 for the next closed test. The app retains Health Connect and Polar. The Play upload remains on hold pending the watch data privacy review and Play declarations.
+- TURFR 0.2.4 uses Android version code 7 for the next closed test. Turf runs show held areas under the trail. Before uploading, verify the live privacy notice is version `2026-12-16`, confirm the Health Connect permissions and Data safety answers, and check the upgrade on a phone. See [Play submission](docs/play-store-submission.md).
 
 - Turf keeps the hidden map for 15 to 120 seconds depending on device memory.
   Claim views reuse a 12.5% margin on each side. Cell grids load from zoom 15.5.

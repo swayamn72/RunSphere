@@ -99,8 +99,8 @@ reads running sessions and heart rate from Health Connect (ADR-0020). It doesn't
 measurements or medical data, and writes nothing to Health Connect.
 
 Since 0.2.1 (`WEARABLES_ENABLED` on) the manifest declares `android.permission.health.READ_EXERCISE`
-and `READ_HEART_RATE`. The last build on Play, 0.2.0 (code 3), had neither, so 0.2.3 is the first
-upload that needs these. **Before uploading:**
+and `READ_HEART_RATE`. The 0.2.0 bundle (code 3) had neither. For 0.2.4 (code 7), check the
+latest uploaded code and the approval status of both permissions in Play Console. **Before uploading:**
 
 - Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
   short video of the connect flow (answers and shot list below).
