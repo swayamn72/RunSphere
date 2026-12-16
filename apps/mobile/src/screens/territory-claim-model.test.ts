@@ -15,6 +15,7 @@ import {
   ZONE_FILTERS,
   filterClaims,
   zoneFilterSummary,
+  turfCount,
   TIER_HINT,
   TURF_LEGEND,
   captureCelebration,
@@ -873,6 +874,12 @@ describe('boundsAround (Map asks for ground before it has drawn)', () => {
 });
 
 describe('which data a zoom asks for', () => {
+  it('distinguishes a filtered view from a capped or complete count', () => {
+    expect(turfCount(1, 1, false)).toBe('1 zone');
+    expect(turfCount(0, 6, false)).toBe('0 of 6 zones');
+    expect(turfCount(400, 400, true)).toBe('400+ zones');
+  });
+
   it('asks for clusters below 11, polygons below 15.5, and the cell grid from 15.5', () => {
     expect(mapDataTier(10.999)).toBe('clusters');
     expect(mapDataTier(11)).toBe('claims');

@@ -280,6 +280,9 @@ export const showsClusters = (tier: MapDetailTier): boolean =>
 /** From here in the map draws each held cell, so it asks for the cell rings. */
 export const CLAIM_GRID_ZOOM = 15.5;
 
+/** Keep the opening camera just inside the polygon tier with room to see nearby loops. */
+export const TURF_OVERVIEW_ZOOM = 11.6;
+
 /**
  * Which data the map asks for: cluster blobs, claim polygons, or polygons
  * with their cell rings. Crossing any of these lines, by however little, has
@@ -390,6 +393,7 @@ export interface ClusterMarker {
   key: string;
   lngLat: [number, number];
   label: string;
+  claimCount: number;
   includesSelf: boolean;
   accessibilityLabel: string;
   /** Grows with how much is held here, bounded so a hotspot cannot fill the map. */
@@ -405,6 +409,7 @@ export const clusterMarkers = (clusters: readonly TerritoryCluster[]): ClusterMa
     key: `${cluster.centroid[0].toFixed(3)}:${cluster.centroid[1].toFixed(3)}:${index}`,
     lngLat: [cluster.centroid[0], cluster.centroid[1]],
     label: String(cluster.holderCount),
+    claimCount: cluster.claimCount,
     includesSelf: cluster.includesSelf,
     size: Math.min(64, 34 + Math.round(Math.log10(cluster.claimCount + 1) * 18)),
     accessibilityLabel: cluster.includesSelf
@@ -609,12 +614,23 @@ export const efficiencyLabel = (efficiency: number): string =>
  */
 export type ZoneFilter = 'all' | 'mine' | 'rivals' | 'contested';
 
-export const ZONE_FILTERS: readonly { readonly key: ZoneFilter; readonly label: string }[] = [
-  { key: 'all', label: 'All Turf' },
-  { key: 'mine', label: 'My Turf' },
-  { key: 'rivals', label: 'Rivals' },
-  { key: 'contested', label: 'Contested' }
+export const ZONE_FILTERS: readonly {
+  readonly key: ZoneFilter;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly colour?: string;
+}[] = [
+  { key: 'all', label: 'All Turf', shortLabel: 'All' },
+  { key: 'mine', label: 'My Turf', shortLabel: 'Mine', colour: SELF_COLOUR },
+  { key: 'rivals', label: 'Rivals', shortLabel: 'Rivals', colour: darkTokens.zone.rival },
+  { key: 'contested', label: 'Contested', shortLabel: 'Contested', colour: CONTESTED_COLOUR }
 ];
+
+/** Cluster bubbles count runners. The heading always counts areas, even when zoomed out. */
+export function turfCount(shown: number, total: number, truncated: boolean): string {
+  const count = shown === total ? String(total) : `${shown} of ${total}`;
+  return `${count}${truncated ? '+' : ''} ${total === 1 && !truncated ? 'zone' : 'zones'}`;
+}
 
 /** Case- and accent-insensitive enough for a name typed in a hurry. */
 const normalize = (value: string): string => value.trim().toLowerCase();

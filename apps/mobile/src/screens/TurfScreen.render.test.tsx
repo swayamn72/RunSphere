@@ -259,11 +259,15 @@ describe('the turf map', () => {
     );
     await moveMap(renderer, [72.6, 18.8, 73.1, 19.4], 10);
     expect(claimSource(renderer)?.props.data.features).toEqual([]);
+    expect(textOf(renderer)).toContain('3 zones');
+    expect(byLabel(renderer, 'My Turf')).toHaveLength(0);
     location.setStop.mockClear();
     await press(renderer, '2 runners hold ground here, including you. 900 Turf points in total.');
     expect(location.setStop).toHaveBeenCalledExactlyOnceWith({
       center: centroid,
-      zoom: 14.5,
+      zoom: 11.6,
+      pitch: 0,
+      bearing: 0,
       duration: 0
     });
   });
@@ -422,17 +426,16 @@ describe('the turf map', () => {
     api.getTerritoryClaims = client.getTerritoryClaims.bind(client);
     const renderer = await renderTurf(api);
     await moveMap(renderer, [72.86, 19.06, 72.9, 19.1], 13);
-    await press(renderer, 'Territory filters');
     // The second loop is in the margin, not on screen, so it is neither drawn nor counted.
     expect(claimSource(renderer)?.props.data.features).toHaveLength(1);
-    expect(textOf(renderer)).toContain('1 zone in this view.');
+    expect(textOf(renderer)).toContain('1 zone');
     fetcher.mockClear();
 
     // A tenth of the screen east: the loop's edge comes into view.
     await moveMap(renderer, [72.864, 19.06, 72.904, 19.1], 13);
     expect(fetcher).not.toHaveBeenCalled();
     expect(claimSource(renderer)?.props.data.features).toHaveLength(2);
-    expect(textOf(renderer)).toContain('2 zones in this view.');
+    expect(textOf(renderer)).toContain('2 zones');
 
     now.mockReturnValue(121_000);
     await moveMap(renderer, [72.863, 19.06, 72.903, 19.1], 13);
@@ -502,7 +505,7 @@ describe('the turf map', () => {
     const renderer = await renderTurf(api);
 
     for (const request of requests) expect(request).not.toHaveBeenCalled();
-    await press(renderer, 'Open map intel');
+    await press(renderer, 'Open map details');
     for (const request of requests) expect(request).toHaveBeenCalledTimes(1);
   });
 
@@ -510,17 +513,19 @@ describe('the turf map', () => {
     const renderer = await renderTurf(stubApi({}));
     location.setStop.mockClear();
 
-    await press(renderer, 'Show the map flat');
-    expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 0, duration: 0 });
+    const camera = renderer.root.findByType('Camera' as unknown as React.ElementType);
+    expect(camera.props.initialViewState).toMatchObject({ zoom: 11.6, pitch: 0 });
     await press(renderer, 'Show the map in 3D');
     expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 52, duration: 0 });
+    await press(renderer, 'Show the map flat');
+    expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 0, duration: 0 });
   });
 
   it('invites somebody holding nothing to claim some', async () => {
     const renderer = await renderTurf(stubApi({}));
 
     expect(textOf(renderer)).not.toContain('You hold no ground yet');
-    await press(renderer, 'Open map intel');
+    await press(renderer, 'Open map details');
     expect(textOf(renderer)).toContain('You hold no ground yet');
   });
 
@@ -571,6 +576,12 @@ describe('the turf map', () => {
     expect(textOf(renderer)).toContain('Turf history');
     await act(async () => byLabel(renderer, 'Back to the map')[0]!.props.onPress());
     expect(textOf(renderer)).toContain('View history');
+    const camera = renderer.root.findByType('Camera' as unknown as React.ElementType);
+    expect(camera.props.initialViewState).toMatchObject({
+      center: [72.88, 19.07],
+      zoom: 13,
+      pitch: 0
+    });
   });
 
   it('warns the holder that a faster runner takes their ground', async () => {
@@ -604,14 +615,29 @@ describe('the turf map', () => {
       getTerritoryClaims
     } as unknown as MobileApiClient;
     const renderer = await renderTurf(api);
-    // Opening at street zoom asks for the ground under the camera; only the
+    // Opening at city zoom asks for the ground under the camera; only the
     // zoom-out matters here.
     getTerritoryClaims.mockClear();
 
     await moveMap(renderer, [-180, -85, 180, 85], 2);
 
     expect(getTerritoryClaims).not.toHaveBeenCalled();
-    expect(textOf(renderer)).toContain('Zoom in to a city to see who holds what');
+    expect(textOf(renderer)).toContain('No turf here yet.');
+    expect(byLabel(renderer, 'All Turf')).toHaveLength(0);
+    expect(textOf(renderer)).not.toContain('1 zone');
+  });
+
+  it('keeps a failed request distinct from an empty area and retries in place', async () => {
+    const api = stubApi({});
+    const fetch = vi.spyOn(api, 'getTerritoryClaims').mockRejectedValueOnce(new Error('offline'));
+    const renderer = await renderTurf(api);
+    expect(textOf(renderer)).toContain('Couldn’t load turf.');
+    expect(textOf(renderer)).not.toContain('No turf here');
+    await press(renderer, 'Retry loading turf');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]).toEqual(fetch.mock.calls[1]);
+    expect(textOf(renderer)).toContain('1 zone');
+    expect(byLabel(renderer, 'Retry loading turf')).toHaveLength(0);
   });
 
   it('asks for the ground under the camera before the map has drawn', async () => {
@@ -678,7 +704,7 @@ describe('the turf map', () => {
     const renderer = await renderTurf(stubApi({}));
     await moveMap(renderer, [72.8, 19, 72.95, 19.15], 13);
 
-    await press(renderer, 'Open map intel');
+    await press(renderer, 'Open map details');
     expect(textOf(renderer)).toContain('the holder’s name');
   });
 
@@ -723,7 +749,7 @@ describe('the turf map', () => {
       })
     );
 
-    await press(renderer, 'Open map intel');
+    await press(renderer, 'Open map details');
     expect(textOf(renderer)).toContain('Ravi took your ground — 12:00 against your 15:00.');
   });
 
@@ -915,7 +941,7 @@ describe('the turf map', () => {
         ]
       })
     );
-    await press(renderer, 'Open map intel');
+    await press(renderer, 'Open map details');
     const rendered = textOf(renderer);
 
     expect(rendered).toContain('Capture the Park');
@@ -946,7 +972,7 @@ describe('the turf map', () => {
         }
       })
     );
-    await press(renderer, 'Open map intel');
+    await press(renderer, 'Open map details');
     const rendered = textOf(renderer);
 
     expect(rendered).toContain('Ravi');
@@ -979,7 +1005,6 @@ describe('the zone bar', () => {
 
   /** Selects a zone chip the way a person would, by the name it announces. */
   const chooseFilter = async (renderer: ReactTestRenderer, label: string) => {
-    if (byLabel(renderer, label).length === 0) await press(renderer, 'Territory filters');
     await press(renderer, label);
   };
 
@@ -995,12 +1020,11 @@ describe('the zone bar', () => {
     const renderer = await renderTurf(stubApi({ map: mixedMap }));
     await moveMap(renderer, [72.87, 19.07, 72.89, 19.09], 14);
 
-    expect(byLabel(renderer, 'All Turf')).toHaveLength(0);
-    await press(renderer, 'Territory filters');
+    expect(byLabel(renderer, 'Territory filters').length).toBeGreaterThan(0);
     for (const label of ['All Turf', 'My Turf', 'Rivals', 'Contested'])
       expect(byLabel(renderer, label).length).toBeGreaterThan(0);
     expect(drawnIds(renderer)).toHaveLength(2);
-    expect(textOf(renderer)).toContain('2 zones in this view.');
+    expect(textOf(renderer)).toContain('2 zones');
   });
 
   it('narrows the ground drawn to the chosen filter', async () => {
@@ -1009,7 +1033,7 @@ describe('the zone bar', () => {
 
     await chooseFilter(renderer, 'My Turf');
     expect(drawnIds(renderer)).toEqual(['00000000-0000-4000-8000-0000000000d1']);
-    expect(textOf(renderer)).toContain('1 of 2 zones in this view.');
+    expect(textOf(renderer)).toContain('1 of 2 zones');
 
     await chooseFilter(renderer, 'Contested');
     expect(drawnIds(renderer)).toEqual(['00000000-0000-4000-8000-0000000000d2']);

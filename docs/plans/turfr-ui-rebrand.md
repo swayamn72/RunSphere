@@ -44,7 +44,10 @@ Map appearance follows the app theme under [ADR-0017](../adr/0017-maps-follow-ap
 Below zoom 11, the Map shows territory clusters you can tap to zoom in. At city
 zoom, owner dots sit on the territory outlines. Crew avatars appear from zoom 15
 where there is room. Territory details show seven-day holds, defenses, and revenge
-status when applicable. Recenter restores the opening zoom of 14.5.
+status when applicable. Turf opens flat at zoom 11.6 so nearby zones are in
+view. Recenter and tapping a cluster return to that scale. The filter row
+shows the zone colours. Map details holds the season, profile, XP and 3D
+building setting. Run keeps its separate street view.
 
 The account forms use the TURFR mark and wordmark above the page title. A divider
 separates Google sign-in from password or email registration, and recovery and

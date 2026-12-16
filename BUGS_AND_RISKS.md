@@ -53,6 +53,9 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 - ✅ The map's history button used dark text on a dark fill in light mode. View history
   uses the theme's primary button pair. Failed history loads offer a retry and leave
   unknown counts blank.
+- ✅ Tapping a city used to land between its claims. The camera opens wider and flat,
+  with a count from the current layer. Returning from history keeps the selected
+  area in view. A failed map refresh offers a retry.
 
 ### Mobile screen copy — 2026-12-16
 
