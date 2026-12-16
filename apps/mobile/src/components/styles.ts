@@ -414,6 +414,22 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: space.xl
     },
     secondaryText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
+    // The terms prompt: the note sits with the button it explains, and Sign
+    // out is a full 48 dp row of its own, well clear of the document rows.
+    legalPromptNote: {
+      color: t.text.secondary,
+      fontSize: 13,
+      lineHeight: 18,
+      marginBottom: space.md,
+      marginTop: space.xl
+    },
+    legalPromptSignOut: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: space.md,
+      minHeight: 48
+    },
+    legalPromptSignOutText: { color: t.text.secondary, fontSize: 15, fontWeight: '600' },
     textButton: {
       color: t.action.primary,
       fontSize: 15,

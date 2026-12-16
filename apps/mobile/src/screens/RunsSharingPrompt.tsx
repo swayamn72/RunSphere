@@ -3,7 +3,7 @@ import { Linking, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { LEGAL_POLICY_VERSION } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
-import { PrimaryButton } from '../components/primitives';
+import { PrimaryButton, Setting, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { legalLinks } from './legal-model';
 import { AUDIENCE_OPTIONS, RUNS_HELP, type Audience } from './privacy-settings-model';
@@ -15,11 +15,11 @@ import {
   UPDATED_PROMPT_LINES,
   UPDATED_PROMPT_NOTE,
   UPDATED_PROMPT_TITLE,
+  LEGAL_LINKS_TITLE,
   agreeToRunsSharing,
   initialRunsAudience,
   type PromptApi
 } from './runs-sharing-prompt-model';
-import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Agreeing to changed legal text: the one-time "Who sees your runs?" step
@@ -103,6 +103,21 @@ export function RunsSharingPrompt({
         </View>
       )}
       {runs && <Text style={styles.rowDetail}>{RUNS_HELP[chosen]}</Text>}
+      {/* Full-height rows, grouped like Settings. They were stacked text links
+          with enlarged touch areas, and Sign out's reached up into the last
+          one: a tap on "Community guidelines" could sign the runner out. */}
+      {legal.length > 0 && (
+        <SettingsGroup title={LEGAL_LINKS_TITLE}>
+          {legal.map((link) => (
+            <Setting
+              key={link.page}
+              label={link.label}
+              onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+      <Text style={styles.legalPromptNote}>{runs ? RUNS_PROMPT_NOTE : UPDATED_PROMPT_NOTE}</Text>
       {notice !== '' && (
         <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
           {notice}
@@ -113,19 +128,12 @@ export function RunsSharingPrompt({
         disabled={busy}
         onPress={() => void agree()}
       />
-      <Text style={styles.rowDetail}>{runs ? RUNS_PROMPT_NOTE : UPDATED_PROMPT_NOTE}</Text>
-      {legal.map((link) => (
-        <Pressable
-          hitSlop={TEXT_TAP_SLOP}
-          key={link.page}
-          accessibilityRole="link"
-          onPress={() => void Linking.openURL(link.url)}
-        >
-          <Text style={styles.textButton}>{link.label}</Text>
-        </Pressable>
-      ))}
-      <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onSignOut}>
-        <Text style={styles.textButton}>Sign out</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onSignOut}
+        style={({ pressed }) => [styles.legalPromptSignOut, pressed && styles.buttonPressed]}
+      >
+        <Text style={styles.legalPromptSignOutText}>Sign out</Text>
       </Pressable>
     </View>
   );

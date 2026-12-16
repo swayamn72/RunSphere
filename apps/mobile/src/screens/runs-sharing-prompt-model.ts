@@ -34,6 +34,8 @@ export const UPDATED_PROMPT_LINES: readonly string[] = [
   'Our privacy notice, terms of use or community guidelines have changed.',
   'Have a look, then agree to keep running with TURFR.'
 ];
+/** Heading over the three documents, on both prompts. */
+export const LEGAL_LINKS_TITLE = 'Read them first';
 export const UPDATED_PROMPT_NOTE =
   'By continuing you agree to the updated privacy notice, terms and community guidelines.';
 
