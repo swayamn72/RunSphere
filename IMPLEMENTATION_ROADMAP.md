@@ -2,7 +2,7 @@
 
 ## December release review
 
-- TURFR 0.2.6 uses Android version code 9 for the next closed test (code 8, 0.2.5, was uploaded but never published). It adds the Profile's first-run empty states, steadier Social standings, the terms prompt fix (Community guidelines no longer signs you out), the GPS warm-up bar, hold feedback on Hold to unlock, a tidier Polar card and the iPhone fixes. Turf runs show held areas under the trail. The live privacy notice and signed bundle both use version `2026-12-16`. Before uploading, confirm Health Connect approval and Data safety answers and check the upgrade on a phone. See [Play submission](docs/play-store-submission.md).
+- TURFR 0.2.6 uses Android version code 10 for the next closed test (codes 8 and 9 were already used in Play Console). It adds the Profile's first-run empty states, steadier Social standings, the terms prompt fix (Community guidelines no longer signs you out), the GPS warm-up bar, hold feedback on Hold to unlock, a tidier Polar card and the iPhone fixes. Turf runs show held areas under the trail. The live privacy notice and signed bundle both use version `2026-12-16`. Before uploading, confirm Health Connect approval and Data safety answers and check the upgrade on a phone. See [Play submission](docs/play-store-submission.md).
 
 - Turf keeps the hidden map for 15 to 120 seconds depending on device memory.
   Claim views reuse a 12.5% margin on each side. Cell grids load from zoom 15.5.

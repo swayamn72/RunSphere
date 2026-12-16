@@ -113,7 +113,7 @@ const config: ExpoConfig = {
   newArchEnabled: true,
   android: {
     package: 'com.runsphere.app',
-    versionCode: 9,
+    versionCode: 10,
     allowBackup: false,
     permissions: [
       'android.permission.ACCESS_COARSE_LOCATION',
