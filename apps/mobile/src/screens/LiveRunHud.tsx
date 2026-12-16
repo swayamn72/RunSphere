@@ -1,6 +1,13 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { PanResponder, Pressable, View } from 'react-native';
-import { radius, space, typeScale } from '@runsphere/ui';
+import Animated, {
+  FadeIn,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming
+} from 'react-native-reanimated';
+import { motion, radius, space, typeScale } from '@runsphere/ui';
 import type { RecordingState } from '../activity-recorder-core';
 import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import { NavigationIcon } from '../components/NavigationIcon';
@@ -249,7 +256,20 @@ export function LiveRunPanel({
   onFinish
 }: LiveRunPanelProps) {
   const styles = useAppStyles();
-  const { tokens } = useAppTheme();
+  const { tokens, reduceMotion } = useAppTheme();
+  // The stats arrow turns rather than snapping, and the panel grows into its
+  // new size (owner's call, 2026-12-17: the snap read as broken). Both are
+  // short and skipped under Reduce Motion.
+  const arrowTurn = useSharedValue(largeStats ? 90 : -90);
+  useEffect(() => {
+    const target = largeStats ? 90 : -90;
+    arrowTurn.value = reduceMotion ? target : withTiming(target, { duration: motion.base });
+  }, [arrowTurn, largeStats, reduceMotion]);
+  const arrowStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${arrowTurn.value}deg` }]
+  }));
+  const panelLayout = reduceMotion ? {} : { layout: LinearTransition.duration(motion.base) };
+  const statsEnter = reduceMotion ? {} : { entering: FadeIn.duration(motion.base) };
   const drag = useMemo(
     () =>
       PanResponder.create({
@@ -280,7 +300,7 @@ export function LiveRunPanel({
   const gpsWarning = gps.state !== 'strong' && gps.state !== 'paused';
 
   return (
-    <View style={styles.liveOverlay}>
+    <Animated.View {...panelLayout} style={styles.liveOverlay}>
       {/* Swipe anywhere above the buttons, or tap the handle. */}
       <View {...(locked ? {} : drag.panHandlers)} style={{ gap: space.sm }}>
         {locked ? null : (
@@ -349,7 +369,7 @@ export function LiveRunPanel({
         ) : null}
 
         {largeStats ? (
-          <View style={{ gap: space.sm }}>
+          <Animated.View key="large" {...statsEnter} style={{ gap: space.sm }}>
             <View style={{ flexDirection: 'row' }}>
               <Metric label="Distance (km)" value={distance} role="liveMetric" />
             </View>
@@ -357,13 +377,13 @@ export function LiveRunPanel({
               <Metric label="Time" value={runClock(clockSeconds)} role="display" />
               <Metric label="Avg pace (/km)" value={pace} role="display" />
             </View>
-          </View>
+          </Animated.View>
         ) : (
-          <View style={{ flexDirection: 'row' }}>
+          <Animated.View key="small" {...statsEnter} style={{ flexDirection: 'row' }}>
             <Metric label="Distance (km)" value={distance} role="title" />
             <Metric label="Time" value={runClock(clockSeconds)} role="title" />
             <Metric label="Avg pace (/km)" value={pace} role="title" />
-          </View>
+          </Animated.View>
         )}
 
         {/* Not a live region: a reading a second would talk over everything else. */}
@@ -379,19 +399,16 @@ export function LiveRunPanel({
       ))}
 
       {locked ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Hold to unlock"
-          accessibilityActions={[{ name: 'longpress', label: 'Unlock run controls' }]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            if (nativeEvent.actionName === 'longpress') onUnlock();
-          }}
-          delayLongPress={650}
-          onLongPress={onUnlock}
-          style={[styles.secondaryButton, { minHeight: controlHeight }]}
-        >
-          <Text style={styles.secondaryText}>Hold to unlock</Text>
-        </Pressable>
+        // A fill grows across it while held, as on Finish: a plain long press
+        // gave no sign that holding was doing anything.
+        <HoldToConfirmButton
+          label="Hold to unlock"
+          hint="Keep holding to unlock"
+          tone="neutral"
+          holdMs={650}
+          minHeight={controlHeight}
+          onConfirm={onUnlock}
+        />
       ) : (
         <View
           style={{
@@ -479,12 +496,12 @@ export function LiveRunPanel({
               pressed && styles.buttonPressed
             ]}
           >
-            <View style={{ transform: [{ rotate: largeStats ? '90deg' : '-90deg' }] }}>
+            <Animated.View style={arrowStyle}>
               <NavigationIcon name="chevron" color={styles.metricCellValue.color} />
-            </View>
+            </Animated.View>
           </Pressable>
         </View>
       )}
-    </View>
+    </Animated.View>
   );
 }

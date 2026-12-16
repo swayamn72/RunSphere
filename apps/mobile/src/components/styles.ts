@@ -399,6 +399,17 @@ export const createAppStyles = (t: SemanticTokens) =>
       position: 'absolute',
       top: 0
     },
+    // The same fill on a plain button (Hold to unlock): accent, faint enough
+    // that the label stays readable over it in both themes.
+    holdFillNeutral: {
+      backgroundColor: t.text.accent,
+      borderRadius: radius.pill,
+      bottom: 0,
+      left: 0,
+      opacity: 0.3,
+      position: 'absolute',
+      top: 0
+    },
     holdHint: { color: t.text.secondary, fontSize: 13, marginTop: space.xs, textAlign: 'center' },
     /** Pause on the live run: the control you reach for mid-stride, so bigger than 48. */
     liveControl: { minHeight: 64 },

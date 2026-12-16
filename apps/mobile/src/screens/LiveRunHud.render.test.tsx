@@ -289,8 +289,11 @@ describe('the live run’s controls', () => {
     expect(buttons(renderer, 'Show larger stats')).toHaveLength(0);
     expect(words(renderer)).toContain('1.20');
     const unlock = buttons(renderer, 'Hold to unlock')[0]!;
-    expect(unlock.props.onPress).toBeUndefined();
-    await act(async () => unlock.props.onLongPress());
+    // A tap only says to keep holding; it never unlocks.
+    await act(async () => unlock.props.onPress());
+    expect(buttons(renderer, 'Pause run')).toHaveLength(0);
+    expect(words(renderer)).toContain('Keep holding to unlock');
+    await act(async () => buttons(renderer, 'Hold to unlock')[0]!.props.onLongPress());
     expect(buttons(renderer, 'Pause run')).toHaveLength(1);
     expect(mocks.recorder.transition).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());

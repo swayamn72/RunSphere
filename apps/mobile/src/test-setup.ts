@@ -66,7 +66,13 @@ vi.mock('react-native-reanimated', async () => {
   const React = await import('react');
   const host =
     (name: string) =>
-    ({ children, entering: _entering, exiting: _exiting, ...props }: Record<string, unknown>) =>
+    ({
+      children,
+      entering: _entering,
+      exiting: _exiting,
+      layout: _layout,
+      ...props
+    }: Record<string, unknown>) =>
       React.createElement(name, props, children as never);
   const finish = (value: unknown, _config?: unknown, done?: (finished: boolean) => void) => {
     done?.(true);
@@ -109,6 +115,7 @@ vi.mock('react-native-reanimated', async () => {
     },
     FadeInDown: chain,
     FadeIn: chain,
+    LinearTransition: chain,
     LayoutAnimationConfig: ({ children }: { children?: unknown }) =>
       React.createElement(React.Fragment, null, children as never),
     ReduceMotion: { System: 'system', Always: 'always', Never: 'never' }
