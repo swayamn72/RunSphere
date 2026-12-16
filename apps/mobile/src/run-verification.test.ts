@@ -6,10 +6,8 @@ import {
   createVerificationDeviceStore,
   idleVerificationGate,
   isVerificationBusy,
-  isVerificationWarning,
   mayStartRecording,
   verificationError,
-  verificationStatusCopy,
   type DeviceAuthenticationCapability
 } from './run-verification.js';
 import type { SecureKeyValueStore } from './auth-storage-core.js';
@@ -59,7 +57,7 @@ describe('what the device can do', () => {
   it('lets a run start unverified rather than stranding somebody over a phone setting', () => {
     const gate = applyDeviceCapability(noLock, now, deviceId);
     expect(mayStartRecording(gate)).toBe(true);
-    expect(gate.message).toContain('saved as unverified');
+    expect(gate.verification?.method).toBe('unenrolled');
   });
 });
 
@@ -85,7 +83,7 @@ describe('answering the prompt', () => {
     );
     expect(gate.status).toBe('cancelled');
     expect(mayStartRecording(gate)).toBe(false);
-    expect(gate.message).toContain('No route or distance was created');
+    expect(gate.message).toBeUndefined();
   });
 
   it('stops the run when the device says no', () => {
@@ -142,21 +140,22 @@ describe('answering the prompt', () => {
   });
 });
 
-describe('what the card says', () => {
-  it('narrates each busy step', () => {
-    expect(verificationStatusCopy({ status: 'checking' })).toContain('Checking');
-    expect(verificationStatusCopy({ status: 'prompting' })).toContain('Confirm it is you');
-    expect(verificationStatusCopy({ status: 'passed' })).toContain('Confirmed');
+describe('when verification needs no action', () => {
+  it.each([noLock, noHardware])('keeps GPS progress clear on %o', (capability) => {
+    const gate = applyDeviceCapability(capability, now, deviceId);
+    expect(gate.message).toBeUndefined();
+    expect(mayStartRecording(gate)).toBe(true);
   });
 
-  it('treats a run allowed through unverified as a warning but a pass as not', () => {
-    expect(isVerificationWarning(applyDeviceCapability(noLock, now, deviceId))).toBe(true);
-    expect(
-      isVerificationWarning(
-        applyAuthenticationResult({ outcome: 'success' }, biometric, now, deviceId)
-      )
-    ).toBe(false);
-    expect(isVerificationWarning(idleVerificationGate)).toBe(false);
+  it.each(['not-enrolled', 'not-available'] as const)('keeps a late %s result quiet', (reason) => {
+    const gate = applyAuthenticationResult(
+      { outcome: 'failure', reason },
+      biometric,
+      now,
+      deviceId
+    );
+    expect(gate.message).toBeUndefined();
+    expect(mayStartRecording(gate)).toBe(true);
   });
 });
 

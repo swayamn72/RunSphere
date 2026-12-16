@@ -112,8 +112,16 @@ const verificationOf = (
   deviceId: string
 ): RunVerification => ({ method, verifiedAt: nowIso, deviceId });
 
-const UNVERIFIED_NOTE =
-  'This run will be saved as unverified. Set a screen lock to confirm your runs are yours.';
+// An unavailable check needs no action. Keep the method on the run and let GPS
+// preparation show its own progress without a second status message.
+const unavailable = (
+  method: 'unsupported' | 'unenrolled',
+  nowIso: string,
+  deviceId: string
+): RunVerificationGate => ({
+  status: 'unavailable',
+  verification: verificationOf(method, nowIso, deviceId)
+});
 
 /** The person tapped start. Nothing has been asked yet. */
 export const beginVerification = (): RunVerificationGate => ({ status: 'checking' });
@@ -130,18 +138,8 @@ export const applyDeviceCapability = (
   nowIso: string,
   deviceId: string
 ): RunVerificationGate => {
-  if (!capability.hasHardware)
-    return {
-      status: 'unavailable',
-      verification: verificationOf('unsupported', nowIso, deviceId),
-      message: `This phone cannot confirm who is running. ${UNVERIFIED_NOTE}`
-    };
-  if (capability.securityLevel === 'none')
-    return {
-      status: 'unavailable',
-      verification: verificationOf('unenrolled', nowIso, deviceId),
-      message: `This phone has no screen lock, so there is nothing to check. ${UNVERIFIED_NOTE}`
-    };
+  if (!capability.hasHardware) return unavailable('unsupported', nowIso, deviceId);
+  if (capability.securityLevel === 'none') return unavailable('unenrolled', nowIso, deviceId);
   return { status: 'prompting' };
 };
 
@@ -171,35 +169,15 @@ export const applyAuthenticationResult = (
         deviceId
       )
     };
-  if (result.reason === 'cancelled')
-    return {
-      status: 'cancelled',
-      message: 'Verification was dismissed. No route or distance was created.'
-    };
-  // The device changed under us between the capability check and the prompt —
-  // a screen lock removed in Settings, most likely. Treated as what it now is.
-  if (result.reason === 'not-enrolled')
-    return {
-      status: 'unavailable',
-      verification: verificationOf('unenrolled', nowIso, deviceId),
-      message: `This phone has no screen lock, so there is nothing to check. ${UNVERIFIED_NOTE}`
-    };
-  if (result.reason === 'not-available')
-    return {
-      status: 'unavailable',
-      verification: verificationOf('unsupported', nowIso, deviceId),
-      message: `This phone cannot confirm who is running. ${UNVERIFIED_NOTE}`
-    };
+  if (result.reason === 'cancelled') return { status: 'cancelled' };
+  if (result.reason === 'not-enrolled') return unavailable('unenrolled', nowIso, deviceId);
+  if (result.reason === 'not-available') return unavailable('unsupported', nowIso, deviceId);
   if (result.reason === 'lockout')
     return {
       status: 'failed',
-      message:
-        'Too many failed attempts. Use your device passcode on the next try. No route or distance was created.'
+      message: 'Too many attempts. Use your device passcode when you try again.'
     };
-  return {
-    status: 'failed',
-    message: 'We could not confirm it is you. No route or distance was created. Try again.'
-  };
+  return { status: 'failed', message: 'We couldn’t confirm it’s you.' };
 };
 
 /**
@@ -212,28 +190,8 @@ export const applyAuthenticationResult = (
  */
 export const verificationError = (): RunVerificationGate => ({
   status: 'failed',
-  message: 'Verification could not run. No route or distance was created. Try again.'
+  message: 'We couldn’t start the security check.'
 });
-
-/** The short line the preparation card shows under a settled gate. */
-export const verificationStatusCopy = (gate: RunVerificationGate): string | undefined => {
-  if (gate.status === 'checking') return 'Checking how this phone can confirm you…';
-  if (gate.status === 'prompting') return 'Confirm it is you to start the run.';
-  if (gate.status === 'passed') return 'Confirmed. Finding a clear GPS signal next.';
-  return gate.message;
-};
-
-/**
- * Whether a settled gate is reporting good news.
- *
- * `unavailable` is a warning and `passed` is not, even though both let the run
- * start — which is the distinction the card's two notice styles exist to draw.
- */
-export const isVerificationWarning = (gate: RunVerificationGate): boolean =>
-  gate.status !== 'idle' &&
-  gate.status !== 'checking' &&
-  gate.status !== 'prompting' &&
-  gate.status !== 'passed';
 
 const deviceIdKey = 'runsphere.run-verification.device-id';
 

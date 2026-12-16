@@ -42,10 +42,8 @@ import {
   beginVerification,
   idleVerificationGate,
   isVerificationBusy,
-  isVerificationWarning,
   mayStartRecording,
   verificationError,
-  verificationStatusCopy,
   type RunVerificationGate
 } from '../run-verification';
 import { deviceAuthenticator, verificationDeviceStore } from '../run-verification.native';
@@ -339,8 +337,6 @@ export function ActivityPreparation({
     const verified = await runVerification();
     if (!mounted.current) return;
     if (!mayStartRecording(verified)) {
-      // The gate's own copy already says what happened and that no route was
-      // created; repeating it in `message` would show the same sentence twice.
       starting.current = false;
       return;
     }
@@ -397,23 +393,21 @@ export function ActivityPreparation({
   const isActivating = acquisition?.status === 'ready';
   const needsSettings = permission === 'blocked' || permission === 'approximate';
   const verifying = isVerificationBusy(gate);
-  const verificationCopy = verificationStatusCopy(gate);
   const mode = hudModeOf(start);
   const copy = prepareCopy(mode, {
     ...(questTitle ? { questTitle } : {}),
     ...(rivalName ? { rivalName } : {})
   });
-  const title = message
-    ? 'Run not started'
-    : isAcquiring
-      ? 'Finding a clear GPS signal'
-      : isActivating
-        ? 'Starting your run'
+  const title =
+    message || gate.status === 'failed' || gate.status === 'cancelled'
+      ? 'Run not started'
+      : isAcquiring
+        ? 'Finding a clear GPS signal'
         : permission === 'requesting'
           ? 'Checking location access'
-          : isVerificationWarning(gate) && !mayStartRecording(gate)
-            ? 'Not verified'
-            : 'Confirming it’s you';
+          : 'Starting your run';
+  const detail =
+    message ?? gate.message ?? (isAcquiring ? acquisitionStatusCopy(acquisition) : undefined);
   return (
     <View style={styles.runDetailActions}>
       {mode !== 'turf' && <Text style={styles.eyebrow}>{copy.title}</Text>}
@@ -421,18 +415,7 @@ export function ActivityPreparation({
         <Text accessibilityRole="header" style={styles.runSectionTitle}>
           {title}
         </Text>
-        {message ? (
-          <Text style={styles.rowDetail}>{message}</Text>
-        ) : (
-          <>
-            {isAcquiring && (
-              <Text style={styles.rowDetail}>{acquisitionStatusCopy(acquisition)}</Text>
-            )}
-            {verificationCopy && (verifying || isVerificationWarning(gate)) && (
-              <Text style={styles.rowDetail}>{verificationCopy}</Text>
-            )}
-          </>
-        )}
+        {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
       </View>
       {guide && livePanels(mode).routeGuide && (
         <Text style={styles.rowDetail}>

@@ -280,6 +280,7 @@ describe('activity render lifecycle regressions', () => {
         });
         expect(mocks.recorder.create).not.toHaveBeenCalled();
         expect(text(renderer)).toContain('Finding a clear GPS signal');
+        expect(text(renderer)).not.toMatch(/screen lock|unverified|nothing to check/i);
         if (cancel) {
           await act(async () =>
             renderer.root.findByType('Pressable' as React.ElementType).props.onPress()
@@ -296,7 +297,10 @@ describe('activity render lifecycle regressions', () => {
         expect(onExit).toHaveBeenCalledTimes(cancel ? 1 : 0);
         if (!cancel)
           expect(mocks.recorder.create).toHaveBeenCalledWith(
-            expect.objectContaining({ runStart: { mode: 'turf' } })
+            expect.objectContaining({
+              runStart: { mode: 'turf' },
+              verification: expect.objectContaining({ method: 'unenrolled' })
+            })
           );
         await act(async () => renderer.unmount());
       } finally {

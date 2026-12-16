@@ -128,6 +128,7 @@ The [TURFR mobile handoff](docs/plans/turfr-ui-rebrand.md) records the approved 
 
 Ghost Race entry points are deferred until after the first launch. Quest runs start from a quest.
 
+- ✅ 2026-12-16 — Run setup leaves device confirmation to the system prompt. GPS progress has one status line. A failed check still offers a retry.
 - ✅ 2026-12-16 — Turf opens at city scale with visible colour filters. Tap a zone to see it closer. City view returns to the overview. Map details includes the season and 3D building setting.
 - ✅ 2026-12-16 — Social and Turf. Friends and the map open the same runner sheet. Nearby pairs each Hall of Fame record with its holder and Turf score. Social and challenge tabs slide the selection unless reduced motion is on. View history opens the holder list and loop stats.
 - ✅ 2026-12-16 — Mobile copy review. Achievements opens with the earned count, boards show each rank once, and Devices explains imports before sign-in. Shortened run, club, inbox and setup messages. Social labels the monthly Turf reset separately from nearby seasons. The voice check also covers the tour, Rho, and sign-in and network errors.

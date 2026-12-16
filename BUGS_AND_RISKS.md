@@ -59,6 +59,8 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ### Mobile screen copy — 2026-12-16
 
+- ✅ Run setup no longer repeats a screen-lock warning while waiting for GPS.
+  It keeps the verification method on the run and still stops on a failed or dismissed prompt.
 - ✅ Removed duplicate headings and repeated status text in Achievements, Devices and Social.
   The Global board keeps the runner’s rank when it falls outside the visible standings.
   Checked these screens on the Android emulator.
