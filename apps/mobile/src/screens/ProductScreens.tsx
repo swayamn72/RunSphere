@@ -194,6 +194,8 @@ function useProfileResource<T>(
   return { value, loading: settled?.resource !== resource && value === undefined, retry };
 }
 
+export const START_FIRST_RUN = 'Start your first run';
+
 export function ProfileScreen({
   api,
   cache,
@@ -202,6 +204,7 @@ export function ProfileScreen({
   onSessionExpired,
   onReplayTour,
   onNavigate,
+  onStartRun,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
@@ -213,6 +216,8 @@ export function ProfileScreen({
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
   onNavigate?: (target: NotificationTarget) => void;
+  /** Opens the Run tab: the one action an empty run log offers. */
+  onStartRun?: () => void;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -538,7 +543,7 @@ export function ProfileScreen({
     );
 
   return (
-    <>
+    <View style={styles.profileStack}>
       {profileLoading ? (
         <ProfileOverviewSkeleton section="identity" />
       ) : (
@@ -549,6 +554,7 @@ export function ProfileScreen({
           avatarKey={profile?.cosmetic.avatarKey}
           progression={progression}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
+          flush
           onEdit={() => openFrom('profile', 'identity')}
           onOpenSettings={() => setScreen('settings')}
         />
@@ -566,6 +572,8 @@ export function ProfileScreen({
         initialPage={resources.runs.peek()}
         owner
         preview
+        flush
+        {...(onStartRun ? { emptyAction: { label: START_FIRST_RUN, onPress: onStartRun } } : {})}
         {...(openRun
           ? {
               onOpenRun: (item, origin, measureOrigin, onDeleted) =>
@@ -597,7 +605,7 @@ export function ProfileScreen({
         />
       )}
       {progression && <ProfileLevel summary={progression} />}
-    </>
+    </View>
   );
 }
 

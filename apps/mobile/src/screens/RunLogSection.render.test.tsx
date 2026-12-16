@@ -167,6 +167,29 @@ describe('run log section (M9 9.15)', () => {
     expect(texts(empty)).toContain('No runs yet.');
   });
 
+  it('gives an empty log of your own one action, when the host offers one', async () => {
+    const onPress = vi.fn();
+    const renderer = await mount(
+      <RunLogSection
+        load={async () => ({ data: [], nextCursor: null })}
+        owner
+        preview
+        emptyAction={{ label: 'Start your first run', onPress }}
+      />
+    );
+    expect(texts(renderer)).toContain('No runs yet.');
+    const [button] = renderer.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        node.props.accessibilityRole === 'button' &&
+        typeof node.props.onPress === 'function' &&
+        JSON.stringify(nodeTexts(node)).includes('Start your first run')
+    );
+    expect(button).toBeDefined();
+    await act(async () => button!.props.onPress());
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it('offers a retry when the runs could not load', async () => {
     const load = vi
       .fn()

@@ -12,6 +12,8 @@ import { crewForAvatar } from './territory-claim-model';
 import { type AchievementMedallion } from './profile-overview-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
+export const ACHIEVEMENTS_EMPTY = 'No achievements yet. Your runs earn them as you go.';
+
 /** Compact runner identity shared with the Turf map. */
 export function ProfileIdentityHead({
   name,
@@ -20,6 +22,7 @@ export function ProfileIdentityHead({
   progression,
   handle,
   tier,
+  flush = false,
   onEdit,
   onOpenSettings
 }: {
@@ -30,6 +33,8 @@ export function ProfileIdentityHead({
   /** The @username, once loaded (ADR-0014). */
   handle?: string;
   tier?: string;
+  /** Inside the Profile stack, which spaces sections itself. */
+  flush?: boolean;
   onEdit: () => void;
   onOpenSettings: () => void;
 }) {
@@ -37,7 +42,7 @@ export function ProfileIdentityHead({
   const level = progression && progressionPresentation(progression, undefined).level?.levelLabel;
   const subtitle = [handle && `@${handle}`, level, tier].filter(Boolean).join(' · ');
   return (
-    <View style={styles.profileHeader}>
+    <View style={[styles.profileHeader, flush && styles.profileHeaderFlush]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Edit your display name"
@@ -107,7 +112,7 @@ export function ProfileOverviewSkeleton({ section }: { section: 'identity' | 'ca
       accessibilityLabel="Loading profile"
       accessibilityState={{ busy: true }}
       accessible
-      style={styles.profileHeader}
+      style={[styles.profileHeader, styles.profileHeaderFlush]}
     >
       <Skeleton width={64} height={64} round />
       <View style={[styles.profileIdentityCopy, { gap: space.sm }]}>
@@ -134,8 +139,8 @@ export function AchievementStrip({
 }) {
   const styles = useAppStyles();
   return (
-    <>
-      <View style={styles.sectionHeader}>
+    <View style={styles.profileSection}>
+      <View style={[styles.sectionHeader, styles.sectionHeaderFlush]}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>
           Achievements
         </Text>
@@ -167,11 +172,13 @@ export function AchievementStrip({
           ))}
         </View>
       ) : (
-        <Text style={styles.muted}>No achievements yet.</Text>
+        <View style={[styles.card, styles.emptyCard]}>
+          <Text style={styles.emptyCardText}>{ACHIEVEMENTS_EMPTY}</Text>
+        </View>
       )}
       {earnedCount > medallions.length && (
         <Text style={styles.settingsHint}>{`${earnedCount - medallions.length} more earned.`}</Text>
       )}
-    </>
+    </View>
   );
 }

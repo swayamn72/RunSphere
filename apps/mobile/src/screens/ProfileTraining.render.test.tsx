@@ -43,6 +43,7 @@ const view: ProfileTrainingView = {
   runs: '11 runs',
   pace: '5:24 /km avg',
   best5k: '24:38',
+  empty: false,
   weeks: [
     { label: 'Nov 16', km: 8, value: '8' },
     { label: 'Nov 23', km: 12, value: '12' },
@@ -225,13 +226,32 @@ describe('ProfileTraining', () => {
     ['weeks of zero', view.weeks.map((week) => ({ ...week, km: 0, value: '0' }))]
   ])('says the chart is empty for %s, with no bars', (_name, weeks) => {
     const renderer = render({
-      view: { distance: '0.0 km', runs: '—', pace: '—', best5k: '—', weeks }
+      view: { distance: '0.0 km', runs: '—', pace: '—', best5k: '—', empty: false, weeks }
     });
     expect(byTestId(renderer, 'training-bar')).toHaveLength(0);
     expect(texts(renderer)).toContain('No distance recorded for these weeks.');
     expect(labels(renderer)).toEqual(
       expect.arrayContaining(['No runs to show yet', 'No average pace yet', 'Best 5K, no time yet'])
     );
+  });
+
+  it('shrinks to one inviting line when there are no runs in the window', () => {
+    const renderer = render({
+      view: {
+        distance: '0.0 km',
+        runs: '0 runs',
+        pace: '—',
+        best5k: '—',
+        empty: true,
+        weeks: view.weeks.map((week) => ({ ...week, km: 0, value: '0' }))
+      }
+    });
+    expect(texts(renderer)).toContain('Your weekly distance shows up here after a run.');
+    expect(texts(renderer)).not.toContain('No distance recorded for these weeks.');
+    // No footer of zeros and dashes, and no lone dash for the best 5K.
+    expect(texts(renderer)).not.toContain('0 runs');
+    expect(texts(renderer)).toContain('No 5K yet');
+    expect(texts(renderer)).not.toContain('—');
   });
 
   it('shows a busy placeholder on the first load and keeps figures on later ones', () => {

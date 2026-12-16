@@ -7,6 +7,8 @@ export interface ProfileTrainingView {
   readonly runs: string;
   readonly pace: string;
   readonly best5k: string;
+  /** No runs in the window: the card shrinks to one inviting line. */
+  readonly empty: boolean;
   readonly weeks: readonly {
     readonly label: string;
     readonly km: number;
@@ -32,6 +34,7 @@ export function profileTrainingView(
     runs: `${count} ${count === 1 ? 'run' : 'runs'}`,
     pace: pace === '—' ? pace : `${pace} avg`,
     best5k: response.best5kSeconds === null ? '—' : durationLabel(response.best5kSeconds),
+    empty: count === 0,
     weeks: selected.map((week) => {
       const date = new Date(week.startsOn + 'T00:00:00Z');
       const km = week.distanceMeters / 1000;

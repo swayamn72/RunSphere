@@ -813,6 +813,7 @@ function RunSphereApp() {
           onLogoutComplete={finishSession}
           onSessionExpired={expireSession}
           onReplayTour={() => setTour({ index: 0 })}
+          onStartRun={openRunMap}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges
             // and quests open over Home (`NOTIFICATION_TARGET_FOCUS`).

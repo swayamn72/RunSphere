@@ -55,6 +55,9 @@ export const createAppStyles = (t: SemanticTokens) =>
       padding: space.lg
     },
     cardRow: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+    // An empty section: one line and at most one action, never bare grey text.
+    emptyCard: { alignItems: 'flex-start', gap: space.md, marginBottom: 0 },
+    emptyCardText: { color: t.text.secondary, fontSize: 15, lineHeight: 22 },
     cardHeader: {
       alignItems: 'center',
       flexDirection: 'row',
@@ -1098,6 +1101,12 @@ export const createAppStyles = (t: SemanticTokens) =>
      * Profile
      * ---------------------------------------------------------------- */
 
+    // The Profile overview: one gap between every section, so the rhythm
+    // doesn't depend on which sections happen to carry their own margins.
+    profileStack: { gap: space.xxl },
+    profileSection: { gap: space.md },
+    sectionHeaderFlush: { marginBottom: 0, marginTop: 0 },
+    profileHeaderFlush: { marginBottom: 0 },
     profileHeader: {
       alignItems: 'center',
       flexDirection: 'row',

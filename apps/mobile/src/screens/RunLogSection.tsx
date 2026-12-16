@@ -13,6 +13,7 @@ import { failureMessage } from '../failure-copy';
 import { runCard, runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
 import type { Rect } from './run-detail-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
+import { PrimaryButton } from '../components/primitives';
 
 /** One page as either endpoint returns it; `visible` is absent on your own log. */
 export interface RunLogPage {
@@ -34,6 +35,8 @@ export function RunLogSection({
   initialPage,
   owner,
   preview = false,
+  flush = false,
+  emptyAction,
   onOpenRun
 }: {
   load: (cursor?: string) => Promise<RunLogPage>;
@@ -41,6 +44,10 @@ export function RunLogSection({
   owner: boolean;
   /** Show the latest run until the runner opens the full log. */
   preview?: boolean;
+  /** The host spaces its sections itself (Profile), so no header margins here. */
+  flush?: boolean;
+  /** The one thing to do when the runner's own log is empty. */
+  emptyAction?: { label: string; onPress: () => void };
   /**
    * Opens the run's detail (9.16), with where the card is on screen so the
    * detail can grow out of it (9.17). Without it, cards aren't tappable.
@@ -148,8 +155,8 @@ export function RunLogSection({
     );
   }
   return (
-    <View accessibilityLabel="Runs">
-      <View style={styles.sectionHeader}>
+    <View accessibilityLabel="Runs" style={flush && styles.profileSection}>
+      <View style={[styles.sectionHeader, flush && styles.sectionHeaderFlush]}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>
           {collapsed ? 'Latest run' : 'Runs'}
         </Text>
@@ -177,7 +184,14 @@ export function RunLogSection({
         </Pressable>
       ) : null}
       {state === 'ready' && items.length === 0 ? (
-        <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
+        emptyAction ? (
+          <View style={[styles.card, styles.emptyCard]}>
+            <Text style={styles.emptyCardText}>{runLogEmptyCopy(owner, visible)}</Text>
+            <PrimaryButton label={emptyAction.label} onPress={emptyAction.onPress} compact />
+          </View>
+        ) : (
+          <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
+        )
       ) : null}
       {latest ? renderCard(latest) : null}
       {collapsed

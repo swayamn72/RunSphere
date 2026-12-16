@@ -17,6 +17,8 @@ const GRID_LINES = [0, 1, 2, 3, 4, 5] as const;
 const PICKER_HEIGHT = 40;
 
 const windowLabel = (weeks: TrainingWindow) => `Last ${weeks} weeks`;
+export const TRAINING_EMPTY = 'Your weekly distance shows up here after a run.';
+export const NO_5K_YET = 'No 5K yet';
 const barKm = (km: number) => (Number.isFinite(km) && km > 0 ? km : 0);
 
 /**
@@ -109,30 +111,38 @@ export function ProfileTraining({
             </Text>
             <Text style={styles.caption}>Total distance</Text>
           </View>
-          <WeeklyBars weeks={view.weeks} styles={styles} />
-          <View style={styles.footer}>
-            <View
-              accessible
-              accessibilityLabel={view.runs === NO_VALUE ? 'No runs to show yet' : view.runs}
-              style={styles.footerItem}
-            >
-              <NavigationIcon name="runner" color={tokens.text.accent} size={20} />
-              <Text style={styles.footerText}>{view.runs}</Text>
+          {/* An empty window says so in one line: no empty chart, no row of
+              zeros and dashes underneath it. */}
+          {view.empty ? (
+            <Text style={styles.message}>{TRAINING_EMPTY}</Text>
+          ) : (
+            <WeeklyBars weeks={view.weeks} styles={styles} />
+          )}
+          {view.empty ? null : (
+            <View style={styles.footer}>
+              <View
+                accessible
+                accessibilityLabel={view.runs === NO_VALUE ? 'No runs to show yet' : view.runs}
+                style={styles.footerItem}
+              >
+                <NavigationIcon name="runner" color={tokens.text.accent} size={20} />
+                <Text style={styles.footerText}>{view.runs}</Text>
+              </View>
+              <View style={styles.footerDivider} />
+              <View
+                accessible
+                accessibilityLabel={
+                  view.pace === NO_VALUE
+                    ? 'No average pace yet'
+                    : `Pace, ${view.pace.replace('/km', 'per km')}`
+                }
+                style={styles.footerItem}
+              >
+                <NavigationIcon name="timer" color={tokens.text.accent} size={20} />
+                <Text style={styles.footerText}>{view.pace}</Text>
+              </View>
             </View>
-            <View style={styles.footerDivider} />
-            <View
-              accessible
-              accessibilityLabel={
-                view.pace === NO_VALUE
-                  ? 'No average pace yet'
-                  : `Pace, ${view.pace.replace('/km', 'per km')}`
-              }
-              style={styles.footerItem}
-            >
-              <NavigationIcon name="timer" color={tokens.text.accent} size={20} />
-              <Text style={styles.footerText}>{view.pace}</Text>
-            </View>
-          </View>
+          )}
         </View>
       ) : loading ? (
         <View
@@ -177,9 +187,14 @@ export function ProfileTraining({
         >
           <NavigationIcon name="trophy" color={tokens.text.accent} size={24} />
           <Text style={styles.caption}>Best 5K</Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tileValue}>
-            {best5k}
-          </Text>
+          {best5k === NO_VALUE && view ? (
+            // A lone dash read as something that failed to load.
+            <Text style={styles.tileEmpty}>{NO_5K_YET}</Text>
+          ) : (
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.tileValue}>
+              {best5k}
+            </Text>
+          )}
         </View>
         <View
           accessible
@@ -467,6 +482,7 @@ const createStyles = (t: SemanticTokens) => {
     },
     turfTile: { backgroundColor: t.brand.lime, borderColor: t.brand.lime },
     onLime: { color: t.text.onSelected },
+    tileEmpty: { color: t.text.secondary, fontSize: 15, fontWeight: '600', marginTop: space.xs },
     tileValue: {
       color: t.text.primary,
       fontSize: 28,
