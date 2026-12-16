@@ -16,10 +16,17 @@ import type { GoogleTokenSource } from './google-sign-in-model';
  * Google matches it from the package name and signing certificate. Unset, the
  * button stays hidden and sign-in works exactly as before.
  */
-// Android only: iOS needs its own OAuth client and the config plugin's
-// `iosUrlScheme`, without which the SDK fails at sign-in (ADR-0018).
+// iOS also needs its own OAuth client (`EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`),
+// and app.config.ts adds the config plugin's `iosUrlScheme` from the same
+// variable; without both the SDK fails at sign-in, so the button stays hidden
+// (ADR-0018). Passing `webClientId` too keeps the token's audience the web
+// client, so the API accepts iPhone tokens with no change.
+const iosClientId =
+  Platform.OS === 'ios'
+    ? process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined
+    : undefined;
 const webClientId =
-  Platform.OS === 'android'
+  Platform.OS === 'android' || (Platform.OS === 'ios' && iosClientId)
     ? process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || undefined
     : undefined;
 let configured = false;
@@ -29,7 +36,7 @@ export const googleTokens: GoogleTokenSource = {
   async requestIdToken() {
     if (!webClientId) return { kind: 'unavailable' };
     if (!configured) {
-      GoogleSignin.configure({ webClientId });
+      GoogleSignin.configure(iosClientId ? { webClientId, iosClientId } : { webClientId });
       configured = true;
     }
     try {

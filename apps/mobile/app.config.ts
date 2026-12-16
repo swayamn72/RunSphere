@@ -40,6 +40,16 @@ const resolveGoogleServiceInfoPlist = (): string | undefined => {
 const googleServiceInfoPlist = resolveGoogleServiceInfoPlist();
 
 /**
+ * Sign in with Google on iOS (ADR-0018): Google hands the account back through
+ * a URL scheme that is the iOS client id reversed. Only added when that id is
+ * set, so Android builds and iOS builds without it are unchanged.
+ */
+const googleIosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+const googleIosUrlScheme = googleIosClientId?.endsWith('.apps.googleusercontent.com')
+  ? `com.googleusercontent.apps.${googleIosClientId.replace('.apps.googleusercontent.com', '')}`
+  : undefined;
+
+/**
  * `expo-location` always writes a motion-activity purpose string, and the
  * pre-iOS 11 "Always" one, even though nothing reads motion data (the Android
  * `ACTIVITY_RECOGNITION` permission is blocked for the same reason). Dropping
@@ -227,7 +237,15 @@ const config: ExpoConfig = {
     // Deliberately unconfigured: no custom icon, sound, or colour. A push here
     // is a data-only wake-up carrying an opaque id, and the app renders the
     // entry from the durable inbox — so there is nothing for the OS to style.
-    'expo-notifications'
+    'expo-notifications',
+    ...(googleIosUrlScheme
+      ? [
+          [
+            '@react-native-google-signin/google-signin',
+            { iosUrlScheme: googleIosUrlScheme }
+          ] as const
+        ]
+      : [])
   ],
   experiments: {
     typedRoutes: false

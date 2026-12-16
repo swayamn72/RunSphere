@@ -6,9 +6,9 @@ name: iOS device build (unsigned)
 # Manual only: macOS minutes cost ~10x Linux.
 #
 # The API address comes from the repo variable IOS_API_BASE_URL, not from git
-# (.env.example: never commit a deployment URL). The Google sign-in client id is
-# left out on purpose: iOS has no Google client of its own yet, and an empty id
-# hides the button, so testers sign in with email.
+# (.env.example: never commit a deployment URL). Google sign-in uses the repo
+# variables GOOGLE_WEB_CLIENT_ID and GOOGLE_IOS_CLIENT_ID (not secrets: they
+# ship inside the app); unset, the button is hidden and testers use email.
 
 on:
   workflow_dispatch:
@@ -45,7 +45,10 @@ jobs:
 
       - name: Regenerate the native project
         # Same as ios.yml: without prebuild the podspec checksums differ from
-        # Podfile.lock and `pod install --deployment` refuses to run.
+        # Podfile.lock and `pod install --deployment` refuses to run. The iOS
+        # client id is read here too: app.config.ts adds Google's URL scheme.
+        env:
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
         run: |
           pnpm --filter @runsphere/mobile prebuild:ios
           git restore --worktree -- apps/mobile/ios/Podfile.lock
@@ -54,6 +57,8 @@ jobs:
         working-directory: apps/mobile
         env:
           API_BASE_URL: ${{ vars.IOS_API_BASE_URL }}
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
         run: |
           if [ -z "$API_BASE_URL" ]; then
             echo "Set the repo variable IOS_API_BASE_URL first." >&2
@@ -65,6 +70,8 @@ jobs:
             echo "EXPO_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/positron"
             echo "EXPO_PUBLIC_MAP_STYLE_ORIGINS=https://tiles.openfreemap.org"
             echo 'EXPO_PUBLIC_MAP_ATTRIBUTION="© OpenFreeMap © OpenStreetMap contributors"'
+            echo "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID"
+            echo "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=$GOOGLE_IOS_CLIENT_ID"
           } > .env
 
       - uses: actions/cache@v4

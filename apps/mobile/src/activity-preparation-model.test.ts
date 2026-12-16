@@ -3,6 +3,7 @@ import {
   acquisitionStatusCopy,
   beginPreparationAcquisition,
   preparationFix,
+  preparationInterrupted,
   preparationTimeout
 } from './activity-preparation-model.js';
 
@@ -35,5 +36,15 @@ describe('preparation orchestration model', () => {
     expect(preparationTimeout(beginPreparationAcquisition(0), 30_000)).toMatchObject({
       status: 'timed-out'
     });
+  });
+});
+
+describe('preparationInterrupted', () => {
+  it('stops a start only when the app is really in the background', () => {
+    expect(preparationInterrupted('background')).toBe(true);
+    expect(preparationInterrupted('active')).toBe(false);
+    // iOS, during and just after the Face ID / passcode sheet.
+    expect(preparationInterrupted('inactive')).toBe(false);
+    expect(preparationInterrupted(undefined)).toBe(false);
   });
 });

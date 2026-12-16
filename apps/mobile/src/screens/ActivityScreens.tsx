@@ -30,6 +30,7 @@ import {
   acquisitionStatusCopy,
   beginPreparationAcquisition,
   preparationFix,
+  preparationInterrupted,
   preparationTimeout
 } from '../activity-preparation-model';
 import {
@@ -269,7 +270,7 @@ export function ActivityPreparation({
         showAcquisition(next);
         if (next.usableFixes > current.usableFixes) onFix?.([sample.longitude, sample.latitude]);
         if (next.status === 'ready') {
-          if (AppState.currentState && AppState.currentState !== 'active') {
+          if (preparationInterrupted(AppState.currentState)) {
             cancelAcquiring();
             setMessage('The app was in the background. Tap Try again to start.');
             return;
