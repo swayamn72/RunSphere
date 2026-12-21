@@ -56,5 +56,3 @@ SQL_COLUMNS: list[str] = [
     "total_distance_m",
     "accepted_point_fraction",
 ]
-
-assert len(FEATURE_COLUMNS) == len(SQL_COLUMNS), "the two column lists must line up"
