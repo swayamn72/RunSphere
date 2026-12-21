@@ -50,6 +50,7 @@ import {
   hasTurfWorldStyle,
   loadTurfWorldStyle
 } from '../maps/turf-world-style-cache';
+import { PulsingLineLayer } from '../maps/PulsingLineLayer';
 import { useTurfPosition } from '../maps/use-turf-position';
 import { CrewMascot } from '../components/CrewMascot';
 import { TurfHolder, TurfStats } from './TurfSummary';
@@ -273,7 +274,6 @@ export function TurfScreen({
   const [viewport, setViewport] = useState<TerritoryClaimBounds>();
   const [profile, setProfile] = useState<Profile>();
   const [progression, setProgression] = useState<ProgressionSummary>();
-  const [pulseBright, setPulseBright] = useState(true);
 
   // What this runner saw on their last visit, drawn at once while fresh data loads.
   const [restored] = useState(() =>
@@ -727,11 +727,6 @@ export function TurfScreen({
   );
   const hasPulse =
     !clustered && visibleClaims.some((claim) => isContested(claim) || claim.revengeAvailable);
-  useEffect(() => {
-    if (!visible || !hasPulse || reduceMotion || showDetail || ghostClaimId) return;
-    const timer = setInterval(() => setPulseBright((bright) => !bright), 1050);
-    return () => clearInterval(timer);
-  }, [ghostClaimId, hasPulse, reduceMotion, showDetail, visible]);
   const markers = useMemo(
     () => (clustered ? [] : claimMarkers(visibleClaims)),
     [visibleClaims, clustered]
@@ -1018,16 +1013,18 @@ export function TurfScreen({
                     'line-opacity': 0.9
                   }}
                 />
-                <Layer
+                <PulsingLineLayer
                   id="turf-contested-pulse"
-                  type="line"
+                  active={visible && hasPulse && !reduceMotion}
+                  everyMs={1050}
+                  fadeMs={900}
+                  bright={0.95}
+                  dim={0.25}
                   filter={['==', ['get', 'colour'], CONTESTED_COLOUR]}
                   paint={{
                     'line-color': CONTESTED_COLOUR,
                     'line-width': 5,
-                    'line-blur': 2,
-                    'line-opacity': reduceMotion || pulseBright ? 0.95 : 0.25,
-                    'line-opacity-transition': { duration: 900, delay: 0 }
+                    'line-blur': 2
                   }}
                 />
               </GeoJSONSource>

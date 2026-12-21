@@ -247,6 +247,10 @@ export const RUN_FILE_UPLOAD_TIMEOUT_MS = 120_000;
  * the app was closed. The abort rejects like any dropped connection, which the
  * client already reports as `network`, so every screen shows its offline
  * state and a retry. A caller's own signal still cancels it.
+ *
+ * The limit covers the body too. Expo's fetch answers as soon as the headers
+ * are in, so a connection lost between them and the body would otherwise have
+ * no limit at all.
  */
 export const withRequestTimeout =
   (fetcher: typeof fetch, timeoutMs: number): typeof fetch =>
@@ -254,12 +258,23 @@ export const withRequestTimeout =
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const outer = init?.signal;
+    const cancel = () => controller.abort();
     if (outer?.aborted) controller.abort();
-    else outer?.addEventListener('abort', () => controller.abort(), { once: true });
-    try {
-      return await fetcher(input, { ...init, signal: controller.signal });
-    } finally {
+    else outer?.addEventListener('abort', cancel, { once: true });
+    const finish = () => {
       clearTimeout(timer);
+      outer?.removeEventListener('abort', cancel);
+    };
+    try {
+      const response = await fetcher(input, { ...init, signal: controller.signal });
+      // `json` is the only way this client reads a body. One it never reads
+      // runs into the limit, which then only drops what nobody wanted.
+      const read = response.json.bind(response);
+      response.json = () => read().finally(finish);
+      return response;
+    } catch (error) {
+      finish();
+      throw error;
     }
   };
 
@@ -1542,7 +1557,9 @@ export class MobileApiClient {
 const jsonBody = async <T>(response: Response, path: string): Promise<T> => {
   try {
     return (await response.json()) as T;
-  } catch {
+  } catch (error) {
+    // The answer stopped partway: the connection went, not the server.
+    if (!(error instanceof SyntaxError)) throw classifyTransportFailure(error);
     throw new ApiFailure(response.status, `Request to ${path} returned an unreadable answer.`);
   }
 };

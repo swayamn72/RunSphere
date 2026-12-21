@@ -217,6 +217,11 @@ export function MapSurface({
       cameraMode.current = 'free-pan';
       onEnterFreePan?.();
     }
+    // While following, every move is this component's own, so `camera` already
+    // holds where the map is going. Storing the report would ease the map
+    // again, which reports again: near a loop's start, one zoom level further
+    // out each time round.
+    if (cameraMode.current === 'follow') return;
     setCamera((current) => {
       const next = applyNativeCameraState(current, { zoom, bearing, pitch }, userInteraction);
       cameraMode.current = next.mode;

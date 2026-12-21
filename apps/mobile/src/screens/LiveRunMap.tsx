@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { radius, space } from '@runsphere/ui';
 import type { TerritoryClaim } from '@runsphere/contracts';
@@ -16,11 +16,15 @@ type LiveMapProps = MapSurfaceProps & {
   turfApi: Pick<MobileApiClient, 'getTerritoryClaims'> | undefined;
 };
 
-/** Ordinary runs can show nearby claims. Quest and Free keep their existing maps. */
-export function LiveRunMap({ turfApi, identity, ...map }: LiveMapProps) {
+/**
+ * Ordinary runs can show nearby claims. Quest and Free keep their existing maps.
+ * Memoised because the screen around it redraws every second for the clock:
+ * give it stable props, or a map is redrawn every second of a run.
+ */
+export const LiveRunMap = memo(function LiveRunMap({ turfApi, identity, ...map }: LiveMapProps) {
   if (!turfApi) return <MapSurface {...map} />;
   return <LiveTurfMap turfApi={turfApi} identity={identity} {...map} />;
-}
+});
 
 function LiveTurfMap({ turfApi, identity, localLayers = [], ...map }: LiveMapProps) {
   const { tokens } = useAppTheme();

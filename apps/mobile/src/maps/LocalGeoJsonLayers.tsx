@@ -4,10 +4,12 @@ import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import type { SemanticTokens } from '@runsphere/ui';
 import { decimateCoordinates } from './map-model';
 import { gameWorld, type GameWorldPalette } from '../theme/game-world';
+import { PulsingLineLayer } from './PulsingLineLayer';
 
 export interface LocalGeoJsonLayer {
   readonly id: string;
-  readonly opacity?: number;
+  /** `loop-ready` only: the line breathes to say the loop can be closed. */
+  readonly pulse?: boolean;
   readonly data: FeatureCollection<Geometry, GeoJsonProperties>;
   /**
    * `fill` draws held territory cells (milestone 4.5). A cell is a shape and
@@ -266,16 +268,18 @@ const RendererLayer = memo(
             }}
           />
         ) : layer.kind === 'loop-return' || layer.kind === 'loop-ready' ? (
-          <Layer
+          <PulsingLineLayer
             id={`${layer.id}-layer`}
             {...(beforeId ? { beforeId } : {})}
-            type="line"
+            active={layer.pulse === true}
+            everyMs={900}
+            fadeMs={750}
+            bright={1}
+            dim={0.5}
             paint={{
               'line-color': layer.kind === 'loop-ready' ? world.loop.ready : world.loop.returning,
               'line-width': 4,
-              'line-dasharray': [1.2, 1.8],
-              'line-opacity': layer.opacity ?? 1,
-              'line-opacity-transition': { duration: 750, delay: 0 }
+              'line-dasharray': [1.2, 1.8]
             }}
           />
         ) : layer.kind === 'fill' ? (

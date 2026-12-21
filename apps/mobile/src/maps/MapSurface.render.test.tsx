@@ -6,26 +6,32 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
+const native = vi.hoisted(() => ({ moves: [] as { zoom: number }[] }));
+
 vi.mock('react-native', async () => {
   const React = await import('react');
-  const native =
+  const element =
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
-    Pressable: native('Pressable'),
+    Pressable: element('Pressable'),
     StyleSheet: { absoluteFill: {}, create: <T,>(styles: T) => styles },
-    Text: native('Text'),
-    View: native('View')
+    Text: element('Text'),
+    View: element('View')
   };
 });
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
-    Camera: React.forwardRef((props: Record<string, unknown>) =>
-      React.createElement('Camera' as React.ElementType, props)
-    ),
+    Camera: React.forwardRef((props: Record<string, unknown>, ref) => {
+      React.useImperativeHandle(ref, () => {
+        const move = (view: { zoom: number }) => native.moves.push(view);
+        return { jumpTo: move, easeTo: move, setStop: move };
+      });
+      return React.createElement('Camera' as React.ElementType, props);
+    }),
     Map: ({ children, ...props }: Record<string, unknown>) =>
       React.createElement('Map' as React.ElementType, props, children as React.ReactNode)
   };
@@ -79,6 +85,48 @@ describe('map render interaction', () => {
     const event = { bounds: [0, 0, 2, 2], zoom: 14, pitch: 0, bearing: 0, userInteraction: false };
     await act(async () => map.props.onRegionDidChange({ nativeEvent: event }));
     expect(viewport).toHaveBeenCalledWith(event.bounds, 14);
+    await act(async () => renderer.unmount());
+  });
+  it('zooms out once near the start of a loop, however often the map reports its own moves', async () => {
+    const surface = (liveCenter: [number, number], approachingStart: boolean) => (
+      <MapSurface
+        accessibilityLabel="Live run"
+        world={false}
+        initialFollow
+        liveCenter={liveCenter}
+        approachingStart={approachingStart}
+      />
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(surface([1, 1], false));
+    });
+    const map = () => renderer.root.findByType('Map' as React.ElementType);
+    await act(async () => map().props.onDidFinishLoadingStyle());
+    // The native map reports where every move settled, the app's own included.
+    const settle = async () => {
+      for (let round = 0; round < 6; round += 1) {
+        const last = native.moves.at(-1)!;
+        await act(async () =>
+          map().props.onRegionDidChange({
+            nativeEvent: { bearing: 0, pitch: 0, ...last, userInteraction: false }
+          })
+        );
+      }
+    };
+    await settle();
+    const followed = native.moves.at(-1)!.zoom;
+
+    native.moves.length = 0;
+    await act(async () => renderer.update(surface([1, 1], true)));
+    await settle();
+    expect(native.moves.map((move) => move.zoom)).toEqual([followed - 1]);
+
+    // Away from the start again, the street view comes back.
+    native.moves.length = 0;
+    await act(async () => renderer.update(surface([1, 1], false)));
+    await settle();
+    expect(native.moves.map((move) => move.zoom)).toEqual([followed]);
     await act(async () => renderer.unmount());
   });
   it('reports follow to free-pan and delegates explicit recenter requests', async () => {

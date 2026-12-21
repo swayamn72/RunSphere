@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
 import { FREE_RUN } from '../run-start.js';
 import { haptic } from '../haptics';
@@ -121,11 +121,14 @@ vi.mock('../components/primitives', async () => {
 });
 // The quest stop pins are MapLibre markers, which cannot load here.
 vi.mock('./QuestStopMarkers', () => ({ QuestStopMarkers: () => null }));
+const mapDraws = vi.hoisted(() => vi.fn());
 vi.mock('../maps/MapSurface', async () => {
   const React = await import('react');
   return {
-    MapSurface: (props: Record<string, unknown>) =>
-      React.createElement('MapSurface' as React.ElementType, props)
+    MapSurface: (props: Record<string, unknown>) => {
+      mapDraws();
+      return React.createElement('MapSurface' as React.ElementType, props);
+    }
   };
 });
 
@@ -392,6 +395,35 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => pressable('Discard this run').props.onPress());
     await act(async () => pressable('Discard the run for good').props.onPress());
     expect(onExit).toHaveBeenCalled();
+  });
+
+  it('ticks the clock every second without drawing the map again', async () => {
+    vi.useFakeTimers({ now: Date.parse(session.updatedAt) });
+    onTestFinished(() => void vi.useRealTimers());
+    const live = { ...session, activeSeconds: 60, activeSince: session.updatedAt };
+    mocks.recorder.get.mockImplementation(async () => ({ ...live }));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={live}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const before = text(renderer);
+    mapDraws.mockClear();
+    // One at a time, as the phone does; the five-second reread falls inside.
+    for (let second = 0; second < 6; second += 1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+    expect(text(renderer)).not.toBe(before);
+    expect(mapDraws).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
   });
 
   it('coalesces a burst behind one paged refresh and reads every persisted page', async () => {

@@ -747,6 +747,54 @@ describe('mobile API request time limit', () => {
     expect(error).toMatchObject({ kind: 'network' });
   });
 
+  it('gives up on an answer that starts and then stalls, and reports it as offline', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    // As expo/fetch does: resolved once the headers are in, body still to come.
+    const stalledBody = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"data":['));
+              init?.signal?.addEventListener('abort', () =>
+                controller.error(new DOMException('Aborted', 'AbortError'))
+              );
+            }
+          }) as unknown as ConstructorParameters<typeof Response>[0],
+          { headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const client = new MobileApiClient('https://api.runsphere.test', stalledBody, storage);
+
+    let settled = false;
+    const failure = client
+      .listFriends()
+      .catch((error: unknown) => error)
+      .finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(settled).toBe(true);
+    expect(await failure).toMatchObject({ kind: 'network' });
+  });
+
+  it('stops its clock once the answer has been read', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(session);
+    const client = new MobileApiClient(
+      'https://api.runsphere.test',
+      vi.fn(async () => Response.json({ data: [] })),
+      storage
+    );
+    await client.listFriends();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('leaves a request that answers in time alone', async () => {
     const storage = createAuthStorage(new MemorySecureStore());
     await storage.save(session);

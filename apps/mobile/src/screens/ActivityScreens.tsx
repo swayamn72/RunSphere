@@ -967,13 +967,6 @@ export function ActivityRecording({
     } else if (km > lastKm.current) haptic('commit');
     lastKm.current = Math.max(lastKm.current, km);
   }, [recording, current.distanceMeters, loop?.ready, closed]);
-  const [loopBright, setLoopBright] = useState(true);
-  const loopReady = loop?.ready === true;
-  useEffect(() => {
-    if (!loopReady || reduceMotion) return;
-    const timer = setInterval(() => setLoopBright((bright) => !bright), 900);
-    return () => clearInterval(timer);
-  }, [loopReady, reduceMotion]);
   // Only a ghost moves with the clock; without one the map need not redraw each second.
   const ghostSeconds = ghost ? elapsedSeconds : 0;
   const layers = useMemo(() => {
@@ -989,7 +982,7 @@ export function ActivityRecording({
       })),
       ...liveRoute,
       ...(loop && (!closed || loop.ready)
-        ? [{ ...loop.layer, opacity: !reduceMotion && loop.ready && !loopBright ? 0.5 : 1 }]
+        ? [{ ...loop.layer, pulse: loop.ready && !reduceMotion }]
         : []),
       ...runnerLocationLayers(center)
     ];
@@ -1000,7 +993,6 @@ export function ActivityRecording({
     guide,
     loop,
     closed,
-    loopBright,
     projection.routeLayers,
     questLayers,
     reduceMotion
@@ -1008,6 +1000,18 @@ export function ActivityRecording({
   const ghostStatus = useMemo(
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]
+  );
+
+  // Stable, so the clock's tick redraws the panel and not the map (`LiveRunMap`).
+  const enterFreePan = useCallback(() => setCameraMode('free-pan'), []);
+  const requestRecenter = useCallback(() => {
+    if (!center) return;
+    setRecenterRequest((previous) => ({ id: (previous?.id ?? 0) + 1, coordinate: center }));
+    setCameraMode('follow');
+  }, [center]);
+  const questMarkers = useMemo(
+    () => <QuestStopMarkers stops={questPins} passed={passedStops} />,
+    [passedStops, questPins]
   );
 
   if (current.state === 'completed-local')
@@ -1070,16 +1074,11 @@ export function ActivityRecording({
           approachingStart={Boolean(!closed && loop && loop.gap <= 250)}
           {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
           recenterEnabled={Boolean(center)}
-          onEnterFreePan={() => setCameraMode('free-pan')}
-          onRequestRecenter={() => {
-            if (!center) return;
-            const request = { id: (recenterRequest?.id ?? 0) + 1, coordinate: center };
-            setRecenterRequest(request);
-            setCameraMode('follow');
-          }}
+          onEnterFreePan={enterFreePan}
+          onRequestRecenter={requestRecenter}
           {...(recenterRequest ? { recenterRequest } : {})}
         >
-          <QuestStopMarkers stops={questPins} passed={passedStops} />
+          {questMarkers}
         </LiveRunMap>
       </View>
       <LiveRunChips state={current.state} gps={status} />

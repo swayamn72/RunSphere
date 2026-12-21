@@ -4,7 +4,7 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { semanticTokens, type SemanticTokens } from '@runsphere/ui';
 import type { LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { gameWorld } from '../theme/game-world';
@@ -208,8 +208,10 @@ describe('stable renderer-local geometry', () => {
     }
   });
 
-  it('updates opacity without reserializing geometry or changing source order', () => {
-    const loop: LocalGeoJsonLayer = { ...line('loop', 'loop-ready'), opacity: 1 };
+  it('pulses a ready loop without drawing its source again', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const loop: LocalGeoJsonLayer = { ...line('loop', 'loop-ready'), pulse: true };
     const stringify = vi.spyOn(JSON, 'stringify');
     let renderer!: ReactTestRenderer;
     try {
@@ -220,11 +222,11 @@ describe('stable renderer-local geometry', () => {
         .findAllByType('GeoJSONSource' as never)
         .find((node) => node.props.id !== 'private-local-overlay-top-source')!.props.data;
       const before = stringify.mock.calls.length;
+      const drawn = sourceRenders.get('loop-source');
       act(() => {
-        renderer.update(
-          <LocalGeoJsonLayers layers={[{ ...loop, opacity: 0.5 }]} tokens={tokens} />
-        );
+        vi.advanceTimersByTime(900);
       });
+      expect(sourceRenders.get('loop-source')).toBe(drawn);
       expect(
         renderer.root
           .findAllByType('GeoJSONSource' as never)
@@ -242,6 +244,20 @@ describe('stable renderer-local geometry', () => {
           .slice(before)
           .some(([value]) => (value as { type?: string } | undefined)?.type === 'FeatureCollection')
       ).toBe(false);
+      // Off, as under reduced motion: full strength, and no timer left behind.
+      act(() => {
+        renderer.update(
+          <LocalGeoJsonLayers layers={[{ ...loop, pulse: false }]} tokens={tokens} />
+        );
+      });
+      expect(
+        renderer.root
+          .findAllByType('Layer' as never)
+          .find((node) => node.props.id !== 'private-local-overlay-top')!.props.paint[
+          'line-opacity'
+        ]
+      ).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       stringify.mockRestore();
       act(() => renderer.unmount());
