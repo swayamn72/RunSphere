@@ -1,6 +1,7 @@
 # RunSphere — Project Architecture (verified)
 
 > Written 2026-11-20 from a read-only inspection of commit `92bbee6` ("Deployment ready v1").
+> Updated 2026-12-22 where the code had moved on.
 > Everything here was checked against the code, not the docs. Where `docs/` disagrees with the
 > code, the code is described and the disagreement is listed in [§9](#9-where-docs-and-code-disagree).
 
@@ -16,31 +17,31 @@ route suggestions, safety sharing, moderation, and an admin console.
 
 pnpm 10 workspace + Turbo 2. Node 22 (CI: 22.21.0). TypeScript 6, ESM everywhere.
 
-| Path                                  | Package                    | Role                                                                                                                                                                                                                                                                        | Size (approx.)                |
-| ------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `apps/mobile`                         | `@runsphere/mobile`        | Expo 57 / RN 0.86 (New Arch) Android client. MapLibre RN, SQLCipher (expo-sqlite), SecureStore, expo-location, biometric run verification, background fetch. Committed `android/` and `ios/` native projects.                                                               | ~110 src files, 67 test files |
-| `apps/admin`                          | `@runsphere/admin`         | Vite + React 19 staff console. Single `shell.tsx` (1.2k lines) + `api.ts`.                                                                                                                                                                                                  | small                         |
-| `services/api`                        | `@runsphere/api`           | Fastify 5 HTTP API, ~125 routes, TypeBox schemas, OpenAPI via `@fastify/swagger`. Migrates on boot in dev only (M4.2).                                                                                                                                                      | ~30 route/logic files         |
-| `services/worker`                     | `@runsphere/worker`        | Single-process polling loop: activity validation, delivery (push/email), scheduled jobs (seasons, boards, competitions, ML features, deletion, retention).                                                                                                                  | ~25 files                     |
-| `services/ml`                         | (Python, not in workspace) | FastAPI anti-cheat (`/score`, Isolation Forest) and quest recommender (`/recommend`). Training is CLI scripts. Not deployed anywhere in-repo.                                                                                                                               | small                         |
-| `packages/contracts`                  | `@runsphere/contracts`     | TypeBox request/response schemas shared by API, mobile and admin. Also `canonicalJson` + checksum helpers.                                                                                                                                                                  |                               |
-| `packages/domain`                     | `@runsphere/domain`        | Pure domain logic: territory claim detection & H3 carving, ghost race, run integrity, run verification, progression, achievements, challenges, clubs, competitions, notifications catalogue, ML features, quest/route recommendation. Only `h3-indexer.ts` imports `h3-js`. | 28 modules, 549 tests         |
-| `packages/db`                         | `@runsphere/db`            | `pg` Pool wrapper, `migrate()` (advisory lock + `schema_migrations`), `withTransaction`, PostGIS test gates.                                                                                                                                                                |                               |
-| `packages/config`                     | `@runsphere/config`        | API env parsing (`PORT`, `CORS_ALLOWED_ORIGINS`, `STAFF_REVIEW_ACCOUNT_IDS`, `METRICS_COLLECTOR_TOKEN`) and pino redaction paths.                                                                                                                                           |                               |
-| `packages/observability`              | `@runsphere/observability` | Structured logger + Prometheus-style metrics.                                                                                                                                                                                                                               |                               |
-| `packages/ui`                         | `@runsphere/ui`            | Semantic colour tokens only.                                                                                                                                                                                                                                                |                               |
-| `infra/`                              | —                          | `compose.yaml` (PostGIS 18 + optional Martin, Valhalla, pgAdmin placeholders), `postgres/migrations/*.sql` (45 files, 001–046, `006` absent).                                                                                                                               |                               |
-| `scripts/`                            | —                          | `migrate.mjs`, `verify-migrations.mjs` (static CHECK/seed validation), `verify-maplibre-compatibility.mjs`, `data/import-reviewed-quests.mjs`, untracked `seed-admin.mjs`.                                                                                                  |                               |
-| `Dockerfile.api`, `Dockerfile.worker` | —                          | Two-stage, non-root images; production deps only; built in CI.                                                                                                                                                                                                              |                               |
-| `patches/h3-js@4.1.0.patch`           | —                          | Makes h3-js tolerate missing `TextDecoder` encodings.                                                                                                                                                                                                                       |                               |
-| `docs/`                               | —                          | Extensive product/ADR docs, partly stale (see §9).                                                                                                                                                                                                                          |                               |
-| `test-claim.ts` (root), `scratch/`    | —                          | Debug leftovers. `scratch/` is gitignored; `test-claim.ts` is tracked.                                                                                                                                                                                                      |                               |
+| Path                                  | Package                    | Role                                                                                                                                                                                                                                                                        | Size (approx.)        |
+| ------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `apps/mobile`                         | `@runsphere/mobile`        | Expo 57 / RN 0.86 (New Arch) Android client. MapLibre RN, SQLCipher (expo-sqlite), SecureStore, expo-location, biometric run verification, background fetch. Committed `android/` and `ios/` native projects.                                                               | 173 test files        |
+| `apps/admin`                          | `@runsphere/admin`         | Vite + React 19 staff console. `shell.tsx`, `api.ts` and one component file per area.                                                                                                                                                                                       | small                 |
+| `services/api`                        | `@runsphere/api`           | Fastify 5 HTTP API, ~175 routes, TypeBox schemas, OpenAPI via `@fastify/swagger`. Migrates on boot in dev only (M4.2).                                                                                                                                                      | ~30 route/logic files |
+| `services/worker`                     | `@runsphere/worker`        | Single-process polling loop: activity validation, delivery (push/email), scheduled jobs (seasons, boards, competitions, ML features, deletion, retention).                                                                                                                  | ~25 files             |
+| `services/ml`                         | (Python, not in workspace) | FastAPI anti-cheat (`/score`, Isolation Forest) and quest recommender (`/recommend`). Training is CLI scripts. Not deployed anywhere in-repo.                                                                                                                               | small                 |
+| `packages/contracts`                  | `@runsphere/contracts`     | TypeBox request/response schemas shared by API, mobile and admin. Also `canonicalJson` + checksum helpers.                                                                                                                                                                  |                       |
+| `packages/domain`                     | `@runsphere/domain`        | Pure domain logic: territory claim detection & H3 carving, ghost race, run integrity, run verification, progression, achievements, challenges, clubs, competitions, notifications catalogue, ML features, quest/route recommendation. Only `h3-indexer.ts` imports `h3-js`. | 28 modules, 549 tests |
+| `packages/db`                         | `@runsphere/db`            | `pg` Pool wrapper, `migrate()` (advisory lock + `schema_migrations`), `withTransaction`, PostGIS test gates.                                                                                                                                                                |                       |
+| `packages/config`                     | `@runsphere/config`        | API env parsing (`PORT`, `CORS_ALLOWED_ORIGINS`, `STAFF_REVIEW_ACCOUNT_IDS`, `METRICS_COLLECTOR_TOKEN`) and pino redaction paths.                                                                                                                                           |                       |
+| `packages/observability`              | `@runsphere/observability` | Structured logger + Prometheus-style metrics.                                                                                                                                                                                                                               |                       |
+| `packages/ui`                         | `@runsphere/ui`            | Semantic colour tokens only.                                                                                                                                                                                                                                                |                       |
+| `infra/`                              | —                          | `compose.yaml` (PostGIS 18 + optional Martin, Valhalla, pgAdmin placeholders), `postgres/migrations/*.sql` (001 onwards, `006` absent).                                                                                                                                     |                       |
+| `scripts/`                            | —                          | `migrate.mjs`, `verify-migrations.mjs` (static CHECK/seed validation), `verify-maplibre-compatibility.mjs`, `data/import-reviewed-quests.mjs`, `seed-admin.mjs`.                                                                                                            |                       |
+| `Dockerfile.api`, `Dockerfile.worker` | —                          | Two-stage, non-root images; production deps only; built in CI.                                                                                                                                                                                                              |                       |
+| `patches/h3-js@4.1.0.patch`           | —                          | Would make h3-js tolerate missing `TextDecoder` encodings, but nothing applies it (no `patchedDependencies`).                                                                                                                                                               |                       |
+| `docs/`                               | —                          | Extensive product/ADR docs, partly stale (see §9).                                                                                                                                                                                                                          |                       |
+| `test-claim.ts` (root), `scratch/`    | —                          | Debug leftovers. `scratch/` is gitignored; `test-claim.ts` is tracked.                                                                                                                                                                                                      |                       |
 
 ## 3. Runtime topology
 
 ```text
  Android app (Expo)                     Admin console (Vite SPA)
-  ├ SQLCipher activity recorder + queue   └ in-memory bearer token, no refresh
+  ├ SQLCipher activity recorder + queue   └ in-memory session, refreshed
   ├ SecureStore auth tokens
   ├ background-fetch sync task
   └ MapLibre (style URL from env; app-owned fallback)
@@ -48,7 +49,7 @@ pnpm 10 workspace + Turbo 2. Node 22 (CI: 22.21.0). TypeScript 6, ESM everywhere
             ▼
  Fastify API  (services/api, port 3001)
   ├ dev: runs SQL migrations on boot · production: refuses to start if any are pending
-  ├ ~125 routes, TypeBox-validated
+  ├ ~175 routes, TypeBox-validated
   ├ synchronous territory-claim pipeline (H3 carving in-request)
   └ optional call → ML anti-cheat /score (ML_SCORER_URL)
             │
@@ -56,7 +57,7 @@ pnpm 10 workspace + Turbo 2. Node 22 (CI: 22.21.0). TypeScript 6, ESM everywhere
  PostgreSQL 18 + PostGIS ◄──── Worker (services/worker), single loop:
   ├ outbox_events (transactional)   processMaintenance() → processNextActivity()
   ├ triggers enqueue email/notif     → processNextChallengeFinish() → processNextDelivery()
-  └ 90+ tables                       (FCM push / HTTP email provider when configured)
+  └ ~110 tables                       (FCM push / HTTP email provider when configured)
 ```
 
 Update (2026-12-07): `packages/application` owns shared server operations. The worker imports
@@ -70,17 +71,18 @@ Docker image excludes the API package and Fastify.
 
 - `POST /v1/auth/register|login` → argon2id password check → `issueSession`:
   - **Access token**: custom `base64url(JSON{sub,exp}).HMAC-SHA256` signed with `AUTH_TOKEN_SECRET`,
-    15-minute lifetime, stateless (no revocation lookup).
+    15-minute lifetime. It names its session, and a request hook rejects ended sessions and
+    deleted or erasure-pending accounts (`session-check.ts`).
   - **Refresh token**: `selector.verifier`, SHA-256-hashed in `refresh_tokens` (older rows are
     argon2 and still verify), grouped in `refresh_token_families`. A session lasts 30 days from its
     last refresh (B42). Rotation on every refresh; **reuse of a used token revokes the whole
     family** outside a 30-second retry window.
 - Mobile stores tokens in SecureStore (`auth-storage-core.ts`). `MobileApiClient.request()` retries
-  once on 401 by calling `refresh()`. There is no single-flight guard (see BUGS B1).
+  once on 401 by calling `refresh()`, which is single-flight (B1).
 - The local data partition key on the device is the `sub` claim decoded from the access token
   (`account-scope.ts`).
 - Staff authorization uses two mechanisms: `STAFF_REVIEW_ACCOUNT_IDS` env allow-list (activity review
-  queue only) and `staff_role_assignments` DB roles (everything else, duplicated helper in 7 route files).
+  queue only) and `staff_role_assignments` DB roles (everything else, through `staff-roles.ts`).
 
 ### 4.2 Run recording → validated activity (core loop)
 
@@ -101,14 +103,16 @@ Docker image excludes the API package and Fastify.
    - computes distance/duration (accuracy ≤50 m, gaps ≤60 s, speed ≤25 km/h),
    - writes `activity_derivations` (trimmed MultiLineString), `activity_validation_outputs`,
      `activity_validation_runs`, sets status `derived`.
-   - It does **not** award XP, complete quests, create claims, or emit follow-on events.
+   - records deterministic integrity findings for staff review.
+   - The worker then completes quests and syncs achievements for the run; XP is written when the
+     week closes. It never creates a claim.
 5. Raw chunks are purged after 30 days (`purgeExpiredRawTraces`).
 
 ### 4.3 Turf (territory claims) — the primary game mechanic
 
-- **Client-initiated**: on the Map tab, `TurfScreen` offers the most recent `derived` run and calls
+- **Client-initiated**: on the run map (ADR-0024), `TurfScreen` offers the most recent `derived` run and calls
   `POST /v1/territory/claims { activityId }`.
-- API pipeline (`territory-claim-routes.ts`, 1.9k lines), all synchronous in the request:
+- API pipeline (`territory-claim-routes.ts`, 2.3k lines), all synchronous in the request:
   run-integrity gate (`domain/run-integrity.ts`, may refuse) → advisory ML score (never refuses) →
   `ml_run_features` row → `detectLoopClaim` → ghost trace (200 m trimmed each end) → canonicalised ring
   → H3 res-11 cell set → min-area check → privacy-zone refusal → **transaction**: lock overlapping live
@@ -150,7 +154,7 @@ map style since 2026-11-21). Without config the app renders an app-owned fallbac
   file, under an advisory lock, by `pnpm migrate` / `migrate-cli` (the one-shot deploy job) and, in local dev
   only, on API and worker boot. Deployed services check and refuse to start on pending migrations. No
   down-migrations.
-  `scripts/verify-migrations.mjs` statically checks seeds against CHECK constraints (passes: 45 files).
+  `scripts/verify-migrations.mjs` statically checks seeds against CHECK constraints (passes).
 - Main table groups (by migration):
 
 | Range             | Domain                                      | Key tables                                                                                                                                                                                                                                                                                                                                |
@@ -162,7 +166,7 @@ map style since 2026-11-21). Without config the app renders an app-owned fallbac
 | 028–030           | H3 cell seasons (disabled)                  | `territory_seasons`, `territory_cell_contributions`, `territory_week_state`, …                                                                                                                                                                                                                                                            |
 | 031–038, 043      | Turf                                        | `territory_claims` (H3 `text[]` + GIN, `season_month`, geo tags), `territory_claim_takeovers`, `run_integrity_flags`, `territory_trade_flags`, `territory_events`, `territory_claim_attempts`, `territory_claim_seasons`, `territory_claim_hall_of_fame`, `territory_geo_cells`, `territory_claim_ghost_traces/views`                     |
 | 039–042           | Delivery and catalogue                      | `email_dispatches`, `email_provider_events`, `curated_routes` (empty), `route_suggestion_events`                                                                                                                                                                                                                                          |
-| 044–046           | ML and verification                         | `ml_run_features`, `ml_models`, `quest_acceptances`, `quest_completions` (no writers), verification columns on `activity_submissions`                                                                                                                                                                                                     |
+| 044–046           | ML and verification                         | `ml_run_features`, `ml_models`, `quest_acceptances`, `quest_completions`, verification columns on `activity_submissions`                                                                                                                                                                                                                  |
 
 ## 6. Build, test and CI
 
@@ -182,17 +186,17 @@ _Updated 2026-11-20 after Milestone 0._
 ## 7. Deployment state
 
 - `Dockerfile.api` and `Dockerfile.worker` are two-stage builds that run as the `node` user with
-  production dependencies only, under tini. CI builds both (M4.1). There is no compose service, manifest or IaC that runs the API, worker or ML service.
-- The mobile `eas.json` `development` profile hardcodes a LAN API URL. `preview` and `production` set
-  no `EXPO_PUBLIC_API_BASE_URL`, so a production build would start in the "configuration" failure
-  state unless it's set as an EAS environment variable.
-- No Firebase (`google-services.json`), email provider or ML deployment is configured.
+  production dependencies only, under tini. CI builds both (M4.1). Production runs the API, worker and PostGIS on Railway and
+  deploys from `main`; `infra/railway/*.json` records the settings (`docs/deploy-railway.md`). ML is
+  not deployed (ADR-0013).
+- Each `eas.json` profile reads `EXPO_PUBLIC_API_BASE_URL` from its EAS environment. Without it a
+  build starts in the "configuration" failure state.
+- `google-services.json`, the FCM and the email credentials live outside the repo.
 
 ## 8. Cross-cutting conventions in the code
 
 - Server is authoritative for validation, scoring, claims and awards. The client never computes
-  awards. One exception exists today: XP is only computed when a client calls
-  `/v1/progression/sync`, and no client does (BUGS B2).
+  awards.
 - No raw coordinates in logs. Pino redaction paths live in `packages/config`.
 - Every route checks `if (!database) return 503`, then `requireAccount()`.
 - Pure "model" modules sit next to screens (`screens/*-model.ts`) and carry the unit tests. Render
@@ -206,8 +210,8 @@ _Updated 2026-11-20 after Milestone 0._
 | Topic            | Docs say                                                                                       | Code does                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Tabs             | ✅ Resolved 2026-11-20: **Home** is the landing tab; docs updated                              | `navigation/types.ts`: `Home, Run, Social, Profile`, landing = `Home`. Run opens the map (ADR-0024). |
-| Activity types   | `README.md`, `CONTRIBUTING.md`: walk/run/hike                                                  | Running only (DB CHECK, contracts)                                                                   |
-| API scope        | `docs/architecture.md`: API serves `/health` and `/v1/quests` only                             | ~125 routes                                                                                          |
+| Activity types   | ✅ Resolved 2026-12-22: `README.md` and `CONTRIBUTING.md` said walk/run/hike                   | Running only (DB CHECK, contracts)                                                                   |
+| API scope        | ✅ Resolved 2026-12-22: `docs/architecture.md` listed only `/health` and `/v1/quests`          | ~175 routes                                                                                          |
 | Pending work     | Historical specs describe superseded work.                                                     | Use the roadmap and implementation status for current scope.                                         |
 | Ghost race limit | "Rate limit of 3/hour enforced at DB level"                                                    | App-level count-then-insert                                                                          |
 | Account deletion | ✅ Resolved 2026-11-20 by ADR-0012: immediate, verified, complete erasure; copy and code agree | —                                                                                                    |

@@ -1,4 +1,4 @@
-# ADR-0022 ? Anonymous Turf holders
+# ADR-0022 — Anonymous Turf holders
 
 Accepted for the December release. Amends ADR-0011 and applies ADR-0014 across Turf.
 

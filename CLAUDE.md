@@ -82,7 +82,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Multi-statement writes go through `withTransaction` from `@runsphere/db`.
 - Async side effects go through `outbox_events` (claimed with `FOR UPDATE SKIP LOCKED`, `attempts`,
   `failed_at`) and are processed by the worker. Make consumers idempotent (dedupe keys or `ON CONFLICT`).
-- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch. Reconcile unmerged branches before choosing the prefix. Never edit an applied
+- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch (`085` is the latest, so next is `086`). Reconcile unmerged branches before choosing the prefix. Never edit an applied
   migration. Use `IF NOT EXISTS`; there are no down-migrations, so document rollback in the file header.
   Run `pnpm verify:migrations`.
 - Domain logic belongs in `packages/domain` (pure, unit-tested). Only `h3-indexer.ts` may import `h3-js`.
@@ -145,9 +145,9 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   areas get their own component file (e.g. `turf-area.tsx`) with a `renderToStaticMarkup` test.
 - **Held back for v1:** `apps/mobile/src/launch-features.ts`. Clubs are off (`CLUBS_ENABLED`): hidden
   on every screen, but the code and API stay. Gate new club UI on it.
-- **Wearables (ADR-0020, code exists on `main`; unmerged branches also contain changes):** gated by
+- **Wearables (ADR-0020, on `main`):** gated by
   `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
-  while off). On `feat/wearables` from app 0.2.1 the app flag is on for Health Connect, "Watches and
+  while off). From app 0.2.1 the app flag is on for Health Connect, "Watches and
   devices" and Polar only (`WATCH_BRANDS`); the Bluetooth strap stays off (`HEART_RATE_STRAP_ENABLED`)
   and file import has no entry point. Rules per source live in `packages/domain/src/run-source.ts`; file readers live in
   `packages/application/src/run-import/`, and `POST /v1/activities/import` stays in
@@ -158,12 +158,11 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   `src/account-on-phone.ts` on log out). Mobile code may import only **types** from
   `@runsphere/contracts`: a value import pulls TypeBox into the bundle and the app fails at
   startup (`src/contracts-imports.test.ts` enforces it; shared constants go in `packages/domain`).
-  On this branch the app needs Android 8.0 (minSdk 26) and declares Health Connect permissions,
-  so **no Play upload from it** until the Health Connect declaration is approved
-  (`docs/play-store-submission.md`). Next step and status:
+  The app needs Android 8.0 (minSdk 26) and declares Health Connect permissions, so a Play
+  release depends on the Health Connect declaration (`docs/play-store-submission.md`). Next step and status:
   [`docs/plans/wearables.md`](docs/plans/wearables.md) "Start here" (then "Pick up here" for
-  detail). Railway production deploys from `feat/wearables` until it merges. The owner approves
-  each step before it starts; merge to `main` only when the whole feature is done.
+  detail). The owner approves each step before it starts. Railway production
+  deploys from `main` (since 2026-12-15), so a push there is a release.
 
 ## Local pitfalls (Windows checkout)
 

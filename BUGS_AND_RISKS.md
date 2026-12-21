@@ -12,6 +12,10 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+Numbers are unique but not in order. On 2026-12-22 seven entries that reused B78–B84 became
+B106–B112, and B100 and B102 swapped so that B100 is the mock-location check, as the code comments
+say. Older commit messages use the previous numbers.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
@@ -434,13 +438,14 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   stream is keyed on recording or not. The quest countdown now ticks each second and starts at
   the first clear point, as the server times it.
 
-### B38 — A pause under 60 s counts as running time on the server (S3, open)
+### B38 — A pause under 60 s counts as running time on the server (S3, server ready, app still open)
 
 - Pauses are not uploaded, so `validateTrace` and `computeRunMetrics` join the points either
   side of a short pause (a wait at a signal) and count its time, and any distance moved, while
   the live clock leaves it out. Moving time still drops a stationary pause.
-- Fix needs a point flag in `ActivityChunkRequest` (the schema is strict, so deploy the API
-  before any app sends it) and a recorder schema flag, so a part-uploaded run's chunks keep
+- The server side is done: a point can carry `afterPause`, and both functions skip the step into
+  it. File imports send it. The phone recorder doesn't yet, so its runs still behave as above.
+- What is left is a recorder schema flag, so a part-uploaded run's chunks keep
   their checksums.
 
 ### B39 — The live clock ran backwards on weak GPS and in tunnels (S2, fixed 2026-11-29, needs an app build)
@@ -881,7 +886,7 @@ Starting a quest run checked acceptance but not publication, while completion on
 published quests. New starts now require the quest to remain published and available. Existing
 idempotent retries retain their previous behavior. PostGIS coverage checks an unpublished quest.
 
-### B78 — A new privacy zone didn't hide older routes (S2 privacy, fixed 2026-12-07)
+### B106 — A new privacy zone didn't hide older routes (S2 privacy, fixed 2026-12-07)
 
 The shareable route was trimmed once, at derivation, so a zone added later never touched runs
 already shown on a profile, and a held claim's ghost path ignored it too. Routes are now cut by the
@@ -890,14 +895,14 @@ and a ghost path near a current zone answers "no trace". Covered in `run-log.int
 and `activity-processing.integration.test.ts`. Claim boundaries on the map are still checked only
 when claimed; hiding a held claim later is a product decision, left open.
 
-### B79 — A shared route could draw a line through a privacy zone (S2 privacy, fixed 2026-12-07)
+### B107 — A shared route could draw a line through a privacy zone (S2 privacy, fixed 2026-12-07)
 
 Trimming removed points near a zone, then joined every remaining neighbour into a line, across GPS
 gaps, pauses and rejected jumps. Two kept points either side of a zone drew straight through it.
 The route now joins only steps the run counted (`routeSegmentsFor`, sharing validation's rule),
 and the lines themselves are cut by the zones in SQL. Unit and PostGIS coverage.
 
-### B80 — A provider setup error suppressed real addresses (S2, fixed 2026-12-07)
+### B108 — A provider setup error suppressed real addresses (S2, fixed 2026-12-07)
 
 Every 4xx except 429 from the email provider marked the recipient bounced, so a bad key could
 suppress every address, password resets included, and fixing the key didn't undo it. Only a 422
@@ -905,24 +910,24 @@ now gives up on one message, and no send error suppresses an address; the bounce
 that. Suppressions already made this way can't be told from real bounces: review any `bounce`
 rows created while the provider was misconfigured.
 
-### B81 — Campaign emails after the first had no unsubscribe link (S2 compliance, fixed 2026-12-07)
+### B109 — Campaign emails after the first had no unsubscribe link (S2 compliance, fixed 2026-12-07)
 
 The single per-account token was stored only as a hash, so only the first campaign (or first
 attempt) could carry the link. Each send now mints its own token (`080_email_unsubscribe_links`),
 older links keep working, and the link also goes at the foot of the body.
 
-### B82 — A failed webhook write could lose a bounce or complaint (S2, fixed 2026-12-07)
+### B110 — A failed webhook write could lose a bounce or complaint (S2, fixed 2026-12-07)
 
 The provider event id was recorded before the suppression, outside a transaction, so a failed
 suppression turned the provider's retry into a no-op. Both writes now commit together.
 
-### B83 — A synced run dated in the future passed the 72-hour claim window (S3, fixed 2026-12-07)
+### B111 — A synced run dated in the future passed the 72-hour claim window (S3, fixed 2026-12-07)
 
 The window checked only `receivedAt - endedAt > 72 h`, so an end later than arrival gave a
 negative gap and passed. A synced run that says it ended more than 10 minutes after it arrived is
 now refused (`synced_ends_later`), with a message that points at the watch's clock.
 
-### B84 — Heart rate was missing from the account export (S2 privacy, fixed 2026-12-07)
+### B112 — Heart rate was missing from the account export (S2 privacy, fixed 2026-12-07)
 
 The run detail shows average and maximum heart rate, but the export didn't. Each exported run now
 carries `heartRate` (null without readings), as ADR-0020 decision 6 requires.
@@ -969,20 +974,18 @@ never re-sends a token it already registered. Only a 404 or 400 whose body says 
 (`UNREGISTERED`, or not a valid registration token) revokes now; any other answer is a failure the
 outbox retries.
 
-### B91 — Pushes show nothing on the phone (S2, open, before FCM goes live)
+### B91 — Pushes show nothing on the phone (S2, fixed in code, needs an app build and a device check)
 
-The worker sends data-only messages (inbox id and deep link), the app's handler hides banners and
-list entries, and nothing listens for a message or posts a local notification. Every push
-arrives silently; the inbox still works when opened. Decided fix: send a generic visible
-notification ("You have a new TURFR update") with no content, so the provider still never sees
-the text. Do it with the FCM setup, and confirm on a device with a staging push.
+The worker sent data-only messages, the app's handler hid banners and list entries, and nothing
+posted a local notification, so every push arrived silently. The worker now sends a fixed visible
+notification ("You have a new TURFR update") beside the inbox id and deep link, so the provider
+still never sees the text, and the app's handler shows it. Confirm on a device with a staging push.
 
-### B92 — A device that failed isn't retried once another succeeded (S3, open)
+### B92 — A device that failed isn't retried once another succeeded (S3, fixed, migration 084)
 
-Push records one dispatch per notification as soon as any device takes it, and a retry stops at
-that record, so a second phone that hit a transient error misses that push (the inbox still has
-it). Fixing it needs per-device delivery records so a retry reaches only the devices still
-missing. Deferred: it needs two signed-in phones and a transient failure at once.
+Push recorded one dispatch per notification as soon as any device took it, and a retry stopped at
+that record, so a second phone that hit a transient error missed that push. Each device's outcome
+is now kept in `push_dispatch_device_outcomes`, and a retry goes only to the devices still missing.
 
 ### B93 — A run upload could finish under another account (S2, fixed 2026-12-07)
 
@@ -1039,7 +1042,7 @@ holder (`slower_than_holder`) and a private area (`privacy_zone`) can change, so
 button. Still open: what the app remembers lasts one app session, so after a restart the button
 can show once more for that run.
 
-### B100 — Back from a Settings page went to Profile, skipping Settings (S4, fixed 2026-12-08)
+### B102 — Back from a Settings page went to Profile, skipping Settings (S4, fixed 2026-12-08)
 
 Privacy & visibility, Notifications, Display name, Weekly progress and Achievements all sent Back
 to the Profile overview, while the other Settings pages returned to Settings. Edit profile and
@@ -1057,7 +1060,7 @@ refused once. Tiles are now locked in one statement ordered by the hashed value,
 `ORDER BY claim.id` (`territory-claim-routes.ts`). Found while reviewing the claim path, not seen in
 production.
 
-### B102 — A fake-GPS app went unnoticed (S3 integrity, partly fixed 2026-12-09)
+### B100 — A fake-GPS app went unnoticed (S3 integrity, partly fixed 2026-12-09)
 
 Android marks a fix that comes from a mock-location app, and the app threw that away, so a route
 played from a fake-GPS app at running pace passed every check. The app now keeps the mark
@@ -1069,22 +1072,72 @@ Still open: a modified app can simply not send the mark, and a run that never cl
 Closing that needs Play Integrity on run upload (before public launch). Needs a new app build to take
 effect.
 
-### B103 ? Turf identity and sharing controls (fixed on release branch)
+### B103 — Turf identity and sharing controls (fixed on release branch)
 
 Anonymous Turf holders use a shared placeholder ID and default avatar. Current visibility
 settings apply to boards, records, carves and notices. Hidden outlines stay out of recommendations.
 A block revokes active safety shares in either direction and prevents a restart while blocked.
 
-### B104 ? Review runs that never claim (fixed on release branch)
+### B104 — Review runs that never claim (fixed on release branch)
 
 The worker records deterministic findings on upload. The existing staff queue shows flagged
-runs without exposing their route. This supersedes the missing upload check in B102.
+runs without exposing their route. This supersedes the missing upload check in B100.
 The phone's location signal remains advisory and cannot attest to the device.
 
-### B105 ? Live Turf ranks and city tagging (fixed on release branch)
+### B105 — Live Turf ranks and city tagging (fixed on release branch)
 
 The board now ranks numeric totals with a stable tie break. A runner below the first
 page sees their actual position. City tagging scans beyond a full batch of unknown cells.
+
+### B113 — Starting a friend challenge always answered 500 (S1, fixed 2026-12-22)
+
+`$6::date + $2` is SQL PostgreSQL refuses ("operator is not unique"), so no challenge could be
+created. Club challenges and drafting a competition had the same mistake, and the cell-season map
+compared a uuid with text. The unit tests' fake database accepts anything.
+`sql-statements.integration.test.ts` now has PostgreSQL read every statement the API and worker
+send, and `concurrent-requests.integration.test.ts` creates real challenges.
+
+### B114 — A dropped database connection stopped the API or worker (S2, fixed 2026-12-22)
+
+A connection lost between two statements of a transaction reported its error where nothing
+listened, which ends the process. PostgreSQL drops one itself after
+`idle_in_transaction_session_timeout`. The transaction now fails alone (`packages/db`, PostGIS test).
+A failed advisory unlock no longer returns a connection that may still hold the lock to the pool.
+
+### B115 — Two requests at once (S3, fixed 2026-12-22)
+
+Two runners adding each other left two pending friend requests, and a double tap could answer 500.
+A second moderator on one report or appeal was told "done", with an audit entry, though the first
+decision stood; it now answers 409. A challenge could be opened as the other runner blocked. Confirming an email could spend the link and not confirm.
+
+### B116 — Anyone could fill an inbox with account emails (S3, fixed 2026-12-22)
+
+Reset, verification and deletion links had only per-minute limits. Nothing more is sent once an
+account has about five unused links of that kind from the last hour (`MAX_LIVE_EMAIL_LINKS`), and
+the answer doesn't change.
+
+### B117 — People and events shown on Turf too long (S3 privacy, fixed 2026-12-22)
+
+A runner waiting to be erased kept their name, ground and ghost on Turf until the worker finished.
+Suspended runners stayed on weekly and finished-season boards, and named in the hall of fame. Both
+are now left out for everybody, friends included. Ended
+events stayed listed. Old runs imported from a file counted as this week's load for route suggestions.
+
+### B118 — Deleting runs or claims read whole tables (S3, fixed 2026-12-22, migration 085)
+
+Eight foreign keys had no index, so erasing an account slowed with everybody's data. Measured on
+20,000 claims and 50,000 runs, deleting 50 claims went from 6.3 s to 0.04 s.
+
+### B119 — The live-run map kept zooming out near a loop's start (S3, fixed 2026-12-22, needs a device check)
+
+While following, the map stored reports of its own moves, which moved it again, one zoom level
+further out each time. The same change stops constant re-easing on every run. The contested-ground
+and closing-loop pulses now redraw one layer instead of the whole screen.
+
+### B120 — A stalled answer never timed out in the app (S3, fixed 2026-12-22, needs an app build)
+
+The 25-second limit ended when the headers arrived, so a connection lost during the body waited
+for good. The limit now covers the body.
 
 ## 2. Security risks
 
@@ -1116,13 +1169,12 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 1. **One worker process still handles all job types** (B3/A23). Per-job cadence and fair queue
    draining exist in `services/worker/src/worker.ts`; maintenance is not tied to each activity.
    Long individual handlers can still delay a sweep. The cadence is a soft target, not a deadline.
-2. **The worker depends on the API package** (`@runsphere/api/activity`). Activity validation logic
-   lives in the API package and is imported by the worker, which couples their builds and releases.
-   It belongs in `packages/domain` or a shared `packages/pipeline`.
+2. ✅ Fixed 2026-12-07: the worker no longer depends on the API package. Shared operations live in
+   `packages/application`; the API is only a development dependency of the worker's tests.
 3. **Finished-activity processing remains coupled**: the worker now synchronizes progression and
    achievements after derivation. Territory claims remain a deliberate user action. Do not treat
    the historical lack of worker-triggered XP/achievement processing as an open bug.
-4. **Very large route files** (`territory-claim-routes.ts` 1.9k lines, `club-routes.ts` 1.7k,
+4. **Very large route files** (`territory-claim-routes.ts` 2.3k lines, `club-routes.ts` 1.7k,
    `territory-board-routes.ts` 1.1k) mix SQL, policy and HTTP. ✅ The staff-role lookup, once
    copy-pasted in 8 files, is now one `staffRoles` in `services/api/src/staff-roles.ts` (M7.2).
 5. **Two staff authorization models** (env allow-list vs DB roles).

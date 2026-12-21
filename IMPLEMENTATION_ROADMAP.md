@@ -2,6 +2,8 @@
 
 ## December release review
 
+- 2026-12-22 full review: B113–B120 in `BUGS_AND_RISKS.md` (challenges could not be started, a dropped
+  database connection stopped a service, and more). Needs migration `085` and an app build for B119 and B120.
 - TURFR 0.2.6 uses Android version code 10 for the next closed test (codes 8 and 9 were already used in Play Console). It adds the Profile's first-run empty states, steadier Social standings, the terms prompt fix (Community guidelines no longer signs you out), the GPS warm-up bar, hold feedback on Hold to unlock, a tidier Polar card and the iPhone fixes. Turf runs show held areas under the trail. The live privacy notice and signed bundle both use version `2026-12-16`. Before uploading, confirm Health Connect approval and Data safety answers and check the upgrade on a phone. See [Play submission](docs/play-store-submission.md).
 
 - Turf keeps the hidden map for 15 to 120 seconds depending on device memory.
@@ -260,7 +262,7 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
 Planned (2026-12-04): tap-to-plan routes, not started
 ([`docs/plans/route-builder.md`](docs/plans/route-builder.md)).
 
-Wearables (ADR-0020, branch `feat/wearables`, behind `WEARABLES_ENABLED`, plan:
+Wearables (ADR-0020, on `main` since 2026-12-15, behind `WEARABLES_ENABLED`, plan:
 [`docs/plans/wearables.md`](docs/plans/wearables.md)):
 
 - ✅ Step 1: ADR-0020.

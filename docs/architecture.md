@@ -2,23 +2,23 @@
 
 ## Scope and deployment posture
 
-RunSphere is an implemented pnpm/Turbo monorepo. **Android v1** launches in Mumbai (MMR); territory claims and leaderboards are **global from day one** — any runner anywhere can claim ground, with leaderboards isolated by city, country, and global. iOS v1.1 reaches parity only after Android v1 gates pass. The platform supports **running only**. The current codebase establishes the application shell and local development topology; the product services described in [service boundaries](#service-boundaries) remain milestone-scoped delivery work.
+RunSphere is an implemented pnpm/Turbo monorepo. **Android v1** launches in Mumbai (MMR); territory claims and leaderboards are **global from day one** — any runner anywhere can claim ground, with leaderboards isolated by city, country, and global. iOS v1.1 reaches parity only after Android v1 gates pass. The platform supports **running only**. For what is built today, see [`PROJECT_ARCHITECTURE.md`](../PROJECT_ARCHITECTURE.md).
 
 ## Implemented monorepo topology
 
 The root `pnpm-workspace.yaml` includes `apps/*`, `services/*`, and `packages/*`. Root scripts delegate to Turbo 2 (`pnpm build`, `pnpm lint`, `pnpm test`, and `pnpm typecheck`), with dependency-aware `^build`, `^lint`, and `^typecheck` tasks; `dev` runs persistent workspace development tasks in parallel without caching.
 
-| Directory                | Workspace                  | Current implementation                                                                                                                                                     |
-| ------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/mobile`            | `@runsphere/mobile`        | Expo / React Native Android app shell with MapLibre React Native, shared domain/UI dependencies, and Vitest model tests. It is the Android v1 client foundation.           |
-| `apps/admin`             | `@runsphere/admin`         | Vite / React administrative web app using shared domain and UI packages.                                                                                                   |
-| `services/api`           | `@runsphere/api`           | TypeScript Fastify 5 HTTP service with CORS. It currently provides `GET /health` and `GET /v1/quests`, and consumes config, contracts, domain, and observability packages. |
-| `services/worker`        | `@runsphere/worker`        | TypeScript background-worker shell with structured observability logging.                                                                                                  |
-| `packages/config`        | `@runsphere/config`        | Shared runtime configuration.                                                                                                                                              |
-| `packages/contracts`     | `@runsphere/contracts`     | Shared API/data contracts.                                                                                                                                                 |
-| `packages/domain`        | `@runsphere/domain`        | Shared domain models and demo quest data.                                                                                                                                  |
-| `packages/observability` | `@runsphere/observability` | Shared structured logging primitives.                                                                                                                                      |
-| `packages/ui`            | `@runsphere/ui`            | Shared UI package.                                                                                                                                                         |
+| Directory                | Workspace                  | Current implementation                                                                                                                                           |
+| ------------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/mobile`            | `@runsphere/mobile`        | Expo / React Native Android app shell with MapLibre React Native, shared domain/UI dependencies, and Vitest model tests. It is the Android v1 client foundation. |
+| `apps/admin`             | `@runsphere/admin`         | Vite / React administrative web app using shared domain and UI packages.                                                                                         |
+| `services/api`           | `@runsphere/api`           | TypeScript Fastify 5 HTTP service with CORS. It serves about 175 routes and consumes config, contracts, domain, and observability packages.                      |
+| `services/worker`        | `@runsphere/worker`        | TypeScript background worker: run validation, push and email delivery, scheduled jobs.                                                                           |
+| `packages/config`        | `@runsphere/config`        | Shared runtime configuration.                                                                                                                                    |
+| `packages/contracts`     | `@runsphere/contracts`     | Shared API/data contracts.                                                                                                                                       |
+| `packages/domain`        | `@runsphere/domain`        | Shared domain models and demo quest data.                                                                                                                        |
+| `packages/observability` | `@runsphere/observability` | Shared structured logging primitives.                                                                                                                            |
+| `packages/ui`            | `@runsphere/ui`            | Shared UI package.                                                                                                                                               |
 
 ### Local infrastructure with Compose
 
@@ -32,11 +32,11 @@ Android v1 Expo / React Native client          Admin Vite / React client
               └────────────────── HTTPS ─────────────────────┘
                                       │
                          Fastify API (`services/api`)
-                         /health · /v1/quests today
+                         about 175 routes
                                       │
                    shared config · contracts · domain · logs
                                       │
-                     worker shell (`services/worker`)
+                     worker (`services/worker`)
                                       │
                Local Compose: PostgreSQL 18 + PostGIS
                optional Martin / Valhalla / pgAdmin profiles
@@ -44,7 +44,7 @@ Android v1 Expo / React Native client          Admin Vite / React client
 
 ### Target product-service topology
 
-The following is the intended milestone topology, not a claim that all services are implemented today:
+The intended topology from the original design:
 
 ```text
 Android v1 / iOS v1.1 client

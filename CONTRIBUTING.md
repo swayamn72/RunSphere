@@ -4,10 +4,10 @@ Thank you for helping build a privacy-first outdoor movement product.
 
 ## Scope and principles
 
-RunSphere is adults-only, walk/run/hike first, Android-first for MMR, and ships frequent green changes. Preserve these approved product constraints:
+RunSphere is adults-only, running only, Android-first for MMR, and ships frequent green changes. Preserve these approved product constraints:
 
 - quests are accessible at any pace and depend on versioned, reviewed checkpoint/POI data;
-- territory is optional, seasonal (6–8 weeks), division-based, and scores only the best validated 60 minutes per day—not speed;
+- Turf is optional and resets each calendar month; a faster validated run can take ground (ADR-0011);
 - location sharing is opt-in, delayed, coarse, and revocable;
 - route privacy uses a server-side 200 m trim with provenance;
 - v1 does not accept photo uploads;
@@ -25,7 +25,7 @@ Read the [product rulebook](docs/product.md), [safety and privacy rules](docs/sa
 
 ## Pull request checklist
 
-- [ ] The change supports walk, run, and hike or explicitly documents a temporary limitation.
+- [ ] The change keeps to running only (`movement_type = 'run'`).
 - [ ] Permission decline, offline, no-season, and not-enrolled states were considered where relevant.
 - [ ] Location data is minimized; outward-facing routes use server-trimmed geometry only.
 - [ ] Crash/analytics payloads were reviewed for coordinates and identifiers.

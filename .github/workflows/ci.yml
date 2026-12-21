@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its running check. Pushes to a branch
+# each get their own group, so no commit on main goes unchecked.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # M4.1: the images are built on every push so a broken Dockerfile is a red
   # check, not a surprise at deploy. Nothing is pushed to a registry yet.
@@ -31,9 +37,12 @@ jobs:
           echo "uid=$uid"
           test "$uid" != "0"
 
+      # The directory is checked first: were it missing, `ls` would print nothing
+      # and the tooling check below would pass without looking at anything.
       - name: Image carries no TypeScript sources or dev tooling
         run: |
           docker run --rm --entrypoint sh runsphere-${{ matrix.service }}:ci -c '
+            test -d /app/node_modules/.pnpm &&
             ! find /app -name "*.ts" ! -name "*.d.ts" -not -path "*/node_modules/*" | grep -q . &&
             ! ls /app/node_modules/.pnpm | grep -qE "^(typescript|vitest|eslint|turbo|tsx)@"'
 
@@ -87,8 +96,8 @@ jobs:
 
       - name: Verify PostGIS is available
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          # The runner image usually ships psql; install it only when it doesn't.
+          command -v psql >/dev/null || { sudo apt-get update && sudo apt-get install --yes postgresql-client; }
           psql "$DATABASE_URL" --set=ON_ERROR_STOP=1 --command 'CREATE EXTENSION IF NOT EXISTS postgis;'
           ./scripts/infra/healthcheck-postgis.sh
 

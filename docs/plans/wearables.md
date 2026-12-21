@@ -2,8 +2,8 @@
 
 Status: approved (2026-12-04) as
 [ADR-0020](../adr/0020-wearable-and-imported-runs.md), which holds the rules;
-this plan holds the build. Work happens on `feat/wearables` behind
-`WEARABLES_ENABLED` until the whole feature is done. Steps 1 (the ADR), 2 (the
+this plan holds the build. The code is on `main` behind
+`WEARABLES_ENABLED`. Steps 1 (the ADR), 2 (the
 import pipeline, server side) and 3 (the app side of file import) are built; step 3
 still needs a check on a phone. Step 4 (Health Connect) is split into 4a–4d; 4a (the
 server side), 4b (the native module) and 4c (sync and the "Watches and devices" screen) are
@@ -15,6 +15,9 @@ choice: 5a, the shared server groundwork, is built, 5b, Polar on the server and 
 ## Start here (state at 2026-12-06, end of day)
 
 A fresh session should read this block, then the details further down as needed.
+
+- **Since 2026-12-15:** `feat/wearables` is merged and Railway production deploys from `main`.
+  The branch and deploy notes below describe the days before that.
 
 - **2026-12-07, app 0.2.1 turns it on (owner's call):** `WEARABLES_ENABLED = true` in the app
   for Health Connect, "Watches and devices" and Polar. `WATCH_BRANDS = ['polar']` keeps other
