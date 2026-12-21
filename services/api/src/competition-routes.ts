@@ -595,7 +595,7 @@ export const registerCompetitionRoutes = ({
       const created = await database.query<CompetitionRow>(
         `INSERT INTO competitions (title, mode, period_start, period_end, min_prior_active_weeks,
            rewards, dispute_period_hours, rule_version, created_by_account_id)
-         VALUES ($1, $2, $3::date, $3::date + $4, $5, $6, $7, $8, $9)
+         VALUES ($1, $2, $3::date, $3::date + $4::integer, $5, $6, $7, $8, $9)
          RETURNING ${COMPETITION_COLUMNS}`,
         [
           request.body.title.trim(),

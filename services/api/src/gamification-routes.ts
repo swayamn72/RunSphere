@@ -101,6 +101,11 @@ const allowFriendRequest = (accountId: string): boolean => {
   const now = Date.now();
   const current = friendRequestRateLimit.get(accountId);
   if (!current || current.resetAt <= now) {
+    // Windows are a minute long, so clearing finished ones keeps this to the
+    // accounts that sent a request in the last minute.
+    if (friendRequestRateLimit.size >= 10_000)
+      for (const [key, entry] of friendRequestRateLimit)
+        if (entry.resetAt <= now) friendRequestRateLimit.delete(key);
     friendRequestRateLimit.set(accountId, { attempts: 1, resetAt: now + 60_000 });
     return true;
   }
@@ -294,13 +299,20 @@ export const registerGamificationRoutes = ({
           accountId,
           addresseeId
         ]);
-        const blocked = await client.query<{ blocked: boolean }>(
+        // Likewise a request (from either side) or friendship made meanwhile:
+        // a double tap, or two runners adding each other at once.
+        const settled = await client.query<{ settled: boolean }>(
           `SELECT EXISTS (SELECT 1 FROM blocks WHERE revoked_at IS NULL
              AND ((blocker_account_id = $1 AND blocked_account_id = $2)
-               OR (blocker_account_id = $2 AND blocked_account_id = $1))) AS blocked`,
+               OR (blocker_account_id = $2 AND blocked_account_id = $1)))
+             OR EXISTS (SELECT 1 FROM friend_requests WHERE status = 'pending'
+               AND ((requester_account_id = $1 AND addressee_account_id = $2)
+                 OR (requester_account_id = $2 AND addressee_account_id = $1)))
+             OR EXISTS (SELECT 1 FROM friendships
+               WHERE account_id = $1 AND friend_account_id = $2) AS settled`,
           [accountId, addresseeId]
         );
-        if (blocked.rows[0]?.blocked) return;
+        if (settled.rows[0]?.settled) return;
         const created = await client.query<{ id: string }>(
           `INSERT INTO friend_requests (requester_account_id, addressee_account_id) VALUES ($1, $2) RETURNING id`,
           [accountId, addresseeId]
@@ -1068,6 +1080,8 @@ export const registerGamificationRoutes = ({
            AND account.deletion_requested_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = mutual.account_id
          WHERE ${notSharingSuspended('mutual.account_id')}
+         -- The reader first, so the cap can never drop them off their own board.
+         ORDER BY (mutual.account_id = $1) DESC, mutual.account_id
          LIMIT 200`,
         [accountId]
       );

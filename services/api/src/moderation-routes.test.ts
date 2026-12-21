@@ -384,6 +384,19 @@ describe('POST /v1/staff/reports/:reportId/resolve', () => {
     expect(JSON.stringify(notice.values)).not.toContain('impersonated');
   });
 
+  it('says so, and records nothing, when somebody else resolved it first', async () => {
+    const db = fakeDatabase({ roles: [{ role: 'admin' }], claimed: [] });
+    const response = await resolve(db, {
+      action: 'sanction',
+      sanctionKind: 'social_suspension',
+      statement: 'Your display name impersonated another member.'
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(db.sql()).not.toContain('INSERT INTO sanctions');
+    expect(db.sql()).not.toContain('INSERT INTO staff_audit_events');
+  });
+
   it('refuses to sanction without a statement the account can read', async () => {
     const db = fakeDatabase({ roles: [{ role: 'admin' }] });
     const response = await resolve(db, {
@@ -468,6 +481,18 @@ describe('POST /v1/staff/appeals/:appealId/decision', () => {
     expect(response.statusCode).toBe(204);
     // "Upheld" is the sanction standing, so nothing is lifted.
     expect(db.sql()).not.toContain('UPDATE sanctions SET revoked_at');
+  });
+
+  it('says so, and records nothing, when somebody else decided it first', async () => {
+    const db = fakeDatabase({ roles: [{ role: 'moderator' }], claimed: [] });
+    const response = await decide(db, {
+      decision: 'overturned',
+      decisionNote: 'The name is the member surname.'
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(db.sql()).not.toContain('UPDATE sanctions SET revoked_at');
+    expect(db.sql()).not.toContain('INSERT INTO staff_audit_events');
   });
 
   it('revokes the sanction in the same transaction when it overturns one', async () => {

@@ -50,6 +50,17 @@ const dummyPasswordHash = (): Promise<string> =>
   (dummyHash ??= hashPassword(randomBytes(32).toString('base64url')));
 const emailVerificationLifetime = '24 hours';
 
+/**
+ * Links of one kind an account may have waiting at once. Each request sends an
+ * email, and the per-minute limit alone let anyone who knows an address fill
+ * its inbox all day. Past this nothing more is sent and the answer is the
+ * same, so the limit says nothing about the account. Only unused links from the
+ * last hour count, so neither somebody hitting it on purpose nor an hour of
+ * failed email keeps the owner out for longer than that. Requests at the same
+ * instant can go slightly over, which the per-minute limit bounds.
+ */
+export const MAX_LIVE_EMAIL_LINKS = 5;
+
 const authRateLimit = new Map<string, { attempts: number; resetAt: number }>();
 
 /**
@@ -349,12 +360,21 @@ export const registerAuthRoutes = ({
         `INSERT INTO email_verification_tokens (account_id, token_hash, expires_at)
          SELECT id, $2, now() + $3::interval
          FROM accounts WHERE id = $1 AND deleted_at IS NULL
+           AND (SELECT count(*) FROM email_verification_tokens live
+                WHERE live.account_id = accounts.id AND live.consumed_at IS NULL
+                  AND live.expires_at > now()
+                  AND live.created_at > now() - interval '1 hour') < $4
          RETURNING account_id`,
-        [accountId, sha256(randomBytes(32).toString('base64url')), emailVerificationLifetime]
+        [
+          accountId,
+          sha256(randomBytes(32).toString('base64url')),
+          emailVerificationLifetime,
+          MAX_LIVE_EMAIL_LINKS
+        ]
       );
-      if (!verification.rows[0]) return reply.code(401).send({ message: 'Unauthorized' });
       // The delivery provider consumes this opaque token; it is deliberately not included in API responses.
-      await audit(database, accountId, 'email_verification.requested', 'account', accountId);
+      if (verification.rows[0])
+        await audit(database, accountId, 'email_verification.requested', 'account', accountId);
       return reply.code(202).send({ status: 'requested' });
     }
   );
@@ -369,24 +389,30 @@ export const registerAuthRoutes = ({
     },
     async (request, reply) => {
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
-      const completed = await database.query<{ account_id: string }>(
-        `UPDATE email_verification_tokens token SET consumed_at = now()
-         FROM accounts account
-         WHERE token.account_id = account.id AND token.token_hash = $1
-           AND token.consumed_at IS NULL AND token.expires_at > now() AND account.deleted_at IS NULL
-         RETURNING token.account_id`,
-        [sha256(request.body.token)]
-      );
-      const accountId = completed.rows[0]?.account_id;
-      if (!accountId)
+      // One transaction: a failure after the link was spent used up the link
+      // and left the address unconfirmed.
+      const verified = await withTransaction(database, async (client) => {
+        const completed = await client.query<{ account_id: string }>(
+          `UPDATE email_verification_tokens token SET consumed_at = now()
+           FROM accounts account
+           WHERE token.account_id = account.id AND token.token_hash = $1
+             AND token.consumed_at IS NULL AND token.expires_at > now() AND account.deleted_at IS NULL
+           RETURNING token.account_id`,
+          [sha256(request.body.token)]
+        );
+        const accountId = completed.rows[0]?.account_id;
+        if (!accountId) return false;
+        await client.query(
+          `UPDATE accounts SET email_verified_at = now(), email_verification_status = 'verified',
+             trust_established_at = coalesce(trust_established_at, now()), updated_at = now()
+           WHERE id = $1`,
+          [accountId]
+        );
+        await audit(client, accountId, 'email_verification.completed', 'account', accountId);
+        return true;
+      });
+      if (!verified)
         return reply.code(400).send({ message: 'Invalid or expired verification token' });
-      await database.query(
-        `UPDATE accounts SET email_verified_at = now(), email_verification_status = 'verified',
-           trust_established_at = coalesce(trust_established_at, now()), updated_at = now()
-         WHERE id = $1`,
-        [accountId]
-      );
-      await audit(database, accountId, 'email_verification.completed', 'account', accountId);
       return reply.code(204).send();
     }
   );

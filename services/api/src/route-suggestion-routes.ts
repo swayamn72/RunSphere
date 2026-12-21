@@ -25,6 +25,7 @@ import {
   type RunnerContext
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
+import { ACTIVITY_SCORING_TIME } from './progression-core.js';
 
 /**
  * Route suggestions (`product.md`; pending-work 3.1).
@@ -197,23 +198,26 @@ export const registerRouteSuggestionRoutes = ({
       );
 
       // Recent load, against their own trailing median. Minutes only: this
-      // decides whether to offer something shorter and reads no pace.
+      // decides whether to offer something shorter and reads no pace. An old run
+      // imported today counts in the week it was run, as it does for scoring.
       const load = await database.query<{ recent: string | null; median: string | null }>(
         `WITH weekly AS (
-           SELECT date_trunc('week', submission.processed_at) AS week,
+           SELECT date_trunc('week', ${ACTIVITY_SCORING_TIME}) AS week,
              sum(output.active_duration_seconds) / 60.0 AS minutes
            FROM activity_submissions submission
            JOIN activity_validation_outputs output ON output.activity_id = submission.id
-           WHERE submission.account_id = $1 AND submission.deleted_at IS NULL
-             AND submission.processed_at >= now() - interval '28 days'
+           WHERE submission.account_id = $1 AND submission.status = 'derived'
+             AND submission.deleted_at IS NULL
+             AND ${ACTIVITY_SCORING_TIME} >= now() - interval '28 days'
            GROUP BY 1
          )
          SELECT
            (SELECT coalesce(sum(output.active_duration_seconds) / 60.0, 0)::text
               FROM activity_submissions submission
               JOIN activity_validation_outputs output ON output.activity_id = submission.id
-              WHERE submission.account_id = $1 AND submission.deleted_at IS NULL
-                AND submission.processed_at >= now() - interval '7 days') AS recent,
+              WHERE submission.account_id = $1 AND submission.status = 'derived'
+                AND submission.deleted_at IS NULL
+                AND ${ACTIVITY_SCORING_TIME} >= now() - interval '7 days') AS recent,
            (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::text FROM weekly)
              AS median`,
         [accountId]
@@ -303,19 +307,18 @@ export const registerRouteSuggestionRoutes = ({
       // The impression is recorded by the server rather than reported by the
       // client: an impression a client sends is an impression a client can
       // invent, and these rows feed what gets offered next.
-      for (const suggestion of data) {
+      if (data.length > 0)
         await database.query(
           `INSERT INTO route_suggestion_events (account_id, route_id, action, adjusted_to_metres)
-           VALUES ($1, $2, 'shown', $3)`,
+           SELECT $1, shown.route_id, 'shown', $3 FROM unnest($2::uuid[]) AS shown(route_id)`,
           [
             accountId,
-            suggestion.id,
+            data.map((suggestion) => suggestion.id),
             target.reason === 'you_asked_for_a_distance' || target.reason === 'you_asked_for_a_time'
               ? target.targetMetres
               : null
           ]
         );
-      }
 
       const unavailable = suggestionUnavailableReason(
         candidates,

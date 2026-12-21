@@ -1232,7 +1232,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const opened = await database.query<ClubChallengeRow>(
         `INSERT INTO club_challenges (club_id, mode, length_days, period_start, period_end,
            rule_version, created_by_account_id)
-         VALUES ($1, $2, $3, $4::date, $4::date + $3, $5, $6)
+         VALUES ($1, $2, $3::integer, $4::date, $4::date + $3::integer, $5, $6)
          ON CONFLICT (club_id) WHERE status = 'active' DO NOTHING
          RETURNING id, club_id, mode, length_days, status,
            to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,

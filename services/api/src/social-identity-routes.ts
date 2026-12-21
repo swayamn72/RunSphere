@@ -283,13 +283,19 @@ export const registerSocialIdentityRoutes = ({
           username: string;
           home_area: string | null;
           has_dob: boolean;
+          has_password: boolean;
+          google_linked: boolean;
         }>(
           `UPDATE accounts SET
              username = COALESCE($2, username),
              home_area = CASE WHEN $3 THEN $4 ELSE home_area END,
              updated_at = now()
            WHERE id = $1 AND deleted_at IS NULL
-           RETURNING username, home_area, age_checked_by_birth_date AS has_dob`,
+           RETURNING username, home_area, age_checked_by_birth_date AS has_dob,
+             password_hash IS NOT NULL AS has_password,
+             EXISTS (SELECT 1 FROM account_identities identity
+                     WHERE identity.account_id = accounts.id AND identity.provider = 'google')
+               AS google_linked`,
           [accountId, username ?? null, homeArea !== undefined, homeArea ?? null]
         );
         const account = updated.rows[0];
@@ -298,7 +304,9 @@ export const registerSocialIdentityRoutes = ({
         return {
           username: account.username,
           ...(account.home_area ? { homeArea: account.home_area } : {}),
-          hasDateOfBirth: account.has_dob
+          hasDateOfBirth: account.has_dob,
+          hasPassword: account.has_password !== false,
+          googleLinked: account.google_linked === true
         };
       } catch (error) {
         const failure = error as { code?: string; constraint?: string };

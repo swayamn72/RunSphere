@@ -22,6 +22,7 @@ vi.mock('./auth.js', async (importOriginal) => {
 
 const { buildApp } = await import('./app.js');
 const { hashPassword } = await import('./auth.js');
+const { MAX_LIVE_EMAIL_LINKS } = await import('./auth-routes.js');
 
 const apps: ReturnType<typeof buildApp>[] = [];
 afterEach(async () => {
@@ -136,7 +137,8 @@ describe('login timing (R6)', () => {
     expect(inspect).toHaveBeenCalledWith(expect.stringContaining('lower(username)'), [
       expect.stringMatching(/^[0-9a-f]{64}$/),
       '1 hour',
-      'maya_runs'
+      'maya_runs',
+      MAX_LIVE_EMAIL_LINKS
     ]);
   });
 

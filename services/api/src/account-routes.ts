@@ -24,7 +24,7 @@ import {
 } from '@runsphere/contracts';
 import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { hashPassword, verifyAccessToken } from './auth.js';
-import { allowAuthAttempt } from './auth-routes.js';
+import { allowAuthAttempt, MAX_LIVE_EMAIL_LINKS } from './auth-routes.js';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
 import { hideAccountPendingErasure, spendPasswordResetLinks } from './account-withdrawal.js';
 import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
@@ -139,11 +139,16 @@ export const registerAccountLifecycleRoutes = ({
          SELECT id, $1, now() + $2::interval
          FROM accounts WHERE lower(${byEmail ? 'email' : 'username'}) = lower($3)
            AND deleted_at IS NULL AND deletion_requested_at IS NULL
+           AND (SELECT count(*) FROM password_reset_tokens live
+                WHERE live.account_id = accounts.id AND live.consumed_at IS NULL
+                  AND live.expires_at > now()
+                  AND live.created_at > now() - interval '1 hour') < $4
          RETURNING account_id AS id`,
         [
           createHash('sha256').update(randomBytes(32)).digest('hex'),
           passwordResetLifetime,
-          identifier
+          identifier,
+          MAX_LIVE_EMAIL_LINKS
         ]
       );
       // Generic on purpose: never reveal whether the address exists.
@@ -387,12 +392,17 @@ export const registerAccountLifecycleRoutes = ({
         await database.query(
           `INSERT INTO public_deletion_requests (email, account_id, verification_token_hash,
              expires_at)
-           VALUES (lower($1), $2, $3, now() + $4::interval)`,
+           SELECT lower($1), $2::uuid, $3, now() + $4::interval
+           WHERE (SELECT count(*) FROM public_deletion_requests live
+                  WHERE live.email = lower($1) AND live.status = 'requested'
+                    AND live.expires_at > now()
+                    AND live.created_at > now() - interval '1 hour') < $5`,
           [
             email,
             account.rows[0].id,
             sha256(randomBytes(32).toString('base64url')),
-            deletionLifetime
+            deletionLifetime,
+            MAX_LIVE_EMAIL_LINKS
           ]
         );
       }

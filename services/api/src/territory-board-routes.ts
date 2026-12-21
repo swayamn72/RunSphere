@@ -164,6 +164,15 @@ const boardOwner = (
   };
 };
 
+/**
+ * Taken off the boards whoever is reading: under a sharing suspension, or
+ * waiting to be erased. A friend may see a name its holder hid, so hiding the
+ * name alone isn't enough for these two.
+ */
+const withheld = (accountColumn: string): string =>
+  `(NOT ${notSharingSuspended(accountColumn)} OR EXISTS (SELECT 1 FROM accounts leaving
+     WHERE leaving.id = ${accountColumn} AND leaving.deletion_requested_at IS NOT NULL))`;
+
 /** Ordering column per metric. Written here rather than interpolated from input. */
 const ORDER_BY: Readonly<Record<TerritoryLeaderboardMetric, string>> = {
   area: 'total_area DESC',
@@ -348,6 +357,7 @@ export const registerTerritoryBoardRoutes = ({
            LEFT JOIN profiles profile ON profile.account_id = snapshot.account_id
            WHERE snapshot.season_month = $1 AND snapshot.scope = $2 AND snapshot.scope_key = $3
              AND snapshot.kind = ${period === 'week' ? "'weekly' AND snapshot.week_start = $4::date" : "'final'"}
+             AND NOT ${withheld('snapshot.account_id')}
            ORDER BY snapshot.rank
            LIMIT ${period === 'week' ? '$5' : '$4'}`,
           values
@@ -414,7 +424,7 @@ export const registerTerritoryBoardRoutes = ({
          WHERE claim.released_at IS NULL
            AND claim.season_month = $2
            AND account.deleted_at IS NULL
-           AND ${notSharingSuspended('claim.account_id')}
+           AND NOT ${withheld('claim.account_id')}
            AND ${NOT_TRADED_GROUND}
            ${club ? 'AND claim.club_id IS NOT NULL' : ''}
            ${place.clause}
@@ -580,12 +590,14 @@ export const registerTerritoryBoardRoutes = ({
         achieved_at: Date;
       }>(
         `SELECT record.record_type, record.value_sqm, record.display_name,
-           record.account_id, ${settingFor('record.account_id', 'name_on_ground', false)} AS named, profile.cosmetic, record.season_month, record.achieved_at
+           CASE WHEN record.account_id <> $3 AND ${withheld('record.account_id')} THEN NULL
+             ELSE record.account_id END AS account_id,
+           ${settingFor('record.account_id', 'name_on_ground', false)} AS named, profile.cosmetic, record.season_month, record.achieved_at
          FROM territory_claim_hall_of_fame record
          LEFT JOIN profiles profile ON profile.account_id = record.account_id
          WHERE record.scope = $1 AND record.scope_key = $2
          ORDER BY record.record_type`,
-        [scope, scope === 'global' ? 'GLOBAL' : scopeKey]
+        [scope, scope === 'global' ? 'GLOBAL' : scopeKey, accountId]
       );
 
       const relations = await relationsOf(database, accountId);
@@ -704,12 +716,14 @@ export const registerTerritoryBoardRoutes = ({
         season_month: string;
         achieved_at: Date;
       }>(
-        `SELECT record_type, value_sqm, display_name, account_id, season_month, achieved_at,
+        `SELECT record_type, value_sqm, display_name, season_month, achieved_at,
+           CASE WHEN record.account_id <> $4 AND ${withheld('record.account_id')} THEN NULL
+             ELSE record.account_id END AS account_id,
            ${settingFor('record.account_id', 'name_on_ground', false)} AS named
          FROM territory_claim_hall_of_fame record
          WHERE season_month = $1 AND scope = $2 AND scope_key = $3
          ORDER BY record_type`,
-        [seasonMonth, row.scope, row.scope_key]
+        [seasonMonth, row.scope, row.scope_key, accountId]
       );
 
       const response: TerritoryClaimSeasonRecapResponse = {
@@ -794,7 +808,8 @@ export const registerTerritoryBoardRoutes = ({
              WHERE claim.released_at IS NULL AND claim.account_id = $1
                AND ST_Contains(event.boundary, claim.centroid))::text AS mine
          FROM territory_events event
-         WHERE event.status IN ('announced', 'live')
+         -- Nothing moves an event to a finished status, so its own end does.
+         WHERE event.status IN ('announced', 'live') AND event.ends_at > now()
          ORDER BY event.starts_at
          LIMIT 50`,
         [accountId]
