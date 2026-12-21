@@ -40,7 +40,8 @@ export const queueCampaign = async (db: Database, campaign: DueCampaignRow): Pro
     `SELECT preference.account_id
      FROM notification_preferences preference
      JOIN accounts account ON account.id = preference.account_id
-       AND account.deleted_at IS NULL AND account.email_verified_at IS NOT NULL
+       AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
+       AND account.email_verified_at IS NOT NULL
      WHERE preference.marketing_consent = true
        AND coalesce((preference.categories ->> 'marketing')::boolean, false) = true
        AND coalesce((preference.channels ->> 'email')::boolean, false) = true
@@ -63,22 +64,28 @@ export const queueCampaign = async (db: Database, campaign: DueCampaignRow): Pro
     // Another sweep got there first, or it was cancelled between the read and
     // the claim. Either way this pass writes nothing.
     if (!claimed.rows[0]) return 0;
-    for (const row of matched.rows) {
-      await client.query(
-        `INSERT INTO email_campaign_recipients (campaign_id, account_id)
-         VALUES ($1, $2) ON CONFLICT (campaign_id, account_id) DO NOTHING`,
-        [campaign.id, row.account_id]
-      );
-    }
+    // One statement, however many recipients: a round trip each would hold the
+    // campaign row, and the sweep behind it, for the length of the list. An
+    // account erased since the audience was read is left out, not an error.
+    const recipients = matched.rows.length
+      ? await client.query<{ account_id: string }>(
+          `INSERT INTO email_campaign_recipients (campaign_id, account_id)
+         SELECT $1, account.id FROM accounts account
+         WHERE account.id = ANY($2::uuid[]) AND account.deletion_requested_at IS NULL
+         ON CONFLICT (campaign_id, account_id) DO NOTHING
+         RETURNING account_id`,
+          [campaign.id, matched.rows.map((row) => row.account_id)]
+        )
+      : { rows: [] };
     // One event per campaign, not per recipient: the provider does not exist
     // yet, and a queue of thousands of undeliverable events would be noise in
     // the outbox rather than work. The recipients table is the list.
     await client.query(
       `INSERT INTO outbox_events (topic, aggregate_id, payload)
        VALUES ($1, $2::uuid, jsonb_build_object('campaignId', $2::uuid::text, 'recipientCount', $3::int))`,
-      [CAMPAIGN_TOPIC, campaign.id, matched.rows.length]
+      [CAMPAIGN_TOPIC, campaign.id, recipients.rows.length]
     );
-    return matched.rows.length;
+    return recipients.rows.length;
   });
 };
 

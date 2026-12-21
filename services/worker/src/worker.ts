@@ -444,6 +444,13 @@ export interface MaintenanceJob {
 export const globalBoardIntervalMs = 5 * 60_000;
 
 /**
+ * Pruning keeps weeks of finished sessions and events, so ten minutes sooner
+ * or later changes nothing. Erasure, raw GPS removal and share expiry are
+ * promises with a clock on them and stay on every sweep.
+ */
+export const pruneIntervalMs = 10 * 60_000;
+
+/**
  * The scheduled jobs, in sweep order. The order still matters and is unchanged:
  *
  * - Deletion settles before challenge windows are queued, so an erased
@@ -482,7 +489,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   { name: 'global_boards', run: (db) => processGlobalBoards(db), everyMs: globalBoardIntervalMs },
   { name: 'competitions', run: (db) => processCompetitions(db) },
   { name: 'sanction_expiry', run: (db) => expireSanctions(db) },
-  { name: 'session_prune', run: (db) => pruneEndedSessions(db) },
+  { name: 'session_prune', run: (db) => pruneEndedSessions(db), everyMs: pruneIntervalMs },
   {
     // After account deletion, so an erased account is never granted XP (B2).
     name: 'progression_week_close',
@@ -529,7 +536,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   },
   { name: 'campaigns', run: (db) => processCampaigns(db) },
   // Last: everything above has finished with this sweep's events.
-  { name: 'outbox_prune', run: (db) => pruneProcessedOutbox(db) }
+  { name: 'outbox_prune', run: (db) => pruneProcessedOutbox(db), everyMs: pruneIntervalMs }
 ];
 
 /**
@@ -559,6 +566,9 @@ export const processMaintenance = async (
     try {
       total += await job.run(db, now);
     } catch (error) {
+      // A failed run doesn't count as one: try again next sweep, not after
+      // the whole interval.
+      lastRunAt?.delete(job.name);
       logger?.error('worker.maintenance_job_failed', {
         job: job.name,
         error: safeWorkerError(error)

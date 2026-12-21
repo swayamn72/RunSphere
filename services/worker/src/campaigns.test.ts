@@ -16,6 +16,8 @@ const campaign = (overrides: Record<string, unknown> = {}) => ({
 interface Stubs {
   due?: Record<string, unknown>[];
   matched?: { account_id: string }[];
+  /** Who was really added; everyone matched unless set. */
+  inserted?: { account_id: string }[];
   /** `[]` makes the status claim find nothing, as a cancel would. */
   claimed?: Record<string, unknown>[];
 }
@@ -28,6 +30,8 @@ const fakeDatabase = (stubs: Stubs = {}) => {
       return { rows: stubs.matched ?? [] };
     if (sql.includes('UPDATE email_campaigns SET'))
       return { rows: stubs.claimed ?? [{ id: CAMPAIGN }] };
+    if (sql.includes('INSERT INTO email_campaign_recipients'))
+      return { rows: stubs.inserted ?? stubs.matched ?? [] };
     return { rows: [] };
   };
   const record = (sql: string, values: readonly unknown[] = []) => {
@@ -61,10 +65,7 @@ describe('queueing one campaign', () => {
     const database = fakeDatabase({ matched: [{ account_id: ME }, { account_id: RAVI }] });
 
     await expect(queueCampaign(database.db(), campaign())).resolves.toBe(2);
-    expect(database.recipients()).toEqual([
-      [CAMPAIGN, ME],
-      [CAMPAIGN, RAVI]
-    ]);
+    expect(database.recipients()).toEqual([[CAMPAIGN, [ME, RAVI]]]);
     const claim = database.statements.find((statement) =>
       statement.sql.includes('UPDATE email_campaigns SET')
     )!;
@@ -85,6 +86,8 @@ describe('queueing one campaign', () => {
     expect(audience.sql).toContain("categories ->> 'marketing'");
     expect(audience.sql).toContain("channels ->> 'email'");
     expect(audience.sql).toContain('account.email_verified_at IS NOT NULL');
+    // The same people the preview counted: nobody waiting to be erased.
+    expect(audience.sql).toContain('account.deletion_requested_at IS NULL');
   });
 
   it('caps the send, and the cap is what bounds the query', async () => {
@@ -118,6 +121,14 @@ describe('queueing one campaign', () => {
     expect(events).toHaveLength(1);
     expect(events[0]!.values[0]).toBe(CAMPAIGN_TOPIC);
     expect(events[0]!.values[2]).toBe(2);
+  });
+
+  it('counts who was added, not who matched, when an account left in between', async () => {
+    const database = fakeDatabase({
+      matched: [{ account_id: ME }, { account_id: RAVI }],
+      inserted: [{ account_id: ME }]
+    });
+    await expect(queueCampaign(database.db(), campaign())).resolves.toBe(1);
   });
 
   it('queues nothing when nobody consented, and still claims the campaign', async () => {

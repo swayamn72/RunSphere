@@ -670,6 +670,31 @@ describe('worker loop isolation (B3)', () => {
     ]);
   });
 
+  it('tries a failed interval job again on the next sweep', async () => {
+    let tries = 0;
+    const jobs: MaintenanceJob[] = [
+      {
+        name: 'costly',
+        run: async () => {
+          tries += 1;
+          if (tries === 1) throw new Error('database restarting');
+          return 0;
+        },
+        everyMs: 300_000
+      }
+    ];
+    const lastRunAt = new Map<string, number>();
+    for (const ms of [0, 30_000, 60_000])
+      await processMaintenance({} as Database, new Date(ms), quietLogger(), jobs, lastRunAt);
+
+    expect(tries).toBe(2);
+  });
+
+  it('never spaces out erasure, raw GPS removal or share expiry', () => {
+    for (const name of ['account_deletion', 'raw_trace_purge', 'safety_share_expiry'])
+      expect(maintenanceJobs.find((job) => job.name === name)?.everyMs).toBeUndefined();
+  });
+
   it('rebuilds the global board every five minutes, not every sweep', () => {
     const job = maintenanceJobs.find((candidate) => candidate.name === 'global_boards');
     expect(job?.everyMs).toBe(globalBoardIntervalMs);
