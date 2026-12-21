@@ -18,10 +18,10 @@ const candidate = (overrides: Partial<QuestCandidate> & { questId: string }): Qu
   ...overrides
 });
 
-describe('cold start, which is the state this ships in', () => {
+describe('cold start', () => {
   it('sorts by distance when the runner has no history', () => {
-    // Nothing writes a quest interaction yet, so this is the real path — not a
-    // fallback nobody exercises.
+    // Every new runner starts here, so this is a real path — not a fallback
+    // nobody exercises.
     const result = recommendQuests(
       [
         candidate({ questId: 'far', distanceMetres: 8_000 }),
@@ -69,6 +69,38 @@ describe('cold start, which is the state this ships in', () => {
     expect(result.basis).toBe('model');
     expect(result.data[0]?.questId).toBe('scored-far');
     expect(result.note).toBe(QUEST_MODEL_NOTE);
+  });
+
+  it('keeps a place for quests the model has never seen, by distance', () => {
+    const result = recommendQuests(
+      [
+        candidate({ questId: 'new-far', distanceMetres: 4_000 }),
+        candidate({ questId: 'scored-low', distanceMetres: 9_000, score: -0.2 }),
+        candidate({ questId: 'new-near', distanceMetres: 50 }),
+        candidate({ questId: 'scored-high', distanceMetres: 8_000, score: 0.9 })
+      ],
+      QUEST_COLD_START_INTERACTIONS
+    );
+
+    expect(result.basis).toBe('model');
+    expect(result.data.map((entry) => [entry.questId, entry.basis])).toEqual([
+      ['scored-high', 'model'],
+      ['scored-low', 'model'],
+      ['new-near', 'proximity'],
+      ['new-far', 'proximity']
+    ]);
+  });
+
+  it('fills only the places the scored quests leave', () => {
+    const scored = Array.from({ length: 4 }, (_unused, index) =>
+      candidate({ questId: `s${index}`, score: 1 - index / 10 })
+    );
+    const result = recommendQuests(
+      [candidate({ questId: 'n1', distanceMetres: 1 }), candidate({ questId: 'n2' }), ...scored],
+      QUEST_COLD_START_INTERACTIONS
+    );
+
+    expect(result.data.map((entry) => entry.questId)).toEqual(['s0', 's1', 's2', 's3', 'n1']);
   });
 
   it('falls back to proximity when the model has no opinion on anything nearby', () => {

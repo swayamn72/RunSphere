@@ -7,8 +7,14 @@ import {
   requirePostgisInCi
 } from '@runsphere/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { ML_TRAINING_SET_FLOOR } from '@runsphere/domain';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
+import type { MlScorer } from './ml-scoring.js';
+import { registerQuestRecommendationRoutes } from './quest-recommendation-routes.js';
+import type { QuestRecommenderInput } from './quest-recommender.js';
+import { registerTerritoryClaimRoutes } from './territory-claim-routes.js';
 
 /**
  * The ML feature store, the model registry, and the recommendation endpoint,
@@ -378,7 +384,6 @@ describePostgis('GET /v1/quests/recommended', () => {
     });
 
   it('is honest that the list is by distance, not by taste', async () => {
-    // The state this ships in and stays in until the quest lifecycle exists.
     const body = (await ask()).json();
 
     expect(body.basis).toBe('proximity');
@@ -404,6 +409,289 @@ describePostgis('GET /v1/quests/recommended', () => {
     const body = (await ask(-40, -20)).json();
 
     expect(body.data).toEqual([]);
+  });
+});
+
+describePostgis('a claim that comes after the worker extracted the run', () => {
+  const claimWith = async (activityId: string, mlScorer?: MlScorer) => {
+    const claims = Fastify();
+    registerTerritoryClaimRoutes({
+      routes: claims,
+      database: db,
+      authSecret: SECRET,
+      ...(mlScorer ? { mlScorer } : {})
+    });
+    try {
+      const response = await claims.inject({
+        method: 'POST',
+        url: '/v1/territory/claims',
+        headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` },
+        payload: { activityId }
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    } finally {
+      await claims.close();
+    }
+  };
+  const stored = async (activityId: string) =>
+    (
+      await db.query(
+        `SELECT label, label_source, ml_anomaly_score, ml_model_version, ml_flagged
+         FROM ml_run_features WHERE activity_submission_id = $1`,
+        [activityId]
+      )
+    ).rows[0];
+
+  it('stores the score on that row, keeps the label, and decides nothing', async () => {
+    // Enough rows for the scorer to be asked at all.
+    await db.query(
+      `WITH runs AS (
+         INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, status,
+           request_fingerprint, processed_at)
+         SELECT $1, 'ml-floor-' || n, 'run', 'derived', 'fixture', now()
+         FROM generate_series(1, $2::int) n RETURNING id)
+       INSERT INTO ml_run_features (activity_submission_id) SELECT id FROM runs`,
+      [account, ML_TRAINING_SET_FLOOR]
+    );
+    const activity = await makeActivity();
+    const started = Date.now() - 1_000;
+    const points = Array.from({ length: 20 }, (_unused, index) => ({
+      latitude: BASE_LAT + index * 0.00002,
+      longitude: BASE_LNG + (index % 2) * 0.00001,
+      recordedAt: new Date(started + index * 1_000).toISOString(),
+      accuracyMeters: 5
+    }));
+    await db.query(
+      `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash, encoding,
+         compressed_bytes, uncompressed_bytes)
+       VALUES ($1, 0, $2::jsonb, 'fixture', 'identity', 1, 1)`,
+      [activity, JSON.stringify({ sequence: 0, points })]
+    );
+    await insertFeatures(activity, { label: 'fraud', labelSource: 'staff_review' });
+
+    const unscored = await claimWith(activity);
+    expect(await stored(activity)).toMatchObject({ ml_anomaly_score: null, ml_flagged: false });
+
+    const scored = await claimWith(activity, async () => ({
+      confidence: -0.9,
+      modelVersion: 'itest_scorer'
+    }));
+    const row = {
+      label: 'fraud',
+      label_source: 'staff_review',
+      ml_anomaly_score: -0.9,
+      ml_model_version: 'itest_scorer',
+      ml_flagged: true
+    };
+    expect(await stored(activity)).toEqual(row);
+    // The most suspicious score there is changes nothing about the answer.
+    expect(scored).toEqual(unscored);
+
+    // A later try the scorer can't answer leaves the score it had.
+    await claimWith(activity, async () => undefined);
+    expect(await stored(activity)).toEqual(row);
+  });
+});
+
+describePostgis('promoting a model', () => {
+  const HASH = 'a'.repeat(64);
+  let admin = '';
+
+  beforeAll(async () => {
+    admin = await makeAccount();
+    await db.query("INSERT INTO staff_role_assignments (account_id, role) VALUES ($1, 'admin')", [
+      admin
+    ]);
+  });
+  afterAll(async () => {
+    await db.query("DELETE FROM ml_models WHERE version LIKE 'itest_%'");
+    await db.query('DELETE FROM staff_audit_events WHERE staff_account_id = $1', [admin]);
+    await db.query('DELETE FROM accounts WHERE id = $1', [admin]);
+  });
+
+  const propose = async (version: string, metrics: object = { artifact_sha256: HASH }) =>
+    (
+      await db.query<{ id: string }>(
+        `INSERT INTO ml_models (kind, version, trained_on_runs, flag_rate, metrics)
+         VALUES ('anticheat', $1, 12000, 0.03, $2::jsonb) RETURNING id`,
+        [version, JSON.stringify(metrics)]
+      )
+    ).rows[0]!.id;
+  const promote = (modelId: string, note = 'Looks right') =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/staff/ml/models/${modelId}/promote`,
+      headers: { authorization: `Bearer ${createAccessToken(admin, SECRET)}` },
+      payload: { note }
+    });
+  const live = async () =>
+    (
+      await db.query<{ version: string; promoted_by_account_id: string }>(
+        `SELECT version, promoted_by_account_id FROM ml_models
+         WHERE kind = 'anticheat' AND promoted_at IS NOT NULL AND retired_at IS NULL`
+      )
+    ).rows;
+
+  it('swaps the live model, signs and audits it, and can go back', async () => {
+    const first = await propose('itest_p1');
+    const second = await propose('itest_p2');
+
+    const response = await promote(first, '  Better holdout  ');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      id: first,
+      live: true,
+      note: 'Better holdout',
+      metrics: { artifact_sha256: HASH }
+    });
+    expect((await promote(second)).statusCode).toBe(200);
+    expect(await live()).toEqual([{ version: 'itest_p2', promoted_by_account_id: admin }]);
+
+    // Rollback: the retired one goes live again.
+    const back = await promote(first);
+    expect(back.statusCode).toBe(200);
+    expect(back.json()).not.toHaveProperty('retiredAt');
+    expect(await live()).toEqual([{ version: 'itest_p1', promoted_by_account_id: admin }]);
+
+    const audited = await db.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM staff_audit_events
+       WHERE staff_account_id = $1 AND action = 'ml.model.promoted'`,
+      [admin]
+    );
+    expect(audited.rows[0]!.count).toBe('3');
+  });
+
+  it('refuses one already live, one with no file hash, and one that does not exist', async () => {
+    const good = await propose('itest_p1');
+    await promote(good);
+    const unhashed = await propose('itest_p2', {});
+
+    expect((await promote(good)).statusCode).toBe(409);
+    expect((await promote(unhashed)).statusCode).toBe(409);
+    expect((await promote(randomUUID())).statusCode).toBe(404);
+    expect((await live()).map((row) => row.version)).toEqual(['itest_p1']);
+  });
+
+  it('settles simultaneous promotions one after the other', async () => {
+    const ids = await Promise.all([propose('itest_p1'), propose('itest_p2'), propose('itest_p3')]);
+
+    const different = await Promise.all(ids.map((id) => promote(id)));
+    expect(different.map((response) => response.statusCode)).toEqual([200, 200, 200]);
+    expect(await live()).toHaveLength(1);
+    const backwards = await db.query(
+      "SELECT 1 FROM ml_models WHERE version LIKE 'itest_%' AND retired_at < promoted_at"
+    );
+    expect(backwards.rows).toEqual([]);
+
+    const fresh = await propose('itest_p4');
+    const same = await Promise.all([promote(fresh), promote(fresh)]);
+    expect(same.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+  });
+
+  it('lists the newest first', async () => {
+    const older = await propose('itest_p1');
+    const newer = await propose('itest_p2');
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/staff/ml/models',
+      headers: { authorization: `Bearer ${createAccessToken(admin, SECRET)}` }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const ids = (response.json().data as { id: string }[]).map((model) => model.id);
+    expect(ids.filter((id) => id === older || id === newer)).toEqual([newer, older]);
+  });
+});
+
+describePostgis('GET /v1/quests/recommended with a recommender', () => {
+  it('sends what this runner did, never who they are, and ranks by the answer', async () => {
+    const point = await db.query<{ id: string }>(
+      `INSERT INTO curated_checkpoints (stable_key, title, checkpoint_kind, geometry, open_hours,
+         provenance, reviewed_at)
+       VALUES ($1, 'Test point', 'area', ST_SetSRID(ST_MakePoint(-20.5, -40.5), 4326),
+         '{}'::jsonb, '{}'::jsonb, now()) RETURNING id`,
+      [`ml-point-${randomUUID()}`]
+    );
+    const checkpoint = point.rows[0]!.id;
+    const quests: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const quest = await db.query<{ id: string }>(
+        `INSERT INTO quest_versions (quest_key, version, title, distance_meters,
+           estimated_active_minutes, accessibility, open_hours, provenance,
+           source_reviewed_at, published_at)
+         VALUES ($1, 1, 'Test Loop', 3000, 20, 'step-free', '{}'::jsonb, '{}'::jsonb, now(), now())
+         RETURNING id`,
+        [`ml-quest-${randomUUID()}`]
+      );
+      quests.push(quest.rows[0]!.id);
+      await db.query(
+        `INSERT INTO quest_version_checkpoints (quest_version_id, checkpoint_id, position)
+         VALUES ($1, $2, 1)`,
+        [quest.rows[0]!.id, checkpoint]
+      );
+    }
+    const done = quests.slice(0, 3);
+    const [scored, unscored] = quests.slice(3) as [string, string];
+    const asked: QuestRecommenderInput[] = [];
+    const routes = Fastify();
+    registerQuestRecommendationRoutes({
+      routes,
+      database: db,
+      authSecret: SECRET,
+      recommender: async (input) => {
+        asked.push(input);
+        return new Map([[scored, 0.7]]);
+      }
+    });
+    const ask = async () =>
+      (
+        await routes.inject({
+          method: 'GET',
+          url: '/v1/quests/recommended?latitude=-40.5&longitude=-20.5',
+          headers: { authorization: `Bearer ${createAccessToken(account, SECRET)}` }
+        })
+      ).json();
+    try {
+      const accept = (questId: string) =>
+        db.query('INSERT INTO quest_acceptances (account_id, quest_version_id) VALUES ($1, $2)', [
+          account,
+          questId
+        ]);
+      await accept(done[0]!);
+      await accept(done[1]!);
+      expect((await ask()).basis).toBe('proximity');
+      expect(asked).toEqual([]);
+
+      await accept(done[2]!);
+      await db.query(
+        'INSERT INTO quest_completions (account_id, quest_version_id) VALUES ($1, $2)',
+        [account, done[2]]
+      );
+      const body = await ask();
+
+      expect(body.basis).toBe('model');
+      expect((body.data as { id: string }[]).map((quest) => quest.id)).toEqual([scored, unscored]);
+      expect(asked).toHaveLength(1);
+      expect([...asked[0]!.questIds].sort()).toEqual([scored, unscored].sort());
+      expect(new Map(asked[0]!.interactions.map((entry) => [entry.questId, entry.weight]))).toEqual(
+        new Map([
+          [done[0], 1],
+          [done[1], 1],
+          [done[2], 2]
+        ])
+      );
+      expect(JSON.stringify(asked)).not.toContain(account);
+    } finally {
+      await routes.close();
+      await db.query('DELETE FROM quest_completions WHERE account_id = $1', [account]);
+      await db.query('DELETE FROM quest_acceptances WHERE account_id = $1', [account]);
+      await db.query('DELETE FROM quest_version_checkpoints WHERE checkpoint_id = $1', [
+        checkpoint
+      ]);
+      await db.query('DELETE FROM quest_versions WHERE id = ANY($1::uuid[])', [quests]);
+      await db.query('DELETE FROM curated_checkpoints WHERE id = $1', [checkpoint]);
+    }
   });
 });
 

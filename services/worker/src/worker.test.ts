@@ -7,6 +7,7 @@ import {
   expireSanctions,
   globalBoardIntervalMs,
   maintenanceJobs,
+  mlRetrainIntervalMs,
   processMaintenance,
   processNextActivity,
   processNextChallengeFinish,
@@ -280,6 +281,10 @@ describe('privacy maintenance', () => {
           calls.push('territory-season');
           return { rows: [] };
         }
+        if (sql.includes('UPDATE ml_run_features')) {
+          calls.push('ml-labels');
+          return { rows: [] };
+        }
         if (sql.includes('ml_run_features')) {
           calls.push('ml-features');
           return { rows: [] };
@@ -335,10 +340,13 @@ describe('privacy maintenance', () => {
       'territory-season',
       'territory-season',
       // Anti-cheat features, before campaigns for the same reason relays run
-      // late: it is a bounded batch nothing else is waiting on. The two model
-      // proposal jobs make no query at all without a training service, which
-      // is the state this deployment is in.
+      // late: it is a bounded batch nothing else is waiting on. Then the labels
+      // staff and the integrity rules changed since. The model proposals make
+      // no query at all without a training service, which is the state this
+      // deployment is in.
       'ml-features',
+      'ml-labels',
+      'ml-labels',
       'campaigns',
       // Last, once every job above is done with this sweep's events.
       'outbox-prune'
@@ -699,6 +707,29 @@ describe('worker loop isolation (B3)', () => {
     const job = maintenanceJobs.find((candidate) => candidate.name === 'global_boards');
     expect(job?.everyMs).toBe(globalBoardIntervalMs);
     expect(globalBoardIntervalMs).toBe(5 * 60_000);
+  });
+
+  it('starts a due training without holding up the sweep, a few times a day', async () => {
+    // Fitting takes minutes, and this loop is what validates finished runs.
+    vi.stubEnv('ML_TRAINER_URL', 'http://trainer.test');
+    vi.stubGlobal('fetch', vi.fn());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+    const job = maintenanceJobs.find((candidate) => candidate.name === 'ml_retrain_proposals')!;
+    let fail: (error: Error) => void = () => undefined;
+    const query = vi.fn(() => new Promise((_resolve, reject) => (fail = reject)));
+
+    await expect(job.run({ query } as unknown as Database, new Date())).resolves.toBe(0);
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(job.everyMs).toBe(mlRetrainIntervalMs);
+    expect(mlRetrainIntervalMs).toBe(6 * 60 * 60_000);
+    // Let both models' passes end, so nothing outlives the test.
+    fail(new Error('done'));
+    await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+    fail(new Error('done'));
   });
 
   it('registers transactional cleanup for expired sealed wearable completions', () => {

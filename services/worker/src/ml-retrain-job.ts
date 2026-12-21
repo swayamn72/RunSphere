@@ -1,5 +1,7 @@
 import type { Database } from '@runsphere/db';
+import type { Logger } from '@runsphere/observability';
 import {
+  ML_MARK_THRESHOLD,
   ML_TRAINING_SET_FLOOR,
   QUEST_RETRAIN_INTERVAL_DAYS,
   mlPromotionAdvice,
@@ -14,7 +16,7 @@ import {
  * worker proposes a new model; a staff reviewer promotes it." So what happens
  * here is: ask the training service to fit a candidate, write it into
  * `ml_models` unpromoted, and stop. Nothing this job does changes what scores a
- * run. A reviewer promotes by setting `promoted_at` and `promoted_by_account_id`,
+ * run. A reviewer promotes with `POST /v1/staff/ml/models/:modelId/promote`,
  * and the partial unique index in `044` makes exactly one live per kind.
  *
  * **State-driven, like the season jobs.** It asks "has a month passed since the
@@ -28,6 +30,9 @@ import {
  */
 
 export const ANTICHEAT_RETRAIN_INTERVAL_DAYS = 30;
+
+/** The trainer's own window (`TRAINING_WINDOW_DAYS` in `anticheat/train.py`). */
+export const ANTICHEAT_TRAINING_WINDOW_DAYS = 180;
 
 export interface MlTrainerConfig {
   readonly url: string;
@@ -67,6 +72,8 @@ export interface MlRetrainDeps {
   db: Database;
   trainer?: MlTrainerConfig;
   fetchLike?: MlTrainerFetch;
+  /** Gives up waiting for the trainer, on shutdown. */
+  signal?: AbortSignal;
 }
 
 export interface MlRetrainOutcome {
@@ -90,11 +97,20 @@ const daysSinceLastProposal = async (
   return (now.getTime() - last.getTime()) / 86_400_000;
 };
 
+/**
+ * How often the live model scores a run below zero: the same measure as a
+ * candidate's `flag_rate`. `ml_flagged` is not, because it is set only below the
+ * lower hold threshold, and rows no live model scored say nothing about it.
+ */
 const liveFlagRate = async (db: Database): Promise<number> => {
   const rows = await db.query<{ total: string; flagged: string }>(
     `SELECT count(*)::text AS total,
-       count(*) FILTER (WHERE ml_flagged)::text AS flagged
-     FROM ml_run_features`
+       count(*) FILTER (WHERE features.ml_anomaly_score < $1)::text AS flagged
+     FROM ml_run_features features
+     JOIN ml_models live ON live.version = features.ml_model_version
+     WHERE live.kind = 'anticheat' AND live.promoted_at IS NOT NULL AND live.retired_at IS NULL
+       AND features.ml_anomaly_score IS NOT NULL`,
+    [ML_MARK_THRESHOLD]
   );
   const total = Number(rows.rows[0]?.total ?? 0);
   return total === 0 ? 0 : Number(rows.rows[0]?.flagged ?? 0) / total;
@@ -103,12 +119,14 @@ const liveFlagRate = async (db: Database): Promise<number> => {
 const requestTraining = async (
   deps: MlRetrainDeps,
   kind: 'anticheat' | 'quest_recommend'
-): Promise<TrainedCandidate | undefined> => {
+): Promise<TrainedCandidate | 'below_floor' | undefined> => {
   const trainer = deps.trainer;
-  if (!trainer) return undefined;
+  if (!trainer || deps.signal?.aborted) return undefined;
   const fetchLike = deps.fetchLike ?? (globalThis.fetch as unknown as MlTrainerFetch);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), trainer.timeoutMs);
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, trainer.timeoutMs);
+  deps.signal?.addEventListener('abort', abort, { once: true });
   try {
     const response = await fetchLike(`${trainer.url.replace(/\/$/, '')}/train`, {
       method: 'POST',
@@ -121,13 +139,17 @@ const requestTraining = async (
     });
     if (!response.ok) return undefined;
     const body = (await response.json()) as {
+      fitted?: unknown;
       version?: unknown;
       trained_on_runs?: unknown;
       flag_rate?: unknown;
       metrics?: unknown;
     };
+    if (body.fitted === false) return 'below_floor';
     if (typeof body.version !== 'string' || body.version.length === 0) return undefined;
     if (typeof body.trained_on_runs !== 'number') return undefined;
+    // A missing rate read as zero would advise promoting a model nobody measured.
+    if (kind === 'anticheat' && typeof body.flag_rate !== 'number') return undefined;
     return {
       version: body.version,
       trainedOnRuns: body.trained_on_runs,
@@ -141,6 +163,7 @@ const requestTraining = async (
     return undefined;
   } finally {
     clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', abort);
   }
 };
 
@@ -160,11 +183,14 @@ export const processAnticheatRetrain = async (
     return { reason: 'not_due' };
 
   const counted = await deps.db.query<{ count: string }>(
-    'SELECT count(*)::text AS count FROM ml_run_features'
+    `SELECT count(*)::text AS count FROM ml_run_features
+     WHERE label <> 'fraud' AND extracted_at > now() - $1::interval`,
+    [`${ANTICHEAT_TRAINING_WINDOW_DAYS} days`]
   );
   if (Number(counted.rows[0]?.count ?? 0) < ML_TRAINING_SET_FLOOR) return { reason: 'below_floor' };
 
   const candidate = await requestTraining(deps, 'anticheat');
+  if (candidate === 'below_floor') return { reason: 'below_floor' };
   if (!candidate) return { reason: 'trainer_unavailable' };
 
   const baseline = await liveFlagRate(deps.db);
@@ -185,7 +211,12 @@ export const processAnticheatRetrain = async (
       candidate.trainedOnRuns,
       candidate.flagRate,
       baseline,
-      JSON.stringify({ ...candidate.metrics, promotable: advice.promotable }),
+      // The advice is in here too, because a promotion note replaces the column.
+      JSON.stringify({
+        ...candidate.metrics,
+        promotable: advice.promotable,
+        advice: advice.note
+      }),
       advice.note
     ]
   );
@@ -199,9 +230,7 @@ export const processAnticheatRetrain = async (
 /**
  * The quest recommender, weekly.
  *
- * Gated on the fleet having enough interactions to be worth factorising. Today
- * that gate is closed and will stay closed: nothing writes a quest acceptance
- * or completion, so `quest_interactions` is empty (`045` explains why).
+ * Gated on the fleet having enough interactions to be worth factorising.
  */
 export const processQuestRecommendRetrain = async (
   deps: MlRetrainDeps,
@@ -218,6 +247,7 @@ export const processQuestRecommendRetrain = async (
     return { reason: 'below_floor' };
 
   const candidate = await requestTraining(deps, 'quest_recommend');
+  if (candidate === 'below_floor') return { reason: 'below_floor' };
   if (!candidate) return { reason: 'trainer_unavailable' };
 
   await deps.db.query(
@@ -235,5 +265,86 @@ export const processQuestRecommendRetrain = async (
   return {
     proposed: { kind: 'quest_recommend', version: candidate.version, promotable: true },
     reason: 'proposed'
+  };
+};
+
+export interface MlRetrainRunner {
+  /** Begin a pass, unless one is running or no trainer is configured. Never waits for it. */
+  start(deps: { db: Database; logger?: Logger; now: Date }): boolean;
+  /** Resolves once the current pass, if any, has finished. */
+  idle(): Promise<void>;
+  /** Give up on the trainer, then wait until the pass has let go of the database. */
+  stop(): Promise<void>;
+}
+
+/**
+ * Runs the two proposals beside the worker loop instead of in it.
+ *
+ * Fitting takes minutes and the loop does one thing at a time, so awaiting it
+ * there held up every finished run, and erasure, until the trainer answered.
+ * One pass at a time; the trainer refuses a second one anyway.
+ */
+export const createMlRetrainRunner = (
+  options: {
+    readonly trainer?: () => MlTrainerConfig | undefined;
+    readonly fetchLike?: MlTrainerFetch;
+  } = {}
+): MlRetrainRunner => {
+  const readTrainer = options.trainer ?? (() => readMlTrainerConfig(process.env));
+  let current: { readonly done: Promise<void>; readonly controller: AbortController } | undefined;
+
+  const pass = async (deps: MlRetrainDeps, now: Date, logger?: Logger): Promise<void> => {
+    for (const [kind, propose] of [
+      ['anticheat', processAnticheatRetrain],
+      ['quest_recommend', processQuestRecommendRetrain]
+    ] as const) {
+      if (deps.signal?.aborted) return;
+      try {
+        const outcome = await propose(deps, now);
+        if (outcome.reason !== 'not_due')
+          logger?.info('worker.ml_retrain', {
+            kind,
+            reason: outcome.reason,
+            ...(outcome.proposed ? { version: outcome.proposed.version } : {})
+          });
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        logger?.error('worker.ml_retrain_failed', {
+          kind,
+          ...(typeof code === 'string' ? { code } : {})
+        });
+      }
+    }
+  };
+
+  const idle = async () => {
+    await current?.done;
+  };
+
+  return {
+    start({ db, logger, now }) {
+      const trainer = readTrainer();
+      if (current || !trainer) return false;
+      const controller = new AbortController();
+      const done = pass(
+        {
+          db,
+          trainer,
+          signal: controller.signal,
+          ...(options.fetchLike ? { fetchLike: options.fetchLike } : {})
+        },
+        now,
+        logger
+      ).finally(() => {
+        current = undefined;
+      });
+      current = { done, controller };
+      return true;
+    },
+    idle,
+    async stop() {
+      current?.controller.abort();
+      await idle();
+    }
   };
 };
