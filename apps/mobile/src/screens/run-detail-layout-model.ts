@@ -12,6 +12,8 @@ import { sliceRoute, type Lines } from './route-draw-model';
 export interface StatCell {
   label: string;
   value: string;
+  /** Counts up to `value` once instead of showing it at once (`CountUp`). */
+  count?: { to: number; format: (value: number) => string; delayMs: number; durationMs: number };
 }
 
 export const statCells = (item: RunLogItem, metrics: ActivityMetrics | undefined): StatCell[] => {

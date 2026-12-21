@@ -99,7 +99,7 @@ vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get
 vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
     colorScheme: 'light',
-    reduceMotion: true,
+    reduceMotion: motionState.reduce,
     tokens: {
       map: { control: 'surface', controlText: 'ink' },
       background: { surface: 'surface' },
@@ -122,6 +122,7 @@ vi.mock('../components/primitives', async () => {
 // The quest stop pins are MapLibre markers, which cannot load here.
 vi.mock('./QuestStopMarkers', () => ({ QuestStopMarkers: () => null }));
 const mapDraws = vi.hoisted(() => vi.fn());
+const motionState = vi.hoisted(() => ({ reduce: true }));
 vi.mock('../maps/MapSurface', async () => {
   const React = await import('react');
   return {
@@ -144,6 +145,7 @@ vi.mock('./HomeDashboard', async () => {
   };
 });
 const { RunMapScreen } = await import('./RunMapScreen.js');
+const { runFinished } = await import('./run-finish-model.js');
 const { ActivityDetail, ActivityPreparation, ActivityRecording, reseedActivityDetailSession } =
   await import('./ActivityScreens.js');
 
@@ -1139,6 +1141,61 @@ describe('activity render lifecycle regressions', () => {
       const free = await counted({ ...base, runStart: { mode: 'free' } }, onOpenMap);
       expect(text(free)).toContain('Run saved');
       expect(claimButton(free)).toBeUndefined();
+    });
+
+    it('celebrates a run just finished once the server counts it, and only once', async () => {
+      motionState.reduce = false;
+      onTestFinished(() => {
+        motionState.reduce = true;
+      });
+      const run = {
+        ...session,
+        id: 'just-finished',
+        state: 'queued' as const,
+        remoteId: 'remote-1',
+        remoteStatus: 'validating' as const,
+        distanceMeters: 1300
+      };
+      runFinished(run.id);
+      vi.mocked(haptic).mockClear();
+
+      // Still being checked: the phone's numbers, plainly, and no buzz.
+      mocks.recorder.get.mockResolvedValue(run);
+      const detailSync = sync();
+      let answer!: (value: unknown) => void;
+      detailSync.refresh.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityDetail session={run} sync={detailSync as never} onExit={vi.fn()} />
+        );
+      });
+      expect(text(renderer)).toContain('1.30 km');
+      expect(haptic).not.toHaveBeenCalled();
+
+      await act(async () => {
+        answer({
+          id: 'remote-1',
+          status: 'derived',
+          summary: { distanceMeters: 1200, durationSeconds: 600, privacyTrimmed: false },
+          geometry: null
+        });
+      });
+      expect(text(renderer)).toContain('0.00 km');
+      expect(JSON.stringify(renderer.toJSON())).toContain('Distance, 1.20 km');
+      expect(text(renderer)).toContain('Done');
+      expect(haptic).toHaveBeenCalledTimes(1);
+      expect(haptic).toHaveBeenCalledWith('confirm');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 1_600)));
+      expect(text(renderer)).toContain('1.20 km');
+      expect(text(renderer)).toContain('10:00');
+      await act(async () => renderer.unmount());
+
+      // Opened again, it is just the result.
+      const again = await counted({ ...run, state: 'processed', remoteStatus: 'derived' });
+      expect(text(again)).toContain('1.20 km');
+      expect(haptic).toHaveBeenCalledTimes(1);
+      await act(async () => again.unmount());
     });
 
     it('says when a Ghost Race was kept as a Turf run', async () => {

@@ -425,6 +425,12 @@ describe('the capture celebration', () => {
     expect(captureCelebration(claim(), 2).detail).toContain('beat 2 holders');
   });
 
+  it('gives the ground as a number to count up, and whole to a screen reader', () => {
+    const celebration = captureCelebration(claim(), 0);
+    expect(celebration.areaSqm).toBe(claim().areaSqm);
+    expect(celebration.accessibilityLabel).toContain(formatArea(claim().areaSqm));
+  });
+
   it('still reads when the claim did not come back', () => {
     expect(captureCelebration(undefined, 0).headline).toBe('Territory claimed');
   });

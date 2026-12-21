@@ -10,6 +10,15 @@ import type { Geometry } from 'geojson';
 import { BestEfforts, DeleteRunAction, RunSplits, RunStatGrid } from './RunSummary';
 import { durationLabel } from './run-log-model';
 import { splitRows, linesFromGeometry } from './run-detail-layout-model';
+import {
+  countingCells,
+  drawnRouteLayers,
+  finishRouteFraction,
+  finishShown,
+  isFinishWaiting,
+  runFinished
+} from './run-finish-model';
+import { COUNT_UP_FRAME_MS } from '../components/count-up-model';
 import { runShareCard } from './run-share-model';
 import { RunShareAction } from './RunShareSheet';
 import { activityRecorder } from '../activity-recorder.native';
@@ -1021,6 +1030,7 @@ export function ActivityRecording({
         {...(ghostStatus ? { ghostResult: ghostStatus.headline } : {})}
         onQueue={async () => {
           await transition('queued');
+          runFinished(current.id);
           const refreshed = await activityRecorder.get(current.id, accountId);
           if (refreshed) {
             const result = await sync.sync(refreshed);
@@ -1311,10 +1321,27 @@ export function ActivityDetail({
     [presentation.state, current.state]
   );
   const guidance = useLoopGuidance(guidanceCandidates);
+  // Only once the server has counted the run, so nothing celebrated can still
+  // change. Remembered here, because showing it takes the run off the list.
+  const counted = presentation.state === 'validated';
+  const celebrating = useMemo(() => counted && isFinishWaiting(current.id), [counted, current.id]);
+  useEffect(() => {
+    if (!celebrating) return;
+    finishShown(current.id);
+    haptic('confirm');
+  }, [celebrating, current.id]);
   const canRefresh = Boolean(current.remoteId) && !terminalRejected && !terminalDeleted;
   const openClaim = onOpenMap && claimRun ? () => onOpenMap(claimRun) : undefined;
   const summary = presentation.state === 'validated' ? presentation.detail.summary! : current;
   const headline = metricsPanel?.headline;
+  const distanceKm = headline?.distanceKm ?? (summary.distanceMeters / 1000).toFixed(2);
+  const elapsedSeconds = metricsPanel?.metrics.elapsedSeconds ?? summary.durationSeconds;
+  const cells = resultCells(
+    distanceKm,
+    durationLabel(elapsedSeconds),
+    headline?.pace ?? calculatedPace(summary),
+    metricsPanel?.stats
+  );
   const title = loopFound
     ? 'You closed a loop!'
     : presentation.state === 'validated'
@@ -1365,14 +1392,13 @@ export function ActivityDetail({
         ) : null}
         {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       </View>
-      <ActivityDetailMap presentation={presentation} localSamples={localSamples} />
+      <ActivityDetailMap
+        presentation={presentation}
+        localSamples={localSamples}
+        draw={celebrating}
+      />
       <RunStatGrid
-        cells={resultCells(
-          headline?.distanceKm ?? (summary.distanceMeters / 1000).toFixed(2),
-          durationLabel(metricsPanel?.metrics.elapsedSeconds ?? summary.durationSeconds),
-          headline?.pace ?? calculatedPace(summary),
-          metricsPanel?.stats
-        )}
+        cells={celebrating ? countingCells(cells, distanceKm, elapsedSeconds) : cells}
         note={
           metricsPanel?.note ??
           (presentation.state === 'pending' && !current.serverOnly ? 'Saved on your phone' : null)
@@ -1419,12 +1445,29 @@ export function ActivityDetail({
 
 function ActivityDetailMap({
   presentation,
-  localSamples
+  localSamples,
+  draw
 }: {
   presentation: ReturnType<typeof activityResultPresentation>;
   localSamples: readonly RecordedLocationSample[];
+  /** The route draws itself once, when the run has just counted. */
+  draw: boolean;
 }) {
   const styles = useAppStyles();
+  const { reduceMotion } = useAppTheme();
+  const [ready, setReady] = useState(false);
+  const styleReady = useCallback(() => setReady(true), []);
+  const [fraction, setFraction] = useState(0);
+  const drawing = draw && !reduceMotion && fraction < 1;
+  useEffect(() => {
+    if (!drawing || !ready) return;
+    const started = Date.now();
+    const timer = setInterval(
+      () => setFraction(finishRouteFraction(Date.now() - started)),
+      COUNT_UP_FRAME_MS
+    );
+    return () => clearInterval(timer);
+  }, [drawing, ready]);
   const derivedRoute = useMemo(() => derivedResultRouteLayers(presentation), [presentation]);
   const derivedCenter = useMemo(() => {
     const geometry = derivedRoute.find((layer) => layer.kind === 'line')?.data.features[0]
@@ -1440,15 +1483,23 @@ function ActivityDetailMap({
 
   const isDerived =
     presentation.state === 'validated' && derivedRoute.length > 0 && Boolean(derivedCenter);
-  const activeRoute = isDerived
-    ? derivedRoute
-    : // A fully trimmed result must never fall back to the phone's raw trace.
-      presentation.state === 'pending' && localRoute.length > 0 && localCenter
-      ? localRoute
-      : [];
+  const activeRoute = useMemo(
+    () =>
+      isDerived
+        ? derivedRoute
+        : // A fully trimmed result must never fall back to the phone's raw trace.
+          presentation.state === 'pending' && localRoute.length > 0 && localCenter
+          ? localRoute
+          : [],
+    [derivedRoute, isDerived, localCenter, localRoute, presentation.state]
+  );
   const activeCenter = isDerived ? derivedCenter : localCenter;
   const geometry = activeRoute.find((layer) => layer.kind === 'line')?.data.features[0]?.geometry;
   const bounds = useMemo(() => (geometry ? resultRouteBounds(geometry) : undefined), [geometry]);
+  const shownRoute = useMemo(
+    () => (drawing ? drawnRouteLayers(activeRoute, fraction) : activeRoute),
+    [activeRoute, drawing, fraction]
+  );
 
   if (!activeRoute.length || !activeCenter) {
     return null;
@@ -1457,7 +1508,8 @@ function ActivityDetailMap({
   return (
     <View style={styles.resultMap}>
       <MapSurface
-        localLayers={activeRoute}
+        localLayers={shownRoute}
+        onStyleReady={styleReady}
         accessibilityLabel={isDerived ? 'Your checked run route.' : 'Your run route.'}
         initialCenter={activeCenter as LngLat}
         {...(bounds ? { fitBounds: { bounds, padding: 48, duration: 0 } } : {})}

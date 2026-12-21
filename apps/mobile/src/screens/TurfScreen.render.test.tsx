@@ -17,6 +17,7 @@ import { createAuthStorage } from '../auth-storage-core';
 const ME = '00000000-0000-4000-8000-00000000000a';
 const RIVAL = '00000000-0000-4000-8000-00000000000b';
 const location = vi.hoisted(() => ({ position: vi.fn(), setStop: vi.fn() }));
+const theme = vi.hoisted(() => ({ reduceMotion: true }));
 
 vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
@@ -59,7 +60,7 @@ vi.mock('../maps/use-turf-position', () => ({
 vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
     colorScheme: 'light',
-    reduceMotion: true,
+    reduceMotion: theme.reduceMotion,
     tokens: {
       action: { primary: '#0A6' },
       background: { canvas: '#fff', surface: '#f7f7f7', surfaceInset: '#eee' },
@@ -915,6 +916,77 @@ describe('the turf map', () => {
     });
 
     expect(textOf(renderer)).toContain('now on a public map with your name on it');
+  });
+
+  describe('the moment ground is claimed', () => {
+    const mine = claim({
+      id: '00000000-0000-4000-8000-0000000000c9',
+      owner: { id: ME, displayName: 'Me', avatarKey: 'orbit-01', isSelf: true }
+    });
+    const claimIt = async (result: Record<string, unknown>) => {
+      let claimed = false;
+      const base = stubApi({ runs: [{ id: 'run-1', status: 'derived' }] });
+      const api = {
+        ...base,
+        getTerritoryClaims: async () => ({
+          claims: claimed ? [mine] : [claim()],
+          truncated: false,
+          mapNote: MAP_NOTE
+        }),
+        claimTerritory: async () => {
+          claimed = result.claimed === true;
+          return { message: 'Ground.', takenOverCount: 1, isFirstClaim: false, ...result };
+        }
+      } as unknown as MobileApiClient;
+      const renderer = await renderTurf(api);
+      await press(renderer, 'Claim ground from your last run');
+      await act(async () => {
+        for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      });
+      const source = (id: string) =>
+        renderer.root
+          .findAllByType('GeoJSONSource' as unknown as React.ElementType)
+          .find((node) => node.props.id === id);
+      const drawn = () =>
+        (
+          source('turf-claims')!.props.data as { features: { properties: { claimId: string } }[] }
+        ).features.map((feature) => feature.properties.claimId);
+      return { renderer, source, drawn };
+    };
+
+    it('keeps the beaten holder on the map until your colour has covered them, once', async () => {
+      theme.reduceMotion = false;
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        theme.reduceMotion = true;
+        vi.useRealTimers();
+      });
+      const { renderer, source, drawn } = await claimIt({ claimed: true, claim: mine });
+      expect(source('turf-claim-spread')).toBeDefined();
+      expect(drawn()).toEqual([claim().id]);
+      await act(async () => void vi.advanceTimersByTime(2_000));
+      expect(source('turf-claim-spread')).toBeUndefined();
+      expect(drawn()).toEqual([mine.id]);
+      act(() => renderer.unmount());
+    });
+
+    it('goes straight to the new map with reduce motion on', async () => {
+      const { source, drawn } = await claimIt({ claimed: true, claim: mine });
+      expect(source('turf-claim-spread')).toBeUndefined();
+      expect(drawn()).toEqual([mine.id]);
+    });
+
+    it('never plays for a run that claimed nothing', async () => {
+      theme.reduceMotion = false;
+      onTestFinished(() => void (theme.reduceMotion = true));
+      const { renderer, source } = await claimIt({
+        claimed: false,
+        refusal: 'slower_than_holder',
+        claim: mine
+      });
+      expect(source('turf-claim-spread')).toBeUndefined();
+      act(() => renderer.unmount());
+    });
   });
 
   it('shows a live event and what it is for', async () => {
