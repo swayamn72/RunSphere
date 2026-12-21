@@ -39,6 +39,12 @@ export const createDatabase = (
   // API or worker exits; the pool has already discarded the connection and
   // opens another when next asked.
   pool.on('error', onIdleError);
+  // The pool only listens while a connection is idle. One the server drops
+  // between two statements of a transaction reports it on the client itself,
+  // where no listener also means the process exits, and the server does this
+  // on its own after `idle_in_transaction_session_timeout`. Nothing to do
+  // here: the next statement on it rejects, and `withTransaction` discards it.
+  pool.on('connect', (client) => client.on('error', () => undefined));
   return pool;
 };
 
@@ -92,6 +98,7 @@ const migrationDirectory = join(
 
 export const migrate = async (db: Database, directory = migrationDirectory): Promise<void> => {
   const client = await db.connect();
+  let discard = true;
   try {
     await client.query('SELECT pg_advisory_lock(hashtext($1))', ['runsphere-schema-migrations']);
     await client.query(
@@ -110,13 +117,22 @@ export const migrate = async (db: Database, directory = migrationDirectory): Pro
         await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [file]);
         await client.query('COMMIT');
       } catch (error) {
-        await client.query('ROLLBACK');
+        // On a lost connection this fails too; the migration's own error is
+        // the one worth reporting.
+        await client.query('ROLLBACK').catch(() => undefined);
         throw error;
       }
     }
   } finally {
-    await client.query('SELECT pg_advisory_unlock(hashtext($1))', ['runsphere-schema-migrations']);
-    client.release();
+    // Closing the connection frees the lock as well, so if unlocking fails it
+    // is closed rather than pooled, and the first error is the one thrown.
+    await client
+      .query('SELECT pg_advisory_unlock(hashtext($1))', ['runsphere-schema-migrations'])
+      .then(
+        () => (discard = false),
+        () => undefined
+      );
+    client.release(discard);
   }
 };
 

@@ -530,22 +530,31 @@ export const deliverCampaign = async (
   // queued rows. The loser has nothing to do: the holder queues what remains.
   const lock = await db.connect();
   const lockKey = `email-campaign:${campaignId}`;
+  // The lock belongs to the connection, so one that may still hold it must
+  // not go back to the pool: the campaign would read as busy from then on.
+  let discard = true;
   try {
     const held = await lock.query<{ held: boolean }>(
       'SELECT pg_try_advisory_lock(hashtext($1)) AS held',
       [lockKey]
     );
     if (!held.rows[0]?.held) {
+      discard = false;
       logger.info('email.campaign_page_busy', { campaignId });
       return { sent: 0, skipped: 0 };
     }
     try {
       return await deliverCampaignPage({ db, logger, credentials, sender }, campaignId, clock);
     } finally {
-      await lock.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]);
+      // Closing the connection frees the lock too, so a failed unlock only
+      // costs a connection. Thrown here it would hide how the page went.
+      await lock.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]).then(
+        () => (discard = false),
+        () => undefined
+      );
     }
   } finally {
-    lock.release();
+    lock.release(discard);
   }
 };
 
