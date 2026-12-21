@@ -11,6 +11,7 @@ import {
 } from './areas.js';
 import { areaFromSearch, searchForArea } from './area-url.js';
 import { getStaffRoles, signIn, signOutStaff } from './api.js';
+import { createRunner } from './run-work.js';
 import type { AreaContext } from './area-types.js';
 import { CampaignsArea } from './campaigns-area.js';
 import { CompetitionsArea } from './competitions-area.js';
@@ -68,38 +69,40 @@ export function AdminShell() {
   const [accessToken, setAccessToken] = useState<string>();
   const [roles, setRoles] = useState<readonly string[]>([]);
   const [area, setArea] = useState<AreaKey>();
-  const [error, setError] = useState<string>();
+  const [actionError, setActionError] = useState<string>();
+  const [loadError, setLoadError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const run = async (work: () => Promise<unknown>, success?: string): Promise<boolean> => {
-    setLoading(true);
-    setError(undefined);
-    // An action with its own message replaces the last one. A reload that
-    // follows an action (it runs through here too) must not wipe the message
-    // the person has not read yet.
-    if (success) setNotice(undefined);
-    try {
-      await work();
-      if (success) setNotice(success);
-      return true;
-    } catch (reason) {
-      setNotice(undefined);
-      // The server's message is the useful one: a role refusal, a rule that
-      // does not allow something, a state that has moved on.
-      setError(reason instanceof Error ? reason.message : 'That did not work');
-      return false;
-    } finally {
-      setLoading(false);
-    }
+  const leave = () => {
+    endSession();
+    setAccessToken(undefined);
+    setRoles([]);
+    setArea(undefined);
+    setPassword('');
+    setMenuOpen(false);
   };
+
+  // The setters never change, so one runner lasts as long as the shell.
+  const [{ run, enterArea, endSession }] = useState(() =>
+    createRunner({
+      setBusy: setLoading,
+      setNotice,
+      setActionError,
+      setLoadError,
+      onSessionEnded: (message) => {
+        // The address keeps the area, so signing in again returns to it.
+        leave();
+        setActionError(message);
+      }
+    })
+  );
 
   const openArea = (next: AreaKey, history: 'push' | 'replace' = 'push') => {
     setArea(next);
     setMenuOpen(false);
-    setError(undefined);
-    setNotice(undefined);
+    enterArea();
     const search = searchForArea(window.location.search, next);
     // Signing in replaces the entry, so Back from the next area lands on this one.
     if (history === 'push') window.history.pushState(null, '', search);
@@ -114,11 +117,12 @@ export function AdminShell() {
       if (wanted) {
         setArea(wanted);
         setMenuOpen(false);
+        enterArea();
       }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [accessToken, roles]);
+  }, [accessToken, roles, enterArea]);
 
   // "/" jumps to the table search, as in most consoles. It never steals the key
   // from a field someone is typing in.
@@ -145,8 +149,14 @@ export function AdminShell() {
     event.preventDefault();
     await run(async () => {
       const session = await signIn(email, password);
+      // Signed in only once the roles are known: without them the console
+      // would open telling a staff member they have no role.
+      const staff = await getStaffRoles(session.accessToken).catch((reason: unknown) => {
+        void signOutStaff().catch(() => undefined);
+        throw reason;
+      });
+      setPassword('');
       setAccessToken(session.accessToken);
-      const staff = await getStaffRoles(session.accessToken);
       setRoles(staff.roles);
       // A link to an area opens it once the account is known to be allowed it.
       const first = areaFromSearch(window.location.search, staff.roles) ?? initialArea(staff.roles);
@@ -158,15 +168,9 @@ export function AdminShell() {
     // Local access ends before the network reply. An offline revoke must not
     // restore the session or sign out a different staff member who signs in.
     void signOutStaff().catch(() => {
-      setError('Signed out on this browser. Session revocation could not be confirmed.');
+      setActionError('Signed out on this browser. Session revocation could not be confirmed.');
     });
-    setAccessToken(undefined);
-    setRoles([]);
-    setArea(undefined);
-    setPassword('');
-    setError(undefined);
-    setNotice(undefined);
-    setMenuOpen(false);
+    leave();
   };
 
   const visible = permittedAreas(roles);
@@ -204,7 +208,8 @@ export function AdminShell() {
                 </Button>
               </div>
             </form>
-            {error ? <Notice tone="danger">{error}</Notice> : null}
+            {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
+            {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
           </Section>
         </main>
         <footer className="rs-footer">
@@ -273,7 +278,8 @@ export function AdminShell() {
           />
 
           {!visible.length ? <Notice tone="danger">{NO_ROLES_MESSAGE}</Notice> : null}
-          {error ? <Notice tone="danger">{error}</Notice> : null}
+          {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
+          {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
           {notice ? <Notice tone="success">{notice}</Notice> : null}
 
           {current?.unbuiltReason ? (
@@ -284,7 +290,7 @@ export function AdminShell() {
           ) : null}
 
           {accessToken && area && render
-            ? render({ accessToken, roles, loading, error, run })
+            ? render({ accessToken, roles, loading, error: actionError, run })
             : null}
         </main>
         <footer className="rs-footer">

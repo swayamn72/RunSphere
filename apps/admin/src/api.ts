@@ -53,6 +53,13 @@ const rotate = async (): Promise<boolean> => {
   // answer belongs to a session that is no longer this console's, so it must
   // neither replace nor clear the current one.
   if (generation !== started || session !== rotating) return false;
+  // A restart or a rate limit says nothing about the session. Only a refusal
+  // ends it, or every deploy would sign staff out mid-task.
+  if (response.status >= 500 || response.status === 429)
+    throw new HttpError(
+      response.status,
+      'Your sign-in could not be renewed just now. Try again in a moment.'
+    );
   if (!response.ok) {
     session = undefined;
     return false;
@@ -108,6 +115,13 @@ export class HttpError extends Error {
   }
 }
 
+/** The session is over for good, so the only way on is to sign in again. */
+export class SessionEndedError extends HttpError {
+  constructor() {
+    super(401, 'Your sign-in has ended. Sign in again.');
+  }
+}
+
 const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...init,
@@ -138,8 +152,10 @@ const authed = async <T>(accessToken: string, path: string, init: RequestInit = 
     if (generation !== started || !(error instanceof HttpError) || error.status !== 401 || !session)
       throw error;
     // Another call may already have rotated while this one was in flight.
-    if (session.accessToken === sent && !(await refreshSession())) throw error;
-    if (!session || generation !== started) throw error;
+    const renewed = session.accessToken !== sent || (await refreshSession());
+    if (generation !== started) throw error;
+    if (!session) throw new SessionEndedError();
+    if (!renewed) throw error;
     const result = await send(session.accessToken);
     if (generation !== started) throw new HttpError(401, 'Your sign-in changed. Try again.');
     return result;

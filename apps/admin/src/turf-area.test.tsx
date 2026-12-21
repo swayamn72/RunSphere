@@ -2,7 +2,7 @@ import type { TerritoryConcentrationReport, TerritoryTradeFlag } from '@runspher
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AREAS, permittedAreas } from './areas.js';
-import { TurfArea, concentrationSummary } from './turf-area.js';
+import { TurfArea, concentrationSummary, withReviewed } from './turf-area.js';
 
 const report = (overrides: Partial<TerritoryConcentrationReport> = {}) => ({
   holders: 40,
@@ -68,6 +68,18 @@ describe('Turf claims area', () => {
     expect(markup).toContain('dismissed');
     // Review buttons stay disabled until a note is written.
     expect(markup).toMatch(/<button[^>]*type="button"[^>]*disabled=""[^>]*>Uphold<\/button>/);
+  });
+
+  it('says a part is loading, not that the role is missing, until it arrives', () => {
+    const markup = render({ concentration: 'pending', flags: 'pending', loading: true });
+    expect(markup).toContain('Loading…');
+    expect(markup).not.toContain('admin role');
+  });
+
+  it('keeps the flags still waiting when one is reviewed', () => {
+    const other = flag({ id: '00000000-0000-4000-8000-000000000003' });
+    const reviewed = flag({ reviewOutcome: 'upheld' });
+    expect(withReviewed([flag(), other], [reviewed])).toEqual([reviewed, other]);
   });
 
   it('says which role a part needs instead of showing an empty table', () => {

@@ -102,6 +102,33 @@ describe('staff session refresh (R11)', () => {
     });
   });
 
+  it('says the session ended, and keeps saying it, once the server refuses to renew it', async () => {
+    const { state, fetchMock } = fakeServer();
+    vi.stubGlobal('fetch', fetchMock);
+    const api = await import('./api');
+    const { accessToken } = await api.signIn('staff@example.test', 'a-long-password');
+    state.revoked = true;
+
+    await expect(api.getStaffRoles(accessToken)).rejects.toBeInstanceOf(api.SessionEndedError);
+  });
+
+  it('keeps the session when renewing it meets a restarting server', async () => {
+    const { state, fetchMock } = fakeServer();
+    let restarting = true;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      restarting && String(input).endsWith('/v1/auth/refresh')
+        ? Response.json({ message: 'Service unavailable' }, { status: 503 })
+        : fetchMock(input, init)
+    );
+    const api = await import('./api');
+    const { accessToken } = await api.signIn('staff@example.test', 'a-long-password');
+    state.access = 'expired-elsewhere';
+
+    await expect(api.getStaffRoles(accessToken)).rejects.toMatchObject({ status: 503 });
+    restarting = false;
+    await expect(api.getStaffRoles(accessToken)).resolves.toEqual({ roles: ['admin'] });
+  });
+
   it('does not bring back a session signed out while its refresh was in flight', async () => {
     const { state, fetchMock } = fakeServer();
     let refreshAsked = false;
