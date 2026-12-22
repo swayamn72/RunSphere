@@ -498,6 +498,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       justifyContent: 'space-between',
       marginBottom: space.lg
     },
+    headerTrailing: { marginLeft: 'auto' },
     prominentBackHeader: { gap: space.md, justifyContent: 'flex-start', marginBottom: space.md },
     backButton: {
       alignItems: 'center',
@@ -1428,8 +1429,6 @@ export const createAppStyles = (t: SemanticTokens) =>
     settingTrailFit: { flex: 0, flexShrink: 1, maxWidth: '50%' },
     /** Keeps a switch or value clear of the text beside it. */
     settingGap: { gap: space.md },
-    /** The inbox's empty card sits above the settings with the groups' spacing. */
-    notificationsEmpty: { marginBottom: space.lg },
     /** Two fields side by side, as From and Until. */
     fieldPair: { flexDirection: 'row', gap: space.md },
     fieldPairItem: { flex: 1, gap: space.xs },

@@ -11,7 +11,8 @@ import type { Tab } from '../navigation/types';
 import { CLUBS_ENABLED } from '../launch-features';
 
 /**
- * The notification inbox and its delivery preferences (milestone 2.9).
+ * The notification inbox and its delivery preferences (milestone 2.9), drawn by
+ * `NotificationsScreen` and `NotificationSettingsScreen`.
  *
  * The inbox is the source of truth (ADR-0009): a push only wakes the device
  * with an id, and this screen is where the entry is actually read. The
@@ -146,12 +147,30 @@ export const notificationAgeLabel = (createdAt: string, now: Date = new Date()):
   return new Date(created + KOLKATA_OFFSET_MS).toISOString().slice(0, 10);
 };
 
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** The age as a list row shows it. Screen readers get `notificationAgeLabel`. */
+export const notificationShortAge = (createdAt: string, now: Date = new Date()): string => {
+  const created = Date.parse(createdAt);
+  if (!Number.isFinite(created)) return '';
+  const elapsed = now.getTime() - created;
+  if (elapsed < MINUTE) return 'Now';
+  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} min`;
+  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)} h`;
+  if (elapsed < 7 * DAY) return `${Math.floor(elapsed / DAY)} d`;
+  const date = new Date(created + KOLKATA_OFFSET_MS);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+};
+
 export interface InboxRow {
   readonly id: string;
+  readonly kind: NotificationKind;
+  readonly createdAt: string;
   readonly kindLabel: string;
   readonly title: string;
   readonly body: string;
   readonly ageLabel: string;
+  readonly shortAge: string;
   readonly unread: boolean;
   readonly target: NotificationTarget | undefined;
   readonly accessibilityLabel: string;
@@ -178,10 +197,13 @@ export const inboxRows = (
           : entry.body;
     return {
       id: entry.id,
+      kind: entry.kind,
+      createdAt: entry.createdAt,
       kindLabel,
       title: entry.title,
       body,
       ageLabel,
+      shortAge: notificationShortAge(entry.createdAt, now),
       unread,
       target: notificationTarget(entry),
       accessibilityLabel: [
@@ -195,6 +217,50 @@ export const inboxRows = (
         .join(' ')
     };
   });
+
+export type InboxSectionTitle = 'Today' | 'Yesterday' | 'Earlier';
+
+export interface InboxSection {
+  readonly title: InboxSectionTitle;
+  readonly rows: readonly InboxRow[];
+}
+
+export interface InboxLayout {
+  /** The newest unread news about ground you hold, shown as the dark card. */
+  readonly hero: InboxRow | undefined;
+  readonly sections: readonly InboxSection[];
+}
+
+const kolkataDay = (time: number): number => Math.floor((time + KOLKATA_OFFSET_MS) / DAY);
+
+/**
+ * The inbox as the screen draws it: at most one dark card for ground somebody
+ * just ran at, then everything else by day. The card is only for unread news,
+ * so once seen it becomes an ordinary row and the list stays calm.
+ */
+export const inboxLayout = (rows: readonly InboxRow[], now: Date = new Date()): InboxLayout => {
+  const hero = rows
+    .filter((row) => row.unread && row.kind === 'territory_claim')
+    .reduce<InboxRow | undefined>(
+      (newest, row) =>
+        newest && Date.parse(newest.createdAt) >= Date.parse(row.createdAt) ? newest : row,
+      undefined
+    );
+  const today = kolkataDay(now.getTime());
+  const titleFor = (row: InboxRow): InboxSectionTitle => {
+    const day = kolkataDay(Date.parse(row.createdAt));
+    // A phone clock running slow can put a new entry in the future.
+    if (day >= today) return 'Today';
+    return day === today - 1 ? 'Yesterday' : 'Earlier';
+  };
+  const rest = rows.filter((row) => row !== hero);
+  return {
+    hero,
+    sections: (['Today', 'Yesterday', 'Earlier'] as const)
+      .map((title) => ({ title, rows: rest.filter((row) => titleFor(row) === title) }))
+      .filter((section) => section.rows.length > 0)
+  };
+};
 
 export const unreadIds = (entries: readonly InboxEntry[]): readonly string[] =>
   entries.filter((entry) => entry.readAt === undefined).map((entry) => entry.id);
@@ -214,35 +280,37 @@ export const unreadBadgeLabel = (unreadCount: number): string | undefined => {
   return `Notifications, ${unread} unread`;
 };
 
+/**
+ * Categories nothing sends yet, so their switches stay off the screen: quests
+ * are never assigned and nothing counts consecutive runs
+ * (`NOTIFICATION_TYPES_WITHOUT_PRODUCERS`). The saved choice is untouched. Take
+ * a category out of here when its first notice ships.
+ */
+export const NOTIFICATION_CATEGORIES_WITHOUT_ALERTS: readonly NotificationCategory[] = ['progress'];
+
 /** Categories in the order the settings list presents them. */
 export const NOTIFICATION_CATEGORY_ORDER: readonly NotificationCategory[] = (
-  ['friends', 'challenges', 'clubs', 'competitions', 'territory', 'progress', 'account'] as const
-).filter((category) => CLUBS_ENABLED || category !== 'clubs');
+  ['territory', 'challenges', 'friends', 'clubs', 'competitions', 'progress', 'account'] as const
+).filter(
+  (category) =>
+    (CLUBS_ENABLED || category !== 'clubs') &&
+    !NOTIFICATION_CATEGORIES_WITHOUT_ALERTS.includes(category)
+);
 
 export const NOTIFICATION_CATEGORY_LABEL: Readonly<Record<NotificationCategory, string>> = {
   friends: 'Friend requests',
   challenges: 'Challenges',
   clubs: 'Clubs',
   competitions: 'Competitions',
-  territory: 'Turf and territory',
+  territory: 'Turf',
   progress: 'Quests and streaks',
   account: 'Account and security',
   marketing: 'Product news'
 };
 
-/**
- * Categories with no producer yet are shown as switchable but honest about it:
- * a toggle that governs nothing must not imply the feature exists.
- */
 export const NOTIFICATION_CATEGORY_HINT: Readonly<Partial<Record<NotificationCategory, string>>> = {
   clubs: 'Club alerts aren’t available yet.',
-  competitions: 'Competition alerts aren’t available yet.',
-  // Quests are a published catalogue nobody is assigned from, and nothing
-  // counts consecutive runs yet, so this toggle currently governs nothing.
-  // Saying so beats a switch that silently does nothing
-  // (`NOTIFICATION_TYPES_WITHOUT_PRODUCERS`).
-  progress: 'Quest and streak alerts aren’t available yet.',
-  territory: 'Carves, defences, weekly ranks, and the monthly season result.'
+  territory: 'Carves, defences, weekly ranks and season results.'
 };
 
 export const toggleCategory = (
@@ -280,6 +348,8 @@ export const setQuietHoursEnabled = (
 };
 
 const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+export const isClockTime = (value: string): boolean => CLOCK.test(value);
 
 export const setQuietHoursEdge = (
   preferences: NotificationPreferences,
@@ -384,5 +454,5 @@ export const notificationsStatusMessage = (
 };
 
 /** The inbox before anything has arrived: say what will show up, not just that nothing has. */
-export const NOTIFICATIONS_EMPTY =
-  'No notifications yet. Friend requests, Turf news and quest progress show up here.';
+export const NOTIFICATIONS_EMPTY_TITLE = 'No notifications yet';
+export const NOTIFICATIONS_EMPTY = 'Turf news, challenges and friend requests show up here.';

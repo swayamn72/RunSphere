@@ -5,10 +5,9 @@ import React from 'react';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
+import type { InboxEntry } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { NOTIFICATIONS_EMPTY, type NotificationTarget } from './notifications-model';
-import { haptic } from '../haptics';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -33,33 +32,21 @@ vi.mock('../theme/theme', () => ({
     colorScheme: 'light',
     reduceMotion: true,
     tokens: {
-      text: { primary: '#111', secondary: '#555', inverse: '#fff' },
+      action: { selected: '#cf4' },
+      background: { surface: '#fff', surfaceInset: '#eee' },
       border: { subtle: '#333' },
-      status: { success: '#0f0' }
+      text: {
+        primary: '#111',
+        secondary: '#555',
+        tertiary: '#666',
+        accent: '#350',
+        onSelected: '#111'
+      }
     }
   })
 }));
 
 const { NotificationsScreen } = await import('./NotificationsScreen.js');
-
-const preferences = (
-  overrides: Partial<NotificationPreferences> = {}
-): NotificationPreferences => ({
-  categories: {
-    friends: true,
-    challenges: true,
-    clubs: true,
-    competitions: true,
-    territory: true,
-    progress: true,
-    account: true,
-    marketing: false
-  },
-  maxPerDay: 50,
-  channels: { push: true, email: false },
-  marketingConsent: false,
-  ...overrides
-});
 
 const entry = (overrides: Partial<InboxEntry> = {}): InboxEntry => ({
   id: 'n-1',
@@ -73,22 +60,18 @@ const entry = (overrides: Partial<InboxEntry> = {}): InboxEntry => ({
 const stubApi = (
   overrides: {
     entries?: InboxEntry[];
-    preferences?: NotificationPreferences;
-    update?: (body: unknown) => Promise<NotificationPreferences>;
   } = {}
 ) => {
-  const saved = overrides.preferences ?? preferences();
   return {
     getNotificationInbox: vi.fn(async () => overrides.entries ?? []),
-    getNotificationPreferences: vi.fn(async () => saved),
-    markNotificationsRead: vi.fn(async (_ids: readonly string[]) => undefined),
-    updateNotificationPreferences: vi.fn(overrides.update ?? (async (_body: unknown) => saved))
+    markNotificationsRead: vi.fn(async (_ids: readonly string[]) => undefined)
   } as unknown as MobileApiClient & Record<string, ReturnType<typeof vi.fn>>;
 };
 
 const render = async (
   api: MobileApiClient,
-  onOpenTarget: (target: NotificationTarget) => void = () => undefined
+  onOpenTarget: (target: NotificationTarget) => void = () => undefined,
+  onOpenSettings: () => void = () => undefined
 ): Promise<ReactTestRenderer> => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
@@ -96,6 +79,7 @@ const render = async (
       <NotificationsScreen
         api={api}
         onBack={() => undefined}
+        onOpenSettings={onOpenSettings}
         onOpenTarget={onOpenTarget}
         onSessionExpired={() => undefined}
       />
@@ -118,6 +102,17 @@ const byLabel = (renderer: ReactTestRenderer, label: string) =>
       (node.props as Record<string, unknown>)['accessibilityLabel'] === label
   );
 
+const press = (renderer: ReactTestRenderer, match: (label: string) => boolean) =>
+  act(async () =>
+    (
+      renderer.root.find(
+        (node) =>
+          (node.type as unknown) === 'Pressable' &&
+          match(String((node.props as Record<string, unknown>)['accessibilityLabel']))
+      ).props as { onPress: () => void }
+    ).onPress()
+  );
+
 describe('Notifications screen', () => {
   it('renders an inbox entry and marks it read because a person opened it', async () => {
     const api = stubApi({ entries: [entry()] });
@@ -133,164 +128,82 @@ describe('Notifications screen', () => {
     expect(api.markNotificationsRead).toHaveBeenCalledTimes(1);
   });
 
-  it('offers challenges for a challenge notice and friends for a friend request', async () => {
+  it('opens each entry by pressing the row itself', async () => {
     const opened: string[] = [];
-    const api = stubApi({
-      entries: [
-        entry({ id: 'a', deepLink: 'runsphere://challenges/1' }),
-        entry({
-          id: 'b',
-          kind: 'friend_request',
-          title: 'New friend request',
-          body: 'Someone did.'
-        })
-      ]
-    });
-    const renderer = await render(api, (target) => opened.push(target));
-
-    await act(async () =>
-      (byLabel(renderer, 'Open challenges')[0]!.props as { onPress: () => void }).onPress()
+    const renderer = await render(
+      stubApi({
+        entries: [
+          entry({ id: 'a', deepLink: 'runsphere://challenges/1' }),
+          entry({ id: 'b', kind: 'friend_request', title: 'New friend request', body: 'Maya did.' })
+        ]
+      }),
+      (target) => opened.push(target)
     );
-    await act(async () =>
-      (byLabel(renderer, 'Open friends')[0]!.props as { onPress: () => void }).onPress()
-    );
+    await press(renderer, (label) => label.includes('New challenge invite'));
+    await press(renderer, (label) => label.includes('New friend request'));
     expect(opened).toEqual(['challenges', 'friends']);
   });
 
-  it('offers no destination for a notice with nowhere to go', async () => {
+  it('leaves an entry with nowhere to go readable but not pressable', async () => {
     const renderer = await render(
       stubApi({ entries: [entry({ kind: 'system', title: 'Scheduled maintenance' })] })
     );
-    expect(byLabel(renderer, 'Open challenges')).toHaveLength(0);
-    expect(byLabel(renderer, 'Open friends')).toHaveLength(0);
-  });
-
-  it('says the inbox still works when push cannot be delivered', async () => {
-    const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('Push alerts aren’t available yet');
-    expect(text(renderer)).toContain('Alerts still reach your inbox');
-  });
-
-  it('marks toggles that nothing produces yet rather than implying the feature exists', async () => {
-    const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('alerts aren’t available yet');
-  });
-
-  it('keeps save disabled until something actually changed', async () => {
-    const renderer = await render(stubApi());
-    const save = byLabel(renderer, 'Save notification settings')[0]!;
-    expect(save.props.accessibilityState).toEqual({ disabled: true });
-
-    await act(async () =>
-      (
-        byLabel(renderer, 'Challenges')[0]!.props as { onValueChange: (v: boolean) => void }
-      ).onValueChange(false)
+    const [row] = renderer.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        String((node.props as Record<string, unknown>)['accessibilityLabel']).includes(
+          'Scheduled maintenance'
+        )
     );
-    expect(byLabel(renderer, 'Save notification settings')[0]!.props.accessibilityState).toEqual({
-      disabled: false
-    });
+    expect(row!.type).toBe('View');
   });
 
-  it('sends only the preference that changed', async () => {
-    const api = stubApi();
+  it('puts unread ground news on the dark card, once, with a way to the map', async () => {
+    const opened: string[] = [];
+    const renderer = await render(
+      stubApi({
+        entries: [
+          entry({
+            kind: 'territory_claim',
+            title: 'Your ground was carved',
+            body: 'Ravi ran through your ground.',
+            deepLink: 'runsphere://turf/claim/1'
+          })
+        ]
+      }),
+      (target) => opened.push(target)
+    );
+    expect(text(renderer).split('Your ground was carved')).toHaveLength(2);
+    expect(text(renderer)).not.toContain('Today');
+    await press(renderer, (label) => label === 'Open Turf');
+    expect(opened).toEqual(['map']);
+  });
+
+  it('keeps what is new looking new after it has been marked read', async () => {
+    const renderer = await render(stubApi({ entries: [entry()] }));
+    expect(byLabel(renderer, 'Alert settings')).toHaveLength(1);
+    expect(
+      renderer.root.findAll((node) =>
+        String((node.props as Record<string, unknown>)['accessibilityLabel']).startsWith('Unread.')
+      ).length
+    ).toBeGreaterThan(0);
+  });
+
+  it('opens alert settings from the header', async () => {
+    const onOpenSettings = vi.fn();
+    const renderer = await render(stubApi(), undefined, onOpenSettings);
+    await press(renderer, (label) => label === 'Alert settings');
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers another try when the inbox can’t be loaded', async () => {
+    const api = stubApi({ entries: [entry()] });
+    vi.mocked(api.getNotificationInbox).mockRejectedValueOnce(new Error('down'));
     const renderer = await render(api);
-
-    await act(async () =>
-      (
-        byLabel(renderer, 'Challenges')[0]!.props as { onValueChange: (v: boolean) => void }
-      ).onValueChange(false)
-    );
-    await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
-    );
-
-    expect(api.updateNotificationPreferences).toHaveBeenCalledTimes(1);
-    const body = vi.mocked(api.updateNotificationPreferences).mock.calls[0]![0] as Record<
-      string,
-      unknown
-    >;
-    expect(Object.keys(body)).toEqual(['categories']);
-    expect((body.categories as Record<string, boolean>).challenges).toBe(false);
-  });
-
-  it('confirms a save on the button itself, then goes back to the label', async () => {
-    vi.useFakeTimers();
-    try {
-      const renderer = await render(stubApi());
-      await act(async () =>
-        (
-          byLabel(renderer, 'Challenges')[0]!.props as { onValueChange: (v: boolean) => void }
-        ).onValueChange(false)
-      );
-      await act(async () =>
-        (
-          byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-        ).onPress()
-      );
-      const label = () =>
-        renderer.root
-          .findAll(
-            (node) =>
-              (node.type as unknown) === 'Text' &&
-              (node.props as { accessibilityLiveRegion?: string }).accessibilityLiveRegion !==
-                undefined
-          )
-          .map((node) => (node.props as { children: unknown }).children);
-      expect(label()).toContain('Saved');
-      expect(haptic).toHaveBeenCalledWith('confirm');
-      await act(async () => {
-        vi.advanceTimersByTime(2000);
-      });
-      expect(label()).toContain('Save notification settings');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('clears quiet hours with an explicit null so the window can be switched off', async () => {
-    const api = stubApi({
-      preferences: preferences({
-        quietHours: { start: '22:00', end: '07:00', timezone: 'Asia/Kolkata' }
-      })
-    });
-    const renderer = await render(api);
-
-    await act(async () =>
-      (
-        byLabel(renderer, 'Quiet hours')[0]!.props as { onValueChange: (v: boolean) => void }
-      ).onValueChange(false)
-    );
-    await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
-    );
-
-    expect(api.updateNotificationPreferences).toHaveBeenCalledWith({ quietHours: null });
-  });
-
-  it('reports a save failure as changing nothing', async () => {
-    const api = stubApi({
-      update: async () => {
-        throw new Error('offline');
-      }
-    });
-    const renderer = await render(api);
-
-    await act(async () =>
-      (
-        byLabel(renderer, 'Quiet hours')[0]!.props as { onValueChange: (v: boolean) => void }
-      ).onValueChange(true)
-    );
-    await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
-    );
-
-    expect(text(renderer)).toContain('Couldn’t save notification settings');
+    expect(text(renderer)).toContain('Couldn’t load notifications');
+    await press(renderer, (label) => label === 'Try again');
+    expect(text(renderer)).toContain('New challenge invite');
+    expect(text(renderer)).not.toContain('Couldn’t load');
   });
 
   it('shows an empty inbox as nothing yet, not as a failure', async () => {

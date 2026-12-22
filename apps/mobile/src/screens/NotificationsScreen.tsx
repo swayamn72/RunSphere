@@ -1,65 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
-import { Text, TextInput } from '../components/Text';
-import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import type { InboxEntry, NotificationKind } from '@runsphere/contracts';
+import { darkTokens as night, radius, space, type SemanticTokens } from '@runsphere/ui';
 import type { MobileApiClient } from '../api-client';
-import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
+import { Icon } from '../components/Icon';
+import { NavigationIcon } from '../components/NavigationIcon';
+import { Skeleton } from '../components/Skeleton';
+import { Text } from '../components/Text';
+import { BackHeader } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
-import { useConfirm } from '../components/useConfirm';
+import { TEXT_TAP_SLOP, slopFor } from '../components/touch';
 import { useAppTheme } from '../theme/theme';
 import {
-  NOTIFICATION_CATEGORY_HINT,
-  NOTIFICATION_CATEGORY_LABEL,
-  NOTIFICATION_CATEGORY_ORDER,
+  NOTIFICATIONS_EMPTY,
+  NOTIFICATIONS_EMPTY_TITLE,
   NOTIFICATION_TARGET_LABEL,
-  PUSH_UNAVAILABLE_HINT,
-  hasPreferenceEdits,
+  inboxLayout,
   inboxRows,
   inboxState,
   notificationsErrorState,
   notificationsStatusMessage,
-  parseDailyCap,
-  preferencesDiff,
-  quietHoursSummary,
-  setPushEnabled,
-  setQuietHoursEdge,
-  setQuietHoursEnabled,
-  setMarketingConsent,
-  toggleCategory,
   unreadIds,
-  MARKETING_CONSENT_HINT,
-  NOTIFICATIONS_EMPTY,
-  type NotificationsRemoteState,
-  type NotificationTarget
+  type InboxRow,
+  type NotificationTarget,
+  type NotificationsRemoteState
 } from './notifications-model';
-import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
- * The notification inbox and its delivery preferences (milestone 2.9).
+ * The notification inbox (milestone 2.9). What gets sent is set on
+ * `NotificationSettingsScreen`, one tap away in the header.
  *
  * The inbox is the delivery of record (ADR-0009). A push carries only an id
  * and a deep link, so this is the screen that actually shows what happened,
  * and it works with push switched off or unavailable.
  *
  * Entries are marked read only when the account opens this screen, never by a
- * background refresh: "read" should mean a person saw it.
+ * background refresh: "read" should mean a person saw it. They keep their new
+ * look until the screen is opened again, or it would vanish as it loads.
  */
-interface NotificationsData {
-  readonly entries: readonly InboxEntry[];
-  readonly state: NotificationsRemoteState;
-  readonly saved: NotificationPreferences | undefined;
-  readonly reload: () => void;
-  readonly markRead: (ids: readonly string[]) => Promise<void>;
-  readonly save: (preferences: NotificationPreferences) => Promise<string | undefined>;
-}
-
-const useNotificationsData = (
-  api: MobileApiClient,
-  onSessionExpired: () => void
-): NotificationsData => {
+const useInbox = (api: MobileApiClient, onSessionExpired: () => void) => {
   const [entries, setEntries] = useState<readonly InboxEntry[]>([]);
   const [state, setState] = useState<NotificationsRemoteState>('loading');
-  const [saved, setSaved] = useState<NotificationPreferences>();
   const mounted = useRef(true);
   const generation = useRef(0);
   const sessionExpirationHandled = useRef(false);
@@ -67,12 +49,15 @@ const useNotificationsData = (
   const load = useCallback(() => {
     const requestGeneration = ++generation.current;
     setState('loading');
-    void Promise.all([api.getNotificationInbox(), api.getNotificationPreferences()])
-      .then(([nextEntries, nextPreferences]) => {
+    void api
+      .getNotificationInbox()
+      .then((next) => {
         if (!mounted.current || requestGeneration !== generation.current) return;
-        setEntries(nextEntries);
-        setSaved(nextPreferences);
-        setState(inboxState(nextEntries));
+        setEntries(next);
+        setState(inboxState(next));
+        const unread = unreadIds(next);
+        // Best effort: if this fails they stay unread, and the next open tries again.
+        if (unread.length) void api.markNotificationsRead(unread).catch(() => undefined);
       })
       .catch((error: unknown) => {
         if (!mounted.current || requestGeneration !== generation.current) return;
@@ -93,310 +78,350 @@ const useNotificationsData = (
     };
   }, [load]);
 
-  /** Best effort: failing to mark read must not hide the entries themselves. */
-  const markRead = useCallback(
-    async (ids: readonly string[]) => {
-      if (!ids.length) return;
-      try {
-        await api.markNotificationsRead(ids);
-        if (!mounted.current) return;
-        const readAt = new Date().toISOString();
-        setEntries((current) =>
-          current.map((entry) => (ids.includes(entry.id) ? { ...entry, readAt } : entry))
-        );
-      } catch {
-        // The server keeps the unread state; the next open tries again.
-      }
-    },
-    [api]
-  );
-
-  const save = useCallback(
-    async (preferences: NotificationPreferences) => {
-      try {
-        const next = await api.updateNotificationPreferences(
-          preferencesDiff(saved ?? preferences, preferences)
-        );
-        if (mounted.current) setSaved(next);
-        return undefined;
-      } catch {
-        return 'Couldn’t save notification settings. Try again.';
-      }
-    },
-    [api, saved]
-  );
-
-  return { entries, state, saved, reload: load, markRead, save };
+  return { entries, state, reload: load };
 };
 
 export function NotificationsScreen({
   api,
   onBack,
+  onOpenSettings,
   onOpenTarget,
   onSessionExpired
 }: {
   api: MobileApiClient;
   onBack: () => void;
-  /** Navigates to the only two destinations an entry can honestly reach. */
+  onOpenSettings: () => void;
+  /** Navigates to the only destinations an entry can honestly reach. */
   onOpenTarget: (target: NotificationTarget) => void;
   onSessionExpired: () => void;
 }) {
-  const styles = useAppStyles();
+  const shared = useAppStyles();
   const { tokens } = useAppTheme();
-  // The same track as the privacy switches, so on/off reads alike everywhere.
-  const switchTrack = { false: tokens.border.subtle, true: tokens.status.success };
-  const { entries, state, saved, reload, markRead, save } = useNotificationsData(
-    api,
-    onSessionExpired
-  );
-  const [edited, setEdited] = useState<NotificationPreferences>();
-  const [capDraft, setCapDraft] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  const { confirmed, confirm } = useConfirm();
-  const markedFor = useRef<string | undefined>(undefined);
-
-  // Adopt server preferences once, then keep local edits until they are saved.
-  useEffect(() => {
-    if (saved && !edited) {
-      setEdited(saved);
-      setCapDraft(String(saved.maxPerDay));
-    }
-  }, [saved, edited]);
-
-  const rows = useMemo(() => inboxRows(entries), [entries]);
-  const unread = useMemo(() => unreadIds(entries), [entries]);
-
-  // Reading the screen is what marks entries read, and only once per set.
-  useEffect(() => {
-    if (state !== 'ready' || !unread.length) return;
-    const key = unread.join(',');
-    if (markedFor.current === key) return;
-    markedFor.current = key;
-    void markRead(unread);
-  }, [state, unread, markRead]);
-
-  const dirty = saved && edited ? hasPreferenceEdits(saved, edited) : false;
-  const statusMessage = notificationsStatusMessage(state, notice, unread.length);
-
-  const commit = async () => {
-    if (!edited) return;
-    setBusy(true);
-    const failure = await save(edited);
-    setNotice(failure ?? '');
-    if (!failure) confirm();
-    setBusy(false);
-  };
-
-  const editCap = (raw: string) => {
-    setCapDraft(raw);
-    const parsed = parseDailyCap(raw);
-    if (parsed !== undefined && edited) setEdited({ ...edited, maxPerDay: parsed });
-  };
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const { entries, state, reload } = useInbox(api, onSessionExpired);
+  const { hero, sections } = useMemo(() => {
+    const now = new Date();
+    return inboxLayout(inboxRows(entries, now), now);
+  }, [entries]);
 
   return (
     <>
-      <BackHeader label="Notifications" onBack={onBack} prominent />
-      <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
-        {statusMessage}
+      <BackHeader
+        label="Notifications"
+        onBack={onBack}
+        prominent
+        trailing={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Alert settings"
+            hitSlop={slopFor(40)}
+            onPress={onOpenSettings}
+            style={({ pressed }) => [shared.headerButton, pressed && shared.buttonPressed]}
+          >
+            <NavigationIcon name="settings" color={tokens.text.primary} />
+          </Pressable>
+        }
+      />
+      <Text accessibilityLiveRegion="polite" style={shared.visuallyHidden}>
+        {notificationsStatusMessage(state, '', unreadIds(entries).length)}
       </Text>
 
-      {notice !== '' && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeCopy}>{notice}</Text>
+      {state === 'loading' && !entries.length && <InboxSkeleton styles={styles} />}
+
+      {state === 'empty' && (
+        <View style={[styles.card, styles.message]}>
+          <View style={styles.disc}>
+            <NavigationIcon name="bell" size={20} color={tokens.text.primary} />
           </View>
+          <Text style={styles.messageTitle}>{NOTIFICATIONS_EMPTY_TITLE}</Text>
+          <Text style={styles.messageBody}>{NOTIFICATIONS_EMPTY}</Text>
         </View>
-      )}
-
-      {state === 'loading' || state === 'empty' ? (
-        <View style={[styles.card, styles.emptyCard, styles.notificationsEmpty]}>
-          <Text style={styles.emptyCardText}>
-            {state === 'loading' ? 'Loading notifications.' : NOTIFICATIONS_EMPTY}
-          </Text>
-        </View>
-      ) : null}
-
-      {rows.length > 0 && (
-        <SettingsGroup title="Recent">
-          {rows.map((row) => (
-            <View key={row.id} style={styles.settingBlock}>
-              <View
-                accessible
-                accessibilityLabel={row.accessibilityLabel}
-                style={styles.cardTopline}
-              >
-                <View style={styles.flexCopy}>
-                  {(row.kindLabel || row.unread) && (
-                    <Text style={[styles.eyebrow, !row.unread && styles.muted]}>
-                      {[row.kindLabel.toUpperCase(), row.unread && 'NEW']
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                  )}
-                  <Text style={styles.rowTitle}>{row.title}</Text>
-                  {row.body ? <Text style={styles.rowDetail}>{row.body}</Text> : null}
-                </View>
-                <Text style={styles.settingValue}>{row.ageLabel}</Text>
-              </View>
-              {row.target && (
-                <Pressable
-                  hitSlop={TEXT_TAP_SLOP}
-                  accessibilityRole="button"
-                  accessibilityLabel={NOTIFICATION_TARGET_LABEL[row.target]}
-                  onPress={() => onOpenTarget(row.target!)}
-                >
-                  <Text style={styles.textButton}>{NOTIFICATION_TARGET_LABEL[row.target]} ›</Text>
-                </Pressable>
-              )}
-            </View>
-          ))}
-        </SettingsGroup>
-      )}
-
-      {edited && (
-        <>
-          <SettingsGroup title="Categories">
-            {NOTIFICATION_CATEGORY_ORDER.map((category) => (
-              <View key={category} style={[styles.setting, styles.settingGap]}>
-                <View style={styles.flexCopy}>
-                  <Text style={styles.rowTitle}>{NOTIFICATION_CATEGORY_LABEL[category]}</Text>
-                  {NOTIFICATION_CATEGORY_HINT[category] && (
-                    <Text style={styles.rowDetail}>{NOTIFICATION_CATEGORY_HINT[category]}</Text>
-                  )}
-                </View>
-                <Switch
-                  accessibilityLabel={NOTIFICATION_CATEGORY_LABEL[category]}
-                  onValueChange={() => setEdited(toggleCategory(edited, category))}
-                  value={edited.categories[category] === true}
-                  trackColor={switchTrack}
-                />
-              </View>
-            ))}
-          </SettingsGroup>
-
-          <SettingsGroup title="Delivery">
-            <View style={[styles.setting, styles.settingGap]}>
-              <View style={styles.flexCopy}>
-                <Text style={styles.rowTitle}>Push to this phone</Text>
-                <Text style={styles.rowDetail}>{PUSH_UNAVAILABLE_HINT}</Text>
-              </View>
-              <Switch
-                accessibilityLabel="Push to this phone"
-                onValueChange={(next) => setEdited(setPushEnabled(edited, next))}
-                value={edited.channels.push}
-                trackColor={switchTrack}
-              />
-            </View>
-            <View style={[styles.setting, styles.settingGap]}>
-              <View style={styles.flexCopy}>
-                <Text style={styles.rowTitle}>Product news by email</Text>
-                <Text style={styles.rowDetail}>{MARKETING_CONSENT_HINT}</Text>
-              </View>
-              <Switch
-                accessibilityLabel="Product news by email"
-                onValueChange={(next) => setEdited(setMarketingConsent(edited, next))}
-                value={edited.marketingConsent}
-                trackColor={switchTrack}
-              />
-            </View>
-            <View style={[styles.setting, styles.settingGap]}>
-              <View style={styles.flexCopy}>
-                <Text style={styles.rowTitle}>Quiet hours</Text>
-                <Text style={styles.rowDetail}>{quietHoursSummary(edited)}</Text>
-              </View>
-              <Switch
-                accessibilityLabel="Quiet hours"
-                onValueChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
-                value={edited.quietHours !== undefined}
-                trackColor={switchTrack}
-              />
-            </View>
-            {edited.quietHours && (
-              <View style={styles.settingBlock}>
-                <View style={styles.fieldPair}>
-                  <View style={styles.fieldPairItem}>
-                    <Text style={styles.rowDetail}>From</Text>
-                    <TextInput
-                      accessibilityLabel="Quiet hours start, 24 hour clock"
-                      keyboardType="numbers-and-punctuation"
-                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
-                      placeholder="22:00"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={styles.input}
-                      value={edited.quietHours.start}
-                    />
-                  </View>
-                  <View style={styles.fieldPairItem}>
-                    <Text style={styles.rowDetail}>Until</Text>
-                    <TextInput
-                      accessibilityLabel="Quiet hours end, 24 hour clock"
-                      keyboardType="numbers-and-punctuation"
-                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
-                      placeholder="07:00"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={styles.input}
-                      value={edited.quietHours.end}
-                    />
-                  </View>
-                </View>
-                <Text style={styles.rowDetail}>
-                  Quiet hours delay push alerts. Your inbox still updates.
-                </Text>
-              </View>
-            )}
-            <View style={styles.settingBlock}>
-              <Text style={styles.rowTitle}>Daily push limit</Text>
-              <TextInput
-                accessibilityLabel="Daily push limit"
-                keyboardType="number-pad"
-                onChangeText={editCap}
-                placeholder="50"
-                placeholderTextColor={tokens.text.secondary}
-                style={styles.input}
-                value={capDraft}
-              />
-              <Text style={styles.rowDetail}>
-                1–200 per day. Extra alerts go to your inbox only.
-              </Text>
-            </View>
-          </SettingsGroup>
-
-          <PrimaryButton
-            accessibilityLabel="Save notification settings"
-            label={busy ? 'Saving…' : 'Save notification settings'}
-            disabled={busy || (!dirty && !confirmed)}
-            onPress={() => void commit()}
-            confirmed={confirmed}
-          />
-        </>
       )}
 
       {(state === 'offline' || state === 'error' || state === 'configuration') && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>
-              {state === 'configuration'
-                ? 'Notifications unavailable. Try again later.'
-                : state === 'offline'
-                  ? 'Offline. Check your connection.'
-                  : 'Couldn’t load notifications.'}
-            </Text>
-            {state !== 'configuration' && (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                accessibilityLabel="Try again"
-                onPress={reload}
-              >
-                <Text style={styles.textButton}>Try again</Text>
-              </Pressable>
-            )}
-          </View>
+        <View style={[styles.card, styles.message]}>
+          <Text style={styles.messageTitle}>
+            {state === 'offline' ? 'You’re offline' : 'Couldn’t load notifications'}
+          </Text>
+          <Text style={styles.messageBody}>
+            {state === 'offline'
+              ? 'Nothing is lost. Check your connection and try again.'
+              : 'Nothing is lost. Try again in a moment.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Try again"
+            hitSlop={TEXT_TAP_SLOP}
+            onPress={reload}
+          >
+            <Text style={styles.retry}>Try again</Text>
+          </Pressable>
         </View>
       )}
+
+      {hero && <GroundCard row={hero} onOpenTarget={onOpenTarget} />}
+
+      {sections.map((section) => (
+        <View key={section.title} style={styles.section}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            {section.title}
+          </Text>
+          <View style={styles.card}>
+            {section.rows.map((row, index) => (
+              <InboxRowView
+                key={row.id}
+                row={row}
+                last={index === section.rows.length - 1}
+                styles={styles}
+                tokens={tokens}
+                onOpenTarget={onOpenTarget}
+              />
+            ))}
+          </View>
+        </View>
+      ))}
     </>
   );
 }
+
+function KindIcon({ kind, color }: { kind: NotificationKind; color: string }) {
+  switch (kind) {
+    case 'territory_claim':
+      return <Icon name="land-plot" size={20} color={color} />;
+    case 'friend_request':
+      return <Icon name="user-plus" size={20} color={color} />;
+    case 'club_invite':
+      return <Icon name="users" size={20} color={color} />;
+    case 'account':
+      return <Icon name="shield-check" size={20} color={color} />;
+    case 'challenge_invite':
+    case 'challenge_finished':
+      return <NavigationIcon name="swords" size={20} color={color} />;
+    case 'competition':
+    case 'territory_season':
+      return <NavigationIcon name="trophy" size={20} color={color} />;
+    case 'quest':
+      return <NavigationIcon name="flag" size={20} color={color} />;
+    case 'streak':
+      return <NavigationIcon name="runner" size={20} color={color} />;
+    case 'system':
+      return <NavigationIcon name="bell" size={20} color={color} />;
+  }
+}
+
+function InboxRowView({
+  row,
+  last,
+  styles,
+  tokens,
+  onOpenTarget
+}: {
+  row: InboxRow;
+  last: boolean;
+  styles: InboxStyles;
+  tokens: SemanticTokens;
+  onOpenTarget: (target: NotificationTarget) => void;
+}) {
+  const { target } = row;
+  const content = (
+    <>
+      <View style={[styles.disc, row.unread && styles.discNew]}>
+        <KindIcon
+          kind={row.kind}
+          color={row.unread ? tokens.text.onSelected : tokens.text.primary}
+        />
+      </View>
+      <View style={styles.copy}>
+        <View style={styles.topline}>
+          <Text style={[styles.rowTitle, row.unread && styles.rowTitleNew]}>{row.title}</Text>
+          <Text style={[styles.age, row.unread && styles.ageNew]}>{row.shortAge}</Text>
+        </View>
+        {row.body ? <Text style={styles.body}>{row.body}</Text> : null}
+      </View>
+    </>
+  );
+  const rowStyle = [styles.row, !row.body && styles.rowCentred, !last && styles.rowDivider];
+  // An entry with nowhere to go is read, not pressed.
+  if (!target)
+    return (
+      <View accessible accessibilityLabel={row.accessibilityLabel} style={rowStyle}>
+        {content}
+      </View>
+    );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={row.accessibilityLabel}
+      accessibilityHint={NOTIFICATION_TARGET_LABEL[target]}
+      onPress={() => onOpenTarget(target)}
+      style={({ pressed }) => [...rowStyle, pressed && styles.rowPressed]}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+/**
+ * Somebody ran at your ground since you last looked. Dark in both themes, like
+ * the season card on Home, so it reads as Turf news and not another list row.
+ */
+function GroundCard({
+  row,
+  onOpenTarget
+}: {
+  row: InboxRow;
+  onOpenTarget: (target: NotificationTarget) => void;
+}) {
+  const { target } = row;
+  return (
+    <View style={heroStyles.card}>
+      <View pointerEvents="none" style={heroStyles.art}>
+        <Svg width={190} height={190} viewBox="0 0 190 190" accessible={false}>
+          <Path
+            d="M95 8 170 50v86l-75 44-75-44V50Z"
+            fill="none"
+            stroke={night.brand.lime}
+            strokeWidth={2}
+            opacity={0.25}
+          />
+          <Path
+            d="M95 36 146 65v60l-51 30-51-30V65Z"
+            fill="none"
+            stroke={night.brand.lime}
+            strokeWidth={2}
+            opacity={0.45}
+          />
+          <Path d="M95 64 122 79v32l-27 16-27-16V79Z" fill={night.brand.lime} />
+        </Svg>
+      </View>
+      <View accessible accessibilityLabel={row.accessibilityLabel}>
+        <Text style={heroStyles.eyebrow}>
+          {['Your ground', row.shortAge].filter(Boolean).join(' · ')}
+        </Text>
+        <Text style={heroStyles.title}>{row.title}</Text>
+        {row.body ? <Text style={heroStyles.body}>{row.body}</Text> : null}
+      </View>
+      {target && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={NOTIFICATION_TARGET_LABEL[target]}
+          onPress={() => onOpenTarget(target)}
+          style={({ pressed }) => [heroStyles.action, pressed && heroStyles.actionPressed]}
+        >
+          <Text style={heroStyles.actionText}>{NOTIFICATION_TARGET_LABEL[target]}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function InboxSkeleton({ styles }: { styles: InboxStyles }) {
+  return (
+    <View style={styles.card}>
+      {[0, 1, 2].map((index) => (
+        <View key={index} style={[styles.row, index < 2 && styles.rowDivider]}>
+          <Skeleton width={40} height={40} round />
+          <View style={[styles.copy, styles.skeletonCopy]}>
+            <Skeleton width="60%" height={14} />
+            <Skeleton height={12} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+type InboxStyles = ReturnType<typeof createStyles>;
+
+const createStyles = (t: SemanticTokens) =>
+  StyleSheet.create({
+    section: { marginBottom: space.xl },
+    sectionTitle: {
+      color: t.text.tertiary,
+      fontSize: 13,
+      fontWeight: '600',
+      lineHeight: 18,
+      marginBottom: space.sm
+    },
+    card: {
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      overflow: 'hidden'
+    },
+    row: { flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 14 },
+    rowCentred: { alignItems: 'center' },
+    rowDivider: { borderBottomColor: t.border.subtle, borderBottomWidth: 1 },
+    rowPressed: { backgroundColor: t.background.surfaceInset },
+    disc: {
+      alignItems: 'center',
+      backgroundColor: t.background.surfaceInset,
+      borderRadius: 20,
+      height: 40,
+      justifyContent: 'center',
+      width: 40
+    },
+    discNew: { backgroundColor: t.action.selected },
+    copy: { flex: 1 },
+    skeletonCopy: { gap: space.sm, justifyContent: 'center' },
+    topline: { alignItems: 'baseline', flexDirection: 'row', gap: space.sm },
+    rowTitle: {
+      color: t.text.primary,
+      flex: 1,
+      fontSize: 15,
+      fontWeight: '500',
+      lineHeight: 20
+    },
+    rowTitleNew: { fontWeight: '600' },
+    age: {
+      color: t.text.tertiary,
+      flexShrink: 0,
+      fontSize: 13,
+      fontVariant: ['tabular-nums'],
+      lineHeight: 18
+    },
+    ageNew: { color: t.text.accent, fontWeight: '600' },
+    body: { color: t.text.secondary, fontSize: 14, lineHeight: 20, marginTop: space.xxs },
+    message: { alignItems: 'flex-start', gap: space.sm, marginBottom: space.xl, padding: space.lg },
+    messageTitle: { color: t.text.primary, fontSize: 17, fontWeight: '600', lineHeight: 22 },
+    messageBody: { color: t.text.secondary, fontSize: 14, lineHeight: 20 },
+    retry: { color: t.text.accent, fontSize: 15, fontWeight: '600', marginTop: space.xs }
+  });
+
+const heroStyles = StyleSheet.create({
+  card: {
+    backgroundColor: night.background.surface,
+    borderColor: night.border.subtle,
+    borderRadius: radius.sheet,
+    borderWidth: 1,
+    marginBottom: space.xl,
+    overflow: 'hidden',
+    padding: space.xl
+  },
+  art: { position: 'absolute', right: -34, top: -42 },
+  eyebrow: { color: night.text.accent, fontSize: 13, fontWeight: '500', lineHeight: 18 },
+  // Kept clear of the drawing on the right.
+  title: {
+    color: night.text.primary,
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    lineHeight: 34,
+    marginBottom: space.sm,
+    marginTop: 36,
+    maxWidth: '68%'
+  },
+  body: { color: night.text.secondary, fontSize: 15, lineHeight: 22 },
+  action: {
+    alignItems: 'center',
+    backgroundColor: night.action.primary,
+    borderRadius: radius.control,
+    justifyContent: 'center',
+    marginTop: 18,
+    minHeight: 48,
+    paddingHorizontal: space.lg
+  },
+  actionPressed: { backgroundColor: night.action.primaryPressed },
+  actionText: { color: night.text.onAccent, fontSize: 15, fontWeight: '600' }
+});

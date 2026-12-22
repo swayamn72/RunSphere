@@ -48,6 +48,7 @@ import { WatchesScreen } from './WatchesScreen';
 import { heartRateStrap, strapStore, strapSupported } from '../heart-rate-strap';
 import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
+import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
 import { profileInitials, profileNameLabel } from './profile-model';
@@ -235,6 +236,7 @@ export function ProfileScreen({
     | 'goals'
     | 'identity'
     | 'notifications'
+    | 'notification-settings'
     | 'achievements'
     | 'clubs'
     | 'delete-account'
@@ -248,6 +250,13 @@ export function ProfileScreen({
     setScreen(target);
   };
   const goBack = () => setScreen(returnTo);
+  // Alerts opens from the inbox as well as from Settings. Kept apart from
+  // `returnTo`, which the inbox still needs for its own Back.
+  const [alertsReturnTo, setAlertsReturnTo] = useState<'notifications' | 'settings'>('settings');
+  const openAlerts = (from: typeof alertsReturnTo) => {
+    setAlertsReturnTo(from);
+    setScreen('notification-settings');
+  };
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
   const { value: profile, loading: profileLoading } = useProfileResource(
@@ -377,6 +386,7 @@ export function ProfileScreen({
       <NotificationsScreen
         api={api}
         onBack={goBack}
+        onOpenSettings={() => openAlerts('notifications')}
         onOpenTarget={(target) => {
           // Location & safety is a screen here on Profile, not another tab.
           if (target === 'safety') {
@@ -386,6 +396,14 @@ export function ProfileScreen({
           setScreen('profile');
           onNavigate?.(target);
         }}
+        onSessionExpired={onSessionExpired}
+      />
+    );
+  if (screen === 'notification-settings')
+    return (
+      <NotificationSettingsScreen
+        api={api}
+        onBack={() => setScreen(alertsReturnTo)}
         onSessionExpired={onSessionExpired}
       />
     );
@@ -428,7 +446,7 @@ export function ProfileScreen({
           onPress={() => openFrom('settings', 'identity')}
         />
         <Setting label="Change email" onPress={() => setScreen('change-email')} />
-        <Setting label="Notifications" onPress={() => openFrom('settings', 'notifications')} />
+        <Setting label="Alerts" onPress={() => openAlerts('settings')} />
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
         <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
