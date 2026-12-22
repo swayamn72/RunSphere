@@ -6,7 +6,7 @@ import {
   migrate,
   postgisIntegrationEnabled
 } from '@runsphere/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.js';
 
 /**
@@ -543,7 +543,17 @@ describePostgis('friend invite links and QR codes (SI.3)', () => {
       // remove the accepted friendship before committing.
       await lock.query('LOCK TABLE friendships IN SHARE MODE');
       acceptance = accept(guest, invite.token);
-      await delay(50);
+      // Until the acceptance is really waiting: on a busy machine a fixed pause
+      // let the block go first, which rightly answers 404 instead.
+      await vi.waitFor(
+        async () => {
+          const waiting = await db.query(
+            `SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'friendships'::regclass`
+          );
+          expect(waiting.rows).toHaveLength(1);
+        },
+        { timeout: 5_000, interval: 20 }
+      );
       block = app.inject({
         method: 'POST',
         url: '/v1/blocks',
