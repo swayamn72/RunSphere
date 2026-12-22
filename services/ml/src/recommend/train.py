@@ -1,20 +1,7 @@
 """Fit the quest recommender (`ml.md` System 2).
 
-Implicit-feedback matrix factorisation over the `quest_interactions` view:
-each account and each quest becomes a vector, and proximity between them means
-"likely to be enjoyed".
-
-**It sees no location.** The interaction matrix is (account, quest, weight) and
-nothing else. `ml.md`: "The recommendation model only sees which quests were
-interacted with, not where the user was." Distance is applied at serving time,
-in `quest-recommendation-routes.ts`, and never enters this file.
-
-**Nothing writes an interaction yet.** `045_quest_interactions.sql` creates the
-tables `ml.md` believed already existed, and no quest is currently ever
-accepted or completed — so this script finds an empty matrix and declines to
-fit. That is the correct behaviour and the honest one: a handful of
-interactions factorises happily and produces numbers that look like
-recommendations.
+It sees (account, quest, weight) and nothing else: no location, ever. Account
+ids group the rows while fitting and are not written to the model file.
 """
 
 from __future__ import annotations
@@ -22,116 +9,142 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-import joblib
 import numpy as np
 import psycopg2
 import scipy.sparse as sparse
-from implicit.als import AlternatingLeastSquares
+
+from ..artifacts import write_artifact
+from .als import ALPHA, REGULARIZATION, fit_item_factors
+from .score import score_quests
 
 # Mirrors QUEST_FLEET_INTERACTION_FLOOR in quest-recommendation.ts.
 FLEET_INTERACTION_FLOOR = 500
-
 # `ml.md`: "factors=64, iterations=20".
 FACTORS = 64
 ITERATIONS = 20
+SEED = 42
+# The length of the list the app shows, and the history it takes to get one.
+TOP = 5
+MIN_HISTORY = 3
+
+Row = tuple[str, str, float]
 
 
-def load_interactions(conn):
-    """(account, quest, weight) triples. Weight 0 rows are abandonments."""
-    with conn.cursor() as cursor:
+def load_interactions(connection) -> list[Row]:
+    with connection.cursor() as cursor:
         cursor.execute(
             """
             SELECT account_id::text, quest_version_id::text, weight
             FROM quest_interactions
             WHERE weight > 0
+            ORDER BY account_id, quest_version_id
             """
         )
-        return cursor.fetchall()
+        return [(account, quest, float(weight)) for account, quest, weight in cursor.fetchall()]
 
 
-def build_matrix(rows):
-    accounts = sorted({row[0] for row in rows})
-    quests = sorted({row[1] for row in rows})
-    account_index = {value: index for index, value in enumerate(accounts)}
-    quest_index = {value: index for index, value in enumerate(quests)}
-
-    data = np.array([float(row[2]) for row in rows], dtype=np.float32)
-    account_positions = np.array([account_index[row[0]] for row in rows])
-    quest_positions = np.array([quest_index[row[1]] for row in rows])
-
+def fit(rows: Sequence[Row]) -> dict[str, Any]:
+    accounts = {value: index for index, value in enumerate(sorted({row[0] for row in rows}))}
+    quests = {value: index for index, value in enumerate(sorted({row[1] for row in rows}))}
     matrix = sparse.csr_matrix(
-        (data, (account_positions, quest_positions)),
+        (
+            [row[2] for row in rows],
+            ([accounts[row[0]] for row in rows], [quests[row[1]] for row in rows]),
+        ),
         shape=(len(accounts), len(quests)),
     )
-    return matrix, accounts, quests
+    # More dimensions than quests adds work and no information.
+    factors = fit_item_factors(matrix, min(FACTORS, len(quests)), ITERATIONS, SEED)
+    return {"quest_index": quests, "item_factors": factors, "item_gram": factors.T @ factors}
+
+
+def evaluate(rows: Sequence[Row]) -> dict[str, Any]:
+    """Hide one quest per runner and see whether the model puts it in the top five.
+
+    Beside it, the same test for "suggest whatever is popular". A model that does
+    not beat that is not worth promoting.
+    """
+    history: dict[str, dict[str, float]] = {}
+    for account, quest, weight in rows:
+        history.setdefault(account, {})[quest] = weight
+    chooser = np.random.default_rng(SEED)
+    hidden = {
+        account: sorted(done)[chooser.integers(len(done))]
+        for account, done in history.items()
+        # One more than the app asks for, since one is being hidden.
+        if len(done) > MIN_HISTORY
+    }
+    kept = [row for row in rows if hidden.get(row[0]) != row[1]]
+    if not hidden or not kept:
+        return {"evaluated_accounts": 0, "hit_rate_top5": None, "popular_hit_rate_top5": None}
+
+    model = fit(kept)
+    quests = list(model["quest_index"])
+    popularity: dict[str, float] = dict.fromkeys(quests, 0.0)
+    for _, quest, _ in kept:
+        popularity[quest] += 1
+
+    def hit(scores: dict[str, float], target: str) -> bool:
+        return target in sorted(scores, key=lambda quest: (-scores[quest], quest))[:TOP]
+
+    model_hits = popular_hits = 0
+    for account, target in hidden.items():
+        done = {quest: weight for quest, weight in history[account].items() if quest != target}
+        model_hits += hit(score_quests(model, done, quests), target)
+        popular_hits += hit(
+            {quest: count for quest, count in popularity.items() if quest not in done}, target
+        )
+    return {
+        "evaluated_accounts": len(hidden),
+        "hit_rate_top5": model_hits / len(hidden),
+        "popular_hit_rate_top5": popular_hits / len(hidden),
+    }
+
+
+def train(rows: Sequence[Row], directory: Path) -> dict[str, Any]:
+    if len(rows) < FLEET_INTERACTION_FLOOR:
+        return {
+            "fitted": False,
+            "reason": "below_floor",
+            "rows": len(rows),
+            "floor": FLEET_INTERACTION_FLOOR,
+        }
+    evaluation = evaluate(rows)
+    model = fit(rows)
+    version = f"recommend_{datetime.now(UTC):%Y%m%d%H%M%S}"
+    sha256 = write_artifact(directory, version, model)
+    return {
+        "fitted": True,
+        "version": version,
+        "trained_on_runs": len(rows),
+        "metrics": {
+            **evaluation,
+            "artifact_sha256": sha256,
+            "accounts": len({row[0] for row in rows}),
+            "quests": len(model["quest_index"]),
+            "factors": model["item_factors"].shape[1],
+            "iterations": ITERATIONS,
+            "regularization": REGULARIZATION,
+            "alpha": ALPHA,
+        },
+    }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fit the quest recommender.")
-    parser.add_argument("--out", default="artifacts")
-    parser.add_argument("--version", default=None)
+    parser.add_argument("--out", default="artifacts", help="where to write the model file")
     arguments = parser.parse_args()
-
-    database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
-        print(json.dumps({"error": "DATABASE_URL is not set"}))
-        return 2
-
-    with psycopg2.connect(database_url) as conn:
-        rows = load_interactions(conn)
-
-    if len(rows) < FLEET_INTERACTION_FLOOR:
-        print(
-            json.dumps(
-                {
-                    "fitted": False,
-                    "reason": "below_floor",
-                    "interactions": len(rows),
-                    "floor": FLEET_INTERACTION_FLOOR,
-                }
-            )
-        )
-        return 0
-
-    matrix, accounts, quests = build_matrix(rows)
-    model = AlternatingLeastSquares(factors=FACTORS, iterations=ITERATIONS)
-    model.fit(matrix)
-
-    version = arguments.version or f"recommend_{datetime.now(timezone.utc):%Y%m%d%H%M%S}"
-    out = Path(arguments.out)
-    out.mkdir(parents=True, exist_ok=True)
-    joblib.dump(
-        {
-            "model": model,
-            # Account ids are stored so a served recommendation can be looked
-            # up. They are the only identifying thing in the artifact, and they
-            # are opaque uuids with nothing attached.
-            "accounts": accounts,
-            "quests": quests,
-            "matrix": matrix,
-            "version": version,
-        },
-        out / f"{version}.joblib",
-    )
-
-    print(
-        json.dumps(
-            {
-                "fitted": True,
-                "version": version,
-                "trained_on_runs": len(rows),
-                "metrics": {
-                    "accounts": len(accounts),
-                    "quests": len(quests),
-                    "factors": FACTORS,
-                    "iterations": ITERATIONS,
-                },
-            }
-        )
-    )
+    connection = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=10)
+    try:
+        rows = load_interactions(connection)
+    finally:
+        connection.close()
+    print(json.dumps(train(rows, Path(arguments.out))))
     return 0
 
 

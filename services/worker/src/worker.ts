@@ -36,14 +36,10 @@ import { processTerritoryGeoTags } from './territory-geo-backfill.js';
 import { processTerritoryRanks } from './territory-rank-job.js';
 import { processTerritorySeasonReset } from './territory-season-reset-job.js';
 import { processTerritorySeasonEnding } from './territory-season-ending-job.js';
-import { processMlFeatureExtraction } from './ml-feature-extractor-job.js';
+import { processMlFeatureExtraction, processMlLabelRefresh } from './ml-feature-extractor-job.js';
 import { processProgressionWeekClose } from './progression-week-close.js';
 import { processActivityMetricsBackfill } from './activity-metrics-backfill.js';
-import {
-  processAnticheatRetrain,
-  processQuestRecommendRetrain,
-  readMlTrainerConfig
-} from './ml-retrain-job.js';
+import { createMlRetrainRunner } from './ml-retrain-job.js';
 import { createWakeSignal, startActivityListener } from './activity-wake.js';
 import { createConfiguredDelivery } from './delivery.js';
 import type { DeliveryHandler } from './push-delivery.js';
@@ -426,7 +422,7 @@ export const expireSanctions = async (db: Database): Promise<number> => {
  */
 export interface MaintenanceJob {
   readonly name: string;
-  readonly run: (db: Database, now: Date) => Promise<number>;
+  readonly run: (db: Database, now: Date, logger?: Logger) => Promise<number>;
   /**
    * Run at most this often, for a job too costly for every sweep. Unset runs
    * every sweep. Only the worker loop tracks it; a direct call to
@@ -451,6 +447,16 @@ export const globalBoardIntervalMs = 5 * 60_000;
 export const pruneIntervalMs = 10 * 60_000;
 
 /**
+ * How often to ask whether a new model is due. The due dates are a week and a
+ * month apart, so this really sets how soon a failed or too-small training is
+ * tried again, and each try can cost the trainer minutes.
+ */
+export const mlRetrainIntervalMs = 6 * 60 * 60_000;
+
+/** One per process: training outlives the sweep that starts it (see `runWorker`). */
+const mlRetrain = createMlRetrainRunner();
+
+/**
  * The scheduled jobs, in sweep order. The order still matters and is unchanged:
  *
  * - Deletion settles before challenge windows are queued, so an erased
@@ -466,7 +472,8 @@ export const pruneIntervalMs = 10 * 60_000;
  *   indexed reads.
  * - Run metrics backfill first, while raw points still exist (M9 9.10).
  * - ML feature extraction runs while raw traces still exist (30 days); the
- *   retrain proposals no-op without a training service.
+ *   retrain proposals no-op without a training service, and otherwise only
+ *   start here: they finish in the background.
  * - Campaigns resolve their audience last, so consent revoked anywhere in the
  *   sweep is already reflected.
  */
@@ -522,17 +529,21 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   },
   {
     name: 'ml_feature_extraction',
-    run: async (db) => (await processMlFeatureExtraction({ db })).extracted
+    run: async (db, _now, logger) =>
+      (await processMlFeatureExtraction({ db, ...(logger ? { logger } : {}) })).extracted
+  },
+  {
+    name: 'ml_label_refresh',
+    run: (db) => processMlLabelRefresh(db),
+    everyMs: pruneIntervalMs
   },
   {
     name: 'ml_retrain_proposals',
-    run: async (db, now) => {
-      const trainer = readMlTrainerConfig(process.env);
-      const deps = { db, ...(trainer ? { trainer } : {}) };
-      await processAnticheatRetrain(deps, now);
-      await processQuestRecommendRetrain(deps, now);
+    run: async (db, now, logger) => {
+      mlRetrain.start({ db, now, ...(logger ? { logger } : {}) });
       return 0;
-    }
+    },
+    everyMs: mlRetrainIntervalMs
   },
   { name: 'campaigns', run: (db) => processCampaigns(db) },
   // Last: everything above has finished with this sweep's events.
@@ -564,7 +575,7 @@ export const processMaintenance = async (
       lastRunAt.set(job.name, now.getTime());
     }
     try {
-      total += await job.run(db, now);
+      total += await job.run(db, now, logger);
     } catch (error) {
       // A failed run doesn't count as one: try again next sweep, not after
       // the whole interval.
@@ -898,6 +909,8 @@ export const runWorker = async (): Promise<void> => {
     process.off('SIGINT', shutdown);
     // Before `db.end()`, which waits for every checked-out client.
     listener?.stop();
+    // A single sweep sees its training through; a stopping worker gives it up.
+    await (once ? mlRetrain.idle() : mlRetrain.stop());
     await db.end();
   }
 };

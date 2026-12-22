@@ -1,10 +1,14 @@
 # ML Implementation Plan
 
 **Last updated:** 2026-09-07
-**Status:** Approved for implementation. Not yet started.
+**Status:** Code complete, switched off (ADR-0013).
 **Agent reading this:** This document contains everything needed to implement the two ML systems described here. Launch scope follows [ADR-0013](adr/0013-defer-ml-at-launch.md). Read `packages/domain/src/run-integrity.ts` before touching the anti-cheat system — the rule-based layer that the ML model supplements already exists.
 
 ---
+
+> **What was built differs from this plan** (2026-12-22): one service instead of two, no `implicit`
+> package, no account ids in the quest model, and only a promoted model is served.
+> [`services/ml/README.md`](../services/ml/README.md) describes the code.
 
 ## Overview
 

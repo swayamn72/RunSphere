@@ -614,6 +614,11 @@ const mlPointsFrom = (payload: unknown): MlPoint[] => {
  * a 'tried to spoof a tiny loop.'" A feature store of successes only would
  * teach the model that everything is normal.
  *
+ * The worker has often extracted the run by now, so a conflict stores this
+ * claim's score on that row. Only a real score does: a claim nothing scored
+ * leaves an earlier one alone, and the label stays with the worker, which
+ * knows what staff decided.
+ *
  * Never fails a claim. A feature row is training data; a claim is somebody's
  * run. If the insert fails, the run still counts.
  */
@@ -640,7 +645,10 @@ const recordMlFeatures = async (
          label, label_source, ml_anomaly_score, ml_model_version, ml_flagged)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
          $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
-       ON CONFLICT (activity_submission_id) DO NOTHING`,
+       ON CONFLICT (activity_submission_id) DO UPDATE
+         SET ml_anomaly_score = EXCLUDED.ml_anomaly_score,
+           ml_model_version = EXCLUDED.ml_model_version, ml_flagged = EXCLUDED.ml_flagged
+         WHERE EXCLUDED.ml_anomaly_score IS NOT NULL`,
       [
         input.activityId,
         f.meanSpeedMps,

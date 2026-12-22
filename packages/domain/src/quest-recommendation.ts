@@ -5,17 +5,10 @@
  * never over where they were. `ml.md`: "The recommendation model only sees
  * which quests were interacted with, not where the user was."
  *
- * **Nothing writes an interaction yet.** `ml.md` states that
- * `quest_acceptances` and `quest_completions` "already exist in
- * `008_product_core_goals_quests.sql`". They did not: `008` creates
- * `quest_versions` and `quest_version_checkpoints`, and no quest is ever
- * assigned to an account or recorded as finished anywhere in the system. The
- * tables are created by `045`, and the serving path below is built to be
- * correct on an empty one — which is not a hypothetical, it is the state it
- * will be in until the quest lifecycle is built.
- *
- * So the cold-start path is the *real* path for now, and it gets the care that
- * implies rather than being a fallback nobody looked at.
+ * Interactions come from accepting and finishing quests (`quest-core.ts` in
+ * `packages/application`), read through the `quest_interactions` view. A new
+ * runner has none and no model may be live, so the cold-start path is an
+ * ordinary answer rather than a fallback nobody looked at.
  */
 
 /** `ml.md`: "Returns up to 5 quest IDs sorted by the recommendation score". */
@@ -70,7 +63,7 @@ export const QUEST_EMPTY_NOTE = 'No quests near you right now. Try a free run an
 /**
  * The list, from candidates and how much history the runner has.
  *
- * Two rules that are easy to get wrong and are therefore here rather than in
+ * Three rules that are easy to get wrong and are therefore here rather than in
  * the route:
  *
  *   * **A quest already seen is never recommended**, even with a high score.
@@ -80,6 +73,9 @@ export const QUEST_EMPTY_NOTE = 'No quests near you right now. Try a free run an
  *   * **Ties break on distance, then on id.** Two quests with the same score
  *     must come back in the same order on every request, or the list reshuffles
  *     under the reader's thumb between polls.
+ *   * **A quest the model has no score for still gets a place**, by distance
+ *     after the scored ones. The model only knows quests people have taken on,
+ *     so dropping the rest would keep a new quest unseen for good.
  */
 export const recommendQuests = (
   candidates: readonly QuestCandidate[],
@@ -92,6 +88,7 @@ export const recommendQuests = (
   if (eligible.length === 0) return { data: [], basis: 'proximity', note: QUEST_EMPTY_NOTE };
 
   const scored = eligible.filter((candidate) => typeof candidate.score === 'number');
+  const unscored = eligible.filter((candidate) => typeof candidate.score !== 'number');
   const useModel = interactionCount >= QUEST_COLD_START_INTERACTIONS && scored.length > 0;
 
   if (!useModel) {
@@ -110,16 +107,18 @@ export const recommendQuests = (
   }
 
   return {
-    data: [...scored]
-      .sort((left, right) =>
+    data: [
+      ...scored.sort((left, right) =>
         (right.score ?? 0) === (left.score ?? 0)
           ? byDistanceThenId(left, right)
           : (right.score ?? 0) - (left.score ?? 0)
-      )
+      ),
+      ...unscored.sort(byDistanceThenId)
+    ]
       .slice(0, limit)
       .map((candidate) => ({
         questId: candidate.questId,
-        basis: 'model' as const,
+        basis: typeof candidate.score === 'number' ? ('model' as const) : ('proximity' as const),
         distanceMetres: candidate.distanceMetres
       })),
     basis: 'model',

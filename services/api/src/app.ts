@@ -44,6 +44,8 @@ import { registerEmailWebhookRoutes } from './email-webhook-routes.js';
 import { registerRouteSuggestionRoutes } from './route-suggestion-routes.js';
 import { registerQuestRecommendationRoutes } from './quest-recommendation-routes.js';
 import { createMlScorer, readMlScorerConfig } from './ml-scoring.js';
+import { registerMlModelRoutes } from './ml-model-routes.js';
+import { createQuestRecommender, readQuestRecommenderConfig } from './quest-recommender.js';
 import { registerRateLimits } from './rate-limit.js';
 import { registerSessionCheck } from './session-check.js';
 import { registerSocialIdentityRoutes } from './social-identity-routes.js';
@@ -273,6 +275,7 @@ export const buildApp = ({
     registerModerationRoutes({ routes, database, authSecret });
     registerCampaignRoutes({ routes, database, authSecret });
     registerGovernanceRoutes({ routes, database, authSecret });
+    registerMlModelRoutes({ routes, database, authSecret });
     registerTerritoryRoutes({ routes, database, authSecret });
     registerTerritorySeasonRoutes({ routes, database, authSecret });
     // The anti-cheat scorer, when one is configured. Unconfigured is the
@@ -288,7 +291,13 @@ export const buildApp = ({
     });
     registerTerritoryBoardRoutes({ routes, database, authSecret });
     registerRouteSuggestionRoutes({ routes, database, authSecret });
-    registerQuestRecommendationRoutes({ routes, database, authSecret });
+    const recommenderConfig = readQuestRecommenderConfig(process.env);
+    registerQuestRecommendationRoutes({
+      routes,
+      database,
+      authSecret,
+      ...(recommenderConfig ? { recommender: createQuestRecommender(recommenderConfig) } : {})
+    });
     // The provider's bounce and complaint webhook. Unauthenticated but signed,
     // and disabled entirely when no secret is configured.
     registerEmailWebhookRoutes({

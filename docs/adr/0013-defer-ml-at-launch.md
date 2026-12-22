@@ -27,6 +27,8 @@ Android v1 launches with **deterministic rules only**:
 
 ## Consequences
 
+- _Update 2026-12-22: R2 and B12 are fixed and the service is tested. The decision stands: ML stays off,
+  and `services/ml/README.md` lists what is left before it could be switched on._
 - R2 and B12 are deferred, not fixed. They must be fixed before `ML_SCORER_URL` or `ML_TRAINER_URL` is
   ever set.
 - Revisit once there is enough real data: at least the 2,000 labelled runs `ml.md` requires for

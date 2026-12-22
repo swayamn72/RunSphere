@@ -1255,5 +1255,6 @@ export * from './territory-claim.js';
 export * from './territory-leaderboard.js';
 export * from './route-suggestion.js';
 export * from './quest-recommendation.js';
+export * from './ml-models.js';
 export * from './social-identity.js';
 export * from './run-metrics.js';

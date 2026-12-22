@@ -21,7 +21,7 @@ is: record a run offline (SQLCipher) → chunked checksummed upload → worker v
 - `packages/application`: server-only activity, progression, achievements, quests, imports and wearable operations shared by API/worker.
 - `services/api`: Fastify. `src/app.ts` registers `*-routes.ts` modules; `src/server.ts` prepares the schema, then listens.
 - `services/worker`: `src/worker.ts` main loop (`runWorker`), with one job per file.
-- `services/ml`: Python FastAPI (`anticheat/server.py`, `recommend/server.py`). Not part of the pnpm workspace.
+- `services/ml`: Python 3.12 FastAPI (`src/server.py`), tested by its own CI job (`pytest`, `ruff`). Not part of the pnpm workspace.
 - `packages/contracts` (TypeBox schemas), `packages/domain` (pure logic), `packages/db` (pg, migrate,
   withTransaction), `packages/config`, `packages/observability`, `packages/ui` (tokens).
 - `infra/postgres/migrations/NNN_name.sql`: forward-only SQL migrations, applied by
@@ -82,7 +82,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Multi-statement writes go through `withTransaction` from `@runsphere/db`.
 - Async side effects go through `outbox_events` (claimed with `FOR UPDATE SKIP LOCKED`, `attempts`,
   `failed_at`) and are processed by the worker. Make consumers idempotent (dedupe keys or `ON CONFLICT`).
-- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch (`085` is the latest, so next is `086`). Reconcile unmerged branches before choosing the prefix. Never edit an applied
+- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch (`086` is the latest, so next is `087`). Reconcile unmerged branches before choosing the prefix. Never edit an applied
   migration. Use `IF NOT EXISTS`; there are no down-migrations, so document rollback in the file header.
   Run `pnpm verify:migrations`.
 - Domain logic belongs in `packages/domain` (pure, unit-tested). Only `h3-indexer.ts` may import `h3-js`.
