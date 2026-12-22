@@ -1,5 +1,6 @@
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { Icon } from '../components/Icon';
 import { NavigationIcon } from '../components/NavigationIcon';

@@ -8,7 +8,8 @@ import {
   type StyleSpecification,
   type ViewStateChangeEvent
 } from '@maplibre/maplibre-react-native';
-import { AppState, Pressable, StyleSheet, View, type AppStateStatus } from 'react-native';
+import { AppState, StyleSheet, View, type AppStateStatus } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';

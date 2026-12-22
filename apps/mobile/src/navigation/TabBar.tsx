@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { radius, space, typeScale } from '@runsphere/ui';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';

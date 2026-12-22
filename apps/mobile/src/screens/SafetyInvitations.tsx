@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { Text } from '../components/Text';
 import type { SafetyInvitation } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
-import { TEXT_TAP_SLOP } from '../components/touch';
 import { acceptFailureMessage, invitationRowLabel } from './safety-invitations-model';
 
 /**
@@ -64,33 +64,33 @@ export function SafetyInvitations({
 
   if (invitations.length === 0) return null;
   return (
-    <View style={styles.settingStack}>
-      <Text style={styles.fieldLabel}>INVITATIONS FOR YOU</Text>
+    <SettingsGroup title="Invites for you">
       {invitations.map((invitation) => {
         const label = invitationRowLabel(invitation);
         const note = notes[invitation.id];
         return (
-          <View key={invitation.id} style={styles.settingStack}>
+          <View key={invitation.id} style={styles.settingBlock}>
             <Text style={styles.rowTitle}>{label.title}</Text>
             <Text style={styles.rowDetail}>{label.detail}</Text>
             {answered.includes(invitation.id) ? null : (
               <View style={styles.cardRow}>
-                <Pressable
-                  hitSlop={TEXT_TAP_SLOP}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Accept ${invitation.inviterDisplayName}'s invite`}
-                  onPress={() => void accept(invitation)}
-                >
-                  <Text style={styles.link}>Accept invite</Text>
-                </Pressable>
-                <Pressable
-                  hitSlop={TEXT_TAP_SLOP}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Decline ${invitation.inviterDisplayName}'s invite`}
-                  onPress={() => void decline(invitation)}
-                >
-                  <Text style={styles.link}>Decline</Text>
-                </Pressable>
+                <View style={styles.flexCopy}>
+                  <PrimaryButton
+                    compact
+                    label="Accept"
+                    accessibilityLabel={`Accept ${invitation.inviterDisplayName}'s invite`}
+                    onPress={() => void accept(invitation)}
+                  />
+                </View>
+                <View style={styles.flexCopy}>
+                  <PrimaryButton
+                    compact
+                    outlined
+                    label="Decline"
+                    accessibilityLabel={`Decline ${invitation.inviterDisplayName}'s invite`}
+                    onPress={() => void decline(invitation)}
+                  />
+                </View>
               </View>
             )}
             {note ? (
@@ -101,6 +101,6 @@ export function SafetyInvitations({
           </View>
         );
       })}
-    </View>
+    </SettingsGroup>
   );
 }

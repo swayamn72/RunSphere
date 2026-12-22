@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import Svg, { Path } from 'react-native-svg';
 import type { InboxEntry, NotificationKind } from '@runsphere/contracts';
 import { darkTokens as night, radius, space, type SemanticTokens } from '@runsphere/ui';

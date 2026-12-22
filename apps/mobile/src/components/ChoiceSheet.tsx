@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { radius, space, type SemanticTokens } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 import { BottomSheet } from './BottomSheet';

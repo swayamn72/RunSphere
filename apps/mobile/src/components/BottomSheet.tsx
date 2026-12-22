@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   PanResponder,
-  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View
 } from 'react-native';
+import { Pressable } from './Pressable';
 import Animated, {
   Easing,
   runOnJS,
@@ -148,6 +148,7 @@ export function BottomSheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
+          quiet
           onPress={onClose}
           style={styles.scrim}
         />

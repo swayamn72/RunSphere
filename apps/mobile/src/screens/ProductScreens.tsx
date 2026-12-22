@@ -14,7 +14,8 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, AppState, BackHandler, Linking, Pressable, Share, View } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Share, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -1035,9 +1036,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </>
       ) : section === 'contacts' ? (
         <>
+          {/* What needs an answer comes first, each in its own card. */}
+          <SafetyInvitations api={api} />
+          <SharedWithYou api={api} />
           <SettingsGroup title="Invite a contact">
-            <SafetyInvitations api={api} />
-            <SharedWithYou api={api} />
             <Text style={styles.settingsHint}>
               Contacts must join TURFR and verify their email to accept. They can’t see your exact
               location, route or past runs.
@@ -1100,7 +1102,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                   accessibilityLabel="Stop sharing"
                   onPress={() => void stopShare(share)}
                 >
-                  <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
+                  <Text style={[styles.link, styles.destructive]}>Stop sharing</Text>
                 </Pressable>
               </View>
             ))}

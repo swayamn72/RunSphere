@@ -1,6 +1,7 @@
 import type React from 'react';
 import { radius, space } from '@runsphere/ui';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { resolveSheetState, type MapSheetState } from './map-model';

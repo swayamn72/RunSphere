@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { radius, space } from '@runsphere/ui';
 import type { TerritoryClaim } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';

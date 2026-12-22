@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, Switch, View } from 'react-native';
+import { BackHandler, Switch, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import type { NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { Text, TextInput } from '../components/Text';

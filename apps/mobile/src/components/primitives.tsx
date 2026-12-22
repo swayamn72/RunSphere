@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useEffect } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from './Pressable';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,

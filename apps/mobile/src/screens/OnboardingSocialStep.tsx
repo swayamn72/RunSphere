@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { HOME_AREAS } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
@@ -153,7 +154,7 @@ export function OnboardingSocialStep({
           disabled={busy}
           onPress={() => void hideHome()}
         >
-          <Text style={styles.textButton}>Hide where I am now</Text>
+          <Text style={styles.link}>Hide where I am now</Text>
         </Pressable>
         {zoneNote !== '' && (
           <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
@@ -167,7 +168,7 @@ export function OnboardingSocialStep({
           disabled={busy}
           onPress={() => void finish()}
         />
-        <Text style={styles.rowDetail}>You can change these choices in Settings.</Text>
+        <Text style={styles.privateNote}>You can change these choices in Settings.</Text>
       </View>
     </View>
   );

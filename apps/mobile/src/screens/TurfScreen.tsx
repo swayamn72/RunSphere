@@ -8,12 +8,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   BackHandler,
-  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View
 } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { MaskReveal } from '../components/MaskReveal';
 import {
@@ -1513,7 +1513,7 @@ export function TurfScreen({
                   onPress={() => setNotice('')}
                   style={styles.smallButton}
                 >
-                  <Text style={styles.toolText}>×</Text>
+                  <NavigationIcon name="close" color={world.hud.tool} />
                 </Pressable>
               </View>
             ) : null}

@@ -1,5 +1,6 @@
 import { radius } from '@runsphere/ui';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Pressable } from './Pressable';
 import Svg, { Path } from 'react-native-svg';
 import { GOOGLE_BUTTON_LABEL } from '../google-sign-in-model';
 import {

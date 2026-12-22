@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import { PanResponder, Pressable, View } from 'react-native';
+import { PanResponder, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import Animated, {
   FadeIn,
   LinearTransition,

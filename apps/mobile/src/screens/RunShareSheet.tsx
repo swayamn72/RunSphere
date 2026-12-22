@@ -3,13 +3,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../theme/theme';
 import {
   Modal,
-  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
   type TextStyle,
   type ViewStyle
 } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { radius, space, typeScale } from '@runsphere/ui';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { captureRef } from 'react-native-view-shot';

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ComponentProps } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, space, typeScale } from '@runsphere/ui';
 import { NavigationIcon } from '../components/NavigationIcon';

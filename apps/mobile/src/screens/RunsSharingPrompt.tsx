@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Linking, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { SegmentedChoice } from '../components/SegmentedTabs';
 import { Text } from '../components/Text';
 import { LEGAL_POLICY_VERSION } from '@runsphere/domain';
@@ -96,7 +97,7 @@ export function RunsSharingPrompt({
           />
         </View>
       )}
-      {runs && <Text style={styles.rowDetail}>{RUNS_HELP[chosen]}</Text>}
+      {runs && <Text style={styles.lead}>{RUNS_HELP[chosen]}</Text>}
       {/* Full-height rows, grouped like Settings. They were stacked text links
           with enlarged touch areas, and Sign out's reached up into the last
           one: a tap on "Community guidelines" could sign the runner out. */}

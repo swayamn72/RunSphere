@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { Chevron } from '../components/Chevron';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Camera,
@@ -321,7 +323,7 @@ export function TurfStoryScreen({
             onPress={back}
             style={styles.roundButton}
           >
-            <Text style={styles.roundButtonText}>‹</Text>
+            <Chevron direction="back" color={tokens.text.onPaper} />
           </Pressable>
         )}
         <Pressable
@@ -404,7 +406,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       justifyContent: 'center',
       width: 48
     },
-    roundButtonText: { color: tokens.text.onPaper, fontSize: 28, lineHeight: 34 },
     skip: {
       alignItems: 'center',
       backgroundColor: tokens.background.paper,

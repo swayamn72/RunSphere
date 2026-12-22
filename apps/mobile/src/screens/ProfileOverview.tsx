@@ -1,5 +1,6 @@
 import type { ProgressionSummary } from '@runsphere/contracts';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { AchievementArt } from '../components/ProgressionArtwork';
 import { Text } from '../components/Text';
 import { SettingsButton } from '../components/SettingsButton';

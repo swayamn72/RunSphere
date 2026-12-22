@@ -1,4 +1,5 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from './Pressable';
 import { useAppStyles } from './styles';
 import { NavigationIcon } from './NavigationIcon';
 import { useAppTheme } from '../theme/theme';

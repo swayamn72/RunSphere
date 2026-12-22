@@ -1,4 +1,5 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import type { PrivacyZoneResponse } from '@runsphere/contracts';
 import { useAppStyles } from '../components/styles';

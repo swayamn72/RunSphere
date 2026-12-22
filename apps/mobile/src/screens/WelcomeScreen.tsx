@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { darkTokens, radius, space, type SemanticTokens } from '@runsphere/ui';
 import { Icon } from '../components/Icon';

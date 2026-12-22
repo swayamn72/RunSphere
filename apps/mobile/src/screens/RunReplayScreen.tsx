@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { Chevron } from '../components/Chevron';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Camera,
@@ -288,7 +290,7 @@ export function RunReplayScreen({
           onPress={onClose}
           style={styles.round}
         >
-          <Text style={styles.roundText}>‹</Text>
+          <Chevron direction="back" color={tokens.text.onPaper} />
         </Pressable>
         <View style={styles.stats} accessible accessibilityRole="summary">
           <View style={styles.stat}>
@@ -335,7 +337,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       justifyContent: 'center',
       width: 48
     },
-    roundText: { color: tokens.text.onPaper, fontSize: 24, fontWeight: '600' },
     stats: {
       backgroundColor: tokens.background.paper,
       borderRadius: radius.card,

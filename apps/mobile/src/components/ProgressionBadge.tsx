@@ -1,4 +1,5 @@
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { Text } from './Text';
 import type { ProgressionSummary } from '@runsphere/contracts';
 import { darkTokens, space } from '@runsphere/ui';

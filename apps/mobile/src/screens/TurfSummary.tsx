@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { space } from '@runsphere/ui';
 import type { TerritoryClaim } from '@runsphere/contracts';
 import { CrewMascot } from '../components/CrewMascot';
