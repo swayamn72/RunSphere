@@ -257,29 +257,8 @@ export const createAppStyles = (t: SemanticTokens) =>
     pillText: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
     pillTextActive: { color: t.text.onAccent },
     /** Two-or-three-way switch inside a recessed track (Challenges, Social). */
-    segmented: {
-      backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.pill,
-      flexDirection: 'row',
-      gap: space.xs,
-      marginBottom: 14,
-      padding: space.xs
-    },
-    segment: {
-      alignItems: 'center',
-      borderRadius: radius.pill,
-      flex: 1,
-      justifyContent: 'center',
-      minHeight: 36
-    },
-    segmentActive: { backgroundColor: t.action.primary },
-    // Settings rows space their own content, so a choice or chip row inside
-    // one drops its trailing margin. Each option is sized to its label so
-    // "Friends of friends" fits on one line.
-    flushBottom: { marginBottom: 0 },
-    segmentFit: { flexBasis: 'auto', paddingHorizontal: space.md },
-    segmentText: { color: t.text.secondary, fontSize: 13, fontWeight: '700' },
-    segmentTextActive: { color: t.text.onAccent },
+    /** The gap a `SegmentedChoice` keeps above its explanation in a form. */
+    segmentedField: { marginBottom: 14 },
     filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.md },
     filterChip: {
       backgroundColor: t.background.surfaceRaised,
@@ -292,8 +271,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingVertical: space.sm
     },
     filterChipActive: { backgroundColor: t.action.primary, color: t.text.onAccent },
-    /** Neighbourhood picker: a field that opens a wrapping grid of chips. Chips
-     * size to their label; `segment` stretches (flex: 1) and looks broken when it wraps. */
+    /** A form field that opens a `ChoiceSheet`. */
     pickerField: {
       alignItems: 'center',
       backgroundColor: t.background.surface,
@@ -308,17 +286,6 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     pickerFieldText: { color: t.text.primary, fontSize: 15 },
     pickerFieldPlaceholder: { color: t.text.secondary, fontSize: 15 },
-    areaChip: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.pill,
-      borderWidth: 1,
-      justifyContent: 'center',
-      minHeight: 36,
-      paddingHorizontal: 14
-    },
-    areaChipActive: { backgroundColor: t.action.primary, borderColor: t.action.primary },
     badge: {
       backgroundColor: t.background.surfaceRaised,
       borderRadius: radius.pill,
@@ -1382,9 +1349,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingTop: space.lg
     },
     appearanceBody: { padding: space.lg, paddingTop: space.md },
-    appearanceTrack: { borderRadius: radius.control, marginBottom: 0 },
-    appearanceOption: { borderRadius: radius.chip, minHeight: 44, paddingHorizontal: space.xs },
-    appearanceLabel: { textAlign: 'center' },
     appearanceSelected: { backgroundColor: t.action.selected },
     appearanceSelectedLabel: { color: t.text.onSelected },
     setting: {

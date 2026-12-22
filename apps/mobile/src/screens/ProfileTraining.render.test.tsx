@@ -106,9 +106,11 @@ describe('ProfileTraining', () => {
     const renderer = render();
     expect(texts(renderer)).toEqual([
       'Training',
-      'Last 4 weeks',
+      '4 wk',
+      '8 wk',
+      '12 wk',
       '46.0 km',
-      'Total distance',
+      'Distance, last 4 weeks',
       '0',
       '4',
       '8',
@@ -166,29 +168,23 @@ describe('ProfileTraining', () => {
     ]);
   });
 
-  it('changes the period from the inline choices, then closes them', () => {
+  it('changes the period in one tap, with every choice in view', () => {
     const onWindowChange = vi.fn();
     const renderer = render({ onWindowChange });
-    const radios = () => hosts(renderer, (node) => node.props.accessibilityRole === 'radio');
-    expect(radios()).toHaveLength(0);
-
-    press(renderer, 'Training period, Last 4 weeks');
-    expect(radios().map((node) => node.props.accessibilityLabel)).toEqual([
-      'Last 4 weeks',
-      'Last 8 weeks',
-      'Last 12 weeks'
-    ]);
-    expect(radios().map((node) => node.props.accessibilityState.checked)).toEqual([
-      true,
-      false,
-      false
+    const radios = hosts(renderer, (node) => node.props.accessibilityRole === 'radio');
+    expect(
+      radios.map((node) => [
+        node.props.accessibilityLabel,
+        node.props.accessibilityState.checked as boolean
+      ])
+    ).toEqual([
+      ['Last 4 weeks', true],
+      ['Last 8 weeks', false],
+      ['Last 12 weeks', false]
     ]);
 
     press(renderer, 'Last 8 weeks');
     expect(onWindowChange).toHaveBeenCalledExactlyOnceWith(8);
-    expect(radios()).toHaveLength(0);
-
-    press(renderer, 'Training period, Last 4 weeks');
     press(renderer, 'Last 4 weeks');
     expect(onWindowChange).toHaveBeenCalledOnce();
   });

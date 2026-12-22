@@ -3,9 +3,13 @@ import { Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { HOME_AREAS } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
+import { Chevron } from '../components/Chevron';
+import { ChoiceSheet } from '../components/ChoiceSheet';
 import { PrimaryButton } from '../components/primitives';
+import { SegmentedChoice } from '../components/SegmentedTabs';
 import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
+import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
 import {
   AUDIENCE_OPTIONS,
@@ -37,6 +41,7 @@ export function OnboardingSocialStep({
   onDone: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [audience, setAudience] = useState<Audience>('everyone');
   const [runsAudience, setRunsAudience] = useState<Audience>('friends');
   const [area, setArea] = useState<string>();
@@ -85,46 +90,32 @@ export function OnboardingSocialStep({
       <Text style={styles.fieldLabel}>Step 2 of 3</Text>
       <FormHeading branded title="Who can see you?" />
       <View style={styles.formPanel}>
-        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Profile">
-          {AUDIENCE_OPTIONS.map((option) => {
-            const active = option.value === audience;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Profile: ${option.label}`}
-                onPress={() => setAudience(option.value)}
-                style={[styles.segment, active && styles.segmentActive]}
-              >
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.segmentedField}>
+          <SegmentedChoice
+            label="Profile"
+            options={AUDIENCE_OPTIONS.map(({ value, label: words }) => ({
+              key: value,
+              label: words,
+              accessibilityLabel: `Profile: ${words}`
+            }))}
+            selected={audience}
+            onChange={setAudience}
+          />
         </View>
         <Text style={styles.lead}>{PROFILE_HELP[audience]}</Text>
 
         <Text style={styles.fieldLabel}>Who sees your runs</Text>
-        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Runs">
-          {AUDIENCE_OPTIONS.map((option) => {
-            const active = option.value === runsAudience;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Runs: ${option.label}`}
-                onPress={() => setRunsAudience(option.value)}
-                style={[styles.segment, active && styles.segmentActive]}
-              >
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.segmentedField}>
+          <SegmentedChoice
+            label="Runs"
+            options={AUDIENCE_OPTIONS.map(({ value, label: words }) => ({
+              key: value,
+              label: words,
+              accessibilityLabel: `Runs: ${words}`
+            }))}
+            selected={runsAudience}
+            onChange={setRunsAudience}
+          />
         </View>
         <Text style={styles.lead}>{`${RUNS_HELP[runsAudience]} ${RUNS_ALWAYS_CUT}`}</Text>
 
@@ -132,35 +123,24 @@ export function OnboardingSocialStep({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Choose your area"
-          accessibilityState={{ expanded: showAreas }}
-          onPress={() => setShowAreas((open) => !open)}
-          style={styles.pickerField}
+          onPress={() => setShowAreas(true)}
+          style={({ pressed }) => [styles.pickerField, pressed && styles.buttonPressed]}
         >
           <Text style={area ? styles.pickerFieldText : styles.pickerFieldPlaceholder}>
             {area ?? 'Pick a neighbourhood'}
           </Text>
-          <Text style={styles.pickerFieldPlaceholder}>{showAreas ? '▲' : '▼'}</Text>
+          <Chevron direction="forward" size={16} color={tokens.text.secondary} />
         </Pressable>
-        {showAreas && (
-          <View style={styles.filterRow}>
-            {HOME_AREAS.map((name) => (
-              <Pressable
-                key={name}
-                accessibilityRole="button"
-                accessibilityLabel={`Set your area to ${name}`}
-                onPress={() => {
-                  setArea(name);
-                  setShowAreas(false);
-                }}
-                style={[styles.areaChip, area === name && styles.areaChipActive]}
-              >
-                <Text style={[styles.segmentText, area === name && styles.segmentTextActive]}>
-                  {name}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
+        <ChoiceSheet
+          visible={showAreas}
+          title="Your area"
+          options={HOME_AREAS}
+          selected={area}
+          noneLabel="No area"
+          optionLabel={(name) => `Set your area to ${name}`}
+          onPick={setArea}
+          onClose={() => setShowAreas(false)}
+        />
 
         <Text style={styles.fieldLabel}>Hide your home or work</Text>
         <Text style={styles.lead}>

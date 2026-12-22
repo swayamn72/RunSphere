@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, {
   Easing,
@@ -9,52 +9,121 @@ import Animated, {
 import { motion, radius, space } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 import { Text } from './Text';
+import { slopFor } from './touch';
 
-interface Tab<Key extends string> {
+const COMPACT_HEIGHT = 36;
+
+interface Segment<Key extends string | number> {
   key: Key;
   label: string;
   accessibilityLabel?: string;
 }
 
-/** Selection and data change on tap. Only the background travels between tabs. */
+/** Switches between views of one screen. */
 export function SegmentedTabs<Key extends string>({
   tabs,
   selected,
   onChange
 }: {
-  tabs: readonly Tab<Key>[];
+  tabs: readonly Segment<Key>[];
   selected: Key;
   onChange: (key: Key) => void;
 }) {
+  return <Segments segments={tabs} selected={selected} onChange={onChange} />;
+}
+
+/**
+ * One choice out of a few short ones, all in view: a setting, a period. For a
+ * long list use `ChoiceSheet`. Nothing is highlighted while `selected` is
+ * still loading.
+ */
+export function SegmentedChoice<Key extends string | number>({
+  label,
+  options,
+  selected,
+  onChange,
+  fit = false,
+  compact = false
+}: {
+  /** What is being chosen, for screen readers. */
+  label: string;
+  options: readonly Segment<Key>[];
+  selected: Key | undefined;
+  onChange: (key: Key) => void;
+  /** Size each segment to its words, so a long one stays on one line. */
+  fit?: boolean;
+  /** Short enough to sit beside a heading. The touch area stays 44 dp. */
+  compact?: boolean;
+}) {
+  return (
+    <Segments
+      segments={options}
+      selected={selected}
+      onChange={onChange}
+      choiceLabel={label}
+      fit={fit || compact}
+      compact={compact}
+    />
+  );
+}
+
+/** Selection and data change on tap. Only the background travels between segments. */
+function Segments<Key extends string | number>({
+  segments,
+  selected,
+  onChange,
+  choiceLabel,
+  fit = false,
+  compact = false
+}: {
+  segments: readonly Segment<Key>[];
+  selected: Key | undefined;
+  onChange: (key: Key) => void;
+  choiceLabel?: string;
+  fit?: boolean;
+  compact?: boolean;
+}) {
   const { tokens, reduceMotion } = useAppTheme();
-  const [width, setWidth] = useState(0);
-  const index = tabs.findIndex((tab) => tab.key === selected);
-  const position = useSharedValue(index);
-  const cellWidth = width / tabs.length;
+  const [cells, setCells] = useState<Readonly<Record<string, { x: number; width: number }>>>({});
+  const cell = selected === undefined ? undefined : cells[String(selected)];
+  const x = useSharedValue(0);
+  const width = useSharedValue(0);
+  // Until the thumb is under the selected segment, that segment paints its own
+  // background. The first placement must not slide in from the left edge.
+  const [placed, setPlaced] = useState(false);
+  const placedRef = useRef(false);
+  const cellX = cell?.x;
+  const cellWidth = cell?.width;
   useEffect(() => {
-    position.value = reduceMotion
-      ? index
-      : withTiming(index, { duration: motion.base, easing: Easing.out(Easing.cubic) });
-  }, [index, position, reduceMotion]);
+    if (cellX === undefined || cellWidth === undefined || reduceMotion) {
+      placedRef.current = false;
+      setPlaced(false);
+      return;
+    }
+    const timing = { duration: motion.base, easing: Easing.out(Easing.cubic) };
+    x.value = placedRef.current ? withTiming(cellX, timing) : cellX;
+    width.value = placedRef.current ? withTiming(cellWidth, timing) : cellWidth;
+    placedRef.current = true;
+    setPlaced(true);
+  }, [cellX, cellWidth, reduceMotion, x, width]);
   const glide = useAnimatedStyle(() => ({
-    transform: [{ translateX: position.value * cellWidth }]
+    transform: [{ translateX: x.value }],
+    width: width.value
   }));
-  const sliding = !reduceMotion && cellWidth > 0;
+  const choice = choiceLabel !== undefined;
 
   return (
     <View
-      accessibilityRole="tablist"
+      accessibilityRole={choice ? 'radiogroup' : 'tablist'}
+      accessibilityLabel={choiceLabel}
       style={{
         backgroundColor: tokens.background.surfaceInset,
         borderRadius: radius.card,
         padding: space.xs
       }}
     >
-      <View
-        style={{ flexDirection: 'row' }}
-        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      >
-        {sliding && (
+      <View style={{ flexDirection: 'row' }}>
+        {placed && (
           <Animated.View
             pointerEvents="none"
             style={[
@@ -63,7 +132,6 @@ export function SegmentedTabs<Key extends string>({
                 top: 0,
                 bottom: 0,
                 left: 0,
-                width: cellWidth,
                 borderRadius: radius.control,
                 backgroundColor: tokens.action.selected
               },
@@ -71,34 +139,50 @@ export function SegmentedTabs<Key extends string>({
             ]}
           />
         )}
-        {tabs.map((tab) => {
-          const active = tab.key === selected;
+        {segments.map((segment) => {
+          const active = segment.key === selected;
           return (
             <Pressable
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={tab.accessibilityLabel ?? tab.label}
-              onPress={() => onChange(tab.key)}
-              style={{
+              key={segment.key}
+              accessibilityRole={choice ? 'radio' : 'tab'}
+              accessibilityState={choice ? { checked: active } : { selected: active }}
+              accessibilityLabel={segment.accessibilityLabel ?? segment.label}
+              hitSlop={
+                compact ? { top: slopFor(COMPACT_HEIGHT), bottom: slopFor(COMPACT_HEIGHT) } : 0
+              }
+              onLayout={({ nativeEvent: { layout } }) =>
+                setCells((current) => {
+                  const known = current[String(segment.key)];
+                  if (known?.x === layout.x && known.width === layout.width) return current;
+                  return { ...current, [segment.key]: { x: layout.x, width: layout.width } };
+                })
+              }
+              onPress={() => {
+                if (!active) onChange(segment.key);
+              }}
+              style={({ pressed }) => ({
                 alignItems: 'center',
                 justifyContent: 'center',
-                flex: 1,
-                minHeight: 44,
-                paddingHorizontal: space.xs,
+                flexGrow: 1,
+                flexShrink: 1,
+                flexBasis: fit ? 'auto' : 0,
+                minHeight: compact ? COMPACT_HEIGHT : 44,
+                paddingHorizontal: fit ? space.md : space.xs,
                 borderRadius: radius.control,
-                backgroundColor: active && !sliding ? tokens.action.selected : 'transparent'
-              }}
+                backgroundColor: active && !placed ? tokens.action.selected : 'transparent',
+                opacity: pressed && !active ? 0.6 : 1
+              })}
             >
               <Text
+                {...(fit ? { numberOfLines: 1 } : {})}
                 style={{
                   color: active ? tokens.text.onSelected : tokens.text.secondary,
                   fontSize: 13,
-                  fontWeight: '700',
+                  fontWeight: '600',
                   textAlign: 'center'
                 }}
               >
-                {tab.label}
+                {segment.label}
               </Text>
             </Pressable>
           );

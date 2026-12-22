@@ -9,7 +9,9 @@ import type {
 import { HOME_AREAS } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
 import { Chevron } from '../components/Chevron';
+import { ChoiceSheet } from '../components/ChoiceSheet';
 import { BackHeader, Setting, SettingsGroup } from '../components/primitives';
+import { SegmentedChoice } from '../components/SegmentedTabs';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
@@ -96,11 +98,19 @@ export function PrivacySettingsScreen({
     }
   };
 
-  const saveArea = async (homeArea: string | null) => {
-    setChoosingArea(false);
+  /** Shown at once, like every other choice here, and put back if it can't be saved. */
+  const saveArea = async (homeArea: string | undefined) => {
+    if (!identity) return;
+    const before = identity;
+    const next = { ...identity };
+    if (homeArea) next.homeArea = homeArea;
+    else delete next.homeArea;
+    setIdentity(next);
     try {
-      setIdentity(await api.saveIdentity({ homeArea }));
+      setIdentity(await api.saveIdentity({ homeArea: homeArea ?? null }));
+      setNotice('');
     } catch (error) {
+      setIdentity(before);
       setNotice(failureMessage(error, "Couldn't save your area. Try again."));
     }
   };
@@ -127,32 +137,17 @@ export function PrivacySettingsScreen({
     selected: T | undefined,
     onPick: (value: T) => void
   ) => (
-    <View
-      style={[styles.segmented, styles.flushBottom]}
-      accessibilityRole="radiogroup"
-      accessibilityLabel={label}
-    >
-      {options.map((option) => {
-        const active = option.value === selected;
-        return (
-          <Pressable
-            key={option.value}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={`${label}: ${option.label}`}
-            onPress={() => onPick(option.value)}
-            style={[styles.segment, styles.segmentFit, active && styles.segmentActive]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[styles.segmentText, active && styles.segmentTextActive]}
-            >
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <SegmentedChoice
+      fit
+      label={label}
+      options={options.map((option) => ({
+        key: option.value,
+        label: option.label,
+        accessibilityLabel: `${label}: ${option.label}`
+      }))}
+      selected={selected}
+      onChange={onPick}
+    />
   );
 
   const hint = usernameHint(username);
@@ -195,9 +190,12 @@ export function PrivacySettingsScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Choose your area"
-          accessibilityState={{ expanded: choosingArea }}
-          onPress={() => setChoosingArea((open) => !open)}
-          style={[styles.setting, styles.settingGap]}
+          onPress={() => setChoosingArea(true)}
+          style={({ pressed }) => [
+            styles.setting,
+            styles.settingGap,
+            pressed && styles.buttonPressed
+          ]}
         >
           <View style={styles.flexCopy}>
             <Text style={styles.rowTitle}>Your area</Text>
@@ -208,37 +206,16 @@ export function PrivacySettingsScreen({
             <Chevron direction="forward" size={16} color={tokens.text.secondary} />
           </View>
         </Pressable>
-        {choosingArea && (
-          <View style={[styles.settingBlock, styles.filterRow, styles.flushBottom]}>
-            {identity?.homeArea ? (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                onPress={() => void saveArea(null)}
-              >
-                <Text style={styles.link}>Clear</Text>
-              </Pressable>
-            ) : null}
-            {HOME_AREAS.map((area) => (
-              <Pressable
-                key={area}
-                accessibilityRole="button"
-                accessibilityLabel={`Set your area to ${area}`}
-                onPress={() => void saveArea(area)}
-                style={[styles.areaChip, identity?.homeArea === area && styles.areaChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    identity?.homeArea === area && styles.segmentTextActive
-                  ]}
-                >
-                  {area}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
+        <ChoiceSheet
+          visible={choosingArea}
+          title="Your area"
+          options={HOME_AREAS}
+          selected={identity?.homeArea}
+          noneLabel="No area"
+          optionLabel={(area) => `Set your area to ${area}`}
+          onPick={(area) => void saveArea(area)}
+          onClose={() => setChoosingArea(false)}
+        />
       </SettingsGroup>
 
       <SettingsGroup title="Who can see you">

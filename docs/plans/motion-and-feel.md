@@ -35,6 +35,10 @@ reduce-motion flag `useAppTheme().reduceMotion`. Reanimated 4 is installed.
 - No new colours outside tokens (`theme.test.ts`). New copy follows `docs/voice.md` and passes `voice-copy.test.ts`.
 - Logic goes in `*-model.ts` with unit tests. Animation components get a render test.
 
+- **Choosing one of a few** (2026-12-22): two to four short options are a `SegmentedChoice`, always in view, with the
+  background sliding to the pick. A long list opens a `ChoiceSheet`. Never expand options inside the page: that pushes
+  everything below it. The live run HUD and the Turf map filters keep their own instant controls (tip 7).
+
 ## Steps (one at a time, each a small commit on its own branch from `main`)
 
 ### Step 1: Motion foundation (no visible change)

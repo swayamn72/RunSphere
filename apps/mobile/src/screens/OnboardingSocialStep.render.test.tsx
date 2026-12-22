@@ -12,13 +12,20 @@ vi.mock('react-native', async () => {
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
-  return { Pressable: native('Pressable'), Text: native('Text'), View: native('View') };
+  return {
+    Pressable: native('Pressable'),
+    StyleSheet: { create: <T,>(styles: T) => styles },
+    Text: native('Text'),
+    View: native('View')
+  };
 });
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({ tokens: { brand: { lime: '#C9F44A' } } })
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
+vi.mock('../components/BottomSheet', () => ({
+  BottomSheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) =>
+    visible ? children : null
 }));
 vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
 vi.mock('../components/primitives', async () => {

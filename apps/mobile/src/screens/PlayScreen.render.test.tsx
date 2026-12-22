@@ -316,8 +316,12 @@ describe('challenge list render', () => {
   it('switches selected tabs immediately with reduced motion, including after layout', async () => {
     const renderer = await renderNearby(stubApi({}));
     const track = renderer.root.find((node) => node.props.accessibilityRole === 'tablist');
-    const row = track.find((node) => typeof node.props.onLayout === 'function');
-    await act(async () => row.props.onLayout({ nativeEvent: { layout: { width: 330 } } }));
+    for (const [index, tab] of track
+      .findAll((node) => (node.type as unknown) === 'Pressable')
+      .entries())
+      await act(async () =>
+        tab.props.onLayout({ nativeEvent: { layout: { x: index * 110, width: 110 } } })
+      );
     expect(byLabelText(renderer, 'Nearby')[0]!.props.accessibilityState.selected).toBe(true);
     expect(track.findAll((node) => (node.type as unknown) === 'Animated.View')).toHaveLength(0);
     await act(async () => byLabelText(renderer, 'Friends')[0]!.props.onPress());

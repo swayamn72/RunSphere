@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
+import { SegmentedChoice } from '../components/SegmentedTabs';
 import { Text } from '../components/Text';
 import { LEGAL_POLICY_VERSION } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
@@ -82,24 +83,17 @@ export function RunsSharingPrompt({
         </Text>
       ))}
       {runs && (
-        <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel="Runs">
-          {AUDIENCE_OPTIONS.map((option) => {
-            const active = option.value === chosen;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Runs: ${option.label}`}
-                onPress={() => setChosen(option.value)}
-                style={[styles.segment, active && styles.segmentActive]}
-              >
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.segmentedField}>
+          <SegmentedChoice
+            label="Runs"
+            options={AUDIENCE_OPTIONS.map(({ value, label: words }) => ({
+              key: value,
+              label: words,
+              accessibilityLabel: `Runs: ${words}`
+            }))}
+            selected={chosen}
+            onChange={setChosen}
+          />
         </View>
       )}
       {runs && <Text style={styles.rowDetail}>{RUNS_HELP[chosen]}</Text>}

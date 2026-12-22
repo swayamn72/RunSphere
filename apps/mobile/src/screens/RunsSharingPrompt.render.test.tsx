@@ -20,6 +20,7 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
 vi.mock('../components/primitives', async () => {
   const React = await import('react');
@@ -58,7 +59,7 @@ describe('Who sees your runs? (M9 9.27)', () => {
     });
     const radio = (label: string) =>
       renderer.root.find((node) => node.props.accessibilityLabel === `Runs: ${label}`);
-    expect(radio('Everyone').props.accessibilityState).toEqual({ selected: true });
+    expect(radio('Everyone').props.accessibilityState).toEqual({ checked: true });
     expect(texts(renderer)).toContain('Who sees your runs?');
     expect(
       renderer.root

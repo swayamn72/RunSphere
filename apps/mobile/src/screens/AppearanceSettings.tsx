@@ -1,9 +1,11 @@
-import { Pressable, View } from 'react-native';
-import { Text } from '../components/Text';
+import { View } from 'react-native';
+import { SegmentedChoice } from '../components/SegmentedTabs';
 import { useAppStyles } from '../components/styles';
 import { SettingsGroup } from '../components/primitives';
 import { useAppTheme } from '../theme/theme';
 import { APPEARANCE_OPTIONS } from './appearance-model';
+
+const OPTIONS = APPEARANCE_OPTIONS.map(({ value, label }) => ({ key: value, label }));
 
 /** Light, Dark or Match phone. Applies at once and is remembered on this device. */
 export function AppearanceSettings() {
@@ -12,39 +14,12 @@ export function AppearanceSettings() {
   return (
     <SettingsGroup title="Appearance">
       <View style={styles.appearanceBody}>
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Appearance"
-          style={[styles.segmented, styles.appearanceTrack]}
-        >
-          {APPEARANCE_OPTIONS.map((option) => {
-            const checked = option.value === preference;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityLabel={option.label}
-                accessibilityState={{ checked }}
-                onPress={() => setPreference(option.value)}
-                style={[
-                  styles.segment,
-                  styles.appearanceOption,
-                  checked && styles.appearanceSelected
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    styles.appearanceLabel,
-                    checked && styles.appearanceSelectedLabel
-                  ]}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedChoice
+          label="Appearance"
+          options={OPTIONS}
+          selected={preference}
+          onChange={setPreference}
+        />
       </View>
     </SettingsGroup>
   );

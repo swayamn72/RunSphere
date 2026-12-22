@@ -27,9 +27,12 @@ vi.mock('../components/primitives', async () => {
       React.createElement('Group', { title }, children)
   };
 });
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({ preference, setPreference })
-}));
+vi.mock('../theme/theme', async () => {
+  const { themeMock } = await import('../theme/theme-mock.js');
+  return {
+    useAppTheme: () => ({ ...themeMock().useAppTheme(), preference, setPreference })
+  };
+});
 
 const { AppearanceSettings } = await import('./AppearanceSettings.js');
 
