@@ -21,7 +21,7 @@ is: record a run offline (SQLCipher) → chunked checksummed upload → worker v
 - `packages/application`: server-only activity, progression, achievements, quests, imports and wearable operations shared by API/worker.
 - `services/api`: Fastify. `src/app.ts` registers `*-routes.ts` modules; `src/server.ts` prepares the schema, then listens.
 - `services/worker`: `src/worker.ts` main loop (`runWorker`), with one job per file.
-- `services/ml`: Python FastAPI (`anticheat/server.py`, `recommend/server.py`). Not part of the pnpm workspace.
+- `services/ml`: Python 3.12 FastAPI (`src/server.py`), tested by its own CI job (`pytest`, `ruff`). Not part of the pnpm workspace.
 - `packages/contracts` (TypeBox schemas), `packages/domain` (pure logic), `packages/db` (pg, migrate,
   withTransaction), `packages/config`, `packages/observability`, `packages/ui` (tokens).
 - `infra/postgres/migrations/NNN_name.sql`: forward-only SQL migrations, applied by

@@ -344,4 +344,4 @@ button. Nothing else changes.
   email: built, tested on the TypeScript side, and honest about being
   unconfigured. `ML_SCORER_URL` unset means no call and no flag; nothing is
   scored until the feature store holds 2,000 labelled runs regardless. The
-  Python itself has never run — there is no Python toolchain in CI.
+  Python has its own CI job and has never been deployed (`services/ml/README.md`).

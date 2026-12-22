@@ -228,10 +228,10 @@ say. Older commit messages use the previous numbers.
 - `territory-claim-routes.ts` counts views and then inserts in a separate statement. Concurrent
   requests exceed 3/hour. The docs claim DB-level enforcement.
 
-### B12 — ⏸ DEFERRED (ADR-0013: no ML at launch) — The ML retrain job targets an endpoint that doesn't exist (S3, Confirmed)
+### B12 — ✅ FIXED 2026-12-22 (ML itself stays off, ADR-0013) — The ML retrain job targets an endpoint that doesn't exist (S3, Confirmed)
 
 - `ml-retrain-job.ts` POSTs `{ML_TRAINER_URL}/train`. `services/ml` exposes only `/health`, `/score`
-  and `/recommend`; training is `python train.py`.
+  and `/recommend`; training is `python train.py`. `services/ml` now answers `/train`.
 
 ### B13 — ✅ FIXED 2026-11-20 — The Android permission verifier failed on Windows (S4)
 
@@ -1139,12 +1139,31 @@ and closing-loop pulses now redraw one layer instead of the whole screen.
 The 25-second limit ended when the headers arrived, so a connection lost during the body waited
 for good. The limit now covers the body.
 
+### B121 — ML training data was wrong in four ways (S3, fixed 2026-12-22, migration 086)
+
+Nothing used the data yet, because ML is off (ADR-0013).
+
+- The extractor could read a run whose upload wasn't finished, and never looked again.
+- It re-read runs it could do nothing with every sweep, oldest first: 25 of them would have stopped
+  extraction for every newer run. They are now marked and skipped.
+- A run was labelled once, before staff could review it, so confirmed fraud was never recorded.
+- A claim's score was dropped when the worker had already stored the run's numbers.
+
+### B122 — The ML service would have failed when switched on (S2 if deployed, fixed 2026-12-22)
+
+- It couldn't be installed: `implicit` has no Python 3.12 wheel. It served the newest file on disk
+  rather than the promoted model, and loaded pickles unchecked. Quest models kept account ids.
+- A candidate's flag rate was measured on its own training data, where it is always 3%, so the
+  promotion check could never fail.
+- The retrain job waited up to five minutes inside the worker loop and retried every sweep.
+- Open: the -0.3 hold threshold is almost out of reach (`services/ml/README.md`).
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------- | -------------------------------------------------------------------- |
 | R1  | ✅ FIXED 2026-11-20. `scripts/seed-admin.mjs` used to hardcode an admin password and a personal email. It now reads everything from `SEED_ADMIN_*` env vars, refuses `NODE_ENV=production` without `SEED_ALLOW_PRODUCTION=true`, never resets an existing password unless asked, and masks addresses in output.                 | —             | —          | `pnpm seed:admin`                                                    |
-| R2  | ⏸ DEFERRED (ADR-0013); must be fixed before `ML_SCORER_URL` is set. ML `/score` and `/recommend` have no authentication, though the API sends `ML_SCORER_TOKEN`                                                                                                                                                                 | S2 if exposed | Confirmed  | `services/ml/src/*/server.py`                                        |
+| R2  | ✅ FIXED 2026-12-22: every endpoint needs a token and the service won't start without them. ML `/score` and `/recommend` had no authentication, though the API sends `ML_SCORER_TOKEN`                                                                                                                                          | S2 if exposed | Confirmed  | `services/ml/src/server.py`                                          |
 | R3  | ✅ Fixed: tokens carry their session; a request hook rejects revoked sessions and deleted or erasure-pending accounts (`session-check.ts`). Was: Access tokens can't be revoked: valid up to 15 min after logout, suspension or deletion. `requireAccount` never checks the account state.                                      | S3            | Confirmed  | Acceptable with short TTLs. Sanctions are rechecked at refresh only. |
 | R4  | ✅ FIXED 2026-11-20. Auth rate limiting is in-memory and per-process. No `trustProxy`, so behind a load balancer every client shares one IP and registration is capped at 10/min **globally**.                                                                                                                                  | S2 at deploy  | Likely     | `auth-routes.ts allowAuthAttempt`, `app.ts` Fastify options          |
 | R5  | ✅ Fixed: per-account limits in `services/api/src/rate-limit.ts` (claims 12/min, territory reads 120/min, other 600/min). Was: no general rate limiting on expensive endpoints (claims run H3 + PostGIS synchronously, leaderboards, clusters)                                                                                  | S2            | Confirmed  | No `@fastify/rate-limit`                                             |
@@ -1199,7 +1218,7 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 | No uniqueness test for claiming the same activity twice                                                                                   | B4                                                             |
 | No test for zero-point activity processing                                                                                                | B8                                                             |
 | Weekly-goal timezone boundary not tested                                                                                                  | B10                                                            |
-| `services/ml` (Python) has zero tests                                                                                                     | Anti-cheat scoring contract is untested                        |
+| ✅ `services/ml` (Python) has tests, run in CI (2026-12-22)                                                                               | Covered, including train → promote → serve on PostGIS          |
 | No E2E or device test of record → upload → derive → claim                                                                                 | The core loop has never been verified automatically end to end |
 | Admin runtime/browser behavior beyond the existing component/helper suites                                                                | Render/unit tests do not prove real staff flows                |
 | No load or perf test of the claim pipeline (synchronous H3 + PostGIS)                                                                     | Cost and latency budget (₹3,000/month)                         |
