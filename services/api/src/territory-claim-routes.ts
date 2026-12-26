@@ -169,31 +169,66 @@ export const MAP_MAX_SPAN_DEGREES = 2;
  * exact cell set, and a carve misses the cache on its own.
  */
 const HELD_POLYGON_CACHE_SIZE = 4_000;
-const heldPolygonCache = new Map<
-  string,
-  { cellsKey: string; polygons: ReturnType<typeof heldCellPolygons> }
->();
-export const cachedHeldPolygons = (
-  claimId: string,
-  cells: readonly string[]
-): ReturnType<typeof heldCellPolygons> => {
+interface HeldGeometry {
+  cellsKey: string;
+  polygons: ReturnType<typeof heldCellPolygons>;
+  /** One ring per cell, filled in the first time a zoomed-in map asks. */
+  rings?: ReturnType<typeof heldCellRing>[];
+}
+const heldPolygonCache = new Map<string, HeldGeometry>();
+
+/**
+ * Six decimals is about 11 cm, finer than any GPS fix. H3 returns up to 15,
+ * which made up much of the map's download.
+ */
+const roundRing = (ring: [number, number][]): [number, number][] =>
+  ring.map(([lng, lat]) => [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6]);
+
+const cachedHeldGeometry = (claimId: string, cells: readonly string[]): HeldGeometry => {
   const cellsKey = cells.join(',');
   const hit = heldPolygonCache.get(claimId);
   if (hit && hit.cellsKey === cellsKey) {
     // Most recently used goes to the back, so eviction takes the stalest.
     heldPolygonCache.delete(claimId);
     heldPolygonCache.set(claimId, hit);
-    return hit.polygons;
+    return hit;
   }
-  const polygons = heldCellPolygons(cells);
+  const held: HeldGeometry = {
+    cellsKey,
+    polygons: heldCellPolygons(cells).map((polygon) => polygon.map(roundRing))
+  };
   heldPolygonCache.delete(claimId);
-  heldPolygonCache.set(claimId, { cellsKey, polygons });
+  heldPolygonCache.set(claimId, held);
   if (heldPolygonCache.size > HELD_POLYGON_CACHE_SIZE) {
     const stalest = heldPolygonCache.keys().next();
     if (!stalest.done) heldPolygonCache.delete(stalest.value);
   }
-  return polygons;
+  return held;
 };
+
+export const cachedHeldPolygons = (
+  claimId: string,
+  cells: readonly string[]
+): ReturnType<typeof heldCellPolygons> => cachedHeldGeometry(claimId, cells).polygons;
+
+const cachedHeldRings = (claimId: string, cells: readonly string[]) => {
+  const held = cachedHeldGeometry(claimId, cells);
+  return (held.rings ??= cells.map((cell) => roundRing(heldCellRing(cell))));
+};
+
+/**
+ * Outline points sent on the map beside the held cells. The app draws the
+ * cells and only checks that an outline exists, so the full one was the
+ * largest part of the answer and never drawn.
+ */
+const MAP_OUTLINE_POINTS = 16;
+const thinOutline = (outline: Coordinate[]): Coordinate[] =>
+  outline.length <= MAP_OUTLINE_POINTS
+    ? outline
+    : Array.from(
+        { length: MAP_OUTLINE_POINTS },
+        (_, index) => outline[Math.floor((index * outline.length) / MAP_OUTLINE_POINTS)]!
+      );
 
 const TerritoryClaimParamsSchema = {
   type: 'object',
@@ -469,12 +504,24 @@ const CLAIM_COLUMNS = `claim.id, claim.account_id, profile.display_name, profile
            ${settingFor('claim.account_id', 'name_on_ground', false)} AS name_on_ground,
            ${settingFor('claim.account_id', 'draw_ground', true)} AS draw_ground`;
 
+/**
+ * The map's columns: no outline for a claim that has held cells, because the
+ * cells are what gets drawn. Reading every outline only to drop it was much of
+ * the cost of opening the map.
+ */
+const MAP_CLAIM_COLUMNS = CLAIM_COLUMNS.replace(
+  'ST_AsGeoJSON(claim.boundary) AS boundary',
+  `CASE WHEN coalesce(cardinality(claim.h3_cell_set), 0) = 0
+                THEN ST_AsGeoJSON(claim.boundary) END AS boundary`
+);
+
 const claimView = (
   row: ClaimRow,
   readerId: string,
-  relations: Relations = NO_RELATIONS
+  relations: Relations = NO_RELATIONS,
+  heldOutline?: Coordinate[]
 ): TerritoryClaim | undefined => {
-  const boundary = ringFromGeoJson(row.boundary);
+  const boundary = heldOutline ?? ringFromGeoJson(row.boundary);
   const centroid = pointFromGeoJson(row.centroid);
   if (boundary.length < 3 || !centroid) return undefined;
   return {
@@ -775,7 +822,7 @@ export const registerTerritoryClaimRoutes = ({
       // live map is this season's ground. The reset job archives them; this
       // filter means the month boundary is correct even before it has run.
       const found = await database.query<ClaimRow>(
-        `SELECT ${CLAIM_COLUMNS}, claim.h3_cell_set,
+        `SELECT ${MAP_CLAIM_COLUMNS}, claim.h3_cell_set,
            (SELECT count(*) FROM territory_claim_attempts attempt
             WHERE attempt.lineage_id = claim.lineage_id AND attempt.defending_claim_id = claim.id
               AND attempt.outcome = 'slower') AS defended_count,
@@ -810,10 +857,16 @@ export const registerTerritoryClaimRoutes = ({
         claims: found.rows.slice(0, MAP_LIMIT).flatMap((row) => {
           // ADR-0014 "draw my ground": off hides it from everyone but its holder.
           if (row.draw_ground === false && row.account_id !== accountId) return [];
-          const view = claimView(row, accountId, relations);
-          if (!view) return [];
           const cells = row.h3_cell_set ?? [];
           const polygons = cachedHeldPolygons(row.id, cells);
+          const outline = polygons[0]?.[0];
+          const view = claimView(
+            row,
+            accountId,
+            relations,
+            outline ? thinOutline(outline.slice(0, -1)) : undefined
+          );
+          if (!view) return [];
           const includeCells =
             wantsGrid && polygons.length > 0 && cells.length <= Math.min(256, gridBudget);
           if (includeCells) gridBudget -= cells.length;
@@ -823,7 +876,7 @@ export const registerTerritoryClaimRoutes = ({
             {
               ...view,
               ...(polygons.length > 0 ? { heldPolygons: polygons } : {}),
-              ...(includeCells ? { heldCellRings: cells.map(heldCellRing) } : {}),
+              ...(includeCells ? { heldCellRings: cachedHeldRings(row.id, cells) } : {}),
               ...(row.defended_count ? { defendedCount: Number(row.defended_count) } : {}),
               ...(revenge ? { revengeAvailable: true } : {}),
               ...(revengeCell && cells.includes(revengeCell)

@@ -348,6 +348,11 @@ describe('GET /v1/territory/claims', () => {
     expect(cell).toHaveLength(7);
     expect(cell[0]).toEqual(cell.at(-1));
     expect(claim.heldPolygons[0][0]).toHaveLength(7);
+    // Outline from the held cells, open and short: the stored one isn't read.
+    expect(claim.boundary).toEqual(claim.heldPolygons[0][0].slice(0, -1));
+    // 11 cm is plenty for a map, and longer numbers were most of its size.
+    for (const value of [...claim.heldPolygons.flat(3), ...claim.heldCellRings.flat(2)])
+      expect(value).toBe(Math.round(value * 1e6) / 1e6);
     expect(claim.defendedCount).toBe(3);
     expect(claim.revengeAvailable).toBe(true);
     expect(claim.revengeLocation[0]).toBeCloseTo(72.8777, 3);
