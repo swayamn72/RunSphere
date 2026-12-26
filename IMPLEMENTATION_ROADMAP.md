@@ -134,6 +134,8 @@ Ghost Race entry points are deferred until after the first launch. Quest runs st
 - ✅ 2026-12-16 — Run setup leaves device confirmation to the system prompt. GPS progress has one status line. A failed check still offers a retry.
 - ✅ 2026-12-16 — Turf opens at city scale with visible colour filters. Tap a zone to see it closer. City view returns to the overview. Map details includes the season and 3D building setting.
 - ✅ 2026-12-16 — Social and Turf. Friends and the map open the same runner sheet. Nearby pairs each Hall of Fame record with its holder and Turf score. Social and challenge tabs slide the selection unless reduced motion is on. View history opens the holder list and loop stats.
+- ✅ 2026-12-26 — Four welcome steps before sign-up: why you run, pick your runner, a practice loop, and the
+  claim. The picked runner becomes the new account's picture. Not yet checked on a phone.
 - ✅ 2026-12-26 — New Home layout, weekday dots, and a tab bar that follows the platform (ADR-0025). Not yet
   checked on a phone.
 - ✅ 2026-12-26 — New crew mascots, and runners pick one (or their initials) as their picture. Not yet

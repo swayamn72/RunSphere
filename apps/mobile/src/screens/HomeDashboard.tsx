@@ -395,7 +395,7 @@ const createStyles = (tokens: SemanticTokens) =>
     },
     start: {
       alignItems: 'center',
-      // The one lime button: starting a run (ADR-0025).
+      // Lime is for setting off (ADR-0025).
       backgroundColor: tokens.brand.lime,
       borderRadius: radius.pill,
       flexDirection: 'row',

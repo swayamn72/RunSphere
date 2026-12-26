@@ -1,34 +1,43 @@
-import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { darkTokens, radius, space, type SemanticTokens } from '@runsphere/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { radius, space, type SemanticTokens } from '@runsphere/ui';
+import { Confetti } from '../components/Confetti';
+import { CrewMascot } from '../components/CrewMascot';
 import { Icon } from '../components/Icon';
-import { PrimaryButton } from '../components/primitives';
+import { LoopDemo } from '../components/LoopDemo';
+import { MovingMascot, type MascotMood } from '../components/MovingMascot';
+import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
-import { TurfrMark } from '../components/TurfrMark';
+import { TEXT_TAP_SLOP } from '../components/touch';
+import { useTypedLine } from '../components/typed-line';
+import { crewCharacterMeta, crewCharacters, type CrewCharacter } from '../crew';
+import { haptic } from '../haptics';
 import { useAppTheme } from '../theme/theme';
 import type { LegalLink } from './legal-model';
 import {
-  TURF_ART,
-  TURF_LOOP,
-  TURF_LOOP_START,
-  TURF_STREETS,
+  RUN_GOALS,
   WELCOME_COPY,
-  WELCOME_FEATURES,
-  turfHexCells
+  WELCOME_STEPS,
+  claimedLine,
+  nextStep,
+  previousStep,
+  type WelcomeState
 } from './welcome-model';
 
 /**
- * The first screen: who this is, what a run does here, and the two ways in. The
- * actions sit at the bottom, in the thumb zone; the illustration gives up height
- * first on a short phone, and the page scrolls at large text sizes.
+ * The first screens: four short steps that end at sign-up. Someone with an
+ * account signs in from the first one, and Skip goes straight to sign-up.
  */
 export function WelcomeScreen({
+  state,
+  onChange,
   onGetStarted,
   onSignIn,
   legal,
   onOpenLegal
 }: {
+  state: WelcomeState;
+  onChange: (next: WelcomeState) => void;
   onGetStarted: () => void;
   onSignIn: () => void;
   legal: readonly LegalLink[];
@@ -36,46 +45,190 @@ export function WelcomeScreen({
 }) {
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const { step, goal } = state;
+  const [picked, setPicked] = useState<CrewCharacter>(state.crew ?? 'rho');
+  const [beat, setBeat] = useState(0);
+  const index = WELCOME_STEPS.indexOf(step);
+  const first = index === 0;
+
+  useEffect(() => {
+    if (first) return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      onChange({ ...state, step: previousStep(step) });
+      return true;
+    });
+    return () => listener.remove();
+  }, [first, onChange, state, step]);
+
+  const advance = () => {
+    if (step === 'claimed') return onGetStarted();
+    onChange({ ...state, step: nextStep(step), ...(step === 'runner' ? { crew: picked } : {}) });
+  };
+  const closeLoop = () => {
+    haptic('confirm');
+    onChange({ ...state, step: 'claimed' });
+  };
+  const waiting = step === 'loop';
+  const guide = state.crew ?? 'rho';
+
   return (
     <View style={styles.root}>
-      <View style={styles.brandRow}>
-        <TurfrMark color={tokens.text.accent} />
-        <Text maxFontSizeMultiplier={1.4} style={styles.brand}>
-          {WELCOME_COPY.brand}
-        </Text>
-      </View>
-
-      <TurfArt />
-
-      <Text accessibilityRole="header" style={styles.headline}>
-        {WELCOME_COPY.headline}
-      </Text>
-
-      <View style={styles.features}>
-        {WELCOME_FEATURES.map((feature) => (
-          <View key={feature.icon} accessible style={styles.feature}>
-            <View style={styles.featureIcon}>
-              <Icon name={feature.icon} color={tokens.text.primary} />
+      <View style={styles.top}>
+        {!first && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={() => onChange({ ...state, step: previousStep(step) })}
+            style={styles.back}
+          >
+            <View style={styles.backIcon}>
+              <NavigationIcon name="chevron" color={tokens.text.primary} />
             </View>
-            <View style={styles.featureCopy}>
-              <Text style={styles.featureTitle}>{feature.title}</Text>
-              <Text style={styles.featureLine}>{feature.line}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
-
-      <View style={styles.actions}>
-        <PrimaryButton label={WELCOME_COPY.primary} onPress={onGetStarted} />
+          </Pressable>
+        )}
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={`Step ${index + 1} of ${WELCOME_STEPS.length}`}
+          style={styles.progress}
+        >
+          {WELCOME_STEPS.map((name, at) => (
+            <View key={name} style={[styles.bar, at <= index && styles.barDone]} />
+          ))}
+        </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={WELCOME_COPY.secondary}
-          onPress={onSignIn}
-          style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
+          accessibilityLabel="Skip to sign up"
+          hitSlop={TEXT_TAP_SLOP}
+          onPress={onGetStarted}
+          style={styles.skip}
         >
-          <Text style={styles.secondaryText}>{WELCOME_COPY.secondary}</Text>
+          <Text maxFontSizeMultiplier={1.5} style={styles.skipText}>
+            Skip
+          </Text>
         </Pressable>
-        {legal.length > 0 && (
+      </View>
+
+      {step === 'hello' && (
+        <Speaker character="rho" mood="wave" line={WELCOME_COPY.hello.bubble} styles={styles} />
+      )}
+      {step === 'runner' && (
+        <View style={styles.stage}>
+          <MovingMascot character={picked} size={132} mood={beat ? 'cheer' : 'wave'} beat={beat} />
+        </View>
+      )}
+      {step === 'loop' && (
+        <Speaker character={guide} mood="lean" line={WELCOME_COPY.loop.bubble} styles={styles} />
+      )}
+      {step === 'claimed' && (
+        <View style={styles.stage}>
+          <Confetti size={170} />
+          <MovingMascot character={guide} size={132} mood="cheer" />
+        </View>
+      )}
+
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
+        {WELCOME_COPY[step].title}
+      </Text>
+
+      {step === 'hello' && (
+        <View accessibilityRole="radiogroup" style={styles.goals}>
+          {RUN_GOALS.map((option) => {
+            const selected = option.id === goal;
+            return (
+              <Pressable
+                key={option.id}
+                accessibilityRole="radio"
+                accessibilityLabel={option.label}
+                accessibilityState={{ checked: selected }}
+                onPress={() => onChange({ ...state, goal: option.id })}
+                style={[styles.choice, styles.goal, selected && styles.chosen]}
+              >
+                <View style={styles.goalIcon}>
+                  <Icon name={option.icon} color={tokens.text.accent} size={24} />
+                </View>
+                <Text style={styles.goalLabel}>{option.label}</Text>
+                <View style={[styles.radio, selected && styles.radioOn]}>
+                  {selected && <Icon name="check" color={tokens.text.onSelected} size={16} />}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {step === 'runner' && (
+        <View accessibilityRole="radiogroup" style={styles.crew}>
+          {crewCharacters.map((character) => {
+            const selected = character === picked;
+            const { name } = crewCharacterMeta[character];
+            return (
+              <Pressable
+                key={character}
+                accessibilityRole="radio"
+                accessibilityLabel={name}
+                accessibilityState={{ checked: selected }}
+                onPress={() => {
+                  setPicked(character);
+                  setBeat((count) => count + 1);
+                }}
+                style={[styles.choice, styles.runner, selected && styles.chosen]}
+              >
+                <CrewMascot
+                  character={character}
+                  size={84}
+                  accessibility={{ mode: 'decorative' }}
+                />
+                <Text maxFontSizeMultiplier={1.5} style={styles.runnerName}>
+                  {name}
+                </Text>
+                {selected && (
+                  <View style={[styles.radio, styles.radioOn, styles.corner]}>
+                    <Icon name="check" color={tokens.text.onSelected} size={16} />
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {(step === 'loop' || step === 'claimed') && (
+        <>
+          <LoopDemo closed={step === 'claimed'} onClose={closeLoop} />
+          <Text style={styles.caption}>
+            {waiting ? 'Drag the dot to the start' : claimedLine(goal)}
+          </Text>
+        </>
+      )}
+
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: waiting }}
+          disabled={waiting}
+          onPress={advance}
+          style={({ pressed }) => [
+            styles.next,
+            waiting && styles.nextWaiting,
+            pressed && styles.pressed
+          ]}
+        >
+          <Text style={[styles.nextText, waiting && styles.nextTextWaiting]}>
+            {step === 'claimed' ? 'Create my account' : 'Continue'}
+          </Text>
+        </Pressable>
+        {first && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="I already have an account"
+            onPress={onSignIn}
+            style={({ pressed }) => [styles.signIn, pressed && styles.pressed]}
+          >
+            <Text style={styles.signInText}>I already have an account</Text>
+          </Pressable>
+        )}
+        {first && legal.length > 0 && (
           <View style={styles.legal}>
             {legal.map((link) => (
               <Pressable
@@ -95,127 +248,138 @@ export function WelcomeScreen({
   );
 }
 
-/** Night in both themes, like the map it stands for. */
-function TurfArt() {
-  const night = darkTokens;
-  const cells = useMemo(() => turfHexCells(), []);
+function Speaker({
+  character,
+  mood,
+  line,
+  styles
+}: {
+  character: CrewCharacter;
+  mood: MascotMood;
+  line: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const { reduceMotion } = useAppTheme();
+  const typed = useTypedLine(line, reduceMotion);
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      // A hairline so the night panel keeps its edge on the dark canvas too.
-      style={[artStyles.frame, { borderColor: night.border.subtle }]}
-    >
-      {/* Out of the flow, so the drawing's own size never pushes the actions down. */}
-      <Svg
-        style={StyleSheet.absoluteFill}
-        width="100%"
-        height="100%"
-        viewBox={`0 0 ${TURF_ART.width} ${TURF_ART.height}`}
-        preserveAspectRatio="xMidYMid slice"
-        accessible={false}
-      >
-        <Rect width={TURF_ART.width} height={TURF_ART.height} fill={night.background.surface} />
-        <Path
-          d={TURF_STREETS}
-          fill="none"
-          stroke={night.border.strong}
-          strokeOpacity={0.35}
-          strokeWidth={5}
-        />
-        {cells.map((cell) => (
-          <Path
-            key={cell.key}
-            d={cell.path}
-            fill={cell.claimed ? night.zone.ownedFill : 'none'}
-            stroke={cell.claimed ? night.brand.lime : night.border.subtle}
-            strokeWidth={cell.claimed ? 1.5 : 1}
-          />
-        ))}
-        <Path
-          d={TURF_LOOP}
-          fill="none"
-          stroke={night.brand.lime}
-          strokeWidth={4}
-          strokeLinecap="round"
-        />
-        <Circle
-          cx={TURF_LOOP_START.x}
-          cy={TURF_LOOP_START.y}
-          r={8}
-          fill={night.brand.lime}
-          stroke={night.background.canvas}
-          strokeWidth={4}
-        />
-      </Svg>
+    <View style={styles.stage}>
+      <MovingMascot character={character} size={150} mood={mood} />
+      <View accessible accessibilityLabel={line} style={styles.bubble}>
+        {/* The whole line holds the bubble's size while it types on. */}
+        <Text style={[styles.bubbleText, styles.bubbleGhost]}>{line}</Text>
+        <Text style={[styles.bubbleText, styles.bubbleTyped]}>{typed}</Text>
+      </View>
     </View>
   );
 }
 
-const artStyles = StyleSheet.create({
-  frame: {
-    borderRadius: radius.sheet,
-    borderWidth: 1,
-    // A small basis that grows: inside a scroll view nothing shrinks, so the
-    // art starts short and takes only the height the words and actions leave.
-    flexBasis: 140,
-    // Large text leaves no spare height; the art keeps this much and the page scrolls.
-    minHeight: 140,
-    flexGrow: 1,
-    marginTop: space.lg,
-    maxHeight: 340,
-    overflow: 'hidden'
-  }
-});
-
 const createStyles = (t: SemanticTokens) =>
   StyleSheet.create({
     root: { flexGrow: 1 },
-    brandRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-    brand: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: 1 },
-    headline: {
+    top: { alignItems: 'center', flexDirection: 'row', gap: space.md, minHeight: 44 },
+    back: {
+      alignItems: 'center',
+      height: 44,
+      justifyContent: 'center',
+      marginLeft: -12,
+      width: 44
+    },
+    backIcon: { transform: [{ rotate: '180deg' }] },
+    progress: { flex: 1, flexDirection: 'row', gap: space.sm },
+    bar: { backgroundColor: t.border.subtle, borderRadius: radius.pill, flex: 1, height: 8 },
+    barDone: { backgroundColor: t.brand.lime },
+    skip: { alignItems: 'flex-end', justifyContent: 'center', minHeight: 44, minWidth: 56 },
+    skipText: { color: t.text.primary, fontSize: 15, fontWeight: '600' },
+    stage: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.md,
+      justifyContent: 'center',
+      marginTop: space.md,
+      minHeight: 156
+    },
+    bubble: {
+      backgroundColor: t.background.surfaceRaised,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      flexShrink: 1,
+      padding: space.lg
+    },
+    bubbleText: { color: t.text.primary, fontSize: 20, fontWeight: '700', lineHeight: 26 },
+    bubbleGhost: { opacity: 0 },
+    bubbleTyped: { left: space.lg, position: 'absolute', right: space.lg, top: space.lg },
+    title: {
       color: t.text.primary,
       fontSize: 28,
       fontWeight: '700',
       letterSpacing: -0.4,
-      lineHeight: 34,
-      marginTop: space.xl
+      marginBottom: space.lg,
+      marginTop: space.lg,
+      textAlign: 'center'
     },
-    features: { gap: space.md, marginTop: space.lg },
-    feature: { alignItems: 'flex-start', flexDirection: 'row', gap: space.md },
-    featureIcon: {
+    choice: {
       alignItems: 'center',
-      backgroundColor: t.background.surface,
+      backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 2
+    },
+    chosen: { backgroundColor: t.zone.ownedFill, borderColor: t.text.accent },
+    goals: { gap: space.md },
+    goal: { flexDirection: 'row', gap: space.lg, minHeight: 72, padding: space.md },
+    goalIcon: {
+      alignItems: 'center',
+      backgroundColor: t.zone.ownedFill,
       borderRadius: radius.control,
-      borderWidth: 1,
       height: 44,
       justifyContent: 'center',
       width: 44
     },
-    featureCopy: { flex: 1 },
-    featureTitle: { color: t.text.primary, fontSize: 15, fontWeight: '600', lineHeight: 22 },
-    featureLine: { color: t.text.secondary, fontSize: 14, lineHeight: 20 },
-    actions: { marginTop: 'auto', paddingTop: space.xl },
-    secondary: {
+    goalLabel: { color: t.text.primary, flex: 1, fontSize: 20, fontWeight: '600' },
+    radio: {
       alignItems: 'center',
       borderColor: t.border.strong,
       borderRadius: radius.pill,
-      borderWidth: 1,
+      borderWidth: 2,
+      height: 28,
       justifyContent: 'center',
+      width: 28
+    },
+    radioOn: { backgroundColor: t.brand.lime, borderColor: t.brand.lime },
+    corner: { position: 'absolute', right: space.xs, top: space.xs },
+    crew: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+    runner: { flexBasis: '30%', flexGrow: 1, gap: space.xs, paddingVertical: space.md },
+    runnerName: { color: t.text.primary, fontSize: 15, fontWeight: '600' },
+    caption: {
+      color: t.text.secondary,
+      fontSize: 15,
+      lineHeight: 22,
       marginTop: space.md,
-      minHeight: 54,
+      textAlign: 'center'
+    },
+    actions: { marginTop: 'auto', paddingTop: space.xl },
+    next: {
+      alignItems: 'center',
+      backgroundColor: t.brand.lime,
+      borderRadius: radius.pill,
+      justifyContent: 'center',
+      minHeight: 56,
       paddingHorizontal: space.xl,
       paddingVertical: space.md
     },
-    secondaryText: { color: t.text.primary, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+    nextWaiting: { backgroundColor: t.background.surfaceInset },
+    nextText: { color: t.text.onSelected, fontSize: 20, fontWeight: '700' },
+    nextTextWaiting: { color: t.text.secondary },
+    signIn: { alignItems: 'center', justifyContent: 'center', marginTop: space.sm, minHeight: 48 },
+    signInText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
     pressed: { opacity: 0.7 },
     legal: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      justifyContent: 'center',
       gap: space.lg,
-      marginTop: space.lg
+      justifyContent: 'center',
+      marginTop: space.sm
     },
     legalText: { color: t.text.secondary, fontSize: 12, textDecorationLine: 'underline' }
   });

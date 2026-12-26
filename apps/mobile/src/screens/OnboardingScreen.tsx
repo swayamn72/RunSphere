@@ -32,6 +32,8 @@ import {
 } from '../google-sign-in-model';
 import { OnboardingSocialStep } from './OnboardingSocialStep';
 import { WelcomeScreen } from './WelcomeScreen';
+import { initialWelcomeState } from './welcome-model';
+import { avatarKeyFor } from '../crew';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
 import { SIGN_UP_AGREEMENT, legalLinks } from './legal-model';
 import { LEGAL_POLICY_VERSION, normalizeUsername } from '@runsphere/domain';
@@ -70,6 +72,7 @@ export function Onboarding({
   const [submitted, setSubmitted] = useState(false);
   /** Forgot password replaces the sign-in form until it's done or backed out of. */
   const [recovering, setRecovering] = useState(false);
+  const [welcome, setWelcome] = useState(initialWelcomeState);
   /**
    * A Google sign-in that still needs sign-up details (ADR-0018): the server
    * answered `needs-details`, and this token is sent again with them. Kept
@@ -119,6 +122,21 @@ export function Onboarding({
     setAuthError(undefined);
     return Object.keys(problems).length === 0;
   };
+  /**
+   * What the runner chose before the account existed: the name typed at sign-up
+   * and the picked mascot. Best effort: the username and initials stand in
+   * until it's saved, and both can be changed in Profile.
+   */
+  const saveNewProfile = async () => {
+    const displayName = state.name.trim();
+    if (!displayName && !welcome.crew) return;
+    await api
+      .updateProfile({
+        ...(displayName ? { displayName } : {}),
+        ...(welcome.crew ? { cosmetic: { avatarKey: avatarKeyFor(welcome.crew) } } : {})
+      })
+      .catch(() => undefined);
+  };
   const authenticate = async () => {
     if (loading || !validateSubmission()) return;
     const identity = signInIdentifier(state.email);
@@ -136,10 +154,7 @@ export function Onboarding({
               policyVersion: LEGAL_POLICY_VERSION
             });
       onAuthenticated(session);
-      // The name typed at sign-up becomes the display name. Best effort: the
-      // username already stands in until it's saved.
-      if (state.accountMode === 'register' && state.name.trim())
-        await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+      if (state.accountMode === 'register') await saveNewProfile();
       // A sign-in skips the run-map step when location is already allowed, so
       // read it now rather than trust a check from when the screen opened.
       if (state.accountMode === 'login') await reconcileLocationPermission().catch(() => undefined);
@@ -187,8 +202,7 @@ export function Onboarding({
     created: boolean
   ) => {
     onAuthenticated(session);
-    if (created && state.name.trim())
-      await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+    if (created) await saveNewProfile();
     if (!created) await reconcileLocationPermission().catch(() => undefined);
     // Clear the token and move on in the same render. Clearing it first put
     // the email sign-up form on screen while the name saved.
@@ -408,6 +422,8 @@ export function Onboarding({
         >
           {state.step === 'welcome' && (
             <WelcomeScreen
+              state={welcome}
+              onChange={setWelcome}
               legal={legal}
               onOpenLegal={(url) => void Linking.openURL(url)}
               onGetStarted={() => openAccount('register')}

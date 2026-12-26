@@ -16,5 +16,5 @@ turns it solid when Reduce Transparency is on.
 Platform differences live in a `.ios.tsx` file beside the shared one (`navigation/TabBarFrame`), so screens
 don't branch on the platform.
 
-Home's "Start a run" is the one lime button in both themes, with ink on it (`text.onSelected`). Every other
-primary button keeps ADR-0016's near-black on light.
+Lime buttons are kept for setting off: Home's "Start a run" and the welcome steps, in both themes, with
+ink on them (`text.onSelected`). Every other primary button keeps ADR-0016's near-black on light.
