@@ -3,12 +3,15 @@ import { Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import type { AchievementStatus } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
-import { BackHeader, SettingsGroup } from '../components/primitives';
+import { Icon } from '../components/Icon';
+import { BackHeader } from '../components/primitives';
 import { AchievementArt } from '../components/ProgressionArtwork';
 import { useAppStyles } from '../components/styles';
+import { useAppTheme } from '../theme/theme';
 import {
   achievementRows,
   achievementsErrorState,
+  achievementsPercent,
   achievementsState,
   achievementsStatusMessage,
   achievementsSummary,
@@ -32,6 +35,7 @@ export function AchievementsScreen({
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [achievements, setAchievements] = useState<readonly AchievementStatus[]>([]);
   const [state, setState] = useState<AchievementsRemoteState>('loading');
   const [notice, setNotice] = useState('');
@@ -83,6 +87,7 @@ export function AchievementsScreen({
   };
 
   const rows = achievementRows(achievements);
+  const percent = achievementsPercent(achievements);
 
   return (
     <>
@@ -102,13 +107,26 @@ export function AchievementsScreen({
       {state === 'loading' && <Text style={styles.rowDetail}>Loading achievements.</Text>}
 
       {state === 'ready' && (
-        <SettingsGroup title={achievementsSummary(achievements)}>
+        <View style={styles.achievementList}>
+          <View style={styles.achievementSummary}>
+            <Text accessibilityRole="header" style={styles.rowTitle}>
+              {achievementsSummary(achievements)}
+            </Text>
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Achievements earned"
+              accessibilityValue={{ min: 0, max: 100, now: percent }}
+              style={styles.progressTrack}
+            >
+              <View style={[styles.progressFill, { width: `${percent}%` }]} />
+            </View>
+          </View>
           {rows.map((row) => (
             <View
               key={row.key}
               accessible
               accessibilityLabel={row.accessibilityLabel}
-              style={[styles.settingStack, styles.achievementRow]}
+              style={styles.achievementCard}
             >
               <View style={[styles.tierBadge, !row.earned && styles.settingDisabled]}>
                 <AchievementArt achievementKey={row.key} />
@@ -120,9 +138,14 @@ export function AchievementsScreen({
                   {row.statusLabel}
                 </Text>
               </View>
+              {row.earned && (
+                <View style={styles.achievementCheck}>
+                  <Icon name="check" color={tokens.text.onSelected} size={16} />
+                </View>
+              )}
             </View>
           ))}
-        </SettingsGroup>
+        </View>
       )}
 
       {state === 'empty' && <Text style={styles.rowDetail}>No achievements available.</Text>}
