@@ -12,6 +12,7 @@ const native =
     React.createElement(name as React.ElementType, props, children as React.ReactNode);
 
 vi.mock('react-native', () => ({
+  Image: native('Image'),
   Pressable: native('Pressable'),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: native('Text'),
@@ -94,7 +95,7 @@ describe('LoopCallout', () => {
   it('renders the crew mascot decoratively, so the message is not read twice', async () => {
     const renderer = await render(<LoopCallout cue="pending-result" onDismiss={() => undefined} />);
     const mascot = renderer.root
-      .findAllByType('View' as React.ElementType)
+      .findAllByType('Image' as React.ElementType)
       .find((node) => node.props.accessible === false)!;
 
     expect(mascot.props.accessibilityLabel).toBeUndefined();

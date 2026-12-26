@@ -25,7 +25,6 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
-vi.mock('../components/Mascot', () => ({ LoopMascot: () => null }));
 vi.mock('../maps/MapSurface', () => ({ MapSurface: () => null }));
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 

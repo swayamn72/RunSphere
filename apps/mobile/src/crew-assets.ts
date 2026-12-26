@@ -1,33 +1,24 @@
 import type { ImageSourcePropType } from 'react-native';
+import bram from '../assets/mascot/crew/bram.png';
+import coda from '../assets/mascot/crew/coda.png';
+import kavi from '../assets/mascot/crew/kavi.png';
+import mira from '../assets/mascot/crew/mira.png';
+import rho from '../assets/mascot/crew/rho.png';
+import zuri from '../assets/mascot/crew/zuri.png';
 import type { CrewCharacter } from './crew';
 
-/**
- * Swap point for hand-authored vector crew art -> user-provided raster art.
- *
- * To replace a vector prototype with artwork: drop a PNG under
- * `apps/mobile/assets/mascot/crew/` and require() it in the matching entry
- * below. Leave an entry out to keep the built-in vector fallback. See
- * `docs/mascot-assets.md` for filenames and expected dimensions.
- *
- * Entries are `light`/`dark` so the renderer can follow the active theme.
- */
-export const crewImageOverrides: Partial<
-  Record<CrewCharacter, Readonly<{ light: ImageSourcePropType; dark: ImageSourcePropType }>>
-> = {
-  // rho: {
-  //   light: require('../assets/mascot/crew/crew-rho-light.png'),
-  //   dark: require('../assets/mascot/crew/crew-rho-dark.png')
-  // },
-  // mira: {
-  //   light: require('../assets/mascot/crew/crew-mira-light.png'),
-  //   dark: require('../assets/mascot/crew/crew-mira-dark.png')
-  // },
-  // coda: {
-  //   light: require('../assets/mascot/crew/crew-coda-light.png'),
-  //   dark: require('../assets/mascot/crew/crew-coda-dark.png')
-  // },
-  // bram: {
-  //   light: require('../assets/mascot/crew/crew-bram-light.png'),
-  //   dark: require('../assets/mascot/crew/crew-bram-dark.png')
-  // }
+export interface CrewArt {
+  readonly source: ImageSourcePropType;
+  /** Middle of the face, as a fraction of the square picture, for round crops. */
+  readonly face: { readonly x: number; readonly y: number };
+}
+
+/** One transparent square picture per mascot, used in both themes. */
+export const crewArt: Readonly<Record<CrewCharacter, CrewArt>> = {
+  rho: { source: rho, face: { x: 0.46, y: 0.38 } },
+  mira: { source: mira, face: { x: 0.5, y: 0.38 } },
+  coda: { source: coda, face: { x: 0.47, y: 0.42 } },
+  bram: { source: bram, face: { x: 0.44, y: 0.45 } },
+  zuri: { source: zuri, face: { x: 0.46, y: 0.4 } },
+  kavi: { source: kavi, face: { x: 0.48, y: 0.41 } }
 };

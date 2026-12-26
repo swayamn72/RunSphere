@@ -11,7 +11,8 @@ import type {
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { LoopCallout } from '../components/LoopCallout';
-import { LoopMascot } from '../components/Mascot';
+import { CrewMascot } from '../components/CrewMascot';
+import type { CrewCharacter } from '../crew';
 import { useAppStyles } from '../components/styles';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
@@ -378,6 +379,7 @@ export function HomeScreen({
 
       <HomeHeader
         greeting={greeting}
+        avatarKey={profile?.cosmetic.avatarKey}
         {...(unreadLabel ? { unreadLabel } : {})}
         onOpenNotifications={onOpenNotifications}
         onOpenProfile={onOpenProfile}
@@ -414,7 +416,7 @@ export function HomeScreen({
           <Guide
             local={local}
             styles={styles}
-            variant="offline"
+            character="rho"
             label="Weekly progress is unavailable offline."
             actionLabel="Try again"
             onAction={reloadGoals}
@@ -476,7 +478,7 @@ export function HomeScreen({
         </TutorialTarget>
         {questState === 'loading' && (
           <View style={local.questLoading}>
-            <LoopMascot variant="loading" accessibility={{ mode: 'decorative' }} size={48} />
+            <CrewMascot character="mira" accessibility={{ mode: 'decorative' }} size={48} />
             <Text style={styles.muted}>Looking for quests.</Text>
           </View>
         )}
@@ -496,7 +498,7 @@ export function HomeScreen({
           <Guide
             local={local}
             styles={styles}
-            variant="empty"
+            character="mira"
             label="No quests are available right now. You can explore or start a run."
             actionLabel="Explore"
             onAction={onOpenQuests}
@@ -506,7 +508,7 @@ export function HomeScreen({
           <Guide
             local={local}
             styles={styles}
-            variant="offline"
+            character="rho"
             label="Quests are unavailable offline."
             actionLabel="Try again"
             onAction={reloadQuests}
@@ -536,21 +538,21 @@ export function HomeScreen({
 function Guide({
   local,
   styles,
-  variant,
+  character,
   label,
   actionLabel,
   onAction
 }: {
   local: ReturnType<typeof createStyles>;
   styles: ReturnType<typeof useAppStyles>;
-  variant: 'empty' | 'offline';
+  character: CrewCharacter;
   label: string;
   actionLabel: string;
   onAction: () => void;
 }) {
   return (
     <View style={local.guide}>
-      <LoopMascot variant={variant} accessibility={{ mode: 'decorative' }} size={48} />
+      <CrewMascot character={character} accessibility={{ mode: 'decorative' }} size={48} />
       <View style={styles.flexCopy}>
         <Text style={styles.muted}>{label}</Text>
         <Pressable

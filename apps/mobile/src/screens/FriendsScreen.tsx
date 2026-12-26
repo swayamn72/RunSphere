@@ -288,7 +288,7 @@ export function FriendsScreen({
         <SettingsGroup title="Connections">
           {friendList.map((row, index) => (
             <View key={row.accountId} style={[styles.friendRow, index > 0 && styles.friendDivider]}>
-              <RunnerAvatar name={row.nameLabel} />
+              <RunnerAvatar name={row.nameLabel} avatarKey={row.avatarKey} />
               <View style={styles.flexCopy}>
                 <Text accessibilityLabel={row.accessibilityLabel} style={styles.rowTitle}>
                   {row.nameLabel}

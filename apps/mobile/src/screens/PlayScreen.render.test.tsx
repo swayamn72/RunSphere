@@ -52,7 +52,6 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
-vi.mock('../components/Mascot', () => ({ LoopMascot: () => null }));
 vi.mock('../components/primitives', () => ({
   // Rendered as a real pressable so a test can press it the way a person
   // would, by the name a screen reader announces.

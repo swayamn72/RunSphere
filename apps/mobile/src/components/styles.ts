@@ -1240,6 +1240,60 @@ export const createAppStyles = (t: SemanticTokens) =>
       justifyContent: 'center',
       width: 40
     },
+    pickRunnerHero: { alignItems: 'center', gap: space.xs, paddingBottom: space.lg },
+    pickRunnerPortrait: {
+      alignItems: 'center',
+      backgroundColor: t.background.surfaceInset,
+      borderRadius: 88,
+      height: 176,
+      justifyContent: 'center',
+      width: 176
+    },
+    pickRunnerInitials: { color: t.text.primary, fontSize: 40, fontWeight: '700' },
+    pickRunnerName: {
+      color: t.text.primary,
+      fontSize: 24,
+      fontWeight: '700',
+      marginTop: space.sm
+    },
+    pickRunnerRole: { color: t.text.secondary, fontSize: 15 },
+    pickRunnerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+    pickRunnerTile: {
+      alignItems: 'center',
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 2,
+      flexBasis: '30%',
+      flexGrow: 1,
+      gap: space.xs,
+      paddingVertical: space.md
+    },
+    pickRunnerTileSelected: { borderColor: t.border.focus },
+    pickRunnerTileName: { color: t.text.primary, fontSize: 15, fontWeight: '600' },
+    pickRunnerCheck: {
+      alignItems: 'center',
+      backgroundColor: t.action.primary,
+      borderRadius: radius.pill,
+      height: 24,
+      justifyContent: 'center',
+      position: 'absolute',
+      right: 6,
+      top: 6,
+      width: 24
+    },
+    pickRunnerInitialsButton: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginVertical: space.sm,
+      minHeight: 48
+    },
+    pickRunnerNotice: {
+      color: t.text.primary,
+      fontSize: 14,
+      paddingBottom: space.md,
+      textAlign: 'center'
+    },
     runnerAvatarLarge: { width: 60, height: 60 },
     runnerAvatarText: { color: t.text.primary, fontSize: 14, fontWeight: '600' },
     runnerAvatarTextLarge: { fontSize: 20 },

@@ -93,6 +93,7 @@ export const blockFailureNotice = (error: unknown): string => {
 
 export interface FriendRow {
   readonly accountId: string;
+  readonly avatarKey: string;
   readonly nameLabel: string;
   readonly accessibilityLabel: string;
 }
@@ -105,6 +106,7 @@ export const friendRows = (friends: readonly Profile[]): readonly FriendRow[] =>
     .sort((left, right) => nameOf(left).localeCompare(nameOf(right)))
     .map((profile) => ({
       accountId: profile.id,
+      avatarKey: profile.cosmetic.avatarKey,
       nameLabel: nameOf(profile),
       accessibilityLabel: `${nameOf(profile)}. Friend.`
     }));

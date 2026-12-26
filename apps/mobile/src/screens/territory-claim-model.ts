@@ -21,7 +21,6 @@ import type {
   TerritoryRecommendation
 } from '@runsphere/contracts';
 import { darkTokens, ownerPalette } from '@runsphere/ui';
-import { crewCharacters, type CrewCharacter } from '../crew';
 import { ApiFailure } from '../api-client';
 import { failureMessage } from '../failure-copy';
 import { CLUBS_ENABLED } from '../launch-features';
@@ -423,22 +422,6 @@ export const TIER_HINT: Readonly<Record<MapDetailTier, string>> = {
   region: 'Zoom in further to see individual territories.',
   city: '',
   street: ''
-};
-
-/**
- * Which crew mascot stands in for an avatar.
- *
- * RunSphere has no uploaded profile photos — identity is a cosmetic key — so a
- * pin shows the crew character that key maps to. Deterministic, so a person
- * looks the same on the map every time.
- */
-export const crewForAvatar = (avatarKey: string): CrewCharacter => {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < avatarKey.length; index += 1) {
-    hash ^= avatarKey.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return crewCharacters[hash % crewCharacters.length]!;
 };
 
 /** How a territory's state is worded on the card. */

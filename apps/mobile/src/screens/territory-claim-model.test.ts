@@ -24,7 +24,6 @@ import {
   rememberSettledClaim,
   settledClaimFor,
   clusterMarkers,
-  crewForAvatar,
   activeEvents,
   detailTierFor,
   spacedClaimAvatars,
@@ -348,15 +347,6 @@ describe('activity blobs', () => {
 
     expect(huge!.size).toBeGreaterThan(small!.size);
     expect(huge!.size).toBeLessThanOrEqual(64);
-  });
-});
-
-describe('avatars on the map', () => {
-  it('gives one person the same face every time', () => {
-    // There are no uploaded photos in this product; a cosmetic key maps to a
-    // crew mascot, and it has to be stable or the map is unreadable.
-    expect(crewForAvatar('orbit-04')).toBe(crewForAvatar('orbit-04'));
-    expect(['rho', 'mira', 'coda', 'bram']).toContain(crewForAvatar('orbit-04'));
   });
 });
 

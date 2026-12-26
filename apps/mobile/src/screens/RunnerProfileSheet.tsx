@@ -113,7 +113,7 @@ export function RunnerProfileSheet({
     <View style={styles.runnerIdentity}>
       {profile && !reporting ? (
         <>
-          <RunnerAvatar name={profile.displayName} large />
+          <RunnerAvatar name={profile.displayName} avatarKey={profile.cosmetic.avatarKey} large />
           <View style={styles.runnerIdentityText}>
             <Text numberOfLines={2} accessibilityRole="header" style={styles.runnerName}>
               {profile.displayName}

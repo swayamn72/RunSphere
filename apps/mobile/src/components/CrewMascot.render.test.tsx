@@ -3,65 +3,69 @@ import React from 'react';
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-import { act, create } from 'react-test-renderer';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { crewCharacters } from '../crew';
 
-const native =
-  (name: string) =>
-  ({ children, ...props }: Record<string, unknown>) =>
-    React.createElement(name as React.ElementType, props, children as React.ReactNode);
+vi.mock('react-native', async () => {
+  const React = await import('react');
+  const native =
+    (name: string) =>
+    ({ children, ...props }: Record<string, unknown>) =>
+      React.createElement(name as React.ElementType, props, children as React.ReactNode);
+  return { Image: native('Image'), View: native('View') };
+});
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
-vi.mock('react-native', () => ({
-  Image: native('Image'),
-  View: native('View')
-}));
+const { CrewMascot, CrewAvatar } = await import('./CrewMascot.js');
+const { MovingMascot } = await import('./MovingMascot.js');
 
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: {
-      mascot: {
-        body: '#D9EAE0',
-        outline: '#386755',
-        orbit: '#5D8500',
-        pointer: '#087B69',
-        eye: '#10251F',
-        beacon: '#8FBD18'
-      }
+const render = (element: React.ReactElement) => {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(element);
+  });
+  return renderer.root;
+};
+
+describe('crew mascots', () => {
+  it('draws every member, and only a meaningful one is read out', () => {
+    for (const character of crewCharacters) {
+      const image = render(
+        <CrewMascot character={character} accessibility={{ mode: 'decorative' }} />
+      ).findByType('Image' as React.ElementType);
+      expect(image.props.source, character).toBeTruthy();
+      expect(image.props.accessible).toBe(false);
     }
-  })
-}));
+    const label = 'Mira is scouting the next checkpoint.';
+    const image = render(
+      <CrewMascot character="mira" accessibility={{ mode: 'meaningful', label }} />
+    ).findByType('Image' as React.ElementType);
+    expect(image.props).toMatchObject({ accessible: true, accessibilityLabel: label });
+  });
 
-const { CrewMascot } = await import('./CrewMascot.js');
-
-describe('CrewMascot vector render', () => {
-  it('renders each crew member as an accessible-safe static guide', async () => {
-    for (const character of ['rho', 'mira', 'coda', 'bram'] as const) {
-      let renderer!: ReturnType<typeof create>;
-      await act(async () => {
-        renderer = create(
-          <CrewMascot character={character} accessibility={{ mode: 'decorative' }} />
-        );
-      });
-      const root = renderer.root.findByType('View' as React.ElementType);
-      expect(root.props.accessible).toBe(false);
-      expect(root.props.accessibilityLabel).toBeUndefined();
+  it('keeps the face inside the circle for every member', () => {
+    for (const character of crewCharacters) {
+      const { style } = render(<CrewAvatar character={character} size={40} />).findByType(
+        'Image' as React.ElementType
+      ).props;
+      expect(style.left, character).toBeLessThanOrEqual(0);
+      expect(style.left + style.width, character).toBeGreaterThanOrEqual(40);
+      expect(style.top, character).toBeLessThanOrEqual(0);
+      expect(style.top + style.height, character).toBeGreaterThanOrEqual(40);
     }
   });
 
-  it('propagates meaningful labels to the guide wrapper', async () => {
-    let renderer!: ReturnType<typeof create>;
-    await act(async () => {
-      renderer = create(
-        <CrewMascot
-          character="mira"
-          accessibility={{ mode: 'meaningful', label: 'Mira is scouting the next checkpoint.' }}
-        />
-      );
-    });
-    const root = renderer.root.findByType('View' as React.ElementType);
-    expect(root.props.accessible).toBe(true);
-    expect(root.props.accessibilityLabel).toBe('Mira is scouting the next checkpoint.');
+  it('stands still with reduce motion, hidden from screen readers', () => {
+    const view = render(<MovingMascot character="rho" size={48} mood="wave" />).findByType(
+      'Animated.View' as React.ElementType
+    );
+    expect(view.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(view.props.style[1].transform).toEqual([
+      { translateY: -0 },
+      { rotate: '0deg' },
+      { scaleX: 1 },
+      { scaleY: 1 }
+    ]);
   });
 });

@@ -48,6 +48,7 @@ import { WatchesScreen } from './WatchesScreen';
 import { heartRateStrap, strapStore, strapSupported } from '../heart-rate-strap';
 import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
+import { PickRunnerScreen } from './PickRunnerScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
 import { profileInitials, profileNameLabel } from './profile-model';
@@ -234,6 +235,7 @@ export function ProfileScreen({
     | 'change-email'
     | 'goals'
     | 'identity'
+    | 'picture'
     | 'notifications'
     | 'achievements'
     | 'clubs'
@@ -372,6 +374,16 @@ export function ProfileScreen({
   if (screen === 'goals') return <GoalsScreen api={api} onBack={goBack} />;
   if (screen === 'identity')
     return <ProfileIdentityScreen api={api} onBack={goBack} onSaved={resources.profile.write} />;
+  if (screen === 'picture')
+    return (
+      <PickRunnerScreen
+        api={api}
+        avatarKey={profile?.cosmetic.avatarKey}
+        initials={profileInitials(profile?.displayName)}
+        onBack={goBack}
+        onSaved={resources.profile.write}
+      />
+    );
   if (screen === 'notifications')
     return (
       <NotificationsScreen
@@ -427,6 +439,7 @@ export function ProfileScreen({
           value={profile?.displayName ?? 'Not set'}
           onPress={() => openFrom('settings', 'identity')}
         />
+        <Setting label="Profile picture" onPress={() => openFrom('settings', 'picture')} />
         <Setting label="Change email" onPress={() => setScreen('change-email')} />
         <Setting label="Notifications" onPress={() => openFrom('settings', 'notifications')} />
       </SettingsGroup>
@@ -555,7 +568,8 @@ export function ProfileScreen({
           progression={progression}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
           flush
-          onEdit={() => openFrom('profile', 'identity')}
+          onPickAvatar={() => openFrom('profile', 'picture')}
+          onEditName={() => openFrom('profile', 'identity')}
           onOpenSettings={() => setScreen('settings')}
         />
       )}

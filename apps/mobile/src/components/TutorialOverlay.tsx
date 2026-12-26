@@ -39,7 +39,8 @@ import {
 } from '../tutorial-overlay-model';
 import { tutorialTargets, type TargetRegistry } from '../tutorial-targets';
 import { useAppStyles } from './styles';
-import { TourRho, useTypedLine } from './TourRho';
+import { MovingMascot } from './MovingMascot';
+import { useTypedLine } from './typed-line';
 
 /** Blur only where Android can do it well (12+); elsewhere the panels just dim. */
 const blurSupported =
@@ -280,11 +281,7 @@ export function TutorialOverlay({
           accessibilityLabel={`${tourProgress(state)}. ${step.title}. ${step.rhoLine}`}
         >
           <View style={styles.tourBubbleRow}>
-            <TourRho
-              gesture={first || last ? 'wave' : 'point'}
-              reduceMotion={reduceMotion}
-              size={48}
-            />
+            <MovingMascot character="rho" size={56} mood={first || last ? 'wave' : 'lean'} />
             <View style={styles.flexCopy}>
               <Text style={styles.eyebrow}>{tourProgress(state).toUpperCase()}</Text>
               <Text accessibilityRole="header" style={styles.tourBubbleTitle}>

@@ -152,7 +152,7 @@ export function RunnerSearch({
                 }}
                 style={({ pressed }) => [styles.runnerResult, pressed && styles.buttonPressed]}
               >
-                <RunnerAvatar name={profile.displayName} />
+                <RunnerAvatar name={profile.displayName} avatarKey={profile.cosmetic.avatarKey} />
                 <View style={styles.flexCopy}>
                   <Text style={styles.rowTitle}>{profile.displayName}</Text>
                   <Text style={styles.rowDetail}>{runnerSubtitle(profile)}</Text>

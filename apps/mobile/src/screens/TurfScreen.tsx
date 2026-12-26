@@ -52,7 +52,8 @@ import {
 } from '../maps/turf-world-style-cache';
 import { PulsingLineLayer } from '../maps/PulsingLineLayer';
 import { useTurfPosition } from '../maps/use-turf-position';
-import { CrewMascot } from '../components/CrewMascot';
+import { CrewAvatar } from '../components/CrewMascot';
+import { crewForAvatar, INITIALS_AVATAR } from '../crew';
 import { TurfHolder, TurfStats } from './TurfSummary';
 import { TerritoryDetailScreen } from './TerritoryDetailScreen';
 import { GhostRaceSheet } from './GhostRaceSheet';
@@ -98,7 +99,6 @@ import {
   CONTESTED_COLOUR,
   claimMarkers,
   clusterMarkers,
-  crewForAvatar,
   detailTierFor,
   recommendationLine,
   showsClusters,
@@ -1097,11 +1097,7 @@ export function TurfScreen({
                   */}
                     {avatarIds?.has(marker.claimId) ? (
                       <View style={[styles.pin, { borderColor: marker.colour }]}>
-                        <CrewMascot
-                          character={crewForAvatar(marker.avatarKey)}
-                          size={28}
-                          accessibility={{ mode: 'decorative' }}
-                        />
+                        <CrewAvatar character={crewForAvatar(marker.avatarKey)} size={34} />
                       </View>
                     ) : (
                       <View
@@ -1350,11 +1346,7 @@ export function TurfScreen({
                 onPress={onOpenProfile}
               >
                 <View style={styles.avatarRing}>
-                  <CrewMascot
-                    character={crewForAvatar(avatarKey ?? 'default')}
-                    size={26}
-                    accessibility={{ mode: 'decorative' }}
-                  />
+                  <CrewAvatar character={crewForAvatar(avatarKey ?? INITIALS_AVATAR)} size={35} />
                 </View>
                 <Text numberOfLines={1} style={[styles.hudLabel, styles.playerCopy]}>
                   {playerName}

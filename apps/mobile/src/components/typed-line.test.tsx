@@ -1,18 +1,13 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TOUR_STEPS } from '../tutorial-model.js';
 import { isRhoTone } from '../rho-coach.js';
+import { TOUR_STEPS } from '../tutorial-model.js';
+import { TYPE_RATE, useTypedLine } from './typed-line.js';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({ tokens: { mascot: { body: 'b', outline: 'o', eye: 'e', beacon: 'n' } } })
-}));
-
-const { TourRho, useTypedLine, TYPE_RATE } = await import('./TourRho.js');
 
 function Typed({ line, reduceMotion }: { line: string; reduceMotion: boolean }) {
   return React.createElement('Line' as React.ElementType, {
@@ -22,17 +17,7 @@ function Typed({ line, reduceMotion }: { line: string; reduceMotion: boolean }) 
 
 afterEach(() => vi.useRealTimers());
 
-describe('animated Rho for the tour (M9 9.24)', () => {
-  it('draws Rho from its own geometry, hidden from screen readers', async () => {
-    let renderer!: ReactTestRenderer;
-    await act(async () => {
-      renderer = create(<TourRho gesture="wave" reduceMotion={false} />);
-    });
-    const root = renderer.root.findAll((node) => (node.type as unknown) === 'Animated.View')[0]!;
-    expect(root.props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Ellipse')).toHaveLength(3);
-  });
-
+describe('Rho’s lines in the tour', () => {
   it('types the line on, or shows it whole with reduce motion', async () => {
     vi.useFakeTimers();
     const line = TOUR_STEPS[0]!.rhoLine;

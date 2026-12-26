@@ -2,11 +2,12 @@ import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { space } from '@runsphere/ui';
 import type { TerritoryClaim } from '@runsphere/contracts';
-import { CrewMascot } from '../components/CrewMascot';
+import { CrewAvatar } from '../components/CrewMascot';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
-import { crewForAvatar, statusLabel } from './territory-claim-model';
+import { crewForAvatar } from '../crew';
+import { statusLabel } from './territory-claim-model';
 import type { RunnerSelection } from './RunnerProfileSheet';
 
 export function TurfHolder({
@@ -27,19 +28,7 @@ export function TurfHolder({
     .join(' · ');
   const identity = (
     <>
-      <View
-        style={{
-          backgroundColor: tokens.background.surfaceInset,
-          borderRadius: 22,
-          overflow: 'hidden'
-        }}
-      >
-        <CrewMascot
-          character={crewForAvatar(owner.avatarKey)}
-          size={44}
-          accessibility={{ mode: 'decorative' }}
-        />
-      </View>
+      <CrewAvatar character={crewForAvatar(owner.avatarKey)} size={44} />
       <View style={{ flex: 1, gap: space.xxs }}>
         <Text
           accessibilityRole="header"

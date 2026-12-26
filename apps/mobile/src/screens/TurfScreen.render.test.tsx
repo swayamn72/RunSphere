@@ -42,6 +42,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Image: native('Image'),
     Animated: { Value: class {}, View: native('AnimatedView') },
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
     Pressable: native('Pressable'),

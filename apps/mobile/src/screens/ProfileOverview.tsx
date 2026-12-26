@@ -7,8 +7,8 @@ import { Skeleton } from '../components/Skeleton';
 import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
 import { progressionPresentation } from './home-progression-model';
-import { CrewMascot } from '../components/CrewMascot';
-import { crewForAvatar } from './territory-claim-model';
+import { CrewAvatar } from '../components/CrewMascot';
+import { pickedCrew } from '../crew';
 import { type AchievementMedallion } from './profile-overview-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
@@ -23,7 +23,8 @@ export function ProfileIdentityHead({
   handle,
   tier,
   flush = false,
-  onEdit,
+  onPickAvatar,
+  onEditName,
   onOpenSettings
 }: {
   name: string;
@@ -35,40 +36,43 @@ export function ProfileIdentityHead({
   tier?: string;
   /** Inside the Profile stack, which spaces sections itself. */
   flush?: boolean;
-  onEdit: () => void;
+  onPickAvatar: () => void;
+  onEditName: () => void;
   onOpenSettings: () => void;
 }) {
   const styles = useAppStyles();
+  const character = pickedCrew(avatarKey);
   const level = progression && progressionPresentation(progression, undefined).level?.levelLabel;
   const subtitle = [handle && `@${handle}`, level, tier].filter(Boolean).join(' · ');
   return (
     <View style={[styles.profileHeader, flush && styles.profileHeaderFlush]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Edit your display name"
-        onPress={onEdit}
+        accessibilityLabel="Change your picture"
+        onPress={onPickAvatar}
         style={({ pressed }) => [
           styles.bigAvatar,
           styles.profileIdentityAvatar,
           pressed && styles.buttonPressed
         ]}
       >
-        {avatarKey ? (
-          <CrewMascot
-            character={crewForAvatar(avatarKey)}
-            size={58}
-            accessibility={{ mode: 'decorative' }}
-          />
+        {character ? (
+          <CrewAvatar character={character} size={64} />
         ) : (
           <Text style={styles.bigAvatarText}>{initials}</Text>
         )}
       </Pressable>
-      <View style={styles.profileIdentityCopy}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${name}. Edit your display name`}
+        onPress={onEditName}
+        style={styles.profileIdentityCopy}
+      >
         <Text accessibilityRole="header" style={[styles.profileName, styles.profileIdentityName]}>
           {name}
         </Text>
         {subtitle ? <Text style={styles.profileHandle}>{subtitle}</Text> : null}
-      </View>
+      </Pressable>
       <SettingsButton onPress={onOpenSettings} />
     </View>
   );

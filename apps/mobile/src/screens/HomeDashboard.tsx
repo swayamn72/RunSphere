@@ -1,7 +1,9 @@
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Text';
+import { CrewAvatar } from '../components/CrewMascot';
 import { Icon } from '../components/Icon';
+import { pickedCrew } from '../crew';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { TurfrMark } from '../components/TurfrMark';
 import Svg, { Path } from 'react-native-svg';
@@ -26,16 +28,19 @@ function useHome() {
 
 export function HomeHeader({
   greeting,
+  avatarKey,
   unreadLabel,
   onOpenNotifications,
   onOpenProfile
 }: {
   greeting: GreetingPresentation;
+  avatarKey?: string | undefined;
   unreadLabel?: string;
   onOpenNotifications: () => void;
   onOpenProfile: () => void;
 }) {
   const { tokens, styles } = useHome();
+  const character = pickedCrew(avatarKey);
   return (
     <View style={styles.header}>
       <View style={styles.headerTop}>
@@ -59,22 +64,28 @@ export function HomeHeader({
             onPress={onOpenProfile}
             style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
           >
-            <Svg
-              width={48}
-              height={48}
-              viewBox="0 0 48 48"
-              style={styles.avatarShape}
-              accessible={false}
-            >
-              <Path
-                d="M24 2 43 13v22L24 46 5 35V13Z"
-                fill={tokens.background.surface}
-                stroke={tokens.border.strong}
-                strokeWidth={1.5}
-                strokeLinejoin="round"
-              />
-            </Svg>
-            <Text style={styles.title}>{greeting.initials}</Text>
+            {character ? (
+              <CrewAvatar character={character} size={44} />
+            ) : (
+              <>
+                <Svg
+                  width={48}
+                  height={48}
+                  viewBox="0 0 48 48"
+                  style={styles.avatarShape}
+                  accessible={false}
+                >
+                  <Path
+                    d="M24 2 43 13v22L24 46 5 35V13Z"
+                    fill={tokens.background.surface}
+                    stroke={tokens.border.strong}
+                    strokeWidth={1.5}
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+                <Text style={styles.title}>{greeting.initials}</Text>
+              </>
+            )}
           </Pressable>
         </View>
       </View>

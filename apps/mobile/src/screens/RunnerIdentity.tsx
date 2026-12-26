@@ -1,13 +1,26 @@
 import { Pressable, View } from 'react-native';
 import type { PublicProfile } from '@runsphere/contracts';
 import { Text } from '../components/Text';
+import { CrewAvatar } from '../components/CrewMascot';
 import { Icon } from '../components/Icon';
+import { pickedCrew } from '../crew';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { initialsOf, runnerAction } from './runner-search-model';
 
-export function RunnerAvatar({ name, large = false }: { name: string; large?: boolean }) {
+/** The mascot this runner picked, or their initials. */
+export function RunnerAvatar({
+  name,
+  avatarKey,
+  large = false
+}: {
+  name: string;
+  avatarKey?: string | undefined;
+  large?: boolean;
+}) {
   const styles = useAppStyles();
+  const character = pickedCrew(avatarKey);
+  if (character) return <CrewAvatar character={character} size={large ? 60 : 40} />;
   return (
     <View
       accessible={false}
