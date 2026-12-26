@@ -7,6 +7,7 @@ import { createMetrics } from '@runsphere/observability';
 import { HealthResponseSchema, ReadinessResponseSchema } from '@runsphere/contracts';
 import type { Database } from '@runsphere/db';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
+import { registerResponseCompression } from './compress-responses.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { createGoogleIdTokenVerifier, type GoogleIdTokenVerifier } from './google-id-token.js';
 import { registerSafetyRoutes } from './safety-routes.js';
@@ -187,6 +188,7 @@ export const buildApp = ({
   app.addHook('onResponse', async (_request, reply) => {
     metrics.recordResponse(reply.statusCode);
   });
+  registerResponseCompression(app);
   void app.register(cors, {
     origin(origin, callback) {
       callback(null, origin !== undefined && config.allowedOrigins.includes(origin));
