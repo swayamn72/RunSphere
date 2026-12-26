@@ -13,8 +13,15 @@ The material and shape of bars and floating controls follow the platform.
 Glass is for bars and floating controls only, never for cards or text people read while running. The system
 turns it solid when Reduce Transparency is on.
 
+Buttons over a map are circles on iPhone and rounded squares on Android (`components/FloatingSurface`,
+`FloatingButton`). Cards over a map, such as Turf's claim card, are solid on both.
+
+Choosing from a short list opens the iPhone's action sheet and the app's own list on Android
+(`components/native-choices`). Switches are the phone's own (`ToggleSwitch`). Moving between choices gives a
+light tick (`haptic('select')`); tabs and links stay silent.
+
 Platform differences live in a `.ios.tsx` file beside the shared one (`navigation/TabBarFrame`), so screens
 don't branch on the platform.
 
-Lime buttons are kept for setting off: Home's "Start a run" and the welcome steps, in both themes, with
-ink on them (`text.onSelected`). Every other primary button keeps ADR-0016's near-black on light.
+Lime buttons are kept for setting off: Home's "Start a run", the welcome steps and claiming turf, in both
+themes, with ink on them (`text.onSelected`, `components/GoButton`). Every other primary button keeps ADR-0016's near-black on light.
