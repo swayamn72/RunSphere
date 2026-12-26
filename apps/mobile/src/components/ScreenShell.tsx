@@ -62,7 +62,7 @@ export function TabScrollShell({ children }: { children: React.ReactNode }) {
           styles.tabContent,
           {
             backgroundColor: tokens.background.canvas,
-            paddingBottom: dockClearance(insets.bottom) + space.sm
+            paddingBottom: dockClearance(insets.bottom) + space.lg
           }
         ]}
         keyboardShouldPersistTaps="handled"

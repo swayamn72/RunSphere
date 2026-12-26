@@ -1,99 +1,83 @@
-import type { Profile, ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
+import type { ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
+import { guidanceDay } from '../loop-guidance';
 
 /**
- * Presentation for the Home dashboard: the greeting, the active-days meter,
- * and the weekly summary tiles.
+ * Presentation for the Home dashboard: the week's active days and the weekly
+ * summary tiles.
  *
  * Every number here is copied from a server response. Two absences are
  * deliberate rather than oversights:
  *
- * - **No day streak.** The progression summary reports how many days of the
- *   current week were active and never which ones, and there is no
- *   consecutive-day count anywhere in the API. A "12 day streak" would be
- *   invented, so the card counts this week's active days instead.
+ * - **No day streak.** There is no consecutive-day count anywhere in the API,
+ *   and a "12 day streak" would be invented, so the card shows this week's
+ *   active days instead.
  * - **No calories.** Nothing in the product measures energy, and a figure
  *   derived from distance would be a guess presented as a measurement.
  *
  * `questsCompleted` is also kept out, for the reason `home-progression-model`
  * gives: `/v1/progression` still answers a hardcoded `0`.
  */
-export type TimeOfDay = 'morning' | 'afternoon' | 'evening';
-
-export const timeOfDay = (hour: number): TimeOfDay => {
-  if (!Number.isFinite(hour)) return 'morning';
-  const normalized = ((Math.trunc(hour) % 24) + 24) % 24;
-  if (normalized < 12) return 'morning';
-  if (normalized < 17) return 'afternoon';
-  return 'evening';
-};
-
-const GREETING: Readonly<Record<TimeOfDay, string>> = {
-  morning: 'Good morning,',
-  afternoon: 'Good afternoon,',
-  evening: 'Good evening,'
-};
-
-export interface GreetingPresentation {
-  readonly salutation: string;
-  /** The reader's own name, or a neutral stand-in until the profile arrives. */
-  readonly name: string;
-  /** Monogram for the header avatar; never a letter from an absent profile. */
-  readonly initials: string;
-}
-
-const initialsOf = (displayName: string): string => {
-  const words = displayName.trim().split(/\s+/).filter(Boolean).slice(0, 2);
-  const letters = words.map((word) => [...word][0] ?? '').join('');
-  return letters ? letters.toUpperCase() : '·';
-};
-
-export const greetingPresentation = (
-  profile: Profile | undefined,
-  hour: number
-): GreetingPresentation => {
-  const name = profile?.displayName?.trim();
-  return {
-    salutation: GREETING[timeOfDay(hour)],
-    name: name ? `${name}!` : 'Runner!',
-    initials: name ? initialsOf(name) : '·'
-  };
-};
-
 /** Grouped thousands without Intl, so Hermes builds format identically to tests. */
 const grouped = (value: number): string =>
   Math.trunc(Math.max(0, value))
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
+export interface ActiveDay {
+  readonly index: number;
+  readonly active: boolean;
+  /** Monday's "M". Absent when the server only sent a count. */
+  readonly letter?: string;
+  readonly today?: boolean;
+}
+
 export interface ActiveDaysPresentation {
-  readonly value: string;
-  readonly caption: string;
-  /**
-   * One entry per day of the week, filled from the left. A count meter, not a
-   * calendar: the fill says how many days were active, never which.
-   */
-  readonly pips: readonly { readonly index: number; readonly active: boolean }[];
+  /** "3 active days" */
+  readonly label: string;
+  readonly days: readonly ActiveDay[];
   readonly accessibilityLabel: string;
 }
 
-const DAYS_IN_WEEK = 7;
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+const dayAfter = (date: string, days: number): string =>
+  new Date(Date.parse(`${date}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * This week's days, Monday first (ADR-0006). Older servers send only a count;
+ * then the first days fill up without letters, since nobody knows which.
+ */
 export const activeDaysPresentation = (
-  summary: ProgressionSummary | undefined
+  summary: ProgressionSummary | undefined,
+  now: Date
 ): ActiveDaysPresentation | undefined => {
   const consistency = summary?.weeklyConsistency;
   if (!consistency) return undefined;
-  const active = Math.max(0, Math.min(DAYS_IN_WEEK, consistency.activeDays));
-  return {
-    value: `${active}`,
-    caption: active === 1 ? 'active day' : 'active days',
-    pips: Array.from({ length: DAYS_IN_WEEK }, (_, index) => ({
+  const count = Math.max(0, Math.min(WEEK.length, consistency.activeDays));
+  const label = `${count} ${count === 1 ? 'active day' : 'active days'}`;
+  const spoken = `${count} of ${WEEK.length} days active this week`;
+  const { activeDates, periodStart } = consistency;
+  if (!activeDates)
+    return {
+      label,
+      days: WEEK.map((_, index) => ({ index, active: index < count })),
+      accessibilityLabel: `${spoken}.`
+    };
+  const today = guidanceDay(now);
+  const days = WEEK.map((name, index) => {
+    const date = dayAfter(periodStart, index);
+    return {
       index,
-      active: index < active
-    })),
-    // Spoken as a count so a screen reader is never told a specific weekday
-    // was active, which the server does not report.
-    accessibilityLabel: `${active} of ${DAYS_IN_WEEK} days active this week.`
+      letter: name.slice(0, 1),
+      active: activeDates.includes(date),
+      today: date === today
+    };
+  });
+  const names = days.filter((day) => day.active).map((day) => WEEK[day.index]);
+  return {
+    label,
+    days,
+    accessibilityLabel: names.length ? `${spoken}: ${names.join(', ')}.` : `${spoken}.`
   };
 };
 

@@ -13,6 +13,7 @@ import type { MobileApiClient } from '../api-client';
 import { LoopCallout } from '../components/LoopCallout';
 import { CrewMascot } from '../components/CrewMascot';
 import type { CrewCharacter } from '../crew';
+import { profileInitials } from './profile-model';
 import { useAppStyles } from '../components/styles';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
@@ -32,11 +33,7 @@ import {
   HomeTurfCard,
   WeeklyGoalCard
 } from './HomeDashboard';
-import {
-  activeDaysPresentation,
-  dashboardTiles,
-  greetingPresentation
-} from './home-dashboard-model';
+import { activeDaysPresentation, dashboardTiles } from './home-dashboard-model';
 import {
   homeErrorState,
   homeStatusMessage,
@@ -357,8 +354,7 @@ export function HomeScreen({
 
   const metrics = goal ? weeklyGoalMetrics(goal) : [];
   const featured = metrics[0];
-  const greeting = greetingPresentation(profile, new Date().getHours());
-  const activeDays = activeDaysPresentation(progression);
+  const activeDays = activeDaysPresentation(progression, new Date());
   const unreadLabel = unreadBadgeLabel(unreadCount);
   const statusMessage = homeStatusMessage(
     goalState,
@@ -378,7 +374,7 @@ export function HomeScreen({
       </Text>
 
       <HomeHeader
-        greeting={greeting}
+        initials={profileInitials(profile?.displayName)}
         avatarKey={profile?.cosmetic.avatarKey}
         {...(unreadLabel ? { unreadLabel } : {})}
         onOpenNotifications={onOpenNotifications}
@@ -387,27 +383,20 @@ export function HomeScreen({
 
       {dashboardPreviewEnabled && <Text style={styles.muted}>Sample dashboard data</Text>}
 
-      {/* The thing a runner does next comes first (component plan 4.2). */}
+      <TutorialTarget id="home-turf">
+        <HomeTurfCard
+          points={turf && formatTurfPoints(turf.totalAreaSqm)}
+          onPress={onOpenMap}
+          onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
+        />
+      </TutorialTarget>
       {/* The gap below sits outside the target, so the tour's ring hugs the button. */}
       <TutorialTarget id="home-start" style={local.startSlot}>
         <HomeStartButton onPress={onStart} />
       </TutorialTarget>
 
-      <TutorialTarget id="home-turf">
-        <HomeTurfCard points={turf && formatTurfPoints(turf.totalAreaSqm)} onPress={onOpenMap} />
-      </TutorialTarget>
-      {readyClaim && onOpenClaim ? (
-        <HomeLinkRow
-          icon="map"
-          title="Claim your loop"
-          detail="Review your run on the map."
-          accessibilityLabel="Claim your loop"
-          onPress={() => onOpenClaim(readyClaim)}
-        />
-      ) : null}
-
+      <HomeSectionTitle>This week</HomeSectionTitle>
       <View style={local.panel}>
-        <HomeSectionTitle>This week</HomeSectionTitle>
         <DashboardGrid tiles={dashboardTiles(goal)} />
         {activeDays && <ActiveDaysCard card={activeDays} />}
 
@@ -464,7 +453,7 @@ export function HomeScreen({
         />
       ) : null}
 
-      <View style={local.quests}>
+      <View>
         <TutorialTarget id="home-quests" style={local.questHeader}>
           <HomeSectionTitle>Quests</HomeSectionTitle>
           <Pressable
@@ -490,6 +479,7 @@ export function HomeScreen({
                 key={quest.id}
                 icon="flag"
                 title={quest.title}
+                detail={`${quest.checkpointCount} ${quest.checkpointCount === 1 ? 'stop' : 'stops'}`}
                 questImage
                 onPress={() => onSelectQuest(quest)}
               />
@@ -600,27 +590,29 @@ function Unavailable({
 
 const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
-    startSlot: { marginBottom: space.md },
+    startSlot: { marginBottom: space.lg },
     panel: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
       borderWidth: 1,
       borderRadius: radius.card,
-      marginBottom: space.md,
+      marginBottom: space.lg,
+      // Holds its place while the week loads, so Quests doesn't jump.
+      minHeight: 88,
       padding: space.md
     },
-    quests: { marginTop: space.xs },
     questHeader: {
       alignItems: 'center',
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: space.sm
+      justifyContent: 'space-between'
     },
     viewAll: {
       borderColor: t.border.subtle,
       borderRadius: radius.control,
       borderWidth: 1,
       justifyContent: 'center',
+      // Matches the heading's own gap, which keeps the two level.
+      marginBottom: space.sm,
       minHeight: 44,
       paddingHorizontal: space.md
     },

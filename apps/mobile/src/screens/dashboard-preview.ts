@@ -18,6 +18,7 @@ export const previewProgression: ProgressionSummary = {
   weeklyConsistency: {
     periodStart: '2026-11-16',
     activeDays: 3,
+    activeDates: ['2026-11-16', '2026-11-17', '2026-11-19'],
     cappedActiveMinutes: 78,
     goalActiveDays: 5,
     current: true

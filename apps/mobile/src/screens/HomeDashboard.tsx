@@ -5,21 +5,15 @@ import { CrewAvatar } from '../components/CrewMascot';
 import { Icon } from '../components/Icon';
 import { pickedCrew } from '../crew';
 import { NavigationIcon } from '../components/NavigationIcon';
-import { TurfrMark } from '../components/TurfrMark';
 import Svg, { Path } from 'react-native-svg';
-import { type SemanticTokens, appPalette, darkTokens as night, radius, space } from '@runsphere/ui';
+import { type SemanticTokens, radius, space } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 import questWaterfront from '../../assets/quest-waterfront.jpg';
-import type {
-  ActiveDaysPresentation,
-  DashboardTile,
-  GreetingPresentation
-} from './home-dashboard-model';
+import type { ActiveDaysPresentation, DashboardTile } from './home-dashboard-model';
 import type { WeeklyGoalMetric } from './home-state';
 
 type IconName = ComponentProps<typeof NavigationIcon>['name'];
 
-/** Home's styles follow the active theme; only the Turf card is always night (see `turf*`). */
 function useHome() {
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -27,13 +21,13 @@ function useHome() {
 }
 
 export function HomeHeader({
-  greeting,
+  initials,
   avatarKey,
   unreadLabel,
   onOpenNotifications,
   onOpenProfile
 }: {
-  greeting: GreetingPresentation;
+  initials: string;
   avatarKey?: string | undefined;
   unreadLabel?: string;
   onOpenNotifications: () => void;
@@ -44,10 +38,9 @@ export function HomeHeader({
   return (
     <View style={styles.header}>
       <View style={styles.headerTop}>
-        <View style={styles.wordmark}>
-          <TurfrMark color={tokens.brand.lime} />
-          <Text style={styles.brand}>TURFR</Text>
-        </View>
+        <Text accessibilityRole="header" style={styles.screenTitle}>
+          Home
+        </Text>
         <View style={styles.headerActions}>
           <Pressable
             accessibilityRole="button"
@@ -83,15 +76,12 @@ export function HomeHeader({
                     strokeLinejoin="round"
                   />
                 </Svg>
-                <Text style={styles.title}>{greeting.initials}</Text>
+                <Text style={styles.title}>{initials}</Text>
               </>
             )}
           </Pressable>
         </View>
       </View>
-      <Text accessibilityRole="header" style={styles.name}>
-        Hi, {greeting.name}
-      </Text>
     </View>
   );
 }
@@ -105,11 +95,8 @@ export function HomeStartButton({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       style={({ pressed }) => [styles.start, pressed && styles.pressed]}
     >
-      <NavigationIcon name="runner" color={tokens.text.onAccent} size={26} />
+      <NavigationIcon name="runner" color={tokens.text.onSelected} size={26} />
       <Text style={styles.startLabel}>Start a run</Text>
-      <View style={styles.startArrow}>
-        <Icon name="arrow-right" color={tokens.text.onAccent} />
-      </View>
     </Pressable>
   );
 }
@@ -123,12 +110,15 @@ const turfCells = Array.from({ length: 30 }, (_, index) => {
 
 export function HomeTurfCard({
   points,
-  onPress
+  onPress,
+  onReviewLoop
 }: {
   points: string | undefined;
   onPress: () => void;
+  /** Present while a finished run has a loop waiting to be claimed. */
+  onReviewLoop?: (() => void) | undefined;
 }) {
-  const { styles } = useHome();
+  const { tokens, styles } = useHome();
   return (
     <View style={styles.turf}>
       {/* Decorative illustration, independent of the runner's actual claims. */}
@@ -140,42 +130,48 @@ export function HomeTurfCard({
           preserveAspectRatio="xMidYMid slice"
           accessible={false}
         >
-          <Path d="M0 18C48 27 89 54 78 83C70 105 43 116 35 140H0Z" fill={appPalette.panel} />
           <Path
             d="M0 18C48 27 89 54 78 83C70 105 43 116 35 140 M0 10C58 19 105 52 91 86C80 111 56 124 48 140 M30 0L26 25 M63 0L45 34 M97 0L63 45 M125 0L76 58 M136 35L81 74 M137 76L74 92 M100 122L63 105 M77 140L46 123"
             fill="none"
-            stroke={appPalette.mapLine}
-            opacity={0.66}
+            stroke={tokens.border.strong}
+            opacity={0.5}
             strokeWidth={2}
           />
           {turfCells.map((cell, index) => (
             <Path
               key={cell}
               d={cell}
-              fill="none"
-              stroke={index === 15 || index === 20 ? appPalette.accent : appPalette.mapLine}
-              opacity={index === 15 || index === 20 ? 1 : 0.66}
+              fill={index === 15 || index === 20 ? tokens.brand.lime : 'none'}
+              stroke={index === 15 || index === 20 ? tokens.text.accent : tokens.border.strong}
+              opacity={index === 15 || index === 20 ? 1 : 0.45}
               strokeWidth={index === 15 || index === 20 ? 2 : 1}
             />
           ))}
         </Svg>
       </View>
-      <Text accessibilityRole="header" style={styles.turfTitle}>
-        Turf
-      </Text>
-      {points !== undefined && (
-        <>
-          <Text style={styles.turfDetail}>Turf points</Text>
-          <Text style={styles.turfPoints}>{points}</Text>
-          <Text style={styles.turfDetail}>this season</Text>
-        </>
-      )}
+      <View style={styles.turfCopy}>
+        {points === undefined ? (
+          <Text accessibilityRole="header" style={styles.turfTitle}>
+            Turf
+          </Text>
+        ) : (
+          <View accessible accessibilityLabel={`${points} Turf points this season`}>
+            <Text style={styles.turfPoints}>{points}</Text>
+            <Text style={styles.turfDetail}>Turf points this season</Text>
+          </View>
+        )}
+      </View>
       <Pressable
         accessibilityRole="button"
-        onPress={onPress}
-        style={({ pressed }) => [styles.mapButton, pressed && styles.pressed]}
+        accessibilityLabel={onReviewLoop ? 'Claim your loop' : 'View map'}
+        onPress={onReviewLoop ?? onPress}
+        style={({ pressed }) => [styles.turfAction, pressed && styles.pressed]}
       >
-        <Text style={styles.turfButtonText}>View map</Text>
+        <NavigationIcon name={onReviewLoop ? 'flag' : 'map'} color={tokens.text.accent} size={22} />
+        <Text style={[styles.title, styles.copy]}>
+          {onReviewLoop ? 'Claim your loop' : 'View map'}
+        </Text>
+        <NavigationIcon name="chevron" color={tokens.text.primary} size={20} />
       </Pressable>
     </View>
   );
@@ -237,22 +233,29 @@ export function HomeLinkRow({
 }
 
 export function ActiveDaysCard({ card }: { card: ActiveDaysPresentation }) {
-  const { styles } = useHome();
+  const { tokens, styles } = useHome();
   return (
     <View accessible accessibilityLabel={card.accessibilityLabel} style={styles.days}>
-      {/* The API provides a count, so the pips have no weekday labels. */}
-      <View style={styles.pips}>
-        {card.pips.map((pip) => (
-          <View
-            key={pip.index}
-            importantForAccessibility="no-hide-descendants"
-            style={[styles.pip, pip.active && styles.filledPip]}
-          />
+      <Text style={styles.daysLabel}>{card.label}</Text>
+      <View style={styles.week}>
+        {card.days.map((day) => (
+          <View key={day.index} style={styles.day}>
+            <View
+              style={[styles.dot, day.active && styles.activeDot, day.today && styles.todayDot]}
+            >
+              {day.active && <Icon name="check" color={tokens.text.onSelected} size={14} />}
+            </View>
+            {day.letter && (
+              <Text
+                maxFontSizeMultiplier={1.5}
+                style={[styles.dayLetter, day.today && styles.todayLetter]}
+              >
+                {day.letter}
+              </Text>
+            )}
+          </View>
         ))}
       </View>
-      <Text style={styles.daysLabel}>
-        {card.value} {card.caption}
-      </Text>
     </View>
   );
 }
@@ -333,41 +336,40 @@ const createStyles = (tokens: SemanticTokens) =>
     },
     copy: { flex: 1, minWidth: 0 },
     headerActions: { flexDirection: 'row', gap: space.sm },
-    wordmark: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: space.sm },
-    brand: { color: tokens.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: 1 },
-    // The Turf card is a night-map illustration in both themes.
     turf: {
-      backgroundColor: night.background.surface,
-      borderColor: night.border.subtle,
+      backgroundColor: tokens.background.surfaceRaised,
+      borderColor: tokens.border.subtle,
       borderRadius: radius.card,
       borderWidth: 1,
       marginBottom: space.md,
-      overflow: 'hidden',
-      padding: space.lg
+      overflow: 'hidden'
     },
-    turfArt: {
-      backgroundColor: night.background.surface,
-      bottom: 0,
-      position: 'absolute',
-      right: 0,
-      top: 0,
-      width: '58%'
+    turfArt: { bottom: 52, position: 'absolute', right: 0, top: 0, width: '55%' },
+    turfCopy: { justifyContent: 'center', minHeight: 104, padding: space.lg, paddingRight: '45%' },
+    turfTitle: { color: tokens.text.primary, fontSize: 24, fontWeight: '700' },
+    turfPoints: {
+      color: tokens.text.primary,
+      fontSize: 40,
+      fontVariant: ['tabular-nums'],
+      fontWeight: '700'
     },
-    turfTitle: { color: night.text.primary, fontSize: 24, fontWeight: '700', marginBottom: 6 },
-    turfPoints: { color: night.text.primary, fontSize: 40, fontWeight: '700' },
-    turfDetail: { color: night.text.secondary, fontSize: 14, fontWeight: '500' },
-    turfButtonText: { color: night.text.primary, fontSize: 15, fontWeight: '700' },
-    mapButton: {
-      alignSelf: 'flex-start',
-      borderColor: night.text.secondary,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      justifyContent: 'center',
-      marginTop: space.md,
-      minHeight: 44,
+    turfDetail: { color: tokens.text.secondary, fontSize: 14, fontWeight: '500' },
+    turfAction: {
+      alignItems: 'center',
+      backgroundColor: tokens.background.surfaceRaised,
+      borderTopColor: tokens.border.subtle,
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: space.md,
+      minHeight: 52,
       paddingHorizontal: space.lg
     },
-    name: { color: tokens.text.primary, fontSize: 28, fontWeight: '700', letterSpacing: -0.4 },
+    screenTitle: {
+      color: tokens.text.primary,
+      fontSize: 28,
+      fontWeight: '700',
+      letterSpacing: -0.4
+    },
     headerButton: {
       alignItems: 'center',
       backgroundColor: tokens.background.surface,
@@ -393,8 +395,9 @@ const createStyles = (tokens: SemanticTokens) =>
     },
     start: {
       alignItems: 'center',
-      backgroundColor: tokens.action.primary,
-      borderRadius: radius.card,
+      // The one lime button: starting a run (ADR-0025).
+      backgroundColor: tokens.brand.lime,
+      borderRadius: radius.pill,
       flexDirection: 'row',
       gap: space.md,
       justifyContent: 'center',
@@ -402,8 +405,7 @@ const createStyles = (tokens: SemanticTokens) =>
       paddingHorizontal: space.lg,
       paddingVertical: space.md
     },
-    startLabel: { color: tokens.text.onAccent, flex: 1, fontSize: 20, fontWeight: '700' },
-    startArrow: { flexShrink: 0 },
+    startLabel: { color: tokens.text.onSelected, fontSize: 20, fontWeight: '700' },
     sectionTitle: {
       color: tokens.text.primary,
       fontSize: 24,
@@ -431,21 +433,14 @@ const createStyles = (tokens: SemanticTokens) =>
     },
     title: { color: tokens.text.primary, fontSize: 15, fontWeight: '700' },
     detail: { color: tokens.text.secondary, fontSize: 14, fontWeight: '500' },
-    grid: {
-      backgroundColor: tokens.background.surfaceInset,
-      borderColor: tokens.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginBottom: space.sm
-    },
+    grid: { flexDirection: 'row' },
     tile: {
       alignItems: 'center',
       flex: 1,
       flexDirection: 'row',
       gap: space.sm,
-      minHeight: 66,
-      padding: space.md
+      minHeight: 56,
+      paddingHorizontal: space.sm
     },
     tileDivider: { borderLeftColor: tokens.border.subtle, borderLeftWidth: 1 },
     value: {
@@ -458,33 +453,40 @@ const createStyles = (tokens: SemanticTokens) =>
     unit: { color: tokens.text.secondary, fontSize: 14, fontWeight: '700' },
     questImage: { width: '40%', aspectRatio: 1.9, borderRadius: radius.control },
     days: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      flexWrap: 'wrap',
+      borderTopColor: tokens.border.subtle,
+      borderTopWidth: 1,
       gap: space.md,
-      paddingVertical: space.sm
+      marginTop: space.md,
+      paddingTop: space.md
     },
     daysLabel: {
       color: tokens.text.primary,
-      fontSize: 14,
+      fontSize: 15,
       fontVariant: ['tabular-nums'],
-      fontWeight: '700'
+      fontWeight: '700',
+      textAlign: 'center'
     },
-    pips: { flexDirection: 'row', gap: space.sm },
-    goal: {
-      borderTopColor: tokens.border.subtle,
-      borderTopWidth: 1,
-      marginTop: space.sm,
-      paddingTop: space.md
-    },
-    pip: {
+    week: { flexDirection: 'row', justifyContent: 'space-between' },
+    day: { alignItems: 'center', flex: 1, gap: space.xs },
+    dot: {
+      alignItems: 'center',
       borderColor: tokens.border.strong,
       borderRadius: radius.pill,
       borderWidth: 1,
-      height: 12,
-      width: 12
+      height: 26,
+      justifyContent: 'center',
+      width: 26
     },
-    filledPip: { backgroundColor: tokens.brand.lime },
+    activeDot: { backgroundColor: tokens.brand.lime, borderColor: tokens.brand.lime },
+    todayDot: { borderColor: tokens.text.accent, borderWidth: 2 },
+    dayLetter: { color: tokens.text.secondary, fontSize: 13, fontWeight: '500' },
+    todayLetter: { color: tokens.text.primary, fontWeight: '700' },
+    goal: {
+      borderTopColor: tokens.border.subtle,
+      borderTopWidth: 1,
+      marginTop: space.md,
+      paddingTop: space.md
+    },
     percent: {
       color: tokens.text.primary,
       fontSize: 15,

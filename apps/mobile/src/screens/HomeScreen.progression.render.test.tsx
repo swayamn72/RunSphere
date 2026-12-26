@@ -53,6 +53,7 @@ const summary: ProgressionSummary = {
   weeklyConsistency: {
     periodStart: '2026-08-31',
     activeDays: 3,
+    activeDates: ['2026-08-31', '2026-09-01', '2026-09-03'],
     cappedActiveMinutes: 182,
     goalActiveDays: 5,
     current: true
@@ -148,10 +149,9 @@ const resolvedStyle = (style: unknown): Record<string, unknown> =>
   Object.assign({}, ...flatStyles(style)) as Record<string, unknown>;
 
 describe('Home dashboard renders', () => {
-  it('greets the reader by their served name and monogram', async () => {
-    const renderer = await renderHome(stubApi({}));
-    const text = renderedText(renderer);
-    expect(text).toContain('Maya Chen!');
+  it('shows the runner’s initials beside the title', async () => {
+    const text = renderedText(await renderHome(stubApi({})));
+    expect(text).toContain('Home');
     expect(text).toContain('MC');
   });
 
@@ -169,40 +169,50 @@ describe('Home dashboard renders', () => {
       expect(text).not.toContain(absent);
   });
 
-  it('reads the active-days meter to TalkBack as one count and hides the pips', async () => {
+  it('ticks the active days and reads them out once', async () => {
     const renderer = await renderHome(stubApi({}));
-    expect(renderedText(renderer)).toContain('active days');
+    expect(renderedText(renderer)).toContain('3 active days');
 
     const rows = hostsMatching(
       renderer,
-      (props) => props['accessibilityLabel'] === '3 of 7 days active this week.'
+      (props) =>
+        props['accessibilityLabel'] === '3 of 7 days active this week: Monday, Tuesday, Thursday.'
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]?.props['accessible']).toBe(true);
 
-    const pips = hostsMatching(
-      renderer,
-      (props) => props['importantForAccessibility'] === 'no-hide-descendants'
-    );
-    expect(pips).toHaveLength(7);
-    for (const pip of pips)
-      expect(resolvedStyle(pip.props['style'])).toMatchObject({ width: 12, height: 12 });
-    const fills = pips.map((pip) => resolvedStyle(pip.props['style'])['backgroundColor']);
-    expect(fills.filter((fill) => fill === appPalette.accent)).toHaveLength(3);
+    const dots = rows[0]!
+      .findAll((node) => (node.type as unknown) === 'View')
+      .map((node) => resolvedStyle(node.props['style']))
+      .filter((style) => style['width'] === 26);
+    expect(dots).toHaveLength(7);
+    const fills = dots.map((style) => style['backgroundColor']);
+    expect(fills.map((fill) => fill === appPalette.accent)).toEqual([
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]);
     // An inactive day is neutral, never an error or a warning (ADR-0005).
     expect(fills).not.toContain(darkTokens.status.error);
     expect(fills).not.toContain(darkTokens.status.warning);
   });
 
-  it('never names a weekday, which the server does not report', async () => {
-    const renderer = await renderHome(stubApi({}));
-    const text = renderedText(renderer);
-    for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])
-      expect(text).not.toContain(day);
-    // The meter's own label is a count, not a calendar.
-    const meter = hostsMatching(renderer, (props) => props['accessible'] === true);
-    for (const row of meter)
-      expect(String(row.props['accessibilityLabel'])).toMatch(/^\d+ of 7 days active this week\.$/);
+  it('names no weekday when an older server sends only a count', async () => {
+    const count = { ...summary.weeklyConsistency! };
+    delete count.activeDates;
+    const renderer = await renderHome(
+      stubApi({ progression: () => Promise.resolve({ ...summary, weeklyConsistency: count }) })
+    );
+    expect(
+      hostsMatching(
+        renderer,
+        (props) => props['accessibilityLabel'] === '3 of 7 days active this week.'
+      )
+    ).toHaveLength(1);
   });
 
   it('shows the weekly goal as the progress card, with a real bar', async () => {
@@ -248,12 +258,12 @@ describe('Home dashboard renders', () => {
     );
   });
 
-  it('keeps the dashboard readable when the account has no profile to greet', async () => {
+  it('keeps the dashboard readable when the account has no profile yet', async () => {
     const renderer = await renderHome(
       stubApi({ profile: () => Promise.reject(new ApiFailure(404, 'no profile')) })
     );
     const text = renderedText(renderer);
-    expect(text).toContain('Runner!');
+    expect(text).toContain('Start a run');
     expect(text).not.toContain('Maya Chen');
   });
 
