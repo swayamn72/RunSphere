@@ -195,7 +195,8 @@ describe('run detail layout (M9 9.19)', () => {
       false
     );
     expect(texts(renderer)).toContain('Route maps are private.');
-    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Svg')).toHaveLength(0);
+    // The only drawing left is the close button's cross: no map, no route.
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Svg')).toHaveLength(1);
 
     // Times shown and the route trimmed on the server: both appear as given.
     await act(async () => {

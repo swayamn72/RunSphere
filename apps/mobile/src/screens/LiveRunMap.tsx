@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { radius, space } from '@runsphere/ui';
 import type { TerritoryClaim } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { FloatingSurface } from '../components/FloatingSurface';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
@@ -48,7 +49,7 @@ function LiveTurfMap({ turfApi, identity, localLayers = [], ...map }: LiveMapPro
     ];
   }, [chosen, features, localLayers, visible]);
 
-  const ink = shown ? tokens.text.onPaper : tokens.map.controlText;
+  const ink = shown ? tokens.text.onSelected : tokens.text.primary;
   const hint =
     status === 'failed'
       ? 'Turf unavailable'
@@ -70,7 +71,10 @@ function LiveTurfMap({ turfApi, identity, localLayers = [], ...map }: LiveMapPro
         map.onEnterFreePan?.();
       }}
       controlOverlay={
-        <View pointerEvents="box-none" style={styles.controls}>
+        <View
+          pointerEvents="box-none"
+          style={[styles.controls, { bottom: 36 + (map.coveredBottom ?? 0) }]}
+        >
           {chosen ? (
             <HeldPace claim={chosen} dismiss={() => select(undefined)} />
           ) : shown && hint ? (
@@ -94,7 +98,7 @@ function LiveTurfMap({ turfApi, identity, localLayers = [], ...map }: LiveMapPro
             style={({ pressed }) => [
               styles.toggle,
               {
-                backgroundColor: shown ? tokens.brand.lime : tokens.map.control,
+                backgroundColor: shown ? tokens.brand.lime : tokens.background.surfaceRaised,
                 borderColor: tokens.border.subtle,
                 opacity: pressed ? 0.75 : 1
               }
@@ -121,13 +125,13 @@ function HeldPace({ claim, dismiss }: { claim: TerritoryClaim; dismiss: () => vo
       ? tokens.zone.owned
       : tokens.zone.rival;
   return (
-    <View style={[styles.pace, { backgroundColor: tokens.map.control }]}>
+    <FloatingSurface corner={radius.card} style={styles.pace}>
       <View style={[styles.swatch, { backgroundColor: colour }]} />
       <View accessibilityLiveRegion="polite" style={styles.copy}>
-        <Text numberOfLines={1} style={[styles.label, { color: tokens.map.controlText }]}>
+        <Text numberOfLines={1} style={[styles.label, { color: tokens.text.primary }]}>
           {mine ? 'Your turf' : claim.owner.displayName}
         </Text>
-        <Text style={[styles.detail, { color: tokens.map.controlText }]}>
+        <Text style={[styles.detail, { color: tokens.text.primary }]}>
           {pace ? `${mine ? 'Your pace' : 'Target pace'}  ${pace}` : 'Pace unavailable'}
         </Text>
       </View>
@@ -137,9 +141,9 @@ function HeldPace({ claim, dismiss }: { claim: TerritoryClaim; dismiss: () => vo
         onPress={dismiss}
         style={styles.close}
       >
-        <NavigationIcon name="close" size={18} color={tokens.map.controlText} />
+        <NavigationIcon name="close" size={18} color={tokens.text.primary} />
       </Pressable>
-    </View>
+    </FloatingSurface>
   );
 }
 
@@ -147,7 +151,6 @@ const styles = StyleSheet.create({
   controls: {
     position: 'absolute',
     left: 12,
-    bottom: 36,
     right: 74,
     alignItems: 'flex-start',
     gap: space.sm

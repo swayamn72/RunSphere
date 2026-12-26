@@ -831,3 +831,11 @@ export const boundsAround = (
     north: clampLat(toLat(centreY - (size.height / 2) * northReach))
   };
 };
+
+/** "held 4 days", for the line under a holder's name. */
+export const heldFor = (claimedAt: string, now = Date.now()): string | undefined => {
+  const days = Math.floor((now - Date.parse(claimedAt)) / 86_400_000);
+  if (!Number.isFinite(days) || days < 0) return undefined;
+  if (days === 0) return 'claimed today';
+  return `held ${days} ${days === 1 ? 'day' : 'days'}`;
+};

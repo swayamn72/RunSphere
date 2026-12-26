@@ -1,57 +1,14 @@
-import type { AchievementAward, TerritoryClaimSummary } from '@runsphere/contracts';
+import type { TerritoryClaimSummary } from '@runsphere/contracts';
 import { formatTurfPoints } from '@runsphere/domain';
 
 export const profileTurfPoints = (turf: TerritoryClaimSummary | undefined): string | undefined =>
   turf ? formatTurfPoints(turf.totalAreaSqm) : undefined;
 
-export interface AchievementMedallion {
-  readonly key: string;
-  readonly achievementKey: string;
-  readonly label: string;
-  readonly awardedOn: string | undefined;
-  readonly accessibilityLabel: string;
-}
-
-const KOLKATA_OFFSET_MS = 19_800_000;
-
-/** Award date without `Intl`, on the same day boundary the server scores on. */
-const awardedDate = (awardedAt: string): string | undefined => {
-  const instant = Date.parse(awardedAt);
-  if (!Number.isFinite(instant)) return undefined;
-  return new Date(instant + KOLKATA_OFFSET_MS).toISOString().slice(0, 10);
+/** "3 of 4 earned", or a nudge before the first one. */
+export const achievementCount = (earned: number, total?: number): string => {
+  if (!earned) return 'Your runs earn them as you go.';
+  return total ? `${Math.min(earned, total)} of ${total} earned` : `${earned} earned`;
 };
-
-/**
- * The award carries a key, not a title — titles live on the published
- * definitions the achievements screen loads. Humanising the key is the honest
- * middle ground: it is the server's own identifier for the award, made
- * readable, rather than a title invented here.
- */
-export const humanizeAchievementKey = (key: string): string => {
-  const words = key.replaceAll(/[_-]+/g, ' ').trim().replaceAll(/\s+/g, ' ');
-  if (!words) return 'Achievement';
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-/** Most recently awarded first, so the strip leads with what just happened. */
-export const achievementMedallions = (
-  awards: readonly AchievementAward[],
-  limit = 3
-): readonly AchievementMedallion[] =>
-  [...awards]
-    .sort((left, right) => right.awardedAt.localeCompare(left.awardedAt))
-    .slice(0, Math.max(0, limit))
-    .map((award) => {
-      const label = humanizeAchievementKey(award.achievementKey);
-      const awardedOn = awardedDate(award.awardedAt);
-      return {
-        key: award.id,
-        achievementKey: award.achievementKey,
-        label,
-        awardedOn,
-        accessibilityLabel: awardedOn ? `${label}. Earned on ${awardedOn}.` : `${label}. Earned.`
-      };
-    });
 
 export const XP_INFO_COPY = 'XP raises your profile level.';
 

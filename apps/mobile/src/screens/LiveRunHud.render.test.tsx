@@ -356,18 +356,21 @@ describe('the live run’s controls', () => {
   it('grows and shrinks the stats by tap or swipe, with Pause there throughout', async () => {
     const renderer = await open();
     const map = () => renderer.root.findByType('MapSurface' as React.ElementType);
-    // The handle and the square button do the same thing.
-    expect(buttons(renderer, 'Show larger stats')).toHaveLength(2);
-    await act(async () => buttons(renderer, 'Show larger stats')[1]!.props.onPress());
-    expect(buttons(renderer, 'Show smaller stats')).toHaveLength(2);
+    // A run opens on the big figures; the handle brings the map up.
+    await act(async () => buttons(renderer, 'Show smaller stats')[0]!.props.onPress());
+    expect(buttons(renderer, 'Show larger stats')).toHaveLength(1);
     expect(buttons(renderer, 'Pause run')).toHaveLength(1);
-    expect(map().props['showControls']).toBe(false);
 
-    await act(async () => mocks.drag!(undefined, { dx: 0, dy: 80 }));
-    expect(buttons(renderer, 'Show larger stats')).toHaveLength(2);
-    expect(map().props['showControls']).toBe(true);
     await act(async () => mocks.drag!(undefined, { dx: 0, dy: -80 }));
-    expect(buttons(renderer, 'Show smaller stats')).toHaveLength(2);
+    expect(buttons(renderer, 'Show smaller stats')).toHaveLength(1);
+    await act(async () => mocks.drag!(undefined, { dx: 0, dy: 80 }));
+    expect(buttons(renderer, 'Show larger stats')).toHaveLength(1);
+    // The map's own buttons stay in reach at either size, until it is locked.
+    expect(map().props['showControls']).toBe(true);
+    await act(async () => buttons(renderer, 'Lock run controls')[0]!.props.onPress());
+    expect(map().props['showControls']).toBe(false);
+    expect(buttons(renderer, 'Pause run')).toHaveLength(0);
+    await act(async () => buttons(renderer, 'Hold to unlock')[0]!.props.onLongPress());
     expect(buttons(renderer, 'Pause run')).toHaveLength(1);
     expect(words(renderer)).toContain('1.20');
     expect(words(renderer)).toContain('5:00');

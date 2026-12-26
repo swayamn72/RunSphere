@@ -7,7 +7,7 @@ import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { crewForAvatar } from '../crew';
-import { statusLabel } from './territory-claim-model';
+import { heldFor, statusLabel } from './territory-claim-model';
 import type { RunnerSelection } from './RunnerProfileSheet';
 
 export function TurfHolder({
@@ -23,7 +23,12 @@ export function TurfHolder({
   const { owner } = claim;
   const username = !owner.isSelf ? owner.username : undefined;
   const status = statusLabel(claim);
-  const detail = [username && `@${username}`, claim.cityTag, status !== 'Held' && status]
+  const detail = [
+    username && `@${username}`,
+    heldFor(claim.claimedAt),
+    claim.cityTag,
+    status !== 'Held' && status
+  ]
     .filter(Boolean)
     .join(' · ');
   const identity = (
@@ -32,7 +37,7 @@ export function TurfHolder({
       <View style={{ flex: 1, gap: space.xxs }}>
         <Text
           accessibilityRole="header"
-          style={{ fontSize: 17, fontWeight: '700', color: tokens.text.primary }}
+          style={{ fontSize: 20, fontWeight: '700', color: tokens.text.primary }}
         >
           {owner.isSelf ? 'Your turf' : `${owner.displayName}’s turf`}
         </Text>

@@ -110,6 +110,7 @@ export function PrimaryButton({
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityState={{ disabled }}
+        android_ripple={{ color: tokens.scrim.subtle }}
         disabled={disabled}
         onPress={onPress}
         style={({ pressed }) => [
@@ -251,6 +252,7 @@ export function Setting({
       disabled={disabled}
       accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
+      android_ripple={{ color: tokens.scrim.subtle }}
       style={[styles.setting, disabled && styles.settingDisabled]}
     >
       <Text style={[styles.rowTitle, destructive && styles.destructive]}>{label}</Text>

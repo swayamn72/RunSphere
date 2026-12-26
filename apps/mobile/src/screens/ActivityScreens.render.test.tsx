@@ -63,6 +63,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
     Linking: { openSettings: vi.fn() },
@@ -92,22 +93,14 @@ vi.mock('../location-adapter', () => ({
   recordingLocationAdapter: { subscribe: mocks.warmUp },
   runRecordingLocationAdapter: { subscribe: mocks.runSubscribe }
 }));
-vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
+vi.mock('../components/styles', () => ({
+  SHEET_OVERLAP: 28,
+  useAppStyles: () => new Proxy({}, { get: () => ({}) })
+}));
 // The live screen reads one token directly: the ghost comparison card takes a
 // status colour that changes as the race does, so it cannot come from a
 // stylesheet entry.
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: {
-      map: { control: 'surface', controlText: 'ink' },
-      background: { surface: 'surface' },
-      border: { subtle: '#E2DED6' },
-      status: { success: '#075F52', warning: '#8A5A00', error: '#A83E2B', info: '#246D84' }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
 // Guidance has its own render tests; this file is about lifecycle, and the
 // callout would otherwise need the whole theme provider.
 vi.mock('../components/LoopCallout', () => ({ LoopCallout: () => null }));
@@ -989,12 +982,7 @@ describe('activity render lifecycle regressions', () => {
           String(node.props.accessibilityLabel).includes('Pier, not passed yet')
         ).length
       ).toBeGreaterThan(0);
-      const handle = renderer.root
-        .findAllByType('Pressable' as React.ElementType)
-        .find((node) => node.props['accessibilityLabel'] === 'Show larger stats')!;
-      await act(async () => handle.props.onPress());
-      expect(text(renderer)).toContain('1 of 2 stops passed');
-      expect(text(renderer)).toContain('Distance');
+      expect(text(renderer)).toContain('Time');
       expect(text(renderer)).toContain('Pause');
       expect(text(renderer)).not.toContain('Finish');
     });
@@ -1117,8 +1105,8 @@ describe('activity render lifecycle regressions', () => {
     };
     const claimButton = (renderer: ReactTestRenderer) =>
       renderer.root
-        .findAllByType('PrimaryButton' as React.ElementType)
-        .find((node) => node.props['label'] === 'Claim Turf');
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === 'Claim this turf');
 
     it('offers to claim a counted Turf run on the Map, but not a counted Free run', async () => {
       const base = {

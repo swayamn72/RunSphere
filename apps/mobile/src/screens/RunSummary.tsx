@@ -13,18 +13,19 @@ export function RunStatGrid({ cells, note }: { cells: readonly StatCell[]; note?
   const columns = available < 230 ? 1 : available < 345 || cells.length === 4 ? 2 : 3;
   return (
     <View style={styles.runStatGrid}>
-      {cells.map((cell) => (
+      {cells.map((cell, index) => (
         <View
           key={cell.label}
           style={[
             styles.runStatCell,
+            index % columns > 0 && styles.runStatDivider,
             { width: columns === 3 ? '33.33%' : columns === 2 ? '50%' : '100%' }
           ]}
           accessible
           accessibilityLabel={`${cell.label}, ${cell.value}`}
         >
-          <Text style={styles.metricCellValue}>{cell.value}</Text>
-          <Text style={styles.metricCellLabel}>{cell.label}</Text>
+          <StatValue value={cell.value} />
+          <Text style={[styles.metricCellLabel, styles.runStatLabel]}>{cell.label}</Text>
         </View>
       ))}
       {note ? (
@@ -33,6 +34,18 @@ export function RunStatGrid({ cells, note }: { cells: readonly StatCell[]; note?
         </Text>
       ) : null}
     </View>
+  );
+}
+
+/** "3.2 km" with the unit smaller, so the number is what you read. */
+function StatValue({ value }: { value: string }) {
+  const styles = useAppStyles();
+  const [, number, unit] = /^([\d.:,]+)( \D+)$/.exec(value) ?? [];
+  return (
+    <Text style={[styles.metricCellValue, styles.runStatValue]}>
+      {number ?? value}
+      {unit ? <Text style={styles.runStatUnit}>{unit}</Text> : null}
+    </Text>
   );
 }
 

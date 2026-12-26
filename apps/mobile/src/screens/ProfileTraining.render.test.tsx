@@ -106,9 +106,8 @@ describe('ProfileTraining', () => {
     const renderer = render();
     expect(texts(renderer)).toEqual([
       'Training',
-      'Last 4 weeks',
       '46.0 km',
-      'Total distance',
+      'Last 4 weeks',
       '0',
       '4',
       '8',

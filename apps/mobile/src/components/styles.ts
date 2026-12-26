@@ -370,6 +370,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       justifyContent: 'center',
       marginTop: space.md,
       minHeight: 54,
+      overflow: 'hidden',
       paddingHorizontal: space.lg,
       paddingVertical: space.md
     },
@@ -983,11 +984,11 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      borderRadius: radius.pill,
       borderWidth: 1,
+      height: 48,
       justifyContent: 'center',
-      minHeight: 44,
-      paddingHorizontal: space.md
+      width: 48
     },
     runDetailBody: { gap: space.lg, padding: space.lg },
     runDetailRouteArea: {
@@ -1014,16 +1015,12 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderWidth: 1,
       padding: 14
     },
-    runStatGrid: {
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      paddingVertical: space.sm
-    },
-    runStatCell: { alignItems: 'center', flexGrow: 1, paddingVertical: space.sm },
+    runStatGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space.md },
+    runStatCell: { alignItems: 'center', flexGrow: 1 },
+    runStatDivider: { borderLeftColor: t.border.subtle, borderLeftWidth: 1 },
+    runStatValue: { fontSize: 24 },
+    runStatUnit: { fontSize: 15, letterSpacing: 0 },
+    runStatLabel: { fontSize: 14, fontWeight: '500' },
     runStatNote: {
       color: t.text.secondary,
       width: '100%',
@@ -1044,16 +1041,28 @@ export const createAppStyles = (t: SemanticTokens) =>
     resultAction: { justifyContent: 'center', alignItems: 'center', minHeight: 48, minWidth: 48 },
     resultActionText: { color: t.text.accent, fontSize: 15, fontWeight: '700' },
     resultCopy: { color: t.text.secondary, fontSize: 14, lineHeight: 20 },
-    resultMap: { height: 224, borderRadius: radius.card, overflow: 'hidden' },
+    /** Reaches the screen's edges by cancelling the shell's padding. */
+    resultMap: { height: 340, marginHorizontal: -space.xl, marginTop: -space.xl },
+    resultClose: { left: space.md, position: 'absolute', top: space.md },
+    /** The results sheet, over the map's bottom edge. */
+    resultSheet: {
+      backgroundColor: t.background.canvas,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      marginHorizontal: -space.xl,
+      marginTop: -SHEET_OVERLAP - space.lg,
+      paddingHorizontal: space.xl,
+      paddingTop: space.xl
+    },
     splitBarTrack: {
       backgroundColor: t.background.surfaceInset,
-      borderRadius: 3,
+      borderRadius: radius.pill,
       flex: 1,
-      height: 6,
+      height: 8,
       marginHorizontal: 10,
       overflow: 'hidden'
     },
-    splitBar: { backgroundColor: t.action.primary, borderRadius: 3, height: 6 },
+    splitBar: { backgroundColor: t.text.accent, borderRadius: radius.pill, height: 8 },
     runAnalysisCard: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
@@ -1125,7 +1134,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: space.md,
       marginTop: 22
     },
-    sectionTitle: { color: t.text.primary, fontSize: 17, fontWeight: '700', letterSpacing: -0.4 },
+    sectionTitle: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
     link: { color: t.action.primary, fontSize: 13, fontWeight: '700' },
     muted: { color: t.text.secondary, fontSize: 13 },
 
@@ -1383,15 +1392,20 @@ export const createAppStyles = (t: SemanticTokens) =>
       width: 28
     },
     /** The achievement strip: evenly divided cells, each a medallion and a name. */
-    tierRow: { flexDirection: 'row', gap: 10 },
-    tierCell: { alignItems: 'center', flex: 1, gap: space.xxs },
-    tierBadgeLabel: {
-      color: t.text.secondary,
-      fontSize: 11,
-      fontWeight: '700',
-      marginTop: 7,
-      textAlign: 'center'
+    achievementRow: {
+      alignItems: 'center',
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: space.lg,
+      overflow: 'hidden',
+      padding: space.lg
     },
+    achievementCopy: { flex: 1, gap: space.xs },
+    achievementTitle: { color: t.text.primary, fontSize: 17, fontWeight: '700' },
+    achievementCount: { color: t.text.secondary, fontSize: 14, marginBottom: space.xs },
 
     /* ---------------------------------------------------------------- *
      * Settings
@@ -1559,6 +1573,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       gap: space.sm,
+      // Rides up over the map, so its corners show map and not the page.
+      marginTop: -SHEET_OVERLAP,
       padding: 18,
       paddingBottom: space.lg
     },
@@ -1570,7 +1586,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingTop: space.xxs
     },
     liveHandle: {
-      backgroundColor: t.border.subtle,
+      backgroundColor: t.border.strong,
       borderRadius: 3,
       height: 5,
       width: 44
@@ -1727,6 +1743,9 @@ export const createAppStyles = (t: SemanticTokens) =>
     ghostHeadline: { fontSize: 15, fontWeight: '700' },
     ghostDetail: { color: t.text.secondary, fontSize: 12, lineHeight: 17 }
   });
+
+/** How far a sheet's rounded top rides up over the map above it. */
+export const SHEET_OVERLAP = 28;
 
 export const useAppStyles = () => {
   const { tokens } = useAppTheme();

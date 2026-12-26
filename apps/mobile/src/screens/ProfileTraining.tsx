@@ -4,7 +4,9 @@ import { radius, space, type SemanticTokens } from '@runsphere/ui';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Skeleton } from '../components/Skeleton';
 import { Text } from '../components/Text';
+import { openNativeChoices } from '../components/native-choices';
 import { slopFor } from '../components/touch';
+import { haptic } from '../haptics';
 import { useAppTheme } from '../theme/theme';
 import type { ProfileTrainingView, TrainingWindow } from './profile-training-model';
 
@@ -45,27 +47,42 @@ export function ProfileTraining({
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const [choosing, setChoosing] = useState(false);
   const best5k = view?.best5k ?? NO_VALUE;
+  const choose = (weeks: TrainingWindow) => {
+    setChoosing(false);
+    if (weeks === windowWeeks) return;
+    haptic('select');
+    onWindowChange(weeks);
+  };
+  const openPicker = () => {
+    const opened = openNativeChoices({
+      title: 'Training period',
+      labels: WINDOWS.map(windowLabel),
+      selected: WINDOWS.indexOf(windowWeeks),
+      onChoose: (index) => choose(WINDOWS[index]!)
+    });
+    if (!opened) setChoosing((open) => !open);
+  };
+  const picker = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Training period, ${windowLabel(windowWeeks)}`}
+      accessibilityState={{ expanded: choosing }}
+      hitSlop={slopFor(PICKER_HEIGHT)}
+      onPress={openPicker}
+      style={({ pressed }) => [styles.picker, pressed && styles.pressed]}
+    >
+      <Text style={styles.pickerText}>{windowLabel(windowWeeks)}</Text>
+      <View style={{ transform: [{ rotate: choosing ? '-90deg' : '90deg' }] }}>
+        <NavigationIcon name="chevron" color={tokens.text.primary} size={16} />
+      </View>
+    </Pressable>
+  );
 
   return (
     <View style={styles.section}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.heading}>
-          Training
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Training period, ${windowLabel(windowWeeks)}`}
-          accessibilityState={{ expanded: choosing }}
-          hitSlop={slopFor(PICKER_HEIGHT)}
-          onPress={() => setChoosing((open) => !open)}
-          style={({ pressed }) => [styles.picker, pressed && styles.pressed]}
-        >
-          <Text style={styles.pickerText}>{windowLabel(windowWeeks)}</Text>
-          <View style={{ transform: [{ rotate: choosing ? '-90deg' : '90deg' }] }}>
-            <NavigationIcon name="chevron" color={tokens.text.primary} size={16} />
-          </View>
-        </Pressable>
-      </View>
+      <Text accessibilityRole="header" style={styles.heading}>
+        Training
+      </Text>
 
       {choosing ? (
         <View
@@ -81,10 +98,7 @@ export function ProfileTraining({
                 accessibilityRole="radio"
                 accessibilityLabel={windowLabel(weeks)}
                 accessibilityState={{ checked }}
-                onPress={() => {
-                  setChoosing(false);
-                  if (!checked) onWindowChange(weeks);
-                }}
+                onPress={() => choose(weeks)}
                 style={({ pressed }) => [
                   styles.choice,
                   checked && styles.choiceChecked,
@@ -105,11 +119,17 @@ export function ProfileTraining({
           accessibilityState={{ busy: loading }}
           style={[styles.card, loading && styles.updating]}
         >
-          <View accessible accessibilityLabel={`Total distance, ${view.distance}`}>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.distance}>
-              {view.distance}
-            </Text>
-            <Text style={styles.caption}>Total distance</Text>
+          <View style={styles.header}>
+            <View
+              accessible
+              accessibilityLabel={`Total distance, ${view.distance}`}
+              style={styles.total}
+            >
+              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.distance}>
+                {view.distance}
+              </Text>
+            </View>
+            {picker}
           </View>
           {/* An empty window says so in one line: no empty chart, no row of
               zeros and dashes underneath it. */}
@@ -327,16 +347,15 @@ const createStyles = (t: SemanticTokens) => {
     header: {
       alignItems: 'center',
       flexDirection: 'row',
-      flexWrap: 'wrap',
       gap: space.sm,
       justifyContent: 'space-between'
     },
     heading: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.2 },
+    total: { flexShrink: 1 },
     picker: {
       alignItems: 'center',
-      borderColor: t.border.strong,
-      borderRadius: radius.control,
-      borderWidth: 1,
+      backgroundColor: t.background.surfaceInset,
+      borderRadius: radius.pill,
       flexDirection: 'row',
       gap: space.sm,
       minHeight: PICKER_HEIGHT,

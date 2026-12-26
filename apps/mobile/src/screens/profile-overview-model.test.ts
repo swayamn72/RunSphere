@@ -1,17 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AchievementAward } from '@runsphere/contracts';
-import {
-  achievementMedallions,
-  humanizeAchievementKey,
-  profileTurfPoints
-} from './profile-overview-model.js';
-
-const award = (id: string, achievementKey: string, awardedAt: string): AchievementAward => ({
-  id,
-  achievementKey,
-  ruleVersion: 'v1',
-  awardedAt
-});
+import { achievementCount, profileTurfPoints } from './profile-overview-model.js';
 
 describe('profile Turf tile', () => {
   it('shows confirmed Turf points when the summary is available', () => {
@@ -21,35 +9,15 @@ describe('profile Turf tile', () => {
   });
 });
 
-describe('achievement medallions', () => {
-  it('humanises the served key rather than inventing a title', () => {
-    expect(humanizeAchievementKey('first_run')).toBe('First run');
-    expect(humanizeAchievementKey('zone-capturer')).toBe('Zone capturer');
-    expect(humanizeAchievementKey('seven__day_streak')).toBe('Seven day streak');
-    expect(humanizeAchievementKey('')).toBe('Achievement');
+describe('achievement count', () => {
+  it('counts against the list once it has loaded', () => {
+    expect(achievementCount(3, 4)).toBe('3 of 4 earned');
+    expect(achievementCount(3)).toBe('3 earned');
+    // An award whose definition was retired never reads as more than all.
+    expect(achievementCount(5, 4)).toBe('4 of 4 earned');
   });
 
-  it('leads with the most recent award and keeps the strip to its limit', () => {
-    const medallions = achievementMedallions([
-      award('a', 'first_run', '2026-09-01T06:00:00Z'),
-      award('c', 'zone_capturer', '2026-09-09T06:00:00Z'),
-      award('b', 'early_bird', '2026-09-05T06:00:00Z'),
-      award('d', 'night_owl', '2026-08-20T06:00:00Z')
-    ]);
-    expect(medallions.map((entry) => entry.key)).toEqual(['c', 'b', 'a']);
-    expect(medallions[0]?.achievementKey).toBe('zone_capturer');
-    expect(medallions[0]?.label).toBe('Zone capturer');
-    expect(medallions[0]?.awardedOn).toBe('2026-09-09');
-    expect(medallions[0]?.accessibilityLabel).toBe('Zone capturer. Earned on 2026-09-09.');
-  });
-
-  it('survives an unparseable award date without rendering an invalid one', () => {
-    const [medallion] = achievementMedallions([award('a', 'first_run', 'not-a-date')]);
-    expect(medallion?.awardedOn).toBeUndefined();
-    expect(medallion?.accessibilityLabel).toBe('First run. Earned.');
-  });
-
-  it('has nothing to show before anything has been awarded', () => {
-    expect(achievementMedallions([])).toEqual([]);
+  it('nudges, rather than showing a zero, before the first one', () => {
+    expect(achievementCount(0, 4)).toBe('Your runs earn them as you go.');
   });
 });

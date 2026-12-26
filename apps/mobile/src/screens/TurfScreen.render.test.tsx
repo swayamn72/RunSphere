@@ -11,6 +11,7 @@ import type {
   TerritoryClaimMapResponse,
   TerritoryClaimSummary
 } from '@runsphere/contracts';
+import { lightTokens } from '@runsphere/ui';
 import { MobileApiClient } from '../api-client';
 import { createAuthStorage } from '../auth-storage-core';
 
@@ -42,6 +43,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     Image: native('Image'),
     Animated: { Value: class {}, View: native('AnimatedView') },
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
@@ -57,28 +59,7 @@ vi.mock('react-native', async () => {
 vi.mock('../maps/use-turf-position', () => ({
   useTurfPosition: () => ({ position: location.position(), requestPosition: async () => false })
 }));
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: {
-      action: { primary: '#0A6' },
-      background: { canvas: '#fff', surface: '#f7f7f7', surfaceInset: '#eee' },
-      border: { subtle: '#ddd' },
-      map: { control: '#fff', controlText: '#111', scrim: '#000a' },
-      text: { primary: '#111', secondary: '#555', onAccent: '#fff' },
-      // The avatar pins render a crew mascot, which reads these.
-      mascot: {
-        body: '#D9EAE0',
-        outline: '#386755',
-        orbit: '#5D8500',
-        pointer: '#087B69',
-        eye: '#10251F',
-        beacon: '#8FBD18'
-      }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
 /** A configured provider, so the map branch renders rather than the fallback. */
 vi.mock('../maps/map-config', () => ({
   resolveMapRenderPlan: () => ({
@@ -568,11 +549,11 @@ describe('the turf map', () => {
     expect(textOf(renderer)).not.toContain('Lineage');
     const [historyButton] = byLabel(renderer, 'View history');
     const style = historyButton!.props.style({ pressed: false });
-    expect(Object.assign({}, ...style).backgroundColor).toBe('#0A6');
+    expect(Object.assign({}, ...style).backgroundColor).toBe(lightTokens.action.primary);
     const label = historyButton!.find(
       (node) => typeof node.type === 'string' && node.props.children === 'View history'
     );
-    expect(label.props.style.color).toBe('#fff');
+    expect(label.props.style.color).toBe(lightTokens.text.onAccent);
     await act(async () => historyButton!.props.onPress());
     expect(textOf(renderer)).toContain('Turf history');
     await act(async () => byLabel(renderer, 'Back to the map')[0]!.props.onPress());

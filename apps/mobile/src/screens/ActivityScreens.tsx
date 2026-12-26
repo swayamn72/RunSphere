@@ -68,7 +68,10 @@ import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
 import { haptic } from '../haptics';
 import { claimableRunId } from './territory-claim-model';
-import { useAppStyles } from '../components/styles';
+import { FloatingButton } from '../components/FloatingButton';
+import { GoButton } from '../components/GoButton';
+import { NavigationIcon } from '../components/NavigationIcon';
+import { SHEET_OVERLAP, useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
 import { LiveRunMap } from './LiveRunMap';
@@ -550,7 +553,7 @@ export function ActivityRecording({
     );
   }, []);
   // The panel under the map opens compact, leaving the map the most room.
-  const [largeStats, setLargeStats] = useState(false);
+  const [largeStats, setLargeStats] = useState(true);
   // The ref refuses a second tap at once; the state dims the buttons.
   const controlBusy = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -953,7 +956,7 @@ export function ActivityRecording({
     loop,
     gpsWarning: status.state !== 'strong' && status.state !== 'paused',
     // Large stats hide the map's buttons, so don't point at one.
-    freePan: cameraMode !== 'follow' && !largeStats,
+    freePan: cameraMode !== 'follow',
     guideName: guide?.name
   });
   const lastKm = useRef(Math.floor(session.distanceMeters / 1000));
@@ -1068,8 +1071,8 @@ export function ActivityRecording({
           localLayers={layers}
           accessibilityLabel="Map of your run"
           tilt
-          // Large stats leave a short map, where the buttons would overlap.
-          showControls={!largeStats && !locked}
+          showControls={!locked}
+          coveredBottom={SHEET_OVERLAP}
           compactControls
           approachingStart={Boolean(!closed && loop && loop.gap <= 250)}
           {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
@@ -1082,20 +1085,6 @@ export function ActivityRecording({
         </LiveRunMap>
       </View>
       <LiveRunChips state={current.state} gps={status} />
-      {recording && !locked && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Lock run controls"
-          disabled={busy}
-          onPress={() => setLocked(true)}
-          style={[
-            styles.secondaryButton,
-            { position: 'absolute', top: 8, right: 12, minHeight: 44, paddingHorizontal: space.md }
-          ]}
-        >
-          <Text style={styles.secondaryText}>Lock</Text>
-        </Pressable>
-      )}
       <LiveRunPanel
         state={current.state}
         gps={status}
@@ -1110,6 +1099,7 @@ export function ActivityRecording({
           (problem): problem is string => problem !== undefined
         )}
         locked={locked && recording}
+        onLock={() => setLocked(true)}
         onUnlock={() => setLocked(false)}
         largeStats={largeStats}
         onLargeStats={setLargeStats}
@@ -1167,6 +1157,7 @@ export function ActivityDetail({
   const [current, setCurrent] = useState(session);
   const [detail, setDetail] = useState<ActivityDetail>();
   const [localSamples, setLocalSamples] = useState<RecordedLocationSample[]>([]);
+  const [mapShown, setMapShown] = useState(false);
   const [deleteState, setDeleteState] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const deleteInFlight = useRef(false);
   const mounted = useRef(true);
@@ -1341,7 +1332,13 @@ export function ActivityDetail({
   const fallback = fallbackNote(current.refusedRunMode);
   return (
     <View style={styles.resultPage}>
-      <View style={styles.runDetailActions}>
+      <ActivityDetailMap
+        presentation={presentation}
+        localSamples={localSamples}
+        onClose={onExit}
+        onShown={setMapShown}
+      />
+      <View style={[styles.runDetailActions, mapShown && styles.resultSheet]}>
         <View style={styles.resultHeader}>
           <Text
             accessibilityRole="header"
@@ -1350,9 +1347,11 @@ export function ActivityDetail({
           >
             {title}
           </Text>
-          <Pressable accessibilityRole="button" onPress={onExit} style={styles.resultAction}>
-            <Text style={styles.resultActionText}>{openClaim ? 'Maybe later' : 'Done'}</Text>
-          </Pressable>
+          {openClaim ? null : (
+            <Pressable accessibilityRole="button" onPress={onExit} style={styles.resultAction}>
+              <Text style={styles.resultActionText}>Done</Text>
+            </Pressable>
+          )}
         </View>
         {sourceLabel && <Text style={styles.eyebrow}>{sourceLabel}</Text>}
         {lead && <Text style={styles.resultCopy}>{lead}</Text>}
@@ -1365,7 +1364,6 @@ export function ActivityDetail({
         ) : null}
         {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       </View>
-      <ActivityDetailMap presentation={presentation} localSamples={localSamples} />
       <RunStatGrid
         cells={resultCells(
           headline?.distanceKm ?? (summary.distanceMeters / 1000).toFixed(2),
@@ -1381,7 +1379,10 @@ export function ActivityDetail({
       {openClaim && (
         <View style={styles.runDetailActions}>
           <Text style={styles.resultCopy}>Review your loop on the map before you claim it.</Text>
-          <PrimaryButton label="Claim Turf" onPress={openClaim} />
+          <GoButton label="Claim this turf" icon="flag" onPress={openClaim} />
+          <Pressable accessibilityRole="button" onPress={onExit} style={styles.resultAction}>
+            <Text style={styles.resultActionText}>Maybe later</Text>
+          </Pressable>
         </View>
       )}
       {canSync && (
@@ -1419,12 +1420,18 @@ export function ActivityDetail({
 
 function ActivityDetailMap({
   presentation,
-  localSamples
+  localSamples,
+  onClose,
+  onShown
 }: {
   presentation: ReturnType<typeof activityResultPresentation>;
   localSamples: readonly RecordedLocationSample[];
+  onClose: () => void;
+  /** Whether there is a route to draw; the page under it is a sheet only then. */
+  onShown: (shown: boolean) => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const derivedRoute = useMemo(() => derivedResultRouteLayers(presentation), [presentation]);
   const derivedCenter = useMemo(() => {
     const geometry = derivedRoute.find((layer) => layer.kind === 'line')?.data.features[0]
@@ -1450,9 +1457,9 @@ function ActivityDetailMap({
   const geometry = activeRoute.find((layer) => layer.kind === 'line')?.data.features[0]?.geometry;
   const bounds = useMemo(() => (geometry ? resultRouteBounds(geometry) : undefined), [geometry]);
 
-  if (!activeRoute.length || !activeCenter) {
-    return null;
-  }
+  const shown = activeRoute.length > 0 && Boolean(activeCenter);
+  useEffect(() => onShown(shown), [onShown, shown]);
+  if (!shown || !activeCenter) return null;
 
   return (
     <View style={styles.resultMap}>
@@ -1463,8 +1470,12 @@ function ActivityDetailMap({
         {...(bounds ? { fitBounds: { bounds, padding: 48, duration: 0 } } : {})}
         showControls={false}
         recenterEnabled={false}
+        coveredBottom={SHEET_OVERLAP}
         showAttribution
       />
+      <FloatingButton label="Close results" onPress={onClose} style={styles.resultClose}>
+        <NavigationIcon name="close" color={tokens.text.primary} />
+      </FloatingButton>
     </View>
   );
 }

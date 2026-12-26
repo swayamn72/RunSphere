@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ActivityMetrics } from '@runsphere/contracts';
 import { space } from '@runsphere/ui';
 import type { MobileApiClient } from '../api-client';
+import { NavigationIcon } from '../components/NavigationIcon';
 import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
 import { useAppTheme } from '../theme/theme';
@@ -190,7 +191,7 @@ export function RunDetailScreen({
             onPress={close}
             style={({ pressed }) => [styles.runDetailClose, pressed && styles.buttonPressed]}
           >
-            <Text style={styles.secondaryText}>Close</Text>
+            <NavigationIcon name="close" color={tokens.text.primary} />
           </Pressable>
         </View>
       </View>

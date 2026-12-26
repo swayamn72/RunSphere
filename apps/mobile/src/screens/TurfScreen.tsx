@@ -1,5 +1,8 @@
 import { ProgressionBadge } from '../components/ProgressionBadge';
 import { radius, space } from '@runsphere/ui';
+import { FloatingButton } from '../components/FloatingButton';
+import { FloatingSurface } from '../components/FloatingSurface';
+import { GoButton } from '../components/GoButton';
 import { NavigationIcon } from '../components/NavigationIcon';
 import Svg, { Path } from 'react-native-svg';
 import { linesFromGeometry } from './run-detail-layout-model';
@@ -270,6 +273,8 @@ export function TurfScreen({
   const turfCover = useMapLoadingCover(turfMapKey);
   const [following, setFollowing] = useState(false);
   const [mapInfoOpen, setMapInfoOpen] = useState(false);
+  /** The bottom card's height, so the map buttons can sit just above it. */
+  const [sheetHeight, setSheetHeight] = useState(0);
   const [intelRevision, setIntelRevision] = useState(0);
   const [viewport, setViewport] = useState<TerritoryClaimBounds>();
   const [profile, setProfile] = useState<Profile>();
@@ -875,6 +880,7 @@ export function TurfScreen({
   const playerName = dashboardPreviewEnabled ? 'Maya Chen' : (profile?.displayName ?? 'Runner');
   const avatarKey = dashboardPreviewEnabled ? 'loop-1' : profile?.cosmetic?.avatarKey;
   const targetPace = chosen && targetPaceLabel(chosen.speedMps);
+  const sheetOpen = Boolean(chosen || claimableRunId || notice || celebration);
   const ghost = chosen && onGhostRace ? ghostOffer(chosen, summary?.ghostRacesLeft) : undefined;
   const selectClaim = (id: string) => {
     setMapInfoOpen(false);
@@ -1140,7 +1146,7 @@ export function TurfScreen({
 
         <View style={styles.zoneBar} pointerEvents="box-none">
           <View style={styles.hudHeader} pointerEvents="box-none">
-            <View style={[styles.toolbar, styles.heading]}>
+            <FloatingSurface corner={radius.pill} style={[styles.toolbar, styles.heading]}>
               {onBackToRun && (
                 <Pressable
                   accessibilityRole="button"
@@ -1168,157 +1174,155 @@ export function TurfScreen({
                       : countLabel}
                 </Text>
               </View>
-            </View>
-            <View style={styles.toolbar} accessibilityRole="toolbar">
-              {providerUrl && (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Center on my location"
-                    accessibilityState={{ selected: following }}
-                    onPress={() => void recenter()}
-                    style={[styles.control, following && styles.controlActive]}
-                  >
-                    <NavigationIcon name="locate" color={world.hud.tool} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={tilted ? 'Show the map flat' : 'Show the map in 3D'}
-                    onPress={toggleTilt}
-                    style={[styles.control, styles.controlDivider]}
-                  >
-                    <Text allowFontScaling={false} style={styles.tiltLabel}>
-                      {tilted ? '2D' : '3D'}
-                    </Text>
-                  </Pressable>
-                </>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open map details"
-                accessibilityState={{ expanded: mapInfoOpen }}
-                onPress={() => setMapInfoOpen((open) => !open)}
-                style={[styles.control, styles.controlDivider, mapInfoOpen && styles.controlActive]}
-              >
-                <NavigationIcon name="info" color={world.hud.tool} />
-              </Pressable>
-            </View>
+            </FloatingSurface>
+            <FloatingButton
+              label="Open map details"
+              state={{ expanded: mapInfoOpen }}
+              onPress={() => setMapInfoOpen((open) => !open)}
+            >
+              <NavigationIcon name="info" color={world.hud.tool} />
+            </FloatingButton>
           </View>
           {!clustered && providerUrl && !providerMapFailed && (
-            <ScrollView
-              horizontal
-              accessibilityLabel="Territory filters"
-              showsHorizontalScrollIndicator={false}
-              style={styles.filterBar}
-              contentContainerStyle={styles.filterRow}
-            >
-              {ZONE_FILTERS.map((entry) => {
-                const active = zoneFilter === entry.key;
-                return (
-                  <Pressable
-                    key={entry.key}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={entry.label}
-                    onPress={() => {
-                      setSelected(undefined);
-                      setZoneFilter(entry.key);
-                    }}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
-                  >
-                    {entry.colour ? (
-                      <View style={[styles.filterDot, { backgroundColor: entry.colour }]} />
-                    ) : null}
-                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                      {entry.shortLabel}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <FloatingSurface corner={radius.pill}>
+              <ScrollView
+                horizontal
+                accessibilityLabel="Territory filters"
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterBar}
+                contentContainerStyle={styles.filterRow}
+              >
+                {ZONE_FILTERS.map((entry) => {
+                  const active = zoneFilter === entry.key;
+                  return (
+                    <Pressable
+                      key={entry.key}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={entry.label}
+                      onPress={() => {
+                        setSelected(undefined);
+                        setZoneFilter(entry.key);
+                      }}
+                      style={[styles.filterChip, active && styles.filterChipActive]}
+                    >
+                      {entry.colour ? (
+                        <View style={[styles.filterDot, { backgroundColor: entry.colour }]} />
+                      ) : null}
+                      <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                        {entry.shortLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </FloatingSurface>
           )}
         </View>
 
-        {!mapInfoOpen &&
-          !chosen &&
-          !claimableRunId &&
-          !notice &&
-          !celebration &&
-          providerUrl &&
-          !providerMapFailed && (
-            <View pointerEvents="box-none" style={[styles.mapActions, { bottom: dockOffset }]}>
-              {mapRead === 'failed' ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry loading turf"
-                  style={styles.mapAction}
-                  onPress={() => {
-                    if (lastBounds.current)
-                      void loadViewport(lastBounds.current, mapDataTier(zoom));
-                  }}
-                >
-                  <Text style={styles.helper}>
-                    {zoneCount ? 'Showing what was last loaded.' : 'Couldn’t load turf.'}
-                  </Text>
-                  <Text style={styles.hudLabel}>Retry</Text>
-                </Pressable>
-              ) : mapRead === 'ready' && !zoneCount ? (
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.mapAction}
-                  onPress={() =>
-                    moveToArea(
-                      center,
-                      zoom > TURF_OVERVIEW_ZOOM + 0.5 ? TURF_OVERVIEW_ZOOM : Math.max(2, zoom - 3)
-                    )
-                  }
-                >
-                  <Text style={styles.helper}>No turf here yet.</Text>
-                  <Text style={styles.hudLabel}>Zoom out</Text>
-                </Pressable>
-              ) : clustered && onlyBubble ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${onlyBubble.accessibilityLabel} Zoom into this area.`}
-                  onPress={() => moveToArea(onlyBubble.lngLat)}
-                  style={styles.mapAction}
-                >
-                  <NavigationIcon name="map" size={18} color={world.hud.tool} />
-                  <Text style={styles.hudLabel}>Show turf here</Text>
-                </Pressable>
-              ) : clustered ? (
-                <View style={styles.mapAction}>
-                  <Text style={styles.helper}>
-                    {bubbles.length ? 'Tap a runner count to see the turf.' : TIER_HINT[tier]}
-                  </Text>
-                </View>
-              ) : mapRead === 'ready' && !shownCount ? (
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.mapAction}
-                  onPress={() => setZoneFilter('all')}
-                >
-                  <Text style={styles.helper}>{status}</Text>
-                  <Text style={styles.hudLabel}>Show all</Text>
-                </Pressable>
-              ) : truncated || (ghostHint && onGhostRace) ? (
-                <View style={styles.mapAction} accessibilityLiveRegion="polite">
-                  <Text style={styles.helper}>
-                    {truncated ? TRUNCATED_NOTE : ghostRaceHint(claims, summary?.ghostRacesLeft)}
-                  </Text>
-                </View>
-              ) : zoom > TURF_OVERVIEW_ZOOM + 0.5 || tilted ? (
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.mapAction}
-                  onPress={() => moveToArea(center)}
-                >
-                  <NavigationIcon name="map" size={18} color={world.hud.tool} />
-                  <Text style={styles.hudLabel}>City view</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          )}
+        {providerUrl && !mapInfoOpen && (
+          // Thumb zone, just above whatever is open at the bottom.
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.mapButtons,
+              { bottom: dockOffset + (sheetOpen ? sheetHeight + space.md : 0) }
+            ]}
+          >
+            <FloatingButton
+              label={tilted ? 'Show the map flat' : 'Show the map in 3D'}
+              onPress={toggleTilt}
+            >
+              <Text allowFontScaling={false} style={styles.tiltLabel}>
+                {tilted ? '2D' : '3D'}
+              </Text>
+            </FloatingButton>
+            <FloatingButton
+              label="Center on my location"
+              state={{ selected: following }}
+              onPress={() => void recenter()}
+            >
+              <NavigationIcon
+                name="locate"
+                color={following ? tokens.text.accent : world.hud.tool}
+              />
+            </FloatingButton>
+          </View>
+        )}
+
+        {!mapInfoOpen && !sheetOpen && providerUrl && !providerMapFailed && (
+          <View pointerEvents="box-none" style={[styles.mapActions, { bottom: dockOffset }]}>
+            {mapRead === 'failed' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading turf"
+                style={styles.mapAction}
+                onPress={() => {
+                  if (lastBounds.current) void loadViewport(lastBounds.current, mapDataTier(zoom));
+                }}
+              >
+                <Text style={styles.helper}>
+                  {zoneCount ? 'Showing what was last loaded.' : 'Couldn’t load turf.'}
+                </Text>
+                <Text style={styles.hudLabel}>Retry</Text>
+              </Pressable>
+            ) : mapRead === 'ready' && !zoneCount ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.mapAction}
+                onPress={() =>
+                  moveToArea(
+                    center,
+                    zoom > TURF_OVERVIEW_ZOOM + 0.5 ? TURF_OVERVIEW_ZOOM : Math.max(2, zoom - 3)
+                  )
+                }
+              >
+                <Text style={styles.helper}>No turf here yet.</Text>
+                <Text style={styles.hudLabel}>Zoom out</Text>
+              </Pressable>
+            ) : clustered && onlyBubble ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${onlyBubble.accessibilityLabel} Zoom into this area.`}
+                onPress={() => moveToArea(onlyBubble.lngLat)}
+                style={styles.mapAction}
+              >
+                <NavigationIcon name="map" size={18} color={world.hud.tool} />
+                <Text style={styles.hudLabel}>Show turf here</Text>
+              </Pressable>
+            ) : clustered ? (
+              <View style={styles.mapAction}>
+                <Text style={styles.helper}>
+                  {bubbles.length ? 'Tap a runner count to see the turf.' : TIER_HINT[tier]}
+                </Text>
+              </View>
+            ) : mapRead === 'ready' && !shownCount ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.mapAction}
+                onPress={() => setZoneFilter('all')}
+              >
+                <Text style={styles.helper}>{status}</Text>
+                <Text style={styles.hudLabel}>Show all</Text>
+              </Pressable>
+            ) : truncated || (ghostHint && onGhostRace) ? (
+              <View style={styles.mapAction} accessibilityLiveRegion="polite">
+                <Text style={styles.helper}>
+                  {truncated ? TRUNCATED_NOTE : ghostRaceHint(claims, summary?.ghostRacesLeft)}
+                </Text>
+              </View>
+            ) : zoom > TURF_OVERVIEW_ZOOM + 0.5 || tilted ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.mapAction}
+                onPress={() => moveToArea(center)}
+              >
+                <NavigationIcon name="map" size={18} color={world.hud.tool} />
+                <Text style={styles.hudLabel}>City view</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
       </View>
 
       {mapInfoOpen ? (
@@ -1491,8 +1495,11 @@ export function TurfScreen({
             {mapNote ? <Text style={styles.helper}>{mapNote}</Text> : null}
           </ScrollView>
         </View>
-      ) : chosen || claimableRunId || notice || celebration ? (
-        <View style={[styles.sheet, { bottom: dockOffset }]}>
+      ) : sheetOpen ? (
+        <View
+          onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
+          style={[styles.sheet, { bottom: dockOffset }]}
+        >
           <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
             {notice && !celebration ? (
               <View style={styles.cardHeader}>
@@ -1646,8 +1653,15 @@ export function TurfScreen({
               <Text style={styles.helper}>{CLAIM_PUBLISHES_NOTICE}</Text>
             ) : null}
             {claimableRunId ? (
-              <Pressable
-                accessibilityRole="button"
+              <GoButton
+                icon="flag"
+                label={
+                  claiming
+                    ? 'Claiming…'
+                    : requestedRunId
+                      ? 'Claim ground from this run'
+                      : 'Claim ground from your last run'
+                }
                 accessibilityLabel={
                   requestedRunId ? 'Claim ground from this run' : 'Claim ground from your last run'
                 }
@@ -1691,16 +1705,7 @@ export function TurfScreen({
                     }
                   })()
                 }
-                style={styles.primary}
-              >
-                <Text style={styles.primaryText}>
-                  {claiming
-                    ? 'Claiming…'
-                    : requestedRunId
-                      ? 'Claim ground from this run'
-                      : 'Claim ground from your last run'}
-                </Text>
-              </Pressable>
+              />
             ) : null}
           </ScrollView>
         </View>
@@ -1833,15 +1838,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       fontWeight: '500',
       fontVariant: ['tabular-nums']
     },
-    toolbar: {
-      alignItems: 'center',
-      backgroundColor: world.hud.sheet,
-      borderColor: world.hud.edgeSoft,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      flexDirection: 'row',
-      overflow: 'hidden'
-    },
+    toolbar: { alignItems: 'center', flexDirection: 'row' },
     hudHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1882,7 +1879,6 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     claimPreviewCopy: { flex: 1 },
     hudLabel: { color: world.hud.text, fontSize: 14, fontWeight: '700' },
     toolText: { color: world.hud.tool, fontSize: 20, fontWeight: '700' },
-    controlActive: { backgroundColor: tokens.background.surfaceRaised },
     controlDivider: { borderLeftColor: world.hud.edgeSoft, borderLeftWidth: 1 },
     tiltLabel: { color: world.hud.tool, fontSize: 15, fontWeight: '700' },
     playerBeacon: { alignItems: 'center', height: 72, justifyContent: 'center', width: 72 },
@@ -1906,20 +1902,15 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     playerArrow: { color: world.player.arrow, fontSize: 17, fontWeight: '700' },
     /** Map controls and zone chips, floated over the top of the map. */
     zoneBar: { gap: 10, left: 12, position: 'absolute', right: 12, top: 12 },
-    filterBar: {
-      borderColor: world.hud.edgeSoft,
-      borderWidth: 1,
-      borderRadius: radius.card,
-      backgroundColor: world.hud.sheet,
-      overflow: 'hidden'
-    },
+    filterBar: { borderRadius: radius.pill },
+    mapButtons: { gap: space.sm, position: 'absolute', right: 12 },
     filterRow: { flexGrow: 1, gap: space.xxs, padding: space.xs },
     filterChip: {
       flexGrow: 1,
       flexDirection: 'row',
       alignItems: 'center',
       gap: space.xs,
-      borderRadius: radius.control,
+      borderRadius: radius.pill,
       justifyContent: 'center',
       minHeight: 40,
       paddingHorizontal: space.sm
@@ -1943,7 +1934,8 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     mapActions: {
       position: 'absolute',
       left: 12,
-      right: 12,
+      // Clear of the buttons at the right edge.
+      right: 12 + 48 + space.sm,
       alignItems: 'center'
     },
     mapAction: {
@@ -1953,16 +1945,15 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       backgroundColor: world.hud.sheet,
       borderColor: world.hud.edgeSoft,
       borderWidth: 1,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       paddingHorizontal: space.lg,
       paddingVertical: space.sm,
       gap: space.sm,
       minHeight: 48
     },
+    // Solid on both phones: glass is for controls, not for words (ADR-0025).
     sheet: {
-      backgroundColor: world.hud.sheet,
-      borderColor: world.hud.edge,
-      borderWidth: 1,
+      backgroundColor: tokens.background.surfaceRaised,
       borderRadius: 22,
       position: 'absolute',
       left: 12,

@@ -68,6 +68,7 @@ export function createProfileCache(api: MobileApiClient) {
         throw error;
       }
     }),
+    achievements: profileResource(() => api.getAchievements()),
     progression: profileResource(() => api.getProgressionSummary()),
     turf: profileResource(() => api.getTerritoryClaimSummary()),
     runs: {

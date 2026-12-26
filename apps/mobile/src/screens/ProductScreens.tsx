@@ -53,7 +53,7 @@ import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
 import { profileInitials, profileNameLabel } from './profile-model';
 import {
-  AchievementStrip,
+  AchievementRow,
   ProfileIdentityHead,
   ProfileLevel,
   ProfileOverviewSkeleton
@@ -69,11 +69,7 @@ import {
   googleTokenProblem,
   type GoogleTokenSource
 } from '../google-sign-in-model';
-import {
-  achievementMedallions,
-  profileTurfPoints,
-  FAIR_PLAY_PRIVACY
-} from './profile-overview-model';
+import { profileTurfPoints, FAIR_PLAY_PRIVACY } from './profile-overview-model';
 import {
   DELETION_DONE_MESSAGE,
   DELETION_DONE_TITLE,
@@ -261,6 +257,7 @@ export function ProfileScreen({
     resources.progression,
     overview
   );
+  const { value: achievements } = useProfileResource(resources.achievements, overview);
   const { value: overviewTurf } = useProfileResource(resources.turf, overview);
   const [windowWeeks, setWindowWeeks] = useState<TrainingWindow>(4);
   const training = useProfileResource(resources.training, overview);
@@ -612,10 +609,10 @@ export function ProfileScreen({
           : {})}
       />
       {!progressionLoading && (
-        <AchievementStrip
-          medallions={achievementMedallions(progression?.achievements ?? [])}
-          earnedCount={progression?.achievements.length ?? 0}
-          onViewAll={() => openFrom('profile', 'achievements')}
+        <AchievementRow
+          earned={progression?.achievements.length ?? 0}
+          total={achievements?.length}
+          onOpen={() => openFrom('profile', 'achievements')}
         />
       )}
       {progression && <ProfileLevel summary={progression} />}

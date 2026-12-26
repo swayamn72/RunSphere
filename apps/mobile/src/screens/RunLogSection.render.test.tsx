@@ -14,23 +14,18 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     ActivityIndicator: native('ActivityIndicator'),
     Pressable: native('Pressable'),
     Text: native('Text'),
     View: native('View')
   };
 });
-vi.mock('../components/styles', () => ({ useAppStyles: () => new Proxy({}, { get: () => ({}) }) }));
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    tokens: {
-      action: { primary: 'action' },
-      border: { subtle: 'border' },
-      status: { success: 'success' },
-      text: { primary: 'text', accent: 'accent' }
-    }
-  })
+vi.mock('../components/styles', () => ({
+  SHEET_OVERLAP: 28,
+  useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
 const { RunLogSection } = await import('./RunLogSection.js');
 
