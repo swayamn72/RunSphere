@@ -2,6 +2,7 @@ import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Text';
 import { CrewAvatar } from '../components/CrewMascot';
+import { GoButton } from '../components/GoButton';
 import { Icon } from '../components/Icon';
 import { pickedCrew } from '../crew';
 import { NavigationIcon } from '../components/NavigationIcon';
@@ -87,18 +88,7 @@ export function HomeHeader({
 }
 
 export function HomeStartButton({ onPress }: { onPress: () => void }) {
-  const { tokens, styles } = useHome();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Start a run"
-      onPress={onPress}
-      style={({ pressed }) => [styles.start, pressed && styles.pressed]}
-    >
-      <NavigationIcon name="runner" color={tokens.text.onSelected} size={26} />
-      <Text style={styles.startLabel}>Start a run</Text>
-    </Pressable>
-  );
+  return <GoButton label="Start a run" icon="runner" onPress={onPress} />;
 }
 
 const turfCells = Array.from({ length: 30 }, (_, index) => {
@@ -393,19 +383,6 @@ const createStyles = (tokens: SemanticTokens) =>
       top: 8,
       width: 10
     },
-    start: {
-      alignItems: 'center',
-      // Lime is for setting off (ADR-0025).
-      backgroundColor: tokens.brand.lime,
-      borderRadius: radius.pill,
-      flexDirection: 'row',
-      gap: space.md,
-      justifyContent: 'center',
-      minHeight: 56,
-      paddingHorizontal: space.lg,
-      paddingVertical: space.md
-    },
-    startLabel: { color: tokens.text.onSelected, fontSize: 20, fontWeight: '700' },
     sectionTitle: {
       color: tokens.text.primary,
       fontSize: 24,

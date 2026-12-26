@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { radius, space, type SemanticTokens } from '@runsphere/ui';
 import { Confetti } from '../components/Confetti';
+import { GoButton } from '../components/GoButton';
 import { CrewMascot } from '../components/CrewMascot';
 import { Icon } from '../components/Icon';
 import { LoopDemo } from '../components/LoopDemo';
@@ -141,7 +142,10 @@ export function WelcomeScreen({
                 accessibilityRole="radio"
                 accessibilityLabel={option.label}
                 accessibilityState={{ checked: selected }}
-                onPress={() => onChange({ ...state, goal: option.id })}
+                onPress={() => {
+                  if (!selected) haptic('select');
+                  onChange({ ...state, goal: option.id });
+                }}
                 style={[styles.choice, styles.goal, selected && styles.chosen]}
               >
                 <View style={styles.goalIcon}>
@@ -169,6 +173,7 @@ export function WelcomeScreen({
                 accessibilityLabel={name}
                 accessibilityState={{ checked: selected }}
                 onPress={() => {
+                  if (!selected) haptic('select');
                   setPicked(character);
                   setBeat((count) => count + 1);
                 }}
@@ -203,21 +208,11 @@ export function WelcomeScreen({
       )}
 
       <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: waiting }}
+        <GoButton
+          label={step === 'claimed' ? 'Create my account' : 'Continue'}
           disabled={waiting}
           onPress={advance}
-          style={({ pressed }) => [
-            styles.next,
-            waiting && styles.nextWaiting,
-            pressed && styles.pressed
-          ]}
-        >
-          <Text style={[styles.nextText, waiting && styles.nextTextWaiting]}>
-            {step === 'claimed' ? 'Create my account' : 'Continue'}
-          </Text>
-        </Pressable>
+        />
         {first && (
           <Pressable
             accessibilityRole="button"
@@ -359,18 +354,6 @@ const createStyles = (t: SemanticTokens) =>
       textAlign: 'center'
     },
     actions: { marginTop: 'auto', paddingTop: space.xl },
-    next: {
-      alignItems: 'center',
-      backgroundColor: t.brand.lime,
-      borderRadius: radius.pill,
-      justifyContent: 'center',
-      minHeight: 56,
-      paddingHorizontal: space.xl,
-      paddingVertical: space.md
-    },
-    nextWaiting: { backgroundColor: t.background.surfaceInset },
-    nextText: { color: t.text.onSelected, fontSize: 20, fontWeight: '700' },
-    nextTextWaiting: { color: t.text.secondary },
     signIn: { alignItems: 'center', justifyContent: 'center', marginTop: space.sm, minHeight: 48 },
     signInText: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
     pressed: { opacity: 0.7 },

@@ -15,6 +15,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
     Pressable: element('Pressable'),
     StyleSheet: { absoluteFill: {}, create: <T,>(styles: T) => styles },
@@ -36,19 +37,7 @@ vi.mock('@maplibre/maplibre-react-native', async () => {
       React.createElement('Map' as React.ElementType, props, children as React.ReactNode)
   };
 });
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'dark',
-    reduceMotion: true,
-    tokens: {
-      background: { surfaceInset: '#000' },
-      border: { subtle: '#111' },
-      map: { control: '#222', controlText: '#fff', scrim: '#333' },
-      route: { line: '#fff' },
-      text: { primary: '#fff', secondary: '#aaa' }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 vi.mock('./map-config', () => ({
   mapProductCopy: () => 'Map unavailable',
   resolveMapRenderPlan: () => ({
@@ -150,9 +139,10 @@ describe('map render interaction', () => {
     // North, 3D, zoom in, zoom out, recenter: a map that follows you offers 3D.
     expect(controls).toHaveLength(5);
     for (const control of controls) {
-      const style = control.props.style as Array<Record<string, unknown>>;
-      const dimensions = style.find((value) => value.height === 48 && value.width === 48);
-      expect(dimensions).toMatchObject({ minHeight: 48, minWidth: 48 });
+      // The button fills its surface, which is what carries the 48 dp target.
+      expect(control.props.style({ pressed: false })).toMatchObject({ flex: 1 });
+      const surface = control.parent!.parent!.parent!.props.style.flat(2);
+      expect(Object.assign({}, ...surface)).toMatchObject({ height: 48, width: 48 });
     }
     const map = renderer.root.findByType('Map' as React.ElementType);
     await act(async () => {

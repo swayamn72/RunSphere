@@ -2,6 +2,7 @@ import { useMemo, useState, type ComponentProps } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, space, typeScale } from '@runsphere/ui';
+import { FloatingSurface } from '../components/FloatingSurface';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { MapSurface } from '../maps/MapSurface';
@@ -61,22 +62,18 @@ export function RunMapScreen(props: Props) {
         </ScrollView>
       ) : (
         <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open Turf map"
-            onPress={props.onOpenTurf}
-            style={({ pressed }) => [
-              styles.turf,
-              {
-                backgroundColor: tokens.map.control,
-                borderColor: tokens.border.subtle,
-                opacity: pressed ? 0.75 : 1
-              }
-            ]}
-          >
-            <NavigationIcon name="layers" color={tokens.map.controlText} size={20} />
-            <Text style={[styles.turfLabel, { color: tokens.map.controlText }]}>Turf</Text>
-          </Pressable>
+          <FloatingSurface corner={radius.pill} style={styles.turf}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Turf map"
+              android_ripple={{ color: tokens.scrim.subtle }}
+              onPress={props.onOpenTurf}
+              style={({ pressed }) => [styles.turfButton, { opacity: pressed ? 0.75 : 1 }]}
+            >
+              <NavigationIcon name="layers" color={tokens.text.primary} size={20} />
+              <Text style={[styles.turfLabel, { color: tokens.text.primary }]}>Turf</Text>
+            </Pressable>
+          </FloatingSurface>
           <View style={[styles.panel, { paddingBottom: dockClearance(insets.bottom) }]}>
             {locateFailed && !center ? (
               <Text accessibilityLiveRegion="polite" style={{ color: tokens.text.secondary }}>
@@ -93,17 +90,13 @@ export function RunMapScreen(props: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  turf: {
-    position: 'absolute',
-    top: space.md,
-    left: space.md,
+  turf: { position: 'absolute', top: space.md, left: space.md },
+  turfButton: {
     minHeight: 48,
     paddingHorizontal: space.lg,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1
+    gap: space.sm
   },
   turfLabel: { fontWeight: '700', fontSize: typeScale.body.size },
   progress: { flexGrow: 0, maxHeight: '60%' },

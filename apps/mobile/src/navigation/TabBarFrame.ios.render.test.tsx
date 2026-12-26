@@ -24,6 +24,8 @@ vi.mock('expo-glass-effect', async () => {
   };
 });
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
+// Metro picks the .ios file on an iPhone; Node has to be told.
+vi.mock('../components/FloatingSurface', () => import('../components/FloatingSurface.ios.js'));
 
 const { TabBarFrame, selectionShape } = await import('./TabBarFrame.ios');
 
@@ -45,7 +47,7 @@ describe('the iPhone bar', () => {
       pointerEvents: 'none'
     });
     expect(find('BlurView')).toHaveLength(0);
-    expect(find('View')[0]?.props.style.bottom).toBeGreaterThan(24);
+    expect(Object.assign({}, ...find('View')[0]!.props.style).bottom).toBeGreaterThan(24);
     expect(selectionShape).toBe('item');
   });
 

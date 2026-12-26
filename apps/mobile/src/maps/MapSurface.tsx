@@ -9,6 +9,7 @@ import {
   type ViewStateChangeEvent
 } from '@maplibre/maplibre-react-native';
 import { AppState, Pressable, StyleSheet, View, type AppStateStatus } from 'react-native';
+import { FloatingButton } from '../components/FloatingButton';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
@@ -57,6 +58,8 @@ export interface MapSurfaceProps {
   /** Settled bounds stay local to the host. Never attach them to provider requests. */
   readonly onViewportChange?: (bounds: ViewStateChangeEvent['bounds'], zoom: number) => void;
   readonly controlOverlay?: ReactNode;
+  /** How much of the map's bottom edge a sheet covers; credits and buttons sit above it. */
+  readonly coveredBottom?: number;
   /** Called when a native gesture exits follow; no coordinates are reported. */
   readonly onEnterFreePan?: () => void;
   readonly onRequestRecenter?: () => void;
@@ -121,6 +124,7 @@ export function MapSurface({
   fitBounds,
   onStyleReady,
   showControls = true,
+  coveredBottom = 0,
   compactControls = false,
   approachingStart = false,
   children,
@@ -360,6 +364,7 @@ export function MapSurface({
       {showMap && showControls && (
         <MapControls
           compact={compactControls}
+          coveredBottom={coveredBottom}
           camera={camera}
           tokens={tokens}
           onZoomIn={() => zoom(1)}
@@ -379,6 +384,7 @@ export function MapSurface({
           style={[
             styles.attribution,
             !showControls && { right: space.sm, maxWidth: '100%' },
+            { bottom: 8 + coveredBottom },
             { backgroundColor: tokens.map.scrim, color: tokens.map.controlText }
           ]}
         >
@@ -428,6 +434,7 @@ function FallbackSurface({
 
 function MapControls({
   compact,
+  coveredBottom,
   camera,
   tokens,
   onZoomIn,
@@ -438,6 +445,7 @@ function MapControls({
   recenterDisabled
 }: {
   compact: boolean;
+  coveredBottom: number;
   camera: MapCameraState;
   tokens: ReturnType<typeof useAppTheme>['tokens'];
   onZoomIn: () => void;
@@ -448,82 +456,59 @@ function MapControls({
   onRecenter: () => void;
   recenterDisabled: boolean;
 }) {
-  const control = [
-    styles.control,
-    { backgroundColor: tokens.map.control, borderColor: tokens.border.subtle }
-  ];
-  const controlText = { color: tokens.map.controlText };
+  const ink = { color: tokens.text.primary };
   return (
     <>
       {!compact && (
         <View style={styles.controls} pointerEvents="box-none">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Reset compass to north"
-            onPress={onResetNorth}
-            style={control}
-          >
+          <FloatingButton label="Reset compass to north" onPress={onResetNorth}>
             {/* A compass: the N turns with the map so it always points north. */}
             <Text
               allowFontScaling={false}
               style={[
                 styles.controlText,
-                controlText,
+                ink,
                 { transform: [{ rotate: `${-camera.bearing}deg` }] }
               ]}
             >
               N
             </Text>
-          </Pressable>
+          </FloatingButton>
           {onToggleTilt && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
-              accessibilityState={{ selected: camera.pitch > 0 }}
+            <FloatingButton
+              label={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
+              state={{ selected: camera.pitch > 0 }}
               onPress={onToggleTilt}
-              style={control}
             >
-              <Text allowFontScaling={false} style={[styles.tiltText, controlText]}>
+              <Text allowFontScaling={false} style={[styles.tiltText, ink]}>
                 {camera.pitch > 0 ? '2D' : '3D'}
               </Text>
-            </Pressable>
+            </FloatingButton>
           )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Zoom in"
-            onPress={onZoomIn}
-            style={control}
-          >
-            <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
+          <FloatingButton label="Zoom in" onPress={onZoomIn}>
+            <Text allowFontScaling={false} style={[styles.controlText, ink]}>
               +
             </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Zoom out"
-            onPress={onZoomOut}
-            style={control}
-          >
-            <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
+          </FloatingButton>
+          <FloatingButton label="Zoom out" onPress={onZoomOut}>
+            <Text allowFontScaling={false} style={[styles.controlText, ink]}>
               −
             </Text>
-          </Pressable>
+          </FloatingButton>
         </View>
       )}
       {/* Recenter sits in the thumb zone, bottom right (component plan 4.8). */}
-      <View style={styles.locate} pointerEvents="box-none">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
+      <View style={[styles.locate, { bottom: 36 + coveredBottom }]} pointerEvents="box-none">
+        <FloatingButton
+          label={
             camera.mode === 'follow' ? 'Following current location' : 'Recenter current location'
           }
-          accessibilityState={{ disabled: recenterDisabled, selected: camera.mode === 'follow' }}
+          state={{ selected: camera.mode === 'follow' }}
           disabled={recenterDisabled}
           onPress={onRecenter}
-          style={[...control, recenterDisabled && styles.controlDisabled]}
         >
-          <NavigationIcon name="locate" color={tokens.map.controlText} />
-        </Pressable>
+          <NavigationIcon name="locate" color={tokens.text.primary} />
+        </FloatingButton>
       </View>
     </>
   );
@@ -553,18 +538,7 @@ const styles = StyleSheet.create({
   },
   retryText: { fontSize: 14, fontWeight: '700' },
   controls: { gap: space.sm, position: 'absolute', right: 12, top: 12 },
-  locate: { bottom: 36, position: 'absolute', right: 12 },
-  control: {
-    alignItems: 'center',
-    borderRadius: radius.sheet,
-    borderWidth: 1,
-    height: 48,
-    justifyContent: 'center',
-    minHeight: 48,
-    minWidth: 48,
-    width: 48
-  },
-  controlDisabled: { opacity: 0.5 },
+  locate: { position: 'absolute', right: 12 },
   controlText: { fontSize: 20, fontWeight: '700' },
   tiltText: { fontSize: 15, fontWeight: '700' },
   attribution: {

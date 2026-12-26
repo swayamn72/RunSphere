@@ -23,7 +23,11 @@ export function TabBar({ activeTab, onChange }: { activeTab: Tab; onChange: (tab
             accessibilityRole="tab"
             accessibilityLabel={tab}
             accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.navItem, pressed && styles.pressed]}
+            android_ripple={{ borderless: true, color: tokens.scrim.subtle, radius: 40 }}
+            style={({ pressed }) => [
+              styles.navItem,
+              pressed && selectionShape === 'item' && styles.pressed
+            ]}
           >
             <TutorialTarget id={`tab-${tab.toLowerCase()}`} style={styles.target}>
               <View
