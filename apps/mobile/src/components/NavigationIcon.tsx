@@ -27,22 +27,34 @@ const icons = {
   settings: 'M4 7h16M4 17h16M9 4v6m6 4v6'
 };
 
+/** The part of each tab icon that fills in while its tab is selected. */
+const solids: Partial<Record<keyof typeof icons, string>> = {
+  home: icons.home,
+  profile: icons.profile,
+  runner: 'M16 4a1 1 0 1 0 2 0 1 1 0 0 0-2 0z',
+  social: 'M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2zM13.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0z'
+};
+
 export function NavigationIcon({
   name,
   color,
-  size = 22
+  size = 22,
+  solid = false
 }: {
   name: keyof typeof icons;
   color: string;
   size?: number;
+  /** Filled and heavier, for the selected tab. */
+  solid?: boolean;
 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+      {solid && solids[name] && <Path d={solids[name]} fill={color} />}
       <Path
         d={icons[name]}
         fill="none"
         stroke={color}
-        strokeWidth={1.8}
+        strokeWidth={solid ? 2.2 : 1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

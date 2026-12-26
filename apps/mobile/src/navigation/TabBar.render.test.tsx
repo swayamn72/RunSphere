@@ -82,6 +82,14 @@ describe('bottom bar', () => {
     expect(selected.map((node) => node.props.accessibilityLabel)).toEqual(['Run']);
   });
 
+  it('fills in only the selected tab icon', async () => {
+    const { root } = await render('Home');
+    const filled = hosts(root, 'Pressable').filter((tab) =>
+      hosts(tab, 'Path').some((path) => path.props.fill !== 'none')
+    );
+    expect(filled.map((tab) => tab.props.accessibilityLabel)).toEqual(['Home']);
+  });
+
   it('opens the Run destination without starting a recording', async () => {
     const { run, onChange } = await render();
     await act(async () => run.props.onPress());
@@ -94,7 +102,9 @@ describe('bottom bar', () => {
       theme.scheme = scheme;
       const { run } = await render('Run');
       const tokens = semanticTokens[scheme];
-      const ink = hosts(run, 'Path')[0]!.props.stroke as string;
+      const [solid, outline] = hosts(run, 'Path');
+      const ink = outline!.props.stroke as string;
+      expect(solid!.props.fill).toBe(ink);
       expect(ink).toBe(tokens.text.accent);
       expect(contrastRatio(ink, tokens.background.surfaceRaised)).toBeGreaterThanOrEqual(4.5);
     }

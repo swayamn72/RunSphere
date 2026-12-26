@@ -217,6 +217,8 @@ PODS:
     - ExpoModulesCore
   - ExpoFont (57.0.4):
     - ExpoModulesCore
+  - ExpoGlassEffect (57.0.5):
+    - ExpoModulesCore
   - ExpoHaptics (57.0.3):
     - ExpoModulesCore
   - ExpoKeepAwake (57.0.2):
@@ -2497,6 +2499,7 @@ DEPENDENCIES:
   - "ExpoDomWebView (from `../../../node_modules/.pnpm/@expo+dom-webview@57.0.1_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nat_4c45e62259de827ffb32e835362ab680/node_modules/@expo/dom-webview/ios`)"
   - "ExpoFileSystem (from `../../../node_modules/.pnpm/expo-file-system@57.0.7_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nati_d2f781bcb1ede4984625e899c34b43dd/node_modules/expo-file-system/ios/ExpoFileSystem.podspec`)"
   - "ExpoFont (from `../../../node_modules/.pnpm/expo-font@57.0.4_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_2c5f834af36c8dc75124de80184e7c5f/node_modules/expo-font/ios/ExpoFont.podspec`)"
+  - "ExpoGlassEffect (from `../../../node_modules/.pnpm/expo-glass-effect@57.0.5_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nat_d0528dc1fabc29529c0f5772652c40db/node_modules/expo-glass-effect/ios`)"
   - "ExpoHaptics (from `../../../node_modules/.pnpm/expo-haptics@57.0.3_expo@57.0.34/node_modules/expo-haptics/ios`)"
   - "ExpoKeepAwake (from `../../../node_modules/.pnpm/expo-keep-awake@57.0.2_expo@57.0.34_react@19.2.3/node_modules/expo-keep-awake/ios`)"
   - "ExpoLocalAuthentication (from `../../../node_modules/.pnpm/expo-local-authentication@57.0.3_expo@57.0.34/node_modules/expo-local-authentication/ios`)"
@@ -2649,6 +2652,8 @@ EXTERNAL SOURCES:
     :podspec: "../../../node_modules/.pnpm/expo-file-system@57.0.7_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nati_d2f781bcb1ede4984625e899c34b43dd/node_modules/expo-file-system/ios/ExpoFileSystem.podspec"
   ExpoFont:
     :podspec: "../../../node_modules/.pnpm/expo-font@57.0.4_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_2c5f834af36c8dc75124de80184e7c5f/node_modules/expo-font/ios/ExpoFont.podspec"
+  ExpoGlassEffect:
+    :path: "../../../node_modules/.pnpm/expo-glass-effect@57.0.5_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-nat_d0528dc1fabc29529c0f5772652c40db/node_modules/expo-glass-effect/ios"
   ExpoHaptics:
     :path: "../../../node_modules/.pnpm/expo-haptics@57.0.3_expo@57.0.34/node_modules/expo-haptics/ios"
   ExpoKeepAwake:
@@ -2871,6 +2876,7 @@ SPEC CHECKSUMS:
   ExpoDomWebView: beaec034e51bd028428b98bb1f2633ab79c6d095
   ExpoFileSystem: 28778f942725170102f7c6cf4dee05a526ddacd0
   ExpoFont: f8198a952ba2ff53c9b393b5269ea435f232cfc3
+  ExpoGlassEffect: 8eb4bd2743a1de43d46bea44b7ddeaf956803b9a
   ExpoHaptics: 32efd02d88953d30a5c2ff796c0fce692e7bcd2e
   ExpoKeepAwake: 72af0b3be3615e59bc819d26061ff4e06b155ee0
   ExpoLocalAuthentication: 1e4aef156a3a1f953f8278b8d8309f6118919640
