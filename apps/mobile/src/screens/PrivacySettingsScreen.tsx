@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import type {
   IdentityResponse,
@@ -11,6 +11,7 @@ import type { MobileApiClient } from '../api-client';
 import { Chevron } from '../components/Chevron';
 import { BackHeader, Setting, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
 import {
@@ -111,12 +112,11 @@ export function PrivacySettingsScreen({
         <Text style={styles.rowTitle}>{toggle.label}</Text>
         <Text style={styles.rowDetail}>{toggle.help}</Text>
       </View>
-      <Switch
+      <ToggleSwitch
         accessibilityLabel={toggle.label}
         value={settings?.[toggle.key] ?? false}
         disabled={!settings}
         onValueChange={(value) => void change({ [toggle.key]: value })}
-        trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
       />
     </View>
   );

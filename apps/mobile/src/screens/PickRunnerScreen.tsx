@@ -10,6 +10,7 @@ import { BackHeader, PrimaryButton } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';
 import { useConfirm } from '../components/useConfirm';
+import { haptic } from '../haptics';
 import { failureMessage } from '../failure-copy';
 import { crewTints } from '../theme/crew-tints';
 import { useAppTheme } from '../theme/theme';
@@ -48,6 +49,7 @@ export function PickRunnerScreen({
   }, []);
 
   const choose = (next: typeof picked) => {
+    if (next !== picked) haptic('select');
     setPicked(next);
     setNotice('');
     setBeat((count) => count + 1);

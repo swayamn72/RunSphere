@@ -3,7 +3,7 @@ import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, Pressable, ScrollView, Switch, View } from 'react-native';
+import { AppState, Linking, Pressable, ScrollView, View } from 'react-native';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/Text';
@@ -40,6 +40,7 @@ import { LEGAL_POLICY_VERSION, normalizeUsername } from '@runsphere/domain';
 import type { AccountMode, initialOnboardingState, onboardingReducer } from '../onboarding';
 import { PermissionCard, PrimaryButton, StepHeader } from '../components/primitives';
 import { KeyboardSafe } from '../components/ScreenShell';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppStyles } from '../components/styles';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
@@ -631,11 +632,10 @@ export function Onboarding({
                     Hide the first and last 200 m of shared routes. Privacy zones are always hidden.
                   </Text>
                 </View>
-                <Switch
+                <ToggleSwitch
                   accessibilityLabel="Hide start and finish"
                   value={state.hideStartFinish}
                   onValueChange={(value) => dispatch({ type: 'setHideStartFinish', value })}
-                  trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
                 />
               </View>
               <Text style={styles.privateNote}>

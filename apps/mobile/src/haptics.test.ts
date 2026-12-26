@@ -22,6 +22,16 @@ describe('haptic', () => {
     expect(expoHaptics.performAndroidHapticsAsync).toHaveBeenCalledWith('confirm');
   });
 
+  it('ticks lightly between choices, in each phone’s own way', () => {
+    platform.OS = 'android';
+    haptic('select');
+    expect(expoHaptics.performAndroidHapticsAsync).toHaveBeenCalledWith('tick');
+    platform.OS = 'ios';
+    haptic('select');
+    expect(expoHaptics.selectionAsync).toHaveBeenCalledTimes(1);
+    platform.OS = 'android';
+  });
+
   it('stays silent when turned off, and saves the choice', async () => {
     const saved: boolean[] = [];
     await configureHaptics({

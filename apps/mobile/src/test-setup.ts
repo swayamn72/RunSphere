@@ -46,7 +46,8 @@ vi.mock('expo-haptics', () => ({
   performAndroidHapticsAsync: vi.fn(async () => undefined),
   notificationAsync: vi.fn(async () => undefined),
   impactAsync: vi.fn(async () => undefined),
-  AndroidHaptics: { Confirm: 'confirm', Long_Press: 'long-press' },
+  selectionAsync: vi.fn(async () => undefined),
+  AndroidHaptics: { Confirm: 'confirm', Long_Press: 'long-press', Clock_Tick: 'tick' },
   NotificationFeedbackType: { Success: 'success' },
   ImpactFeedbackStyle: { Heavy: 'Heavy' }
 }));

@@ -6,7 +6,8 @@ import {
   impactAsync,
   NotificationFeedbackType,
   notificationAsync,
-  performAndroidHapticsAsync
+  performAndroidHapticsAsync,
+  selectionAsync
 } from 'expo-haptics';
 import { hapticCall, type HapticMoment, type HapticsPreferenceStore } from './haptics-model';
 
@@ -50,10 +51,15 @@ export const haptic = (moment: HapticMoment): void => {
   const run = (): Promise<void> => {
     if (call.kind === 'android')
       return performAndroidHapticsAsync(
-        call.type === 'confirm' ? AndroidHaptics.Confirm : AndroidHaptics.Long_Press
+        call.type === 'confirm'
+          ? AndroidHaptics.Confirm
+          : call.type === 'tick'
+            ? AndroidHaptics.Clock_Tick
+            : AndroidHaptics.Long_Press
       );
     if (call.kind === 'ios-notification')
       return notificationAsync(NotificationFeedbackType.Success);
+    if (call.kind === 'ios-selection') return selectionAsync();
     return impactAsync(ImpactFeedbackStyle.Heavy);
   };
   try {

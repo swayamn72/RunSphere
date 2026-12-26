@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppTheme } from '../theme/theme';
 import {
   NOTIFICATION_CATEGORY_HINT,
@@ -144,7 +145,6 @@ export function NotificationsScreen({
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
   // The same track as the privacy switches, so on/off reads alike everywhere.
-  const switchTrack = { false: tokens.border.subtle, true: tokens.status.success };
   const { entries, state, saved, reload, markRead, save } = useNotificationsData(
     api,
     onSessionExpired
@@ -266,11 +266,10 @@ export function NotificationsScreen({
                     <Text style={styles.rowDetail}>{NOTIFICATION_CATEGORY_HINT[category]}</Text>
                   )}
                 </View>
-                <Switch
+                <ToggleSwitch
                   accessibilityLabel={NOTIFICATION_CATEGORY_LABEL[category]}
                   onValueChange={() => setEdited(toggleCategory(edited, category))}
                   value={edited.categories[category] === true}
-                  trackColor={switchTrack}
                 />
               </View>
             ))}
@@ -282,11 +281,10 @@ export function NotificationsScreen({
                 <Text style={styles.rowTitle}>Push to this phone</Text>
                 <Text style={styles.rowDetail}>{PUSH_UNAVAILABLE_HINT}</Text>
               </View>
-              <Switch
+              <ToggleSwitch
                 accessibilityLabel="Push to this phone"
                 onValueChange={(next) => setEdited(setPushEnabled(edited, next))}
                 value={edited.channels.push}
-                trackColor={switchTrack}
               />
             </View>
             <View style={[styles.setting, styles.settingGap]}>
@@ -294,11 +292,10 @@ export function NotificationsScreen({
                 <Text style={styles.rowTitle}>Product news by email</Text>
                 <Text style={styles.rowDetail}>{MARKETING_CONSENT_HINT}</Text>
               </View>
-              <Switch
+              <ToggleSwitch
                 accessibilityLabel="Product news by email"
                 onValueChange={(next) => setEdited(setMarketingConsent(edited, next))}
                 value={edited.marketingConsent}
-                trackColor={switchTrack}
               />
             </View>
             <View style={[styles.setting, styles.settingGap]}>
@@ -306,11 +303,10 @@ export function NotificationsScreen({
                 <Text style={styles.rowTitle}>Quiet hours</Text>
                 <Text style={styles.rowDetail}>{quietHoursSummary(edited)}</Text>
               </View>
-              <Switch
+              <ToggleSwitch
                 accessibilityLabel="Quiet hours"
                 onValueChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
                 value={edited.quietHours !== undefined}
-                trackColor={switchTrack}
               />
             </View>
             {edited.quietHours && (

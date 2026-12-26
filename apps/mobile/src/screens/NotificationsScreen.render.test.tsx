@@ -17,6 +17,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles },
     Switch: native('Switch'),
@@ -28,17 +29,7 @@ vi.mock('react-native', async () => {
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: {
-      text: { primary: '#111', secondary: '#555', inverse: '#fff' },
-      border: { subtle: '#333' },
-      status: { success: '#0f0' }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
 
 const { NotificationsScreen } = await import('./NotificationsScreen.js');
 

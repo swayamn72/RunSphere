@@ -14,6 +14,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     Pressable: native('Pressable'),
     Switch: native('Switch'),
     Text: native('Text'),
@@ -32,11 +33,7 @@ vi.mock('../components/primitives', async () => {
       React.createElement('View', null, children)
   };
 });
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    tokens: { text: { secondary: '#555' }, border: { subtle: '#333' }, status: { success: '#0f0' } }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
 const { PrivacySettingsScreen } = await import('./PrivacySettingsScreen.js');
 

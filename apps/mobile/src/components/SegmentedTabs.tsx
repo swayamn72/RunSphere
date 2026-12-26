@@ -7,6 +7,7 @@ import Animated, {
   withTiming
 } from 'react-native-reanimated';
 import { motion, radius, space } from '@runsphere/ui';
+import { haptic } from '../haptics';
 import { useAppTheme } from '../theme/theme';
 import { Text } from './Text';
 
@@ -79,7 +80,10 @@ export function SegmentedTabs<Key extends string>({
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={tab.accessibilityLabel ?? tab.label}
-              onPress={() => onChange(tab.key)}
+              onPress={() => {
+                if (!active) haptic('select');
+                onChange(tab.key);
+              }}
               style={{
                 alignItems: 'center',
                 justifyContent: 'center',

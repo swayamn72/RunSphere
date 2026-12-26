@@ -1,4 +1,5 @@
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';
@@ -18,7 +19,11 @@ export function HapticsSetting() {
           <Text style={styles.rowTitle}>Vibration</Text>
           <Text style={styles.rowDetail}>When you save, claim turf or finish a run.</Text>
         </View>
-        <Switch accessibilityLabel="Vibration" onValueChange={setHapticsEnabled} value={enabled} />
+        <ToggleSwitch
+          accessibilityLabel="Vibration"
+          onValueChange={setHapticsEnabled}
+          value={enabled}
+        />
       </View>
     </SettingsGroup>
   );
