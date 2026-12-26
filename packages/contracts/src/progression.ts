@@ -85,6 +85,8 @@ export const WeeklyConsistencySchema = Type.Object(
   {
     periodStart: DateSchema,
     activeDays: Type.Integer({ minimum: 0, maximum: 7 }),
+    /** Which days counted, oldest first. Absent from older servers. */
+    activeDates: Type.Optional(Type.Array(DateSchema, { maxItems: 7 })),
     cappedActiveMinutes: Type.Integer({ minimum: 0 }),
     goalActiveDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 7 })),
     current: Type.Boolean()

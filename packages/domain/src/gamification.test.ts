@@ -125,10 +125,25 @@ describe('weeklyConsistency', () => {
     expect(card).toEqual({
       periodStart: '2026-08-24',
       activeDays: 2,
+      activeDates: ['2026-08-24', '2026-08-25'],
       cappedActiveMinutes: 5,
       goalActiveDays: 5,
       current: true
     });
+  });
+
+  it('lists each active Kolkata day once, in order, and leaves short days out', () => {
+    const card = weeklyConsistency(
+      [
+        activity(5 * 60, '2026-08-26T20:00:00Z'), // 01:30 on the 27th in Kolkata
+        activity(5 * 60, '2026-08-24T09:00:00Z'),
+        activity(5 * 60, '2026-08-24T11:00:00Z'),
+        activity(1 * 60, '2026-08-25T09:00:00Z')
+      ],
+      { now, minMinutesPerActiveDay: 2 }
+    );
+    expect(card.activeDates).toEqual(['2026-08-24', '2026-08-27']);
+    expect(card.activeDays).toBe(2);
   });
 
   it('marks a past week as not current when an explicit period is supplied', () => {

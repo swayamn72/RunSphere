@@ -192,16 +192,16 @@ export function cappedWeeklyActiveMinutes(
 }
 
 /**
- * Number of distinct Asia/Kolkata dates within `[periodStart, periodEnd)` whose
- * validated active minutes reach `minMinutesPerActiveDay` (default 1). A day is
- * counted at most once regardless of how many activities it holds.
+ * Distinct Asia/Kolkata dates within `[periodStart, periodEnd)` whose validated
+ * active minutes reach `minMinutesPerActiveDay` (default 1), oldest first. A day
+ * is listed at most once regardless of how many activities it holds.
  */
-export function activeDayCount(
+export function activeDates(
   activities: readonly ScoredActivity[],
   periodStart: Date,
   periodEnd: Date,
   minMinutesPerActiveDay = 1
-): number {
+): string[] {
   const startMs = periodStart.getTime();
   const endMs = periodEnd.getTime();
   const daily = new Map<string, number>();
@@ -212,11 +212,20 @@ export function activeDayCount(
     const minutes = Math.floor(Math.max(0, activity.activeDurationSeconds) / 60);
     daily.set(date, (daily.get(date) ?? 0) + minutes);
   }
-  let days = 0;
-  for (const minutes of daily.values()) {
-    if (minutes >= minMinutesPerActiveDay) days += 1;
-  }
-  return days;
+  return [...daily]
+    .filter(([, minutes]) => minutes >= minMinutesPerActiveDay)
+    .map(([date]) => date)
+    .sort();
+}
+
+/** How many `activeDates` the window holds. */
+export function activeDayCount(
+  activities: readonly ScoredActivity[],
+  periodStart: Date,
+  periodEnd: Date,
+  minMinutesPerActiveDay = 1
+): number {
+  return activeDates(activities, periodStart, periodEnd, minMinutesPerActiveDay).length;
 }
 
 /** `activeDayCount` over the full seven-day week starting at `weeklyStart`. */
@@ -248,9 +257,11 @@ export function weeklyConsistency(
   const dailyCap = options.dailyCapMinutes ?? DAILY_VALIDATED_ACTIVE_MINUTES_CAP;
   const minMinutes = options.minMinutesPerActiveDay ?? 1;
 
+  const dates = activeDates(activities, start, end, minMinutes);
   const card: WeeklyConsistency = {
     periodStart: kolkataDate(start),
-    activeDays: activeDayCount(activities, start, end, minMinutes),
+    activeDays: dates.length,
+    activeDates: dates,
     cappedActiveMinutes: cappedActiveMinutes(activities, start, end, dailyCap),
     current: now.getTime() >= start.getTime() && now.getTime() < end.getTime()
   };
