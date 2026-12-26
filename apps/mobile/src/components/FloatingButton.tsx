@@ -21,7 +21,7 @@ export function FloatingButton({
 }) {
   const { tokens } = useAppTheme();
   return (
-    <FloatingSurface style={[{ height: 48, width: 48 }, disabled && { opacity: 0.5 }, style]}>
+    <FloatingSurface style={[{ height: 48, width: 48 }, style]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -33,7 +33,8 @@ export function FloatingButton({
           alignItems: 'center',
           flex: 1,
           justifyContent: 'center',
-          opacity: pressed ? 0.7 : 1
+          // On the content, not the surface: iOS glass breaks under a faded parent.
+          opacity: disabled ? 0.4 : pressed ? 0.7 : 1
         })}
       >
         {children}

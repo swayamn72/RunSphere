@@ -367,6 +367,14 @@ describe('the live run’s controls', () => {
     expect(buttons(renderer, 'Show larger stats')).toHaveLength(1);
     // The map's own buttons stay in reach at either size, until it is locked.
     expect(map().props['showControls']).toBe(true);
+    // A sliver of map has no room for them.
+    const frame = renderer.root.findAll((node) => Boolean(node.props['onLayout']))[0]!;
+    const resize = (height: number) =>
+      act(async () => frame.props['onLayout']({ nativeEvent: { layout: { height } } }));
+    await resize(150);
+    expect(map().props['showControls']).toBe(false);
+    await resize(300);
+    expect(map().props['showControls']).toBe(true);
     await act(async () => buttons(renderer, 'Lock run controls')[0]!.props.onPress());
     expect(map().props['showControls']).toBe(false);
     expect(buttons(renderer, 'Pause run')).toHaveLength(0);

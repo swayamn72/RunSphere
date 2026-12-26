@@ -144,7 +144,6 @@ export function NotificationsScreen({
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
-  // The same track as the privacy switches, so on/off reads alike everywhere.
   const { entries, state, saved, reload, markRead, save } = useNotificationsData(
     api,
     onSessionExpired

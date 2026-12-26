@@ -470,6 +470,9 @@ export function ActivityPreparation({
   );
 }
 
+/** Chips, one row of map buttons, the sheet's overlap and air between them. */
+const LIVE_CONTROLS_MIN_HEIGHT = 190;
+
 export function ActivityRecording({
   api,
   session,
@@ -552,8 +555,11 @@ export function ActivityRecording({
           : 'Ending this run failed. Your saved route remains private.'
     );
   }, []);
-  // The panel under the map opens compact, leaving the map the most room.
+  // The panel opens on the big figures; its handle gives the map the room.
   const [largeStats, setLargeStats] = useState(true);
+  // A small phone with a warning and a quest list leaves a sliver of map, where
+  // its buttons would sit on the chips at the top.
+  const [roomForControls, setRoomForControls] = useState(true);
   // The ref refuses a second tap at once; the state dims the buttons.
   const controlBusy = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -955,8 +961,8 @@ export function ActivityRecording({
     recoveredPause: current.pauseReason === 'recovered',
     loop,
     gpsWarning: status.state !== 'strong' && status.state !== 'paused',
-    // Large stats hide the map's buttons, so don't point at one.
-    freePan: cameraMode !== 'follow',
+    // Don't point at a button that isn't there.
+    freePan: cameraMode !== 'follow' && roomForControls,
     guideName: guide?.name
   });
   const lastKm = useRef(Math.floor(session.distanceMeters / 1000));
@@ -1061,6 +1067,9 @@ export function ActivityRecording({
     >
       <View
         style={{ flex: 1 }}
+        onLayout={({ nativeEvent }) =>
+          setRoomForControls(nativeEvent.layout.height >= LIVE_CONTROLS_MIN_HEIGHT)
+        }
         pointerEvents={locked ? 'none' : 'auto'}
         importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
       >
@@ -1071,7 +1080,7 @@ export function ActivityRecording({
           localLayers={layers}
           accessibilityLabel="Map of your run"
           tilt
-          showControls={!locked}
+          showControls={!locked && roomForControls}
           coveredBottom={SHEET_OVERLAP}
           compactControls
           approachingStart={Boolean(!closed && loop && loop.gap <= 250)}

@@ -17,6 +17,11 @@ describe('achievement count', () => {
     expect(achievementCount(5, 4)).toBe('4 of 4 earned');
   });
 
+  it('never says none were earned when the count could not load', () => {
+    expect(achievementCount(undefined)).toBe('See what you can earn.');
+    expect(achievementCount(undefined, 4)).toBe('See what you can earn.');
+  });
+
   it('nudges, rather than showing a zero, before the first one', () => {
     expect(achievementCount(0, 4)).toBe('Your runs earn them as you go.');
   });

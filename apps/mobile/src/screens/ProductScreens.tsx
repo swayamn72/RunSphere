@@ -610,7 +610,9 @@ export function ProfileScreen({
       />
       {!progressionLoading && (
         <AchievementRow
-          earned={progression?.achievements.length ?? 0}
+          earned={
+            progression?.achievements.length ?? achievements?.filter(({ earned }) => earned).length
+          }
           total={achievements?.length}
           onOpen={() => openFrom('profile', 'achievements')}
         />

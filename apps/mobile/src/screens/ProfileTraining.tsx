@@ -43,7 +43,7 @@ export function ProfileTraining({
   loading: boolean;
   onRetry: () => void;
 }) {
-  const { tokens } = useAppTheme();
+  const { tokens, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const [choosing, setChoosing] = useState(false);
   const best5k = view?.best5k ?? NO_VALUE;
@@ -58,6 +58,7 @@ export function ProfileTraining({
       title: 'Training period',
       labels: WINDOWS.map(windowLabel),
       selected: WINDOWS.indexOf(windowWeeks),
+      scheme: colorScheme,
       onChoose: (index) => choose(WINDOWS[index]!)
     });
     if (!opened) setChoosing((open) => !open);

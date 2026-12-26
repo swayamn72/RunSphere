@@ -137,7 +137,8 @@ export function AchievementRow({
   total,
   onOpen
 }: {
-  earned: number;
+  /** Missing when it couldn't load. */
+  earned: number | undefined;
   /** Missing until the list loads; the row then leaves out the bar. */
   total?: number | undefined;
   onOpen: () => void;
@@ -157,7 +158,7 @@ export function AchievementRow({
       <View style={styles.achievementCopy}>
         <Text style={styles.achievementTitle}>Achievements</Text>
         <Text style={styles.achievementCount}>{count}</Text>
-        {total ? (
+        {total && earned !== undefined ? (
           <View style={styles.progressTrack}>
             <View
               style={[
