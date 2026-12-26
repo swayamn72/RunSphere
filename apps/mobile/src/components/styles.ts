@@ -1301,7 +1301,33 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     tierBadgeGlyph: { color: t.text.accent, fontSize: 28 },
     achievementArt: { height: 56, width: 56 },
-    achievementRow: { alignItems: 'flex-start', flexDirection: 'row', gap: space.sm },
+    achievementList: { gap: space.sm, marginBottom: space.md },
+    achievementSummary: {
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      gap: space.md,
+      padding: space.lg
+    },
+    achievementCard: {
+      alignItems: 'center',
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.card,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: space.sm,
+      padding: space.md
+    },
+    achievementCheck: {
+      alignItems: 'center',
+      backgroundColor: t.action.selected,
+      borderRadius: radius.pill,
+      height: 28,
+      justifyContent: 'center',
+      width: 28
+    },
     /** The achievement strip: evenly divided cells, each a medallion and a name. */
     tierRow: { flexDirection: 'row', gap: 10 },
     tierCell: { alignItems: 'center', flex: 1, gap: space.xxs },

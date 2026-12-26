@@ -4,6 +4,7 @@ import { AuthFailure } from '../auth-failure';
 import {
   achievementRows,
   achievementsErrorState,
+  achievementsPercent,
   achievementsState,
   achievementsStatusMessage,
   achievementsSummary,
@@ -90,6 +91,13 @@ describe('summary', () => {
       '1 of 2 earned'
     );
     expect(achievementsSummary([])).toBe('0 of 0 earned');
+  });
+
+  it('gives the earned share as a whole percent, and 0 for an empty list', () => {
+    const earned = achievement({ earned: true });
+    expect(achievementsPercent([earned, achievement(), achievement()])).toBe(33);
+    expect(achievementsPercent([earned])).toBe(100);
+    expect(achievementsPercent([])).toBe(0);
   });
 });
 

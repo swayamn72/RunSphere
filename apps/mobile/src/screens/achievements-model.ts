@@ -98,6 +98,15 @@ export const achievementsSummary = (achievements: readonly AchievementStatus[]):
   return `${earned} of ${achievements.length} earned`;
 };
 
+/** Share of the published list already earned, 0 to 100. Never progress toward a single one. */
+export const achievementsPercent = (achievements: readonly AchievementStatus[]): number =>
+  achievements.length
+    ? Math.round(
+        (achievements.filter((achievement) => achievement.earned).length / achievements.length) *
+          100
+      )
+    : 0;
+
 /**
  * `POST /v1/achievements/sync` is idempotent and the server awards; a repeat
  * call adds nothing. The count it returns is the only claim worth reporting.
