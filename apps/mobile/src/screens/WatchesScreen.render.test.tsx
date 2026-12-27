@@ -5,6 +5,7 @@ import React from 'react';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import type { ConnectedRunSource } from '@runsphere/contracts';
 import type { HealthConnectSource } from '../health-connect-model';
 import type { SyncStore } from '../health-connect-sync';
 
@@ -86,7 +87,7 @@ const api = {
   createSyncedActivity: vi.fn(async () => ({ id: 'server-a', status: 'received' as const })),
   uploadActivityChunk: vi.fn(async () => undefined),
   finalizeActivity: vi.fn(async () => ({ id: 'server-a', status: 'accepted' as const })),
-  deleteRunsFromSource: vi.fn(async (source: 'health_connect') => ({ source, deleted: 2 })),
+  deleteRunsFromSource: vi.fn(async (source: ConnectedRunSource) => ({ source, deleted: 2 })),
   // No watch brand can be connected here: that part has its own tests.
   listWearables: vi.fn(async () => ({ connections: [] })),
   connectWearable: vi.fn(),
@@ -174,6 +175,18 @@ describe('Watches and devices (ADR-0020 4c)', () => {
           (node.type as unknown) === 'Primary' && node.props.label === 'Connect to Health Connect'
       )
     ).toHaveLength(0);
+  });
+
+  it('speaks of Apple Health, never Android or the Play Store, on an iPhone', async () => {
+    const health = source({ kind: 'apple_health', runningSessions: vi.fn(async () => []) });
+    const renderer = await mount(health);
+    await press(renderer, 'Primary', 'Connect to Apple Health');
+    // Apple never says it was refused, so an empty answer says where to look.
+    expect(texts(renderer)).toContain('No new runs.');
+    expect(texts(renderer).some((line) => line.startsWith('Missing a run?'))).toBe(true);
+    await press(renderer, 'Setting', 'Disconnect');
+    expect(texts(renderer)).toContain('Keep runs from Apple Health?');
+    expect(JSON.stringify(renderer.toJSON())).not.toMatch(/Health Connect|Android|Play Store/);
   });
 
   it('leaves Health Connect out on a phone that can never have it (iPhone)', async () => {

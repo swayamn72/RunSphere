@@ -16,13 +16,11 @@ import {
 } from '../health-connect-sync';
 import {
   CANCEL_LABEL,
-  CONNECT_LABEL,
   DELETE_RUNS_FAILED,
   DELETE_RUNS_LABEL,
   DELETING_RUNS_LABEL,
   DISCONNECT_DELETE_HINT,
   DISCONNECT_LABEL,
-  DISCONNECT_QUESTION,
   KEEP_RUNS_LABEL,
   GETTING_RUNS_LABEL,
   GET_RUNS_FAILED,
@@ -33,17 +31,22 @@ import {
   WATCHES_TITLE,
   WATCHES_TURF,
   availabilityNotice,
+  connectHint,
+  connectLabel,
   connectNotice,
+  disconnectQuestion,
   disconnectedNote,
   lastCheckedLabel,
-  resultLines
+  resultLines,
+  storeName
 } from './watches-model';
 import { WatchBrands, type WatchBrandsApi } from './WatchBrands';
 import type { BrandReturnInbox } from '../brand-sign-in-return';
 
 /**
- * "Watches and devices" (ADR-0020 step 4c): connect Health Connect, get new
- * runs, disconnect. Android's permission sheet only ever opens from a tap
+ * "Watches and devices" (ADR-0020 step 4c): connect Health Connect
+ * (Apple Health on iPhone), get new
+ * runs, disconnect. The phone's permission sheet only ever opens from a tap
  * here, and disconnecting asks whether to keep or delete the runs already
  * added (ADR-0020 decision 7).
  */
@@ -100,7 +103,10 @@ export function WatchesScreen({
     setBusy(true);
     try {
       setLines(
-        resultLines(await syncHealthConnect({ api, source, store, accountId, askForRoutes }))
+        resultLines(
+          await syncHealthConnect({ api, source, store, accountId, askForRoutes }),
+          source.kind
+        )
       );
     } catch (error) {
       setLines([failureMessage(error, GET_RUNS_FAILED)]);
@@ -114,7 +120,7 @@ export function WatchesScreen({
     setBusy(true);
     try {
       const outcome = await connectHealthConnect({ source, store, accountId });
-      const notice = connectNotice(outcome);
+      const notice = connectNotice(outcome, source.kind);
       if (notice) {
         setLines([notice]);
         setBusy(false);
@@ -145,23 +151,25 @@ export function WatchesScreen({
     }
   };
 
-  const unavailable = availability ? availabilityNotice(availability) : undefined;
+  const unavailable = availability ? availabilityNotice(availability, source.kind) : undefined;
   return (
     <View>
       <BackHeader label={WATCHES_TITLE} onBack={onBack} prominent />
       <Text style={styles.settingsHint}>{WATCHES_INTRO}</Text>
       {source.supported === false ? null : (
         <>
-          <SettingsGroup title="Health Connect">
+          <SettingsGroup title={storeName(source.kind)}>
             {availability === undefined ? null : unavailable ? (
               <>
                 <Text style={styles.settingsHint}>{unavailable}</Text>
-                <Setting
-                  label={OPEN_PLAY_STORE}
-                  onPress={() =>
-                    void Linking.openURL(HEALTH_CONNECT_PLAY_URL).catch(() => undefined)
-                  }
-                />
+                {source.kind === 'apple_health' ? null : (
+                  <Setting
+                    label={OPEN_PLAY_STORE}
+                    onPress={() =>
+                      void Linking.openURL(HEALTH_CONNECT_PLAY_URL).catch(() => undefined)
+                    }
+                  />
+                )}
               </>
             ) : connected ? (
               <>
@@ -174,7 +182,7 @@ export function WatchesScreen({
                 />
                 {choosing ? (
                   <>
-                    <Text style={styles.settingsHint}>{DISCONNECT_QUESTION}</Text>
+                    <Text style={styles.settingsHint}>{disconnectQuestion(source.kind)}</Text>
                     <Text style={styles.settingsHint}>{DISCONNECT_DELETE_HINT}</Text>
                     <Setting
                       label={KEEP_RUNS_LABEL}
@@ -205,10 +213,10 @@ export function WatchesScreen({
             ) : (
               <View style={styles.connectionRow}>
                 <View style={styles.connectionCopy}>
-                  <Text style={styles.connectionDescription}>Import runs from Android</Text>
+                  <Text style={styles.connectionDescription}>{connectHint(source.kind)}</Text>
                 </View>
                 <PrimaryButton
-                  label={CONNECT_LABEL}
+                  label={connectLabel(source.kind)}
                   displayLabel="Connect"
                   compact
                   outlined

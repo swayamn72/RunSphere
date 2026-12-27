@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ConnectedRunSource } from '@runsphere/contracts';
 import { ApiFailure, type ActivityChunk } from './api-client';
 import type {
   HealthConnectRoute,
@@ -69,7 +70,7 @@ const fakeApi = (status: 'received' | 'derived' | 'deleted' = 'received') => ({
 });
 
 const deleteApi = (deleted = 0) => ({
-  deleteRunsFromSource: vi.fn(async (source: 'health_connect') => ({ source, deleted }))
+  deleteRunsFromSource: vi.fn(async (source: ConnectedRunSource) => ({ source, deleted }))
 });
 
 const now = new Date('2026-12-04T05:00:00.000Z');
@@ -99,6 +100,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     expect(first).toMatchObject({ added: 1, skipped: 0 });
     expect(api.createSyncedActivity).toHaveBeenCalledWith(
       {
+        source: 'health_connect',
         sourceActivityId: 'a',
         startedAt: '2026-12-03T00:30:00.000Z',
         sourceDevice: 'Test Watch'
@@ -113,6 +115,49 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     const again = await syncHealthConnect({ api, source, store, accountId, now });
     expect(again.added).toBe(0);
     expect(api.createSyncedActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends an Apple Health run as one, reading its route only when it is new', async () => {
+    const store = memoryStore();
+    await connected(store, { settled: ['old'] });
+    const later = { kind: 'later' } as const;
+    const source = {
+      ...fakeSource([run('old', { route: later }), run('new', { route: later })]),
+      kind: 'apple_health' as const
+    };
+    const api = fakeApi();
+    expect((await syncHealthConnect({ api, source, store, accountId, now })).added).toBe(1);
+    expect(source.requestRoute).toHaveBeenCalledTimes(1);
+    expect(source.requestRoute).toHaveBeenCalledWith('new');
+    expect(api.createSyncedActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'apple_health', sourceActivityId: 'new' }),
+      'ah:new',
+      accountId
+    );
+    const gone = deleteApi(1);
+    await disconnectHealthConnect({ api: gone, source, store, accountId, runs: 'delete' });
+    expect(gone.deleteRunsFromSource).toHaveBeenCalledWith('apple_health');
+  });
+
+  it('looks again at an Apple Health run whose route has not arrived, but not a treadmill', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const later = { kind: 'later' } as const;
+    const source = {
+      ...fakeSource([
+        run('late', { route: later }),
+        run('indoor', { route: later, treadmill: true })
+      ]),
+      kind: 'apple_health' as const
+    };
+    vi.mocked(source.requestRoute).mockResolvedValue({ kind: 'none' });
+    const api = fakeApi();
+    const first = await syncHealthConnect({ api, source, store, accountId, now });
+    expect(first).toMatchObject({ added: 0, skipped: 2 });
+    expect((await loadHealthConnectState(store, accountId)).settled).toEqual(['indoor']);
+    vi.mocked(source.requestRoute).mockResolvedValue(route());
+    const next = await syncHealthConnect({ api, source, store, accountId, now });
+    expect(next).toMatchObject({ added: 1, skipped: 0 });
   });
 
   it('leaves out heart rate the runner did not allow', async () => {

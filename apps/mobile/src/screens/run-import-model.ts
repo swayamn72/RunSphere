@@ -83,6 +83,7 @@ export const addRunFromFile = async (
 const SOURCE_LABEL: Readonly<Record<Exclude<ActivitySource, 'phone'>, string>> = {
   file: 'From a file',
   health_connect: 'From Health Connect',
+  apple_health: 'From Apple Health',
   garmin: 'From Garmin',
   polar: 'From Polar',
   coros: 'From COROS',

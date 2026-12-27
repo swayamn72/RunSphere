@@ -36,6 +36,7 @@ import type {
   ClubRelayListResponse,
   ClubRelaySummary,
   ConnectedRunSource,
+  PhoneHealthSource,
   SourceRunsDeleteResponse,
   WearableConnectResponse,
   WearableConnectionListResponse,
@@ -658,13 +659,18 @@ export class MobileApiClient {
     return { ...body, created: status === 201 };
   }
   /**
-   * Start the server-side record of a run synced from Health Connect
+   * Start the server-side record of a run synced from Health Connect or Apple Health
    * (ADR-0020 step 4c). No mode, quest, ghost race or phone check: the server
-   * refuses those on a synced run. The same Health Connect id again gives back
+   * refuses those on a synced run. The same source id again gives back
    * the first copy, or `deleted` if the runner deleted it.
    */
   async createSyncedActivity(
-    run: { sourceActivityId: string; startedAt: string; sourceDevice?: string },
+    run: {
+      source: PhoneHealthSource;
+      sourceActivityId: string;
+      startedAt: string;
+      sourceDevice?: string;
+    },
     idempotencyKey: string,
     account?: string
   ): Promise<ActivityStatus> {
@@ -674,7 +680,7 @@ export class MobileApiClient {
       headers: { 'idempotency-key': idempotencyKey },
       body: {
         movementType: 'run',
-        source: 'health_connect',
+        source: run.source,
         sourceActivityId: run.sourceActivityId,
         startedAt: run.startedAt,
         ...(run.sourceDevice ? { sourceDevice: run.sourceDevice } : {})

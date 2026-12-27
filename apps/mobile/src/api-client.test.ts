@@ -880,7 +880,12 @@ describe('a run synced from Health Connect (ADR-0020 4c)', () => {
     );
     const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
     await client.createSyncedActivity(
-      { sourceActivityId: 'hc-1', startedAt: '2026-12-01T00:30:00.000Z', sourceDevice: 'Watch' },
+      {
+        source: 'health_connect',
+        sourceActivityId: 'hc-1',
+        startedAt: '2026-12-01T00:30:00.000Z',
+        sourceDevice: 'Watch'
+      },
       'hc:hc-1'
     );
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];

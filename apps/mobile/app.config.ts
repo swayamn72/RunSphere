@@ -163,7 +163,12 @@ const config: ExpoConfig = {
     // widths, and an iPad build would be reviewed as a stretched phone app.
     supportsTablet: false,
     ...(googleServiceInfoPlist ? { googleServicesFile: googleServiceInfoPlist } : {}),
+    // Runs from Apple Health (ADR-0020). Read only, so there is no
+    // NSHealthUpdateUsageDescription and no background delivery.
+    entitlements: { 'com.apple.developer.healthkit': true },
     infoPlist: {
+      NSHealthShareUsageDescription:
+        'Allow TURFR to read your runs, their routes and heart rate, so runs from your watch are added to your run log.',
       // The only cryptography is OS-provided (SQLCipher, TLS, SecureStore),
       // which is exempt under Apple's standard-encryption rule. Declared so
       // each TestFlight upload skips the export-compliance prompt. Revisit

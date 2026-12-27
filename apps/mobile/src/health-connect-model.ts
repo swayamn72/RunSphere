@@ -1,3 +1,5 @@
+import type { PhoneHealthSource } from '@runsphere/contracts';
+
 /**
  * Reading runs a watch synced into Health Connect on Android (ADR-0020,
  * step 4b). This is the shape the app sees; the native module is behind it
@@ -39,6 +41,8 @@ export interface HealthConnectRoutePoint {
  * (Android asks per run unless they chose "always"), or none at all.
  */
 export type HealthConnectRoute =
+  /** There may be one; `requestRoute` reads it without asking anything (Apple Health). */
+  | { readonly kind: 'later' }
   | { readonly kind: 'route'; readonly points: readonly HealthConnectRoutePoint[] }
   | { readonly kind: 'ask' }
   | { readonly kind: 'none' };
@@ -61,6 +65,8 @@ export interface HeartRateSample {
 }
 
 export interface HealthConnectSource {
+  /** Which store this is; absent means Health Connect. */
+  readonly kind?: PhoneHealthSource;
   /**
    * False on a phone that can never have Health Connect (iPhone): the screen
    * leaves it out rather than pointing to the Play Store. Absent means true.
@@ -77,7 +83,10 @@ export interface HealthConnectSource {
   grantedAccess(): Promise<HealthConnectAccess>;
   /** Running sessions (not walks or rides) that started in the window, oldest first. */
   runningSessions(from: Date, to: Date): Promise<HealthConnectSession[]>;
-  /** Android's own "allow this route?" sheet for one run. Only from a tap. */
+  /**
+   * Android's own "allow this route?" sheet for one run. Only from a tap,
+   * unless the route was `later`, which asks nothing.
+   */
   requestRoute(sessionId: string): Promise<HealthConnectRoute>;
   /** Heart rate between two times, oldest first. */
   heartRate(from: Date, to: Date): Promise<HeartRateSample[]>;

@@ -10,10 +10,11 @@ import {
  * Sending runs a watch put into Health Connect to TURFR (ADR-0020 step 4c).
  *
  * Health Connect's permission belongs to the phone, not the TURFR account, so
- * whether to sync is this account's own choice, kept on the phone under its
+ * whether to sync is this account's own choice (an iPhone's Apple Health
+ * uses the same record: a phone only ever has one of the two), kept on the phone under its
  * id and cleared when it signs out. Each run goes through the normal upload
- * (create, chunks, finalize) marked `health_connect`; the server dedupes by
- * Health Connect's id, so sending one twice never makes two runs.
+ * (create, chunks, finalize) marked with its source; the server dedupes by
+ * the source's id, so sending one twice never makes two runs.
  */
 
 export interface HealthConnectState {
@@ -112,6 +113,8 @@ export interface SyncSummary {
 
 const PERMANENT = new Set([400, 404, 409, 413, 422]);
 
+const sourceKind = (source: HealthConnectSource) => source.kind ?? 'health_connect';
+
 type SyncApi = Pick<
   MobileApiClient,
   'createSyncedActivity' | 'uploadActivityChunk' | 'finalizeActivity'
@@ -131,13 +134,15 @@ const sendRun = async (
     ? await source.heartRate(new Date(session.startTime), new Date(session.endTime))
     : [];
   const chunks = syncedRunChunks(points, heartRate);
+  const kind = sourceKind(source);
   const created = await api.createSyncedActivity(
     {
+      source: kind,
       sourceActivityId: session.id,
       startedAt: new Date(session.startTime).toISOString(),
       ...(session.device ? { sourceDevice: session.device } : {})
     },
-    `hc:${session.id}`.slice(0, 128),
+    `${kind === 'apple_health' ? 'ah' : 'hc'}:${session.id}`.slice(0, 128),
     accountId
   );
   // Anything past `received` is already in, or deleted by the runner.
@@ -199,13 +204,22 @@ const runSync = async ({
   for (const session of sessions) {
     if (settled.has(session.id)) continue;
     let route = session.route;
+    if (route.kind === 'later') {
+      route = await source.requestRoute(session.id).catch(() => ({ kind: 'none' as const }));
+      // A watch can send the route after the run, and Apple doesn't say when
+      // routes were refused, so this run is looked at again while in the window.
+      if (!session.treadmill && (route.kind !== 'route' || route.points.length < 2)) {
+        skipped += 1;
+        continue;
+      }
+    }
     if (route.kind === 'ask' && askForRoutes) route = await source.requestRoute(session.id);
     if (route.kind === 'ask') {
       needRoute.push(session);
       continue;
     }
     // ADR-0020: a run with no route can't go through the GPS checks yet.
-    if (session.treadmill || route.kind === 'none' || route.points.length < 2) {
+    if (session.treadmill || route.kind !== 'route' || route.points.length < 2) {
       settled.add(session.id);
       skipped += 1;
       continue;
@@ -287,7 +301,7 @@ export const disconnectHealthConnect = async ({
   try {
     await running.get(accountId)?.catch(() => undefined);
     const deleted =
-      runs === 'delete' ? (await api.deleteRunsFromSource('health_connect')).deleted : 0;
+      runs === 'delete' ? (await api.deleteRunsFromSource(sourceKind(source))).deleted : 0;
     await source.disconnect().catch(() => undefined);
     await clearHealthConnectState(store, accountId);
     return deleted;
