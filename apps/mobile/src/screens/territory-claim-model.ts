@@ -279,7 +279,13 @@ export const showsClusters = (tier: MapDetailTier): boolean =>
 /** From here in the map draws each held cell, so it asks for the cell rings. */
 export const CLAIM_GRID_ZOOM = 15.5;
 
-/** Keep the opening camera just inside the polygon tier with room to see nearby loops. */
+/**
+ * Where the Turf map opens: street level, close enough that the 3D buildings
+ * stand at full height (owner's call, 2026-12-27).
+ */
+export const TURF_STREET_ZOOM = 16;
+
+/** "City view": just inside the polygon tier, with room to see nearby loops. */
 export const TURF_OVERVIEW_ZOOM = 11.6;
 
 /**

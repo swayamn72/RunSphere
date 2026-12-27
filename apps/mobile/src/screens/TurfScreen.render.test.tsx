@@ -496,11 +496,12 @@ describe('the turf map', () => {
     location.setStop.mockClear();
 
     const camera = renderer.root.findByType('Camera' as unknown as React.ElementType);
-    expect(camera.props.initialViewState).toMatchObject({ zoom: 11.6, pitch: 0 });
-    await press(renderer, 'Show the map in 3D');
-    expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 52, duration: 0 });
+    // Opens at street level, tilted, with the 3D buildings standing.
+    expect(camera.props.initialViewState).toMatchObject({ zoom: 16, pitch: 52 });
     await press(renderer, 'Show the map flat');
     expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 0, duration: 0 });
+    await press(renderer, 'Show the map in 3D');
+    expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 52, duration: 0 });
   });
 
   it('invites somebody holding nothing to claim some', async () => {
@@ -636,8 +637,9 @@ describe('the turf map', () => {
     const [bounds] = getTerritoryClaims.mock.calls[0] as unknown as [
       { west: number; east: number; south: number; north: number }
     ];
-    expect(bounds.west).toBeLessThan(72.8777);
-    expect(bounds.east).toBeGreaterThan(72.8777);
+    // Shivaji Park, where the map opens before it knows where you are.
+    expect(bounds.west).toBeLessThan(72.8384);
+    expect(bounds.east).toBeGreaterThan(72.8384);
     const drawn = (claimSource(renderer)?.props as { data?: { features: unknown[] } }).data;
     expect(drawn?.features.length).toBeGreaterThan(0);
   });

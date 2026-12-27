@@ -89,6 +89,7 @@ import {
   claimsInBounds,
   mapDataTier,
   TURF_OVERVIEW_ZOOM,
+  TURF_STREET_ZOOM,
   turfCount,
   paddedClaimBounds,
   type MapDataTier,
@@ -174,7 +175,8 @@ export interface TurfScreenProps {
 }
 
 /** Mumbai, so an empty first launch opens somewhere rather than at null island. */
-const INITIAL_CENTRE: [number, number] = [72.8777, 19.076];
+/** Shivaji Park: where the map opens until it knows where you are. */
+const INITIAL_CENTRE: [number, number] = [72.8384, 19.027];
 /** How long the Map tab waits for the dark style before drawing the plain one. */
 const STYLE_WAIT_MS = 2500;
 
@@ -289,7 +291,13 @@ export function TurfScreen({
   const [startCamera] = useState<TurfCamera>(() =>
     !dashboardPreviewEnabled && accountId && lastCamera?.accountId === accountId
       ? lastCamera
-      : { center: INITIAL_CENTRE, zoom: TURF_OVERVIEW_ZOOM, bearing: 0 }
+      : {
+          center: INITIAL_CENTRE,
+          zoom: TURF_STREET_ZOOM,
+          bearing: 0,
+          // Tilted only with 3D buildings on, as the run map does.
+          pitch: buildings ? TILT_PITCH : 0
+        }
   );
   // A location fix after remount must respect a view the runner already chose.
   const initialLocationHandled = useRef(startCamera.locationHandled ?? false);
@@ -421,11 +429,14 @@ export function TurfScreen({
     cameraRef.current.setStop({
       center: position.center,
       ...(following ? { bearing: position.bearing } : {}),
-      ...(restoreLocationZoom.current ? { zoom: TURF_OVERVIEW_ZOOM, pitch: 0, bearing: 0 } : {}),
+      ...(restoreLocationZoom.current
+        ? { zoom: TURF_STREET_ZOOM, pitch: buildings ? TILT_PITCH : 0, bearing: 0 }
+        : {}),
       duration: reduceMotion ? 0 : 450
     });
     restoreLocationZoom.current = false;
   }, [
+    buildings,
     following,
     ghostClaimId,
     position,
