@@ -9,6 +9,9 @@ import {
 } from '@runsphere/db';
 import { rankWeekStart } from '@runsphere/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// Test only: the API never imports the worker, but the lock they share is
+// only proved by running both.
+import { closeCompetition } from '../../worker/src/competitions.js';
 import { hideAccountPendingErasure } from './account-withdrawal.js';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
@@ -25,6 +28,7 @@ const SECRET = 'concurrent-requests-integration-secret';
 const app = buildApp({ db, authSecret: SECRET });
 const created: string[] = [];
 const events: string[] = [];
+const competitions: string[] = [];
 
 beforeAll(async () => {
   if (enabled) await migrate(db);
@@ -33,6 +37,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (enabled) {
     await db.query('DELETE FROM territory_events WHERE id = ANY($1)', [events]);
+    await db.query('DELETE FROM competitions WHERE id = ANY($1)', [competitions]);
     await db.query('DELETE FROM public_deletion_requests WHERE account_id = ANY($1)', [created]);
     await db.query('DELETE FROM accounts WHERE id = ANY($1)', [created]);
   }
@@ -330,6 +335,170 @@ describePostgis('who and what the Turf boards show', () => {
     ).data.map((event) => event.id);
     expect(listed).toContain(running);
     expect(listed).not.toContain(ended);
+  });
+});
+
+// Longer than both lock waits below, so a missing waiter fails with its own message.
+describePostgis('entering or leaving as a competition closes (B129)', { timeout: 30_000 }, () => {
+  /** A seven-day competition whose window ends `endsIn` days from today in Kolkata. */
+  const openCompetition = async (staff: Runner, endsIn: number): Promise<string> => {
+    const row = await db.query<{ id: string }>(
+      `INSERT INTO competitions (title, mode, status, published_at, period_start, period_end,
+         min_prior_active_weeks, rewards, dispute_period_hours, rule_version, created_by_account_id)
+       SELECT 'Test competition', 'active_minutes', 'open', now(), today + $2::int - 7,
+         today + $2::int, 0, '', 48, rule.version, $1::uuid
+       FROM (SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today) clock,
+         (SELECT max(version) AS version FROM rule_versions
+          WHERE kind = 'competition' AND superseded_at IS NULL) rule
+       RETURNING id`,
+      [staff.id, endsIn]
+    );
+    competitions.push(row.rows[0]!.id);
+    return row.rows[0]!.id;
+  };
+
+  // `async`, so the request starts now rather than when it is awaited.
+  const setEntered = async (who: Runner, competitionId: string, enrolled: boolean) =>
+    app.inject({
+      method: 'PUT',
+      url: `/v1/competitions/${competitionId}/enrollment`,
+      headers: as(who),
+      payload: { enrolled }
+    });
+
+  /** The sweep's clock, past the end of a window the API still sees as open. */
+  const close = (id: string) =>
+    closeCompetition(db, { id }, new Date(Date.now() + 30 * 86_400_000));
+
+  /** The connection waiting on a lock that `pid` holds or is ahead for. */
+  const waiterOn = async (pid: number): Promise<number> => {
+    const giveUpAt = Date.now() + 10_000;
+    while (Date.now() < giveUpAt) {
+      const waiting = await db.query<{ pid: number }>(
+        `SELECT pid FROM pg_stat_activity
+         WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
+        [pid]
+      );
+      if (waiting.rows[0]) return waiting.rows[0].pid;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('Nothing waited for the competition lock');
+  };
+
+  /**
+   * Run both at once, `first` ahead of `second`. A third connection holds the
+   * row until each is seen waiting; PostgreSQL then serves them in order.
+   */
+  const queued = async <A, B>(
+    competitionId: string,
+    first: () => Promise<A>,
+    second: () => Promise<B>
+  ): Promise<[A, B]> => {
+    const holder = await db.connect();
+    const started: Promise<unknown>[] = [];
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT id FROM competitions WHERE id = $1 FOR UPDATE', [competitionId]);
+      const held = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      const one = first();
+      started.push(one);
+      const ahead = await waiterOn(held.rows[0]!.pid);
+      const two = second();
+      started.push(two);
+      await waiterOn(ahead);
+      await holder.query('COMMIT');
+      return await Promise.all([one, two]);
+    } finally {
+      // Dropping the connection frees the row; nothing may outlive the test.
+      holder.release(true);
+      await Promise.allSettled(started);
+    }
+  };
+
+  const enteredIds = async (competitionId: string) =>
+    (
+      await db.query<{ account_id: string }>(
+        `SELECT account_id FROM competition_enrollments
+         WHERE competition_id = $1 AND withdrawn_at IS NULL`,
+        [competitionId]
+      )
+    ).rows.map((row) => row.account_id);
+
+  const scoredIds = async (competitionId: string) =>
+    (
+      await db.query<{ account_id: string }>(
+        'SELECT account_id FROM competition_results WHERE competition_id = $1',
+        [competitionId]
+      )
+    ).rows.map((row) => row.account_id);
+
+  const notifiedIds = async (competitionId: string) =>
+    (
+      await db.query<{ account_id: string }>(
+        'SELECT account_id FROM notification_inbox WHERE deep_link = $1',
+        [`runsphere://competitions/${competitionId}`]
+      )
+    ).rows.map((row) => row.account_id);
+
+  it('neither scores nor notifies a runner whose withdrawal was accepted first', async () => {
+    const [stays, leaves] = [await runner(), await runner()];
+    const id = await openCompetition(stays, 2);
+    for (const who of [stays, leaves])
+      expect((await setEntered(who, id, true)).statusCode).toBe(200);
+
+    const [withdrawn, closed] = await queued(
+      id,
+      () => setEntered(leaves, id, false),
+      () => close(id)
+    );
+
+    expect(withdrawn.statusCode).toBe(200);
+    expect(closed).toBe(true);
+    expect(await scoredIds(id)).toEqual([stays.id]);
+    expect(await notifiedIds(id)).toEqual([stays.id]);
+  });
+
+  it.each([true, false])(
+    'refuses a change that waited behind the close (enrolled: %s)',
+    async (enrolled) => {
+      const [entrant, outsider] = [await runner(), await runner()];
+      const id = await openCompetition(entrant, 2);
+      expect((await setEntered(entrant, id, true)).statusCode).toBe(200);
+
+      const [closed, late] = await queued(
+        id,
+        () => close(id),
+        () => setEntered(enrolled ? outsider : entrant, id, enrolled)
+      );
+
+      expect(closed).toBe(true);
+      expect(late.statusCode).toBe(409);
+      expect(await enteredIds(id)).toEqual([entrant.id]);
+      expect(await scoredIds(id)).toEqual([entrant.id]);
+      expect(await notifiedIds(id)).toEqual([entrant.id]);
+    }
+  );
+
+  it('closes once when two sweeps meet', async () => {
+    const entrant = await runner();
+    const id = await openCompetition(entrant, 2);
+    expect((await setEntered(entrant, id, true)).statusCode).toBe(200);
+
+    expect(
+      await queued(
+        id,
+        () => close(id),
+        () => close(id)
+      )
+    ).toEqual([true, false]);
+    expect(await notifiedIds(id)).toEqual([entrant.id]);
+  });
+
+  it('refuses entry once the window has ended, even before the worker closes it', async () => {
+    const who = await runner();
+    const id = await openCompetition(who, 0);
+    expect((await setEntered(who, id, true)).statusCode).toBe(409);
+    expect(await enteredIds(id)).toEqual([]);
   });
 });
 

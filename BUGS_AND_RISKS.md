@@ -1203,6 +1203,14 @@ run list already on screen reloads. Keeping the runs or a failed delete changes 
 Connect imports that add runs, automatic or from "Get new runs", now reload Profile the same way.
 A run still being checked appears on a later refresh.
 
+### B129 — A runner could withdraw from a competition and still be ranked (S2, fixed 2026-12-28)
+
+The worker read the entrants before it closed a competition, so a withdrawal accepted in between
+was still scored and notified. Entering, withdrawing and closing now lock the same competition
+row, and the worker reads entrants, scores and notifies in that one transaction. Entry and
+withdrawal are refused from Kolkata midnight at the end of the last day, checked after any wait,
+even if the worker hasn't closed it yet. The API and worker must both be updated.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

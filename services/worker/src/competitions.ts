@@ -23,17 +23,28 @@ import {
  * worker never invents a rule the tests do not also see.
  *
  * Scoring happens exactly once, in the transaction that marks the competition
- * closed, from server-derived validated activity only. The `status = 'open'`
- * claim is the idempotence: a failed pass leaves the competition open and the
- * next sweep tries again, and a scored competition is never selected twice.
+ * closed, from server-derived validated activity only. The row lock and the
+ * status read under it are the idempotence: a failed pass leaves the
+ * competition open and the next sweep tries again, and a scored competition is
+ * never scored twice.
  */
+
+/** The pool, or one transaction's client. */
+type Queryable = Pick<Database, 'query'>;
+
+/**
+ * The dates are read as text: the driver turns a `date` into local midnight,
+ * which is the day before on a host east of UTC.
+ */
+const DUE_COLUMNS = `id, mode, status, period_start::text AS period_start,
+  period_end::text AS period_end, dispute_period_hours, rule_version, closed_at`;
 
 interface DueCompetitionRow {
   id: string;
   mode: ChallengeMode;
   status: CompetitionStatus;
-  period_start: Date | string;
-  period_end: Date | string;
+  period_start: string;
+  period_end: string;
   dispute_period_hours: number;
   rule_version: number;
   closed_at: Date | null;
@@ -45,14 +56,22 @@ interface ActivityRow {
   scored_at: Date;
 }
 
-const asDateString = (value: Date | string): string =>
-  typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
-
 const windowDays = (row: DueCompetitionRow): number =>
   Math.round(
-    (kolkataDateStart(asDateString(row.period_end)).getTime() -
-      kolkataDateStart(asDateString(row.period_start)).getTime()) /
+    (kolkataDateStart(row.period_end).getTime() - kolkataDateStart(row.period_start).getTime()) /
       86_400_000
+  );
+
+const statusDue = (row: DueCompetitionRow, now: Date): CompetitionStatus | undefined =>
+  competitionStatusDue(
+    {
+      status: row.status,
+      opensAt: kolkataDateStart(row.period_start),
+      closesAt: kolkataDateStart(row.period_end),
+      disputePeriodHours: row.dispute_period_hours,
+      closedAt: row.closed_at ?? undefined
+    },
+    now
   );
 
 /**
@@ -60,7 +79,7 @@ const windowDays = (row: DueCompetitionRow): number =>
  * is always scored under the rules it was announced with, even if a newer rule
  * has been published since.
  */
-const loadRule = async (db: Database, version: number): Promise<ChallengeRule | undefined> => {
+const loadRule = async (db: Queryable, version: number): Promise<ChallengeRule | undefined> => {
   const result = await db.query<{ definition: unknown }>(
     `SELECT definition FROM rule_versions WHERE kind = 'competition' AND version = $1`,
     [version]
@@ -75,19 +94,44 @@ const loadRule = async (db: Database, version: number): Promise<ChallengeRule | 
  * Only accounts that are *still enrolled and still live* are scored:
  * withdrawing ends the claim to a place in the result, which is the same rule
  * every other contest follows.
+ *
+ * The API's enrollment route locks the same row, so the entrants read here are
+ * final: a withdrawal it accepted is already visible, and a later one is
+ * refused (B129). Only the id is taken from the caller; the rest is read again
+ * under the lock, because the sweep's copy may be out of date.
+ *
+ * Returns whether this call closed it.
  */
-export const closeCompetition = async (
+export const closeCompetition = (
   db: Database,
-  competition: DueCompetitionRow
-): Promise<boolean> => {
-  const rule = await loadRule(db, competition.rule_version);
+  { id }: Pick<DueCompetitionRow, 'id'>,
+  now: Date = new Date()
+): Promise<boolean> => withTransaction(db, (client) => closeLocked(client, id, now));
+
+const closeLocked = async (client: Queryable, id: string, now: Date): Promise<boolean> => {
+  const locked = await client.query<DueCompetitionRow>(
+    `SELECT ${DUE_COLUMNS} FROM competitions WHERE id = $1 FOR UPDATE`,
+    [id]
+  );
+  const competition = locked.rows[0];
+  // Gone, cancelled, or closed by another sweep, which owns the result rows.
+  if (!competition || statusDue(competition, now) !== 'closed') return false;
+
+  const rule = await loadRule(client, competition.rule_version);
   // A rule that can no longer be read is left for a human: the competition
   // stays open rather than closing with invented scores.
   if (!rule) return false;
   if (!rule.modes.includes(competition.mode)) return false;
 
-  const window = challengeWindow(asDateString(competition.period_start), windowDays(competition));
-  const participants = await db.query<{ account_id: string }>(
+  const claimed = await client.query<{ id: string }>(
+    `UPDATE competitions SET status = 'closed', closed_at = now()
+     WHERE id = $1 AND status IN ('published', 'open') RETURNING id`,
+    [competition.id]
+  );
+  if (!claimed.rows[0]) return false;
+
+  const window = challengeWindow(competition.period_start, windowDays(competition));
+  const participants = await client.query<{ account_id: string }>(
     `SELECT enrollment.account_id
      FROM competition_enrollments enrollment
      JOIN accounts account ON account.id = enrollment.account_id AND account.deleted_at IS NULL
@@ -98,7 +142,7 @@ export const closeCompetition = async (
   const accountIds = participants.rows.map((row) => row.account_id);
 
   const activities = accountIds.length
-    ? await db.query<ActivityRow>(
+    ? await client.query<ActivityRow>(
         `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
@@ -141,34 +185,25 @@ export const closeCompetition = async (
     );
   const ranks = competitionRanking(scored.map((entry) => entry.score));
 
-  await withTransaction(db, async (client) => {
-    const claimed = await client.query<{ id: string }>(
-      `UPDATE competitions SET status = 'closed', closed_at = now()
-       WHERE id = $1 AND status IN ('published', 'open') RETURNING id`,
-      [competition.id]
+  for (const [index, entry] of scored.entries()) {
+    await client.query(
+      `INSERT INTO competition_results (competition_id, account_id, score, rank)
+       VALUES ($1, $2, $3, $4) ON CONFLICT (competition_id, account_id) DO NOTHING`,
+      [competition.id, entry.accountId, entry.score, ranks[index]!]
     );
-    // Another sweep got there first; its transaction owns the result rows.
-    if (!claimed.rows[0]) return;
-    for (const [index, entry] of scored.entries()) {
-      await client.query(
-        `INSERT INTO competition_results (competition_id, account_id, score, rank)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (competition_id, account_id) DO NOTHING`,
-        [competition.id, entry.accountId, entry.score, ranks[index]!]
-      );
-    }
-    // The 014 inbox trigger fans each row out to `notification.created`. The
-    // body carries no score and no rank, and it says the result is provisional
-    // because at this moment it is: the dispute period has just started.
-    for (const entry of scored) {
-      await client.query(
-        `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link)
-         VALUES ($1, 'competition', 'Competition closed',
-           'The competition has finished. Results are provisional until the dispute period ends.',
-           $2)`,
-        [entry.accountId, `runsphere://competitions/${competition.id}`]
-      );
-    }
-  });
+  }
+  // The 014 inbox trigger fans each row out to `notification.created`. The
+  // body carries no score and no rank, and it says the result is provisional
+  // because at this moment it is: the dispute period has just started.
+  for (const entry of scored) {
+    await client.query(
+      `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link)
+       VALUES ($1, 'competition', 'Competition closed',
+         'The competition has finished. Results are provisional until the dispute period ends.',
+         $2)`,
+      [entry.accountId, `runsphere://competitions/${competition.id}`]
+    );
+  }
   return true;
 };
 
@@ -184,26 +219,16 @@ export const processCompetitions = async (
   now: Date = new Date()
 ): Promise<number> => {
   const due = await db.query<DueCompetitionRow>(
-    `SELECT id, mode, status, period_start, period_end, dispute_period_hours, rule_version,
-       closed_at
+    `SELECT ${DUE_COLUMNS}
      FROM competitions
      WHERE status IN ('published', 'open', 'closed')
-     ORDER BY period_end
+     ORDER BY competitions.period_end
      LIMIT 100`
   );
 
   let advanced = 0;
   for (const competition of due.rows) {
-    const next = competitionStatusDue(
-      {
-        status: competition.status,
-        opensAt: kolkataDateStart(asDateString(competition.period_start)),
-        closesAt: kolkataDateStart(asDateString(competition.period_end)),
-        disputePeriodHours: competition.dispute_period_hours,
-        closedAt: competition.closed_at ?? undefined
-      },
-      now
-    );
+    const next = statusDue(competition, now);
     if (!next) continue;
 
     if (next === 'open') {
@@ -216,7 +241,7 @@ export const processCompetitions = async (
       continue;
     }
     if (next === 'closed') {
-      if (await closeCompetition(db, competition)) advanced += 1;
+      if (await closeCompetition(db, competition, now)) advanced += 1;
       continue;
     }
     if (next === 'finalized') {

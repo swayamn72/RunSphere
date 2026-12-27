@@ -2,6 +2,9 @@
 
 ## December release review
 
+- 2026-12-28 B129 stops a runner who withdraws as a competition closes from being ranked or
+  notified. Deploy the API and worker together, away from a competition's closing midnight: the
+  fix only holds once both run it. No app build or database migration is needed.
 - 2026-12-28 B128 removes deleted watch runs from Profile at once after a Health Connect or Polar
   disconnect, and reloads an open Profile after a Health Connect import. It needs an app build.
   Check both disconnects on a phone, reopening Profile straight away, and an import with Profile

@@ -24,6 +24,10 @@ const competitionRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides
 });
 
+/** Far ahead, because entry is refused once the window has really ended. */
+const upcomingRow = (overrides: Record<string, unknown> = {}) =>
+  competitionRow({ period_start: '2999-09-07', period_end: '2999-09-14', ...overrides });
+
 const participantRow = (
   accountId: string,
   displayName: string | null,
@@ -50,6 +54,10 @@ interface Stubs {
   activities?: Record<string, unknown>[];
   rule?: Record<string, unknown>[];
   changed?: Record<string, unknown>[];
+  /** Live sanctions on the caller. */
+  sanctions?: Record<string, unknown>[];
+  /** Runs as the row lock is granted, standing in for a wait. */
+  onLock?: () => void;
 }
 
 const fakeDatabase = (stubs: Stubs = {}) => {
@@ -75,6 +83,12 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     if (sql.includes('FROM competitions competition')) return { rows: stubs.competitions ?? [] };
     if (sql.includes('INSERT INTO competitions') || sql.includes('UPDATE competitions SET'))
       return { rows: stubs.changed ?? [competitionRow()] };
+    if (sql.includes('SELECT kind, statement, expires_at, revoked_at FROM sanctions'))
+      return { rows: stubs.sanctions ?? [] };
+    if (sql.includes('FROM competitions WHERE id = $1 FOR UPDATE')) {
+      stubs.onLock?.();
+      return { rows: stubs.competition ?? [upcomingRow()] };
+    }
     if (sql.includes('FROM competitions WHERE id'))
       return { rows: stubs.competition ?? [competitionRow()] };
     if (sql.includes('FROM competition_enrollments enrollment'))
@@ -95,10 +109,19 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     calls.push({ sql, values });
     return respond(sql);
   });
-  const client = { query, release: vi.fn() };
+  /** What ran on the transaction's own connection, in order. */
+  const clientSql: string[] = [];
+  const client = {
+    query: vi.fn(async (sql: string, values?: readonly unknown[]) => {
+      clientSql.push(sql);
+      return query(sql, values);
+    }),
+    release: vi.fn()
+  };
   return {
     query,
     calls,
+    clientSql,
     connect: vi.fn(async () => client),
     end: vi.fn(async () => undefined),
     sql: () => calls.map((call) => call.sql).join('\n'),
@@ -110,6 +133,7 @@ const fakeDatabase = (stubs: Stubs = {}) => {
 
 const apps: ReturnType<typeof buildApp>[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
@@ -220,7 +244,7 @@ describe('PUT /v1/competitions/:competitionId/enrollment', () => {
 
   it('refuses an entry that misses the published eligibility band, and says which', async () => {
     const db = fakeDatabase({
-      competition: [competitionRow({ min_prior_active_weeks: 8 })],
+      competition: [upcomingRow({ min_prior_active_weeks: 8 })],
       priorWeeks: '2'
     });
     const response = await enroll(db, true);
@@ -232,7 +256,7 @@ describe('PUT /v1/competitions/:competitionId/enrollment', () => {
 
   it('lets an ineligible account withdraw, because leaving is never gated', async () => {
     const db = fakeDatabase({
-      competition: [competitionRow({ min_prior_active_weeks: 8 })],
+      competition: [upcomingRow({ min_prior_active_weeks: 8 })],
       priorWeeks: '2',
       counts: { count: '1', enrolled: false }
     });
@@ -248,6 +272,72 @@ describe('PUT /v1/competitions/:competitionId/enrollment', () => {
 
     expect(response.statusCode).toBe(409);
     expect(db.sql()).not.toContain('INSERT INTO competition_enrollments');
+  });
+
+  it.each([true, false])(
+    'locks, writes, audits and counts in one transaction (enrolled: %s)',
+    async (enrolled) => {
+      const db = fakeDatabase();
+      expect((await enroll(db, enrolled)).statusCode).toBe(200);
+
+      const steps = [
+        'BEGIN',
+        'FOR UPDATE',
+        enrolled ? 'INSERT INTO competition_enrollments' : 'UPDATE competition_enrollments SET',
+        'INSERT INTO privacy_audit_events',
+        'FROM competition_enrollments WHERE competition_id',
+        'COMMIT'
+      ].map((step) => db.clientSql.findIndex((sql) => sql.includes(step)));
+      expect(steps).not.toContain(-1);
+      expect(steps).toEqual([...steps].sort((left, right) => left - right));
+    }
+  );
+
+  it.each([true, false])(
+    'refuses a change whose wait for the lock crossed Kolkata midnight (enrolled: %s)',
+    async (enrolled) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const send = (onLock?: () => void) => {
+        vi.setSystemTime(new Date('2026-09-13T18:29:59.999Z'));
+        const db = fakeDatabase({
+          competition: [competitionRow({ status: 'open' })],
+          ...(onLock ? { onLock } : {})
+        });
+        const response = appWith(db).inject({
+          method: 'PUT',
+          url: `/v1/competitions/${COMPETITION}/enrollment`,
+          headers: { authorization: `Bearer ${createAccessToken(ME, SECRET)}` },
+          payload: { enrolled }
+        });
+        return { db, response };
+      };
+
+      expect((await send().response).statusCode).toBe(200);
+
+      const late = send(() => vi.setSystemTime(new Date('2026-09-13T18:30:00.000Z')));
+      expect((await late.response).statusCode).toBe(409);
+      expect(late.db.sql()).not.toContain('INTO competition_enrollments');
+      expect(late.db.sql()).not.toContain('UPDATE competition_enrollments');
+      expect(late.db.sql()).not.toContain('privacy_audit_events');
+    }
+  );
+
+  it('refuses entry to a paused account, which may still withdraw', async () => {
+    const sanctions = [
+      {
+        kind: 'social_suspension',
+        statement: 'Sharing is paused.',
+        expires_at: null,
+        revoked_at: null
+      }
+    ];
+    const entering = fakeDatabase({ sanctions });
+    const refused = await enroll(entering, true);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ message: 'Sharing is paused.' });
+    expect(entering.sql()).not.toContain('INSERT INTO competition_enrollments');
+
+    expect((await enroll(fakeDatabase({ sanctions }), false)).statusCode).toBe(200);
   });
 
   it('does not admit a draft exists', async () => {

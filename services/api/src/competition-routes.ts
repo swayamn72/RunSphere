@@ -17,7 +17,7 @@ import {
   type CompetitionSummary,
   type Profile
 } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 import {
   canOperateCompetitions,
   challengeModeScore,
@@ -27,12 +27,13 @@ import {
   competitionEnrollmentOpen,
   competitionRanking,
   competitionResultsProvisional,
+  kolkataDateStart,
   parseChallengeRule,
   type ChallengeRule
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
 import { ACTIVITY_SCORING_TIME } from './progression-core.js';
-import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
+import { notSharingSuspended, sharingRefusal } from './sanction-guard.js';
 import { staffRoles } from './staff-roles.js';
 
 /**
@@ -53,6 +54,9 @@ export interface CompetitionRouteDeps {
   authSecret: string;
 }
 
+/** The pool, or one transaction's client. */
+type Queryable = Pick<Database, 'query'>;
+
 const DEFAULT_COSMETIC: Profile['cosmetic'] = { avatarKey: 'default' };
 const DEFAULT_DISPUTE_PERIOD_HOURS = 48;
 
@@ -70,7 +74,7 @@ const requireAccount = (
 };
 
 const audit = (
-  database: Database,
+  database: Queryable,
   accountId: string,
   eventType: string,
   resourceId: string,
@@ -134,8 +138,13 @@ const summaryFrom = (
   };
 };
 
-const COMPETITION_COLUMNS = `id, title, mode, status, period_start, period_end,
-  min_prior_active_weeks, rewards, dispute_period_hours, rule_version, created_at, closed_at`;
+/**
+ * The dates are read as text: the driver turns a `date` into local midnight,
+ * which is the day before on a host east of UTC.
+ */
+const COMPETITION_COLUMNS = `id, title, mode, status, period_start::text AS period_start,
+  period_end::text AS period_end, min_prior_active_weeks, rewards, dispute_period_hours,
+  rule_version, created_at, closed_at`;
 
 const loadCompetition = async (
   database: Database,
@@ -148,8 +157,24 @@ const loadCompetition = async (
   return result.rows[0];
 };
 
+/**
+ * One competition, locked until the transaction ends. `closeCompetition` in
+ * the worker takes the same row lock, so an entry or withdrawal lands wholly
+ * before the scoring or is refused after it (B129).
+ */
+const lockCompetition = async (
+  client: Queryable,
+  competitionId: string
+): Promise<CompetitionRow | undefined> => {
+  const result = await client.query<CompetitionRow>(
+    `SELECT ${COMPETITION_COLUMNS} FROM competitions WHERE id = $1 FOR UPDATE`,
+    [competitionId]
+  );
+  return result.rows[0];
+};
+
 const enrollmentCounts = async (
-  database: Database,
+  database: Queryable,
   competitionId: string,
   accountId: string
 ): Promise<{ participantCount: number; enrolled: boolean }> => {
@@ -171,7 +196,7 @@ const enrollmentCounts = async (
  * to published eligibility. A count of weeks, never a score, a pace, or a
  * place, and the same band the global board's divisions use.
  */
-const priorActiveWeeks = async (database: Database, accountId: string): Promise<number> => {
+const priorActiveWeeks = async (database: Queryable, accountId: string): Promise<number> => {
   const result = await database.query<{ weeks: string }>(
     `SELECT count(DISTINCT date_trunc('week', ${ACTIVITY_SCORING_TIME} AT TIME ZONE 'Asia/Kolkata'))::text
        AS weeks
@@ -238,7 +263,8 @@ export const registerCompetitionRoutes = ({
 
       const competitions = await database.query<CompetitionRow & CompetitionCountRow>(
         `SELECT competition.id, competition.title, competition.mode, competition.status,
-           competition.period_start, competition.period_end, competition.min_prior_active_weeks,
+           competition.period_start::text AS period_start,
+           competition.period_end::text AS period_end, competition.min_prior_active_weeks,
            competition.rewards, competition.dispute_period_hours, competition.rule_version,
            competition.created_at, competition.closed_at,
            count(enrollment.account_id) FILTER (WHERE enrollment.withdrawn_at IS NULL)::text
@@ -309,48 +335,64 @@ export const registerCompetitionRoutes = ({
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
 
-      const competition = await loadCompetition(database, request.params.competitionId);
-      // A draft has not been announced, so to everyone but its author it does
-      // not exist yet.
-      if (!competition || competition.status === 'draft')
-        return reply.code(404).send({ message: 'Competition not found' });
-      if (!competitionEnrollmentOpen(competition.status))
-        return reply.code(409).send({ message: 'That competition is not open for entry' });
-
-      const weeks = await priorActiveWeeks(database, accountId);
-      const eligible = competitionEligible(weeks, competition.min_prior_active_weeks);
-      if (request.body.enrolled && !eligible)
-        return reply.code(403).send({
-          message: `This competition is for accounts with at least ${competition.min_prior_active_weeks} earlier active weeks`
-        });
-
-      // Entering publishes a score to the other entrants, so a paused account
-      // cannot; withdrawing is never guarded.
-      if (request.body.enrolled && !(await requireSharingAllowed(database, reply, accountId)))
-        return;
-      if (request.body.enrolled) {
-        await database.query(
-          `INSERT INTO competition_enrollments (competition_id, account_id)
-           VALUES ($1, $2)
-           ON CONFLICT (competition_id, account_id)
-           DO UPDATE SET withdrawn_at = NULL, enrolled_at = now()`,
-          [competition.id, accountId]
-        );
-      } else {
-        await database.query(
-          `UPDATE competition_enrollments SET withdrawn_at = now()
-           WHERE competition_id = $1 AND account_id = $2 AND withdrawn_at IS NULL`,
-          [competition.id, accountId]
-        );
-      }
-      await audit(
+      // The answer is only sent once this has committed.
+      const outcome = await withTransaction(
         database,
-        accountId,
-        request.body.enrolled ? 'competition.entered' : 'competition.withdrawn',
-        competition.id
+        async (
+          client
+        ): Promise<
+          { refused: 403 | 404 | 409; message: string } | { summary: CompetitionSummary }
+        > => {
+          const competition = await lockCompetition(client, request.params.competitionId);
+          // A draft has not been announced, so to everyone but its author it does
+          // not exist yet.
+          if (!competition || competition.status === 'draft')
+            return { refused: 404, message: 'Competition not found' };
+          // The clock is read after the lock, not from the transaction's `now()`:
+          // the wait for the lock may have crossed the deadline.
+          const closesAt = kolkataDateStart(asDateString(competition.period_end));
+          if (!competitionEnrollmentOpen(competition.status) || new Date() >= closesAt)
+            return { refused: 409, message: 'That competition is not open for entry' };
+
+          const weeks = await priorActiveWeeks(client, accountId);
+          const eligible = competitionEligible(weeks, competition.min_prior_active_weeks);
+          if (request.body.enrolled) {
+            if (!eligible)
+              return {
+                refused: 403,
+                message: `This competition is for accounts with at least ${competition.min_prior_active_weeks} earlier active weeks`
+              };
+            // Entering publishes a score to the other entrants, so a paused account
+            // cannot; withdrawing is never guarded.
+            const paused = await sharingRefusal(client, accountId);
+            if (paused !== undefined) return { refused: 403, message: paused };
+            await client.query(
+              `INSERT INTO competition_enrollments (competition_id, account_id)
+               VALUES ($1, $2)
+               ON CONFLICT (competition_id, account_id)
+               DO UPDATE SET withdrawn_at = NULL, enrolled_at = now()`,
+              [competition.id, accountId]
+            );
+          } else {
+            await client.query(
+              `UPDATE competition_enrollments SET withdrawn_at = now()
+               WHERE competition_id = $1 AND account_id = $2 AND withdrawn_at IS NULL`,
+              [competition.id, accountId]
+            );
+          }
+          await audit(
+            client,
+            accountId,
+            request.body.enrolled ? 'competition.entered' : 'competition.withdrawn',
+            competition.id
+          );
+          const counts = await enrollmentCounts(client, competition.id, accountId);
+          return { summary: summaryFrom(competition, counts, eligible) };
+        }
       );
-      const counts = await enrollmentCounts(database, competition.id, accountId);
-      return summaryFrom(competition, counts, eligible);
+      if ('refused' in outcome)
+        return reply.code(outcome.refused).send({ message: outcome.message });
+      return outcome.summary;
     }
   );
 
