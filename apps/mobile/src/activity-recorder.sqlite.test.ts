@@ -544,6 +544,7 @@ describe('one safety share reservation per run', () => {
       await recorder.initialize();
       expect(await recorder.safety.reserve(ACCOUNT, ID)).toBe(ID);
       expect(await recorder.safety.reserve(ACCOUNT, 'another-contact')).toBe(ID);
+      expect(await recorder.safety.hasRecording(ACCOUNT, ID)).toBe(false);
       expect(await recorder.safety.nextRecordingId('other')).toBeUndefined();
       const start = async (id: string) =>
         recorder.create({
@@ -556,13 +557,18 @@ describe('one safety share reservation per run', () => {
           lastHeartbeatAt: at(0)
         });
       await start(ID);
+      expect(await recorder.safety.hasRecording(ACCOUNT, ID)).toBe(true);
+      expect(await recorder.safety.hasRecording('other', ID)).toBe(false);
+      expect(await recorder.safety.hasRecording(ACCOUNT, 'another-run')).toBe(false);
       expect(await recorder.safety.nextRecordingId(ACCOUNT)).toBeUndefined();
       await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(5));
+      expect(await recorder.safety.hasRecording(ACCOUNT, ID)).toBe(true);
       expect(await recorder.safety.suppressed(ACCOUNT)).toEqual(new Set());
       if (action === 'remove') await recorder.remove(ID, ACCOUNT);
       else if (action === 'discard')
         await recorder.transition(ID, ACCOUNT, 'paused', 'discarded', at(6));
       else await recorder.transition(ID, ACCOUNT, 'paused', 'finishing', at(6));
+      expect(await recorder.safety.hasRecording(ACCOUNT, ID)).toBe(false);
       const api = {
         stopSafetyShare: vi.fn(),
         stopSafetyRecording: vi.fn().mockRejectedValueOnce(new Error('offline'))

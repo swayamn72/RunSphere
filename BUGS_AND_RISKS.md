@@ -1160,6 +1160,15 @@ stop. The API checks the recording on every update and erases tiles on closure. 
 needs a later update from that run before a contact can read it. See
 [ADR-0026](docs/adr/0026-one-run-safety-shares.md) for offline behavior and rollout.
 
+### B124 — Safety updates could silently stop (S2, fixed 2026-12-27, API and app build)
+
+An earlier successful lookup prevented retries after a failed refresh. The phone now retries
+contact checks and individual updates after 5 to 60 seconds using GPS and the recorder heartbeat.
+It holds only the newest usable fix in memory and drops it after two minutes or on pause or end.
+The live screen warns about failures and stale updates. It shows the oldest last confirmation
+across active contacts and distinguishes an area hidden by a privacy zone. A queued area still
+needs the delay and a later update before it can appear. See [ADR-0026](docs/adr/0026-one-run-safety-shares.md).
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

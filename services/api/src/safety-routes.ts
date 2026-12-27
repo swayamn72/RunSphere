@@ -20,6 +20,7 @@ import {
   SafetyShareRequestSchema,
   SafetyShareResponseSchema,
   SafetyShareUpdateRequestSchema,
+  SafetyShareUpdateResponseSchema,
   VisibilityRequestSchema,
   VisibilityResponseSchema,
   type PrivacyZoneRequest,
@@ -637,7 +638,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         headers: ActivityAuthorizationHeadersSchema,
         body: SafetyShareUpdateRequestSchema,
         response: {
-          204: { type: 'null' },
+          200: SafetyShareUpdateResponseSchema,
           401: ErrorResponseSchema,
           404: ErrorResponseSchema,
           503: ErrorResponseSchema
@@ -678,20 +679,24 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       );
       if (!shareActive.rows[0])
         return reply.code(404).send({ message: 'Active safety share not found' });
-      if (shareActive.rows[0].inside_zone) return reply.code(204).send();
+      if (shareActive.rows[0].inside_zone) return reply.code(200).send({ outcome: 'private-zone' });
       const tile = coarseTile(request.body.latitude, request.body.longitude);
       // Serialize with stop/expiry. A concurrent insert must either precede
       // the deletion of the tiles or see the closed session and write none.
+      // A retry after a lost acknowledgement can find the timestamp already
+      // queued. Acknowledge the locked session without changing the delay.
       const saved = await database.query<{ id: string }>(
         `WITH sending AS (
            SELECT id FROM safety_share_sessions
            WHERE id = $1 AND account_id = $2 AND recording_id = $6
              AND status = 'active' AND expires_at > now() FOR UPDATE
+         ), queued AS (
+           INSERT INTO safety_share_updates (share_session_id, tile_x, tile_y, observed_at, available_at)
+           SELECT id, $3, $4, least($5::timestamptz, now()), now() + interval '15 minutes'
+           FROM sending
+           ON CONFLICT (share_session_id, observed_at) DO NOTHING
          )
-         INSERT INTO safety_share_updates (share_session_id, tile_x, tile_y, observed_at, available_at)
-         SELECT id, $3, $4, least($5::timestamptz, now()), now() + interval '15 minutes'
-         FROM sending
-         ON CONFLICT (share_session_id, observed_at) DO NOTHING RETURNING id`,
+         SELECT id FROM sending`,
         [
           request.params.shareId,
           accountId,
@@ -702,7 +707,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
         ]
       );
       return saved.rows[0]
-        ? reply.code(204).send()
+        ? reply.code(200).send({ outcome: 'queued' })
         : reply.code(404).send({ message: 'Active safety share not found' });
     }
   );

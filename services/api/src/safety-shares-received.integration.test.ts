@@ -210,7 +210,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
             }
           })
         ).statusCode
-      ).toBe(204);
+      ).toBe(200);
       await db.query(
         `UPDATE safety_share_updates SET available_at = created_at WHERE share_session_id = $1`,
         [shareId]
@@ -341,18 +341,25 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       });
 
     // Inside the zone, and just outside it (within the 200 m reach).
-    expect((await update(1, 10, new Date(Date.now() - 60_000).toISOString())).statusCode).toBe(204);
-    expect((await update(1.0035, 10, new Date(Date.now() - 50_000).toISOString())).statusCode).toBe(
-      204
+    const hidden = { outcome: 'private-zone' };
+    expect((await update(1, 10, new Date(Date.now() - 60_000).toISOString())).json()).toEqual(
+      hidden
     );
-    // Well away from it.
-    expect((await update(1.05, 10, new Date(Date.now() - 40_000).toISOString())).statusCode).toBe(
-      204
+    expect((await update(1.0035, 10, new Date(Date.now() - 50_000).toISOString())).json()).toEqual(
+      hidden
     );
+    // Well away from it. Retrying the same fix after losing the response
+    // acknowledges the one stored tile without resetting its delay.
+    const observedAt = new Date(Date.now() - 40_000).toISOString();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const accepted = await update(1.05, 10, observedAt);
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json()).toEqual({ outcome: 'queued' });
+    }
     // ~420 m out, past any point-based reach, but in a tile that touches the
     // zone: the contact would still be shown the home tile, so it is dropped.
-    expect((await update(1.0038, 10, new Date(Date.now() - 30_000).toISOString())).statusCode).toBe(
-      204
+    expect((await update(1.0038, 10, new Date(Date.now() - 30_000).toISOString())).json()).toEqual(
+      hidden
     );
 
     const stored = await db.query<{ count: number }>(
@@ -396,7 +403,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
             }
           })
         ).statusCode
-      ).toBe(204);
+      ).toBe(200);
 
     await app.inject({
       method: 'POST',
@@ -675,7 +682,7 @@ describePostgis('your own active shares', () => {
       (await db.query('SELECT id FROM safety_share_updates WHERE share_session_id = $1', [shareId]))
         .rows;
     expect((await update(id, b)).statusCode).toBe(404);
-    expect((await update(id, a, 960000)).statusCode).toBe(204);
+    expect((await update(id, a, 960000)).statusCode).toBe(200);
     await db.query(
       `UPDATE safety_share_updates SET created_at = now() - interval '16 minutes',
       available_at = now() - interval '1 minute' WHERE share_session_id = $1`,
@@ -683,9 +690,9 @@ describePostgis('your own active shares', () => {
     );
     // No later fix since the phone went offline. Waiting alone releases nothing.
     expect((await read()).json()).toMatchObject({ updates: [] });
-    expect((await update(id, a)).statusCode).toBe(204);
+    expect((await update(id, a)).statusCode).toBe(200);
     expect((await read()).json<{ updates: unknown[] }>().updates).toHaveLength(1);
-    expect((await update(next, b)).statusCode).toBe(204);
+    expect((await update(next, b)).statusCode).toBe(200);
     await stop(first);
     expect(await tiles(id)).toHaveLength(2);
     expect((await stop(owner)).statusCode).toBe(204);

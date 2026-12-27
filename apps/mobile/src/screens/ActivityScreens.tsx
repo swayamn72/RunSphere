@@ -509,7 +509,10 @@ export function ActivityRecording({
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
   /** Sends this run's position to any safety share the runner has running. */
-  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer' | 'end'>;
+  safetyShares?: Pick<
+    SafetyShareSender,
+    'refresh' | 'observer' | 'tick' | 'status' | 'pause' | 'end'
+  >;
 }) {
   const styles = useAppStyles();
   const { reduceMotion } = useAppTheme();
@@ -777,6 +780,7 @@ export function ActivityRecording({
     }
     return () => {
       cancelled = true;
+      if (recording) safetyShares?.pause(current.id, accountId);
       subscription?.remove();
     };
   }, [accountId, bpmAt, current.id, recording, refresh, safetyShares, showRefreshFailure]);
@@ -785,6 +789,7 @@ export function ActivityRecording({
     // The clock ticks every second; the heartbeat and reread stay at five.
     const clock = setInterval(() => setNow(Date.now()), 1_000);
     const interval = setInterval(() => {
+      safetyShares?.tick(current.id, accountId);
       void activityRecorder
         .heartbeat(current.id, accountId, new Date().toISOString())
         .then(() => refresh())
@@ -796,7 +801,7 @@ export function ActivityRecording({
       clearInterval(clock);
       clearInterval(interval);
     };
-  }, [accountId, current.id, recording, refresh, showRefreshFailure]);
+  }, [accountId, current.id, recording, refresh, safetyShares, showRefreshFailure]);
 
   // The saved state, not the one on screen: a point can turn 'resumed' into
   // 'active' after the last reread, and a transition from the wrong state is
@@ -824,6 +829,7 @@ export function ActivityRecording({
         new Date().toISOString(),
         to === 'paused' ? 'manual' : undefined
       );
+      if (moved && to === 'paused') safetyShares?.pause(current.id, accountId);
       if (moved && to === 'discarded') safetyShares?.end(current.id, accountId);
     } catch {
       showActionFailure(to === 'paused' ? 'pause' : 'resume');
@@ -1109,6 +1115,7 @@ export function ActivityRecording({
       <LiveRunPanel
         state={current.state}
         gps={status}
+        safety={safetyShares?.status(current.id, accountId)}
         now={now}
         distanceMeters={current.distanceMeters}
         clockSeconds={clockSeconds}

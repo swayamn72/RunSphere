@@ -126,7 +126,9 @@ setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
 const safetyShareSender = createSafetyShareSender({
-  async listActiveSafetyShares(accountId) {
+  async listActiveSafetyShares(accountId, recordingId) {
+    // An ordinary offline run has no contacts to look up or warn about.
+    if (!(await activityRecorder.safety.hasRecording(accountId, recordingId))) return undefined;
     const shares = await apiClient.listActiveSafetyShares(accountId);
     const stopped = await activityRecorder.safety.suppressed(accountId);
     return shares.filter((share) => !stopped.has(share.id) && !stopped.has(share.recordingId));

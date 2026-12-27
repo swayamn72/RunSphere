@@ -354,7 +354,7 @@ describePostgis('M1 PostGIS activity flow', () => {
           }
         })
       ).statusCode
-    ).toBe(204);
+    ).toBe(200);
     const beforeDelay = await app.inject({
       method: 'GET',
       url: `/v1/safety-shares/${shareId}/updates`,

@@ -399,6 +399,11 @@ export const SafetyShareUpdateRequestSchema = Type.Object(
   },
   { ...Strict, $id: 'SafetyShareUpdateRequest' }
 );
+/** Owner only. A queued area is still subject to the delay and a later update. */
+export const SafetyShareUpdateResponseSchema = Type.Object(
+  { outcome: Type.Union([Type.Literal('queued'), Type.Literal('private-zone')]) },
+  { ...Strict, $id: 'SafetyShareUpdateResponse' }
+);
 export const SafetyShareReadResponseSchema = Type.Object(
   {
     status: Type.Union([Type.Literal('active'), Type.Literal('revoked'), Type.Literal('expired')]),
@@ -1230,6 +1235,7 @@ export type EmailVerificationCompleteRequest = Static<
 export type SafetyShareRequest = Static<typeof SafetyShareRequestSchema>;
 export type SafetyShareResponse = Static<typeof SafetyShareResponseSchema>;
 export type SafetyShareUpdateRequest = Static<typeof SafetyShareUpdateRequestSchema>;
+export type SafetyShareUpdateResponse = Static<typeof SafetyShareUpdateResponseSchema>;
 export type SafetyShareReadResponse = Static<typeof SafetyShareReadResponseSchema>;
 export type AccountExportResponse = Static<typeof AccountExportResponseSchema>;
 export type AccountDeletionRequest = Static<typeof AccountDeletionRequestSchema>;

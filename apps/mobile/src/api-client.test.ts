@@ -910,6 +910,35 @@ describe('a run upload bound to its account', () => {
   });
   const chunk = { sequence: 0, points: [] };
 
+  it('requires an explicit safety update result for the current account', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(signedInAs('owner'));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ outcome: 'private-zone' }))
+      .mockResolvedValueOnce(Response.json({ outcome: 'queued' }));
+    const client = new MobileApiClient('https://api.runsphere.test', request, storage);
+    const send = (account = 'owner') =>
+      client.sendSafetyShareUpdate(
+        'share',
+        {
+          recordingId: 'one',
+          latitude: 1,
+          longitude: 10,
+          observedAt: '2026-12-27T00:00:00Z'
+        },
+        account
+      );
+    await expect(send('other')).rejects.toMatchObject({ kind: 'session-changed' });
+    expect(request).not.toHaveBeenCalled();
+    await expect(send()).rejects.toBeInstanceOf(ApiFailure);
+    await expect(send()).rejects.toBeInstanceOf(ApiFailure);
+    await expect(send()).resolves.toEqual({ outcome: 'private-zone' });
+    await expect(send()).resolves.toEqual({ outcome: 'queued' });
+  });
+
   it('only sends safety stops for the signed-in account and accepts a repeated stop', async () => {
     const storage = createAuthStorage(new MemorySecureStore());
     await storage.save(signedInAs('owner'));

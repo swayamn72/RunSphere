@@ -110,6 +110,7 @@ import type {
   SafetyShareRequest,
   SafetyShareResponse,
   SafetyShareUpdateRequest,
+  SafetyShareUpdateResponse,
   TerritoryEnrollmentRequest,
   TerritoryClaimActivityResponse,
   TerritoryClaimBounds,
@@ -558,13 +559,15 @@ export class MobileApiClient {
     id: string,
     update: SafetyShareUpdateRequest,
     account: string
-  ): Promise<void> {
-    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}/updates`, {
-      method: 'POST',
-      account,
-      body: update,
-      empty: true
-    });
+  ): Promise<SafetyShareUpdateResponse> {
+    const { body, status } = await this.requestWithStatus<SafetyShareUpdateResponse>(
+      `/v1/safety-shares/${encodeURIComponent(id)}/updates`,
+      { method: 'POST', account, body: update }
+    );
+    if (body?.outcome !== 'queued' && body?.outcome !== 'private-zone') {
+      throw new ApiFailure(status, 'Could not confirm this safety update.');
+    }
+    return body;
   }
   async stopSafetyShare(id: string, account: string): Promise<void> {
     try {

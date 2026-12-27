@@ -52,6 +52,15 @@ export const createSafetyShareStore = (db: RecorderDatabase) => {
 
   return {
     nextRecordingId,
+    async hasRecording(account: string, recording: string): Promise<boolean> {
+      return Boolean(
+        await db.getFirstAsync<{ id: string }>(
+          "SELECT id FROM safety_share_actions WHERE account_id = ? AND id = ? AND action = 'recording'",
+          account,
+          recording
+        )
+      );
+    },
     async reserve(account: string, candidate: string): Promise<string> {
       // Several contacts chosen before the same run share one reservation.
       await db.runAsync(

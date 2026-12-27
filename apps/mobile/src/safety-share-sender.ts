@@ -1,53 +1,56 @@
-import type { SafetyShareResponse, SafetyShareUpdateRequest } from '@runsphere/contracts';
+import type {
+  SafetyShareResponse,
+  SafetyShareUpdateRequest,
+  SafetyShareUpdateResponse
+} from '@runsphere/contracts';
 import { ApiFailure } from './api-client';
 import {
+  SAFETY_STALE_MS,
+  retryAfterFailure,
+  safetyShareStatus,
   shouldSendSample,
   tileKey,
-  type SampleForShare,
-  type SentState
+  usableForShare,
+  type DeliveryState,
+  type Retry,
+  type SafetyShareStatus,
+  type SampleForShare
 } from './safety-share-sender-model';
 
-/**
- * Sends a recording run's position to the runner's active safety shares
- * (review, 2026-12-07: the server took updates, but nothing ever sent one).
- *
- * The share list comes from the server (`GET /v1/safety-shares/active`), read
- * when a run starts, so a share started on Safety and left behind still gets
- * updates. Sending follows `shouldSendSample`. Offline, only the newest
- * position waits; it goes with the next fix once a request gets through.
- *
- * A 404 can mean the share ended, or that a retried update had already landed
- * (the server answers a duplicate the same way), so it re-reads the list
- * rather than dropping the share on the spot.
- */
 export interface SafetyShareSenderApi {
-  listActiveSafetyShares(accountId: string): Promise<readonly SafetyShareResponse[]>;
+  /** Undefined means this phone did not reserve any sharing for this run. */
+  listActiveSafetyShares(
+    accountId: string,
+    recordingId: string
+  ): Promise<readonly SafetyShareResponse[] | undefined>;
   sendSafetyShareUpdate(
     id: string,
     update: SafetyShareUpdateRequest,
     accountId: string
-  ): Promise<void>;
+  ): Promise<SafetyShareUpdateResponse>;
 }
 
 export interface SafetyShareSender {
-  /** A different recording invalidates every callback and cached share. */
   refresh(recordingId: string, accountId: string): Promise<void>;
+  /** The recorder's heartbeat lets retries run even when GPS is quiet. */
+  tick(recordingId: string, accountId: string): void;
+  status(recordingId: string, accountId: string): SafetyShareStatus | undefined;
+  pause(recordingId: string, accountId: string): void;
   end(recordingId: string, accountId: string): void;
-  /** A new fix from the recording run. Never throws; sending happens in the background. */
   observe(sample: SampleForShare): void;
-  /** Captures this recording's account epoch; callbacks from an old run are ignored. */
+  /** Callbacks are valid only until pause, finish or sign-out. */
   observer(): (sample: SampleForShare) => void;
-  /** Forget every share, on sign-out; the next run reads the list again. */
   clear(): void;
-  /** Resolves once nothing is being sent. For tests. */
+  /** Wait for current requests, without advancing any retry clocks. For tests. */
   settled(): Promise<void>;
 }
 
-interface ShareState extends SentState {
+interface ShareState {
   readonly id: string;
   readonly expiresAtMs: number;
   readonly tileSizeMeters: number;
-  pending?: SampleForShare | undefined;
+  delivery: DeliveryState;
+  checkActive?: boolean;
   inFlight?: Promise<void> | undefined;
 }
 
@@ -56,81 +59,86 @@ export const createSafetyShareSender = (
   now: () => number = Date.now
 ): SafetyShareSender => {
   let shares = new Map<string, ShareState>();
-  let current: { recordingId: string; accountId: string } | undefined;
-  let refreshing: Promise<void> | undefined;
-  // Increments on sign-out so an old account's in-flight list cannot publish
-  // into the new account after its request finally returns.
+  let current: { recordingId: string; accountId: string; startedAt: number } | undefined;
   let epoch = 0;
-  // Starting a run offline used to leave this list empty forever. Retry only
-  // discovery until one successful response; normal 404 refreshes keep their
-  // existing best-effort behavior.
-  let discovered = false;
-  let nextDiscoveryAtMs = 0;
-  let discoveryDelayMs = 5_000;
-  const maxDiscoveryDelayMs = 60_000;
-  let discoverySample: SampleForShare | undefined;
+  let paused = false;
+  let reserved = false;
+  let refreshing: Promise<void> | undefined;
+  let discoveryRetry: Retry | undefined;
+  // One usable position in memory for all contacts. No offline route queue.
+  let latest: SampleForShare | undefined;
+
+  const matches = (recordingId: string, accountId: string) =>
+    current?.recordingId === recordingId && current.accountId === accountId;
+
+  const suspend = () => {
+    epoch++;
+    paused = true;
+    latest = undefined;
+    refreshing = undefined;
+    discoveryRetry = undefined;
+    for (const share of shares.values()) {
+      share.inFlight = undefined;
+      share.delivery = { ...share.delivery, retry: undefined };
+    }
+  };
+
+  const clear = () => {
+    suspend();
+    shares.clear();
+    current = undefined;
+    reserved = false;
+  };
 
   const refresh = (): Promise<void> => {
-    if (!current) return Promise.resolve();
-    const { recordingId, accountId } = current;
+    if (!current || paused) return Promise.resolve();
     if (refreshing) return refreshing;
-    const refreshEpoch = epoch;
-    const task = api
-      .listActiveSafetyShares(accountId)
+    const { recordingId, accountId } = current;
+    const started = epoch;
+    refreshing = api
+      .listActiveSafetyShares(accountId, recordingId)
       .then((found) => {
-        if (refreshEpoch !== epoch) return;
+        if (started !== epoch) return;
+        reserved = found !== undefined;
+        discoveryRetry = undefined;
         const next = new Map<string, ShareState>();
-        for (const share of found) {
+        for (const share of found ?? []) {
           if (share.recordingId !== recordingId || share.status !== 'active') continue;
+          const expiresAtMs = Date.parse(share.expiresAt);
+          if (!(expiresAtMs > now())) continue;
           const kept = shares.get(share.id);
+          if (kept) kept.checkActive = false;
           next.set(
             share.id,
             kept ?? {
               id: share.id,
-              expiresAtMs: Date.parse(share.expiresAt),
-              tileSizeMeters: share.tileSizeMeters
+              expiresAtMs,
+              tileSizeMeters: share.tileSizeMeters,
+              delivery: {}
             }
           );
         }
         shares = next;
-        discovered = true;
-        discoveryDelayMs = 5_000;
-        // The GPS fix that retried discovery is still the runner's newest
-        // position. Deliver it now instead of waiting for another fix.
-        if (discoverySample) {
-          const sample = discoverySample;
-          discoverySample = undefined;
-          const at = now();
-          for (const share of shares.values()) {
-            if (share.expiresAtMs <= at) {
-              shares.delete(share.id);
-              continue;
-            }
-            if (!shouldSendSample(share, sample, share.tileSizeMeters)) continue;
-            share.pending = sample;
-            flush(share);
-          }
-        }
+        if (!shares.size) latest = undefined;
+        sendDue();
       })
       .catch(() => {
-        if (refreshEpoch !== epoch) return;
-        if (!discovered) {
-          nextDiscoveryAtMs = now() + discoveryDelayMs;
-          discoveryDelayMs = Math.min(discoveryDelayMs * 2, maxDiscoveryDelayMs);
-        }
+        // A successful lookup earlier in the run says nothing about this one.
+        if (started === epoch) discoveryRetry = retryAfterFailure(now(), discoveryRetry);
       })
       .finally(() => {
-        if (refreshEpoch === epoch && refreshing === task) refreshing = undefined;
+        if (started === epoch) refreshing = undefined;
       });
-    refreshing = task;
-    return task;
+    return refreshing;
   };
 
-  const flush = (share: ShareState) => {
-    if (!current || share.inFlight || !share.pending) return;
-    const sample = share.pending;
-    const sendEpoch = epoch;
-    share.pending = undefined;
+  const flush = (share: ShareState, sample: SampleForShare, at: number) => {
+    if (!current || paused || share.inFlight || share.checkActive) return;
+    const { delivery } = share;
+    if (delivery.retry && at < delivery.retry.at) return;
+    if (!shouldSendSample(delivery, sample, share.tileSizeMeters)) return;
+    const started = epoch;
+    const valid = () => started === epoch && shares.get(share.id) === share;
     share.inFlight = api
       .sendSafetyShareUpdate(
         share.id,
@@ -142,78 +150,104 @@ export const createSafetyShareSender = (
         },
         current.accountId
       )
-      .then(() => {
-        Object.assign(share, {
+      .then(({ outcome }) => {
+        if (!valid()) return;
+        share.delivery = {
+          ...delivery,
+          retry: undefined,
           lastSentAtMs: Date.parse(sample.recordedAt),
-          lastTile: tileKey(sample.latitude, sample.longitude, share.tileSizeMeters)
-        });
+          lastTile: tileKey(sample.latitude, sample.longitude, share.tileSizeMeters),
+          hidden: outcome === 'private-zone',
+          ...(outcome === 'queued' ? { lastQueuedAtMs: now() } : {})
+        };
       })
       .catch((error: unknown) => {
+        if (!valid()) return;
+        share.delivery = { ...delivery, retry: retryAfterFailure(now(), delivery.retry) };
         if (error instanceof ApiFailure && error.status === 404) {
-          if (sendEpoch === epoch) void refresh();
-          return;
+          // Do not send to this contact again until a lookup confirms it.
+          share.checkActive = true;
+          if (!discoveryRetry) void refresh();
         }
-        // Offline or a server hiccup: keep this one unless a newer fix is waiting.
-        share.pending ??= sample;
       })
       .finally(() => {
+        if (!valid()) return;
         share.inFlight = undefined;
+        // A newer fix might already be due, e.g. after crossing a tile boundary.
+        if (latest && latest !== sample) sendDue();
       });
   };
 
-  const observe = (sample: SampleForShare, observerEpoch: number) => {
-    if (!current || observerEpoch !== epoch) return;
+  function sendDue() {
     const at = now();
-    if (!discovered) {
-      discoverySample = sample;
-      if (at >= nextDiscoveryAtMs) void refresh();
+    if (latest && at - Date.parse(latest.recordedAt) >= SAFETY_STALE_MS) latest = undefined;
+    for (const share of shares.values()) {
+      if (share.expiresAtMs <= at) shares.delete(share.id);
+      else if (latest) flush(share, latest, at);
     }
-    for (const share of [...shares.values()]) {
-      if (share.expiresAtMs <= at) {
-        shares.delete(share.id);
-        continue;
-      }
-      if (!shouldSendSample(share, sample, share.tileSizeMeters)) continue;
-      share.pending = sample;
-      flush(share);
+    if (!shares.size && !refreshing && !discoveryRetry) latest = undefined;
+  }
+
+  const tick = () => {
+    if (!current || paused) return;
+    if (discoveryRetry && now() >= discoveryRetry.at) void refresh();
+    sendDue();
+  };
+
+  const observe = (sample: SampleForShare, started: number) => {
+    if (!current || paused || started !== epoch) return;
+    if (
+      usableForShare(sample) &&
+      (!latest || Date.parse(sample.recordedAt) > Date.parse(latest.recordedAt))
+    ) {
+      latest = sample;
     }
+    tick();
   };
 
   return {
     refresh(recordingId, accountId) {
-      if (current?.recordingId !== recordingId || current.accountId !== accountId) {
-        this.clear();
-        current = { recordingId, accountId };
-        nextDiscoveryAtMs = 0;
+      if (!matches(recordingId, accountId)) {
+        clear();
+        current = { recordingId, accountId, startedAt: now() };
       }
+      paused = false;
       return refresh();
     },
+    tick(recordingId, accountId) {
+      if (matches(recordingId, accountId)) tick();
+    },
+    status(recordingId, accountId) {
+      if (!current || !matches(recordingId, accountId) || (!reserved && !discoveryRetry))
+        return undefined;
+      const at = now();
+      const active = [...shares.values()].filter((share) => share.expiresAtMs > at);
+      return safetyShareStatus(
+        active.map((share) => share.delivery),
+        Boolean(discoveryRetry),
+        current.startedAt,
+        at
+      );
+    },
+    pause(recordingId, accountId) {
+      if (matches(recordingId, accountId) && !paused) suspend();
+    },
     end(recordingId, accountId) {
-      if (current?.recordingId === recordingId && current.accountId === accountId) this.clear();
+      if (matches(recordingId, accountId)) clear();
     },
     observe(sample) {
       observe(sample, epoch);
     },
     observer() {
-      const observerEpoch = epoch;
-      return (sample) => observe(sample, observerEpoch);
+      const started = epoch;
+      return (sample) => observe(sample, started);
     },
-    clear() {
-      current = undefined;
-      epoch += 1;
-      // Do not make a new account share the old account's pending list.
-      refreshing = undefined;
-      shares = new Map();
-      discovered = false;
-      // Ignore stray delivery callbacks after sign-out. The next recording
-      // explicitly calls refresh(), and a failed refresh arms its retry clock.
-      nextDiscoveryAtMs = Number.POSITIVE_INFINITY;
-      discoveryDelayMs = 5_000;
-      discoverySample = undefined;
-    },
+    clear,
     async settled() {
-      await refreshing;
-      await Promise.all([...shares.values()].map((share) => share.inFlight));
+      // A send can start a lookup or vice versa.
+      while (refreshing || [...shares.values()].some((s) => s.inFlight)) {
+        await Promise.all([refreshing, ...[...shares.values()].map((s) => s.inFlight)]);
+      }
     }
   };
 };

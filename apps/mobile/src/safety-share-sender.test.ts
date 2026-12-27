@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SafetyShareResponse } from '@runsphere/contracts';
+import type { SafetyShareResponse, SafetyShareUpdateResponse } from '@runsphere/contracts';
 import { ApiFailure } from './api-client';
 import { createSafetyShareSender } from './safety-share-sender';
 
@@ -21,13 +21,22 @@ const fix = (secondsIn: number, latitude = 1) => ({
   recordedAt: new Date(NOW + secondsIn * 1_000).toISOString()
 });
 
+const queued = { outcome: 'queued' } as const;
 const setup = (shares: SafetyShareResponse[]) => {
+  let current = NOW;
   const api = {
-    listActiveSafetyShares: vi.fn(async () => shares),
-    sendSafetyShareUpdate: vi.fn(async (_id: string, _update: unknown) => undefined)
+    listActiveSafetyShares: vi.fn(async (): Promise<SafetyShareResponse[] | undefined> => shares),
+    sendSafetyShareUpdate: vi.fn(
+      async (_id: string, _update: unknown): Promise<SafetyShareUpdateResponse> => queued
+    )
   };
-  const sender = createSafetyShareSender(api, () => NOW);
-  return { api, sender };
+  const sender = createSafetyShareSender(api, () => current);
+  const advance = async (seconds: number) => {
+    current += seconds * 1_000;
+    sender.tick('run-1', 'owner');
+    await sender.settled();
+  };
+  return { api, sender, advance };
 };
 
 const deferred = <T>() => {
@@ -95,17 +104,219 @@ describe('safety share sender', () => {
   });
 
   it('keeps the newest fix while offline and sends it once a request gets through', async () => {
-    const { api, sender } = setup([share('s1')]);
+    const { api, sender, advance } = setup([share('s1')]);
     api.sendSafetyShareUpdate.mockRejectedValueOnce(new TypeError('Network request failed'));
     await sender.refresh('run-1', 'owner');
     sender.observe(fix(0));
     await sender.settled();
     sender.observe(fix(1));
-    await sender.settled();
+    await advance(4);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    await advance(1);
     expect(api.sendSafetyShareUpdate).toHaveBeenCalledTimes(2);
     expect(api.sendSafetyShareUpdate.mock.calls[1]![1]).toEqual(
       expect.objectContaining({ observedAt: fix(1).recordedAt })
     );
+  });
+
+  it('recovers a failed refresh after an empty list, without another GPS fix', async () => {
+    const { api, sender, advance } = setup([share('s1')]);
+    api.listActiveSafetyShares
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'));
+    await sender.refresh('run-1', 'owner');
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    await advance(4);
+    expect(api.listActiveSafetyShares).toHaveBeenCalledTimes(2);
+    expect(sender.status('run-1', 'owner')).toMatchObject({ warning: true });
+    await advance(1);
+    await advance(9);
+    expect(api.listActiveSafetyShares).toHaveBeenCalledTimes(3);
+    await advance(1);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    expect(sender.status('run-1', 'owner')).toMatchObject({
+      warning: false,
+      lastQueuedAtMs: NOW + 15_000
+    });
+  });
+
+  it('discovers a share after a second run starts offline in the same sign-in', async () => {
+    const { api, sender, advance } = setup([share('s1')]);
+    api.listActiveSafetyShares
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('offline'));
+    await sender.refresh('previous', 'owner');
+    expect(sender.status('previous', 'owner')).toBeUndefined();
+    sender.end('previous', 'owner');
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    sender.observe(fix(2));
+    await advance(5);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ observedAt: fix(2).recordedAt }),
+      'owner'
+    );
+  });
+
+  it('warns about a single failed contact, preserving the last time until all recover', async () => {
+    const { api, sender, advance } = setup([share('s1'), share('s2')]);
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    await sender.settled();
+    await advance(60);
+    api.sendSafetyShareUpdate.mockRejectedValueOnce(new Error('offline'));
+    sender.observe(fix(60));
+    await sender.settled();
+    expect(sender.status('run-1', 'owner')).toMatchObject({ warning: true, lastQueuedAtMs: NOW });
+    expect(sender.status('run-1', 'other')).toBeUndefined();
+    await advance(5);
+    expect(api.sendSafetyShareUpdate.mock.calls.map(([id]) => id)).toEqual([
+      's1',
+      's2',
+      's1',
+      's2',
+      's1'
+    ]);
+    expect(sender.status('run-1', 'owner')).toMatchObject({
+      warning: false,
+      lastQueuedAtMs: NOW + 60_000
+    });
+  });
+
+  it('never reports a privacy-zone gap as a queued update or a network failure', async () => {
+    const { api, sender, advance } = setup([share('s1')]);
+    api.sendSafetyShareUpdate.mockResolvedValueOnce({ outcome: 'private-zone' });
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    await sender.settled();
+    expect(sender.status('run-1', 'owner')).toMatchObject({
+      warning: false,
+      label: expect.stringMatching(/privacy zone/i)
+    });
+    expect(sender.status('run-1', 'owner')?.lastQueuedAtMs).toBeUndefined();
+    await advance(5);
+    sender.observe(fix(5, 1.05));
+    await sender.settled();
+    expect(sender.status('run-1', 'owner')).toMatchObject({
+      warning: false,
+      lastQueuedAtMs: NOW + 5000
+    });
+    await advance(121);
+    expect(sender.status('run-1', 'owner')?.warning).toBe(true);
+  });
+
+  it('forgets waiting fixes on pause and resumes only with a fresh observer', async () => {
+    const { api, sender, advance } = setup([share('s1')]);
+    api.sendSafetyShareUpdate.mockRejectedValueOnce(new Error('offline'));
+    await sender.refresh('run-1', 'owner');
+    const before = sender.observer();
+    before(fix(0));
+    await sender.settled();
+    sender.pause('run-1', 'owner');
+    await advance(5);
+    api.listActiveSafetyShares.mockRejectedValueOnce(new Error('offline'));
+    await sender.refresh('run-1', 'owner');
+    before(fix(5));
+    await advance(5);
+    expect(api.listActiveSafetyShares).toHaveBeenCalledTimes(3);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    sender.observer()(fix(10));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledTimes(2);
+    expect(sender.status('run-1', 'owner')).toMatchObject({
+      warning: false,
+      lastQueuedAtMs: NOW + 10_000
+    });
+  });
+
+  it('keeps known contacts on a failed check and catches up only the missing contact', async () => {
+    const { api, sender, advance } = setup([share('known'), share('new')]);
+    api.listActiveSafetyShares
+      .mockResolvedValueOnce([share('known')])
+      .mockRejectedValueOnce(new Error('offline'));
+    await sender.refresh('run-1', 'owner');
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate.mock.calls.map(([id]) => id)).toEqual(['known']);
+    await advance(5);
+    expect(api.sendSafetyShareUpdate.mock.calls.map(([id]) => id)).toEqual(['known', 'new']);
+    expect(sender.status('run-1', 'owner')?.warning).toBe(false);
+  });
+
+  it('drops a stale fix while offline and skips expired contacts on recovery', async () => {
+    const { api, sender, advance } = setup([share('short', 10_000), share('long')]);
+    api.sendSafetyShareUpdate
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'));
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    await sender.settled();
+    await advance(121);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledTimes(2);
+    sender.observe(fix(121));
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate.mock.calls.map(([id]) => id)).toEqual([
+      'short',
+      'long',
+      'long'
+    ]);
+    expect(sender.status('run-1', 'owner')?.warning).toBe(false);
+  });
+
+  it('coalesces samples while sending, then checks the newest usable tile', async () => {
+    const { api, sender } = setup([share('s1')]);
+    const first = deferred<SafetyShareUpdateResponse>();
+    api.sendSafetyShareUpdate.mockReturnValueOnce(first.promise);
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    sender.observe(fix(1, 1.01));
+    sender.observe(fix(3, 1.03));
+    sender.observe(fix(2, 1.02));
+    sender.observe({ ...fix(4, 1.04), accuracy: 240 });
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    first.resolve(queued);
+    await sender.settled();
+    expect(api.sendSafetyShareUpdate.mock.calls.map(([, update]) => update)).toEqual([
+      expect.objectContaining({ observedAt: fix(0).recordedAt }),
+      expect.objectContaining({ observedAt: fix(3).recordedAt })
+    ]);
+  });
+
+  it('ignores a late acknowledgement from before a pause, including its timestamp', async () => {
+    const { api, sender, advance } = setup([share('s1')]);
+    const old = deferred<SafetyShareUpdateResponse>();
+    api.sendSafetyShareUpdate.mockReturnValueOnce(old.promise);
+    await sender.refresh('run-1', 'owner');
+    sender.observe(fix(0));
+    sender.pause('run-1', 'owner');
+    await sender.refresh('run-1', 'owner');
+    await advance(5);
+    api.sendSafetyShareUpdate.mockResolvedValueOnce({ outcome: 'private-zone' });
+    sender.observe(fix(5));
+    await sender.settled();
+    old.resolve(queued);
+    await sender.settled();
+    expect(sender.status('run-1', 'owner')?.lastQueuedAtMs).toBeUndefined();
+    expect(sender.status('run-1', 'owner')?.label).toMatch(/privacy zone/i);
+  });
+
+  it('holds a missing share until the follow-up check succeeds', async () => {
+    const { api, sender, advance } = setup([share('s1')]);
+    await sender.refresh('run-1', 'owner');
+    api.sendSafetyShareUpdate.mockRejectedValueOnce(new ApiFailure(404, 'gone'));
+    api.listActiveSafetyShares
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([]);
+    sender.observe(fix(0));
+    await sender.settled();
+    await advance(5);
+    expect(api.listActiveSafetyShares).toHaveBeenCalledTimes(3);
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    expect(sender.status('run-1', 'owner')?.ended).toBe(true);
   });
 
   it('re-reads the share list on a 404 instead of dropping the share outright', async () => {
@@ -146,7 +357,7 @@ describe('safety share sender', () => {
         .fn()
         .mockReturnValueOnce(oldList.promise)
         .mockResolvedValueOnce([share('new')]),
-      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(queued)
     };
     const sender = createSafetyShareSender(api, () => NOW);
 
@@ -178,7 +389,7 @@ describe('safety share sender', () => {
         .fn()
         .mockResolvedValueOnce([share('account-a')])
         .mockResolvedValueOnce([share('account-b')]),
-      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(queued)
     };
     const sender = createSafetyShareSender(api, () => NOW);
     await sender.refresh('run-1', 'owner');
@@ -211,7 +422,7 @@ describe('safety share sender', () => {
         .fn()
         .mockRejectedValueOnce(new TypeError('offline'))
         .mockResolvedValueOnce([share('s1')]),
-      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(queued)
     };
     const sender = createSafetyShareSender(api, () => current);
 
@@ -230,7 +441,7 @@ describe('safety share sender', () => {
         .fn()
         .mockRejectedValueOnce(new TypeError('offline'))
         .mockResolvedValueOnce([share('s1', -1)]),
-      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(queued)
     };
     const sender = createSafetyShareSender(api, () => NOW);
 
@@ -259,7 +470,7 @@ describe('safety share sender', () => {
         .fn()
         .mockRejectedValueOnce(new TypeError('offline'))
         .mockResolvedValueOnce([share('s1')]),
-      sendSafetyShareUpdate: vi.fn().mockResolvedValue(undefined)
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue(queued)
     };
     const sender = createSafetyShareSender(api, () => current);
 

@@ -2,6 +2,9 @@
 
 ## December release review
 
+- 2026-12-27 B124 retries safety updates during recording and shows the last confirmed queue
+  time, privacy gaps and failures. Release the API before the app so it can distinguish queued
+  areas from hidden ones. Check offline start, connection loss and recovery on two phones.
 - 2026-12-27 B123 binds safety sharing to one run. Migration `086` closes existing shares and
   erases their areas. Coordinate the API and mobile update. Older apps cannot start new shares.
   The revised notice (`2026-12-27`) requires renewed acceptance on release. Check offline finish

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
 import { FREE_RUN } from '../run-start.js';
 import { haptic } from '../haptics';
+import { createSafetyShareSender } from '../safety-share-sender';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -336,7 +337,18 @@ describe('activity render lifecycle regressions', () => {
   );
 
   it('finishes recording without changing hook order', async () => {
-    const safetyShares = { refresh: vi.fn(), observer: vi.fn(), end: vi.fn() };
+    const safetyShares = {
+      refresh: vi.fn(),
+      observer: vi.fn(),
+      tick: vi.fn(),
+      pause: vi.fn(),
+      end: vi.fn(),
+      status: vi.fn(() => ({
+        label: 'Safety · Retrying update',
+        warning: true,
+        lastQueuedAtMs: new Date(2026, 11, 27, 7, 6).getTime()
+      }))
+    };
     let stored = { ...session };
     mocks.recorder.get.mockImplementation(async () => stored);
     mocks.recorder.transition.mockImplementation(async (_id, _account, _from, to) => {
@@ -361,6 +373,8 @@ describe('activity render lifecycle regressions', () => {
     });
     // Found by the name a screen reader announces, which stays stable when
     // the visible label changes.
+    expect(text(renderer)).toContain('Safety · Retrying update · Last upload 07:06');
+    expect(text(renderer)).toContain('500 m areas · At least 15 min behind');
     expect(renderer.root.findAllByProps({ accessibilityLabel: 'Finish' })).toHaveLength(0);
     await act(async () =>
       renderer.root
@@ -369,6 +383,8 @@ describe('activity render lifecycle regressions', () => {
         .props.onPress()
     );
     expect(safetyShares.refresh).toHaveBeenCalledWith(session.id, session.accountId);
+    expect(safetyShares.pause).toHaveBeenCalledWith(session.id, session.accountId);
+    expect(text(renderer)).toContain('Safety sharing paused');
     expect(safetyShares.end).not.toHaveBeenCalled();
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
@@ -402,6 +418,59 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => pressable('Discard this run').props.onPress());
     await act(async () => pressable('Discard the run for good').props.onPress());
     expect(onExit).toHaveBeenCalled();
+  });
+
+  it('recovers safety sharing on the heartbeat even with no second GPS fix', async () => {
+    vi.useFakeTimers({ now: Date.parse(session.updatedAt) });
+    onTestFinished(() => void vi.useRealTimers());
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue([
+          {
+            id: 's1',
+            recordingId: session.id,
+            status: 'active',
+            tileSizeMeters: 500,
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString()
+          }
+        ]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue({ outcome: 'queued' })
+    };
+    const sender = createSafetyShareSender(api);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          safetyShares={sender}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    await act(async () => {
+      await mocks.runSubscribe.mock.calls[0]![0]({
+        recordedAt: session.updatedAt,
+        latitude: 1,
+        longitude: 10,
+        accuracy: 8,
+        altitude: null
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(text(renderer)).toContain('Safety · Retrying contact check');
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    expect(text(renderer)).toContain('Safety · Last upload');
+    expect(text(renderer)).not.toContain('Retrying contact check');
+    await act(async () => renderer.unmount());
   });
 
   it('ticks the clock every second without drawing the map again', async () => {
