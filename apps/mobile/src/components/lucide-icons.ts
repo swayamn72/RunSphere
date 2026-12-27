@@ -48,6 +48,11 @@ export const lucideIcons = {
     },
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '3' } }
   ],
+  info: [
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '10' } },
+    { tag: 'path', attributes: { d: 'M12 16v-4' } },
+    { tag: 'path', attributes: { d: 'M12 8h.01' } }
+  ],
   'land-plot': [
     { tag: 'path', attributes: { d: 'm12 8 6-3-6-3v10' } },
     {

@@ -21,6 +21,13 @@ const ME = '00000000-0000-4000-8000-00000000000a';
 const RAVI = '00000000-0000-4000-8000-00000000000b';
 const CLUB = '00000000-0000-4000-8000-0000000000c1';
 
+const alerts = vi.hoisted(() => ({
+  last: undefined as { text: string; onPress?: () => void }[] | undefined
+}));
+/** Taps the dialog's send button. */
+const confirmReport = () =>
+  act(async () => alerts.last?.find(({ text }) => text === 'Send report')?.onPress?.());
+
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -28,6 +35,11 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Alert: {
+      alert: (_title: string, _message: string, buttons: typeof alerts.last) => {
+        alerts.last = buttons;
+      }
+    },
     Platform: { OS: 'android' },
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles },
@@ -752,6 +764,7 @@ describe('reporting from a club (M8 C.9)', () => {
     await press(renderer, 'Report this club');
     const reason = byLabel(renderer, (label) => label.startsWith('Report for '))[0]!;
     await act(async () => (reason.props as { onPress: () => void }).onPress());
+    await confirmReport();
 
     expect(api.fileReport).toHaveBeenCalledWith('club', CLUB, expect.any(String));
     expect(byLabel(renderer, (label) => label === 'Cancel the report')).toHaveLength(0);
@@ -770,6 +783,7 @@ describe('reporting from a club (M8 C.9)', () => {
     await press(renderer, 'Report Ravi');
     const reason = byLabel(renderer, (label) => label.startsWith('Report for '))[0]!;
     await act(async () => (reason.props as { onPress: () => void }).onPress());
+    await confirmReport();
     expect(api.fileReport).toHaveBeenCalledWith('account', RAVI, expect.any(String));
   });
 });

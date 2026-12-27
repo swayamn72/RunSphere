@@ -5,6 +5,10 @@ import kavi from '../assets/mascot/crew/kavi.png';
 import mira from '../assets/mascot/crew/mira.png';
 import rho from '../assets/mascot/crew/rho.png';
 import zuri from '../assets/mascot/crew/zuri.png';
+import firstRun from '../assets/mascot/scenes/first-run.png';
+import friends from '../assets/mascot/scenes/friends.png';
+import nearby from '../assets/mascot/scenes/nearby.png';
+import podium from '../assets/mascot/scenes/podium.png';
 import type { CrewCharacter } from './crew';
 
 export interface CrewArt {
@@ -22,3 +26,12 @@ export const crewArt: Readonly<Record<CrewCharacter, CrewArt>> = {
   zuri: { source: zuri, face: { x: 0.46, y: 0.4 } },
   kavi: { source: kavi, face: { x: 0.48, y: 0.41 } }
 };
+
+/** Wider pictures of the crew doing something, for empty places and invitations. */
+export const crewScenes = {
+  firstRun,
+  friends,
+  nearby,
+  podium
+} satisfies Record<string, ImageSourcePropType>;
+export type CrewScene = keyof typeof crewScenes;

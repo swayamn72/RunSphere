@@ -73,6 +73,8 @@ export function Onboarding({
   const [submitted, setSubmitted] = useState(false);
   /** Forgot password replaces the sign-in form until it's done or backed out of. */
   const [recovering, setRecovering] = useState(false);
+  /** The welcome steps' practice loop is being dragged. */
+  const [dragging, setDragging] = useState(false);
   const [welcome, setWelcome] = useState(initialWelcomeState);
   /**
    * A Google sign-in that still needs sign-up details (ADR-0018): the server
@@ -420,6 +422,7 @@ export function Onboarding({
             state.step === 'welcome' && styles.welcomeContent
           ]}
           keyboardShouldPersistTaps="handled"
+          scrollEnabled={!dragging}
         >
           {state.step === 'welcome' && (
             <WelcomeScreen
@@ -429,6 +432,7 @@ export function Onboarding({
               onOpenLegal={(url) => void Linking.openURL(url)}
               onGetStarted={() => openAccount('register')}
               onSignIn={() => openAccount('login')}
+              onDragging={setDragging}
             />
           )}
           {state.step === 'account' && recovering && (

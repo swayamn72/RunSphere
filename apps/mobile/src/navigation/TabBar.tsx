@@ -74,9 +74,11 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     selectedItem: { backgroundColor: tokens.zone.ownedFill, borderRadius: radius.pill },
     iconPill: {
       alignItems: 'center',
-      borderRadius: radius.pill,
+      // Half the height, not `radius.pill`: Android drew this one square with 999.
+      borderRadius: 15,
       height: 30,
       justifyContent: 'center',
+      overflow: 'hidden',
       width: 60
     },
     selectedPill: { backgroundColor: tokens.zone.ownedFill },

@@ -21,7 +21,6 @@ import type { SecureKeyValueStore } from './auth-storage-core';
 
 export const loopGuidanceCues = [
   'pending-result',
-  'friends-empty',
   'weekly-reset',
   'challenge-invite',
   'play-empty',
@@ -54,13 +53,6 @@ export const loopGuidance: Readonly<Record<LoopGuidanceCue, LoopGuidanceCopy>> =
     character: 'rho',
     speaker: 'Rho',
     message: 'Weekly goals reset on Monday.',
-    maxPerDay: 1,
-    dismissalDays: 7
-  },
-  'friends-empty': {
-    character: 'coda',
-    speaker: 'Coda',
-    message: 'Search by username or share an invite link.',
     maxPerDay: 1,
     dismissalDays: 7
   },

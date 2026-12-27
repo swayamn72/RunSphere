@@ -497,7 +497,7 @@ describe('the turf map', () => {
 
     const camera = renderer.root.findByType('Camera' as unknown as React.ElementType);
     // Opens at street level, tilted, with the 3D buildings standing.
-    expect(camera.props.initialViewState).toMatchObject({ zoom: 16, pitch: 52 });
+    expect(camera.props.initialViewState).toMatchObject({ zoom: 16.8, pitch: 52 });
     await press(renderer, 'Show the map flat');
     expect(location.setStop).toHaveBeenLastCalledWith({ pitch: 0, duration: 0 });
     await press(renderer, 'Show the map in 3D');

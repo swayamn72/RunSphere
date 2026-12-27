@@ -154,6 +154,7 @@ export interface StandingRow {
   readonly displayName: string;
   /** Display name with the self marker already applied, so the row is one text node. */
   readonly nameLabel: string;
+  readonly avatarKey: string;
   readonly minutesLabel: string;
   readonly isSelf: boolean;
   readonly accessibilityLabel: string;
@@ -175,6 +176,7 @@ export const standingRows = (standings: FriendStandingsResponse): readonly Stand
       rank: entry.rank,
       displayName: entry.profile.displayName,
       nameLabel,
+      avatarKey: entry.profile.cosmetic.avatarKey,
       minutesLabel,
       isSelf: entry.isSelf,
       accessibilityLabel:
@@ -216,7 +218,9 @@ export const invitableFriends = (
 export interface GlobalBoardRow {
   readonly accountId: string;
   readonly rank: number;
+  readonly displayName: string;
   readonly nameLabel: string;
+  readonly avatarKey: string;
   readonly minutesLabel: string;
   readonly isSelf: boolean;
   readonly accessibilityLabel: string;
@@ -230,7 +234,9 @@ export const globalBoardRows = (board: GlobalBoardResponse): readonly GlobalBoar
     return {
       accountId: entry.profile.id,
       rank: entry.rank,
+      displayName: entry.profile.displayName,
       nameLabel,
+      avatarKey: entry.profile.cosmetic.avatarKey,
       minutesLabel: `${entry.cappedActiveMinutes} min`,
       isSelf: entry.isSelf,
       accessibilityLabel: `Rank ${entry.rank}, ${nameLabel}, ${entry.cappedActiveMinutes} active minutes`

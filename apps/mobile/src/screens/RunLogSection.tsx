@@ -13,7 +13,7 @@ import { failureMessage } from '../failure-copy';
 import { runCard, runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
 import type { Rect } from './run-detail-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
-import { PrimaryButton } from '../components/primitives';
+import { SceneCard } from '../components/SceneCard';
 
 /** One page as either endpoint returns it; `visible` is absent on your own log. */
 export interface RunLogPage {
@@ -185,10 +185,11 @@ export function RunLogSection({
       ) : null}
       {state === 'ready' && items.length === 0 ? (
         emptyAction ? (
-          <View style={[styles.card, styles.emptyCard]}>
-            <Text style={styles.emptyCardText}>{runLogEmptyCopy(owner, visible)}</Text>
-            <PrimaryButton label={emptyAction.label} onPress={emptyAction.onPress} compact />
-          </View>
+          <SceneCard
+            scene="firstRun"
+            title={runLogEmptyCopy(owner, visible)}
+            action={emptyAction}
+          />
         ) : (
           <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
         )

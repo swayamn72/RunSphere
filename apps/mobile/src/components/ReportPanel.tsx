@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { Text } from './Text';
 import type { ReportReason, ReportSubjectType } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
@@ -55,6 +55,13 @@ export function ReportPanel({
     setBusy(false);
   };
 
+  /** One tap must never file a report: the reason is picked, then confirmed. */
+  const confirm = (reason: ReportReason) =>
+    Alert.alert(`Report ${subject.nameLabel}?`, `Reason: ${REPORT_REASON_LABEL[reason]}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Send report', style: 'destructive', onPress: () => void send(reason) }
+    ]);
+
   const choices = (
     <View>
       <Text style={inSheet ? styles.runnerFeedback : styles.settingsHint}>
@@ -71,7 +78,7 @@ export function ReportPanel({
           accessibilityRole="button"
           accessibilityLabel={`Report for ${REPORT_REASON_LABEL[reason]}`}
           disabled={busy}
-          onPress={() => void send(reason)}
+          onPress={() => confirm(reason)}
         >
           <Text style={styles.rowTitle}>{REPORT_REASON_LABEL[reason]}</Text>
         </Pressable>

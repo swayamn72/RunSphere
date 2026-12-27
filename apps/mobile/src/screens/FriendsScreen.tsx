@@ -8,10 +8,8 @@ import { ReportPanel } from '../components/ReportPanel';
 import type { BlockedAccount, FriendRequest, Profile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { BackHeader, SettingsGroup } from '../components/primitives';
-import { LoopCallout } from '../components/LoopCallout';
-import { useLoopGuidance } from '../components/useLoopGuidance';
-import type { LoopGuidanceCue } from '../loop-guidance';
 import { useAppStyles } from '../components/styles';
+import { SceneCard } from '../components/SceneCard';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import { useAppTheme } from '../theme/theme';
@@ -215,11 +213,6 @@ export function FriendsScreen({
   const requestList = useMemo(() => requestRows(requests), [requests]);
   const friendList = useMemo(() => friendRows(friends), [friends]);
   const blockList = useMemo(() => blockRows(blocks), [blocks]);
-  const guidanceCandidates = useMemo<readonly LoopGuidanceCue[]>(
-    () => (state === 'empty' ? ['friends-empty'] : []),
-    [state]
-  );
-  const guidance = useLoopGuidance(guidanceCandidates);
   const statusMessage = friendsStatusMessage(state, notice, requestList.length);
 
   /** Answers resolve at once (they are shown before the server replies). */
@@ -284,7 +277,15 @@ export function FriendsScreen({
 
       <RunnerSearch api={api} onOpenProfile={onOpenRunner} onSearching={setSearching} />
 
-      {!searching && (friendList.length > 0 || state === 'ready' || state === 'empty') && (
+      {!searching && !friendList.length && (state === 'ready' || state === 'empty') && (
+        <SceneCard
+          scene="friends"
+          title="No friends yet."
+          body="Search for a runner above, or share your invite link."
+        />
+      )}
+
+      {!searching && friendList.length > 0 && (
         <SettingsGroup title="Connections">
           {friendList.map((row, index) => (
             <View key={row.accountId} style={[styles.friendRow, index > 0 && styles.friendDivider]}>
@@ -309,12 +310,7 @@ export function FriendsScreen({
               </Pressable>
             </View>
           ))}
-          {!friendList.length && <Text style={styles.friendEmpty}>No friends yet.</Text>}
         </SettingsGroup>
-      )}
-
-      {!searching && guidance.cue && (
-        <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
       )}
 
       <BottomSheet

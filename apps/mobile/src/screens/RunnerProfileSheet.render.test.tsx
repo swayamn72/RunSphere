@@ -8,6 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PublicProfile } from '@runsphere/contracts';
 import { ApiFailure } from '../api-client';
 
+const alerts = vi.hoisted(() => ({
+  last: undefined as { text: string; onPress?: () => void }[] | undefined
+}));
+/** Taps the dialog's send button. */
+const confirmReport = () =>
+  act(async () => alerts.last?.find(({ text }) => text === 'Send report')?.onPress?.());
+
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -15,6 +22,11 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Alert: {
+      alert: (_title: string, _message: string, buttons: typeof alerts.last) => {
+        alerts.last = buttons;
+      }
+    },
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {} },
@@ -112,6 +124,7 @@ describe('runner profile sheet (SI.6)', () => {
       )
     )[0]!;
     await act(async () => (reason.props as { onPress: () => void }).onPress());
+    await confirmReport();
     expect(api.fileReport).toHaveBeenCalledWith('account', ravi.id, expect.any(String));
 
     const self = await open(async () => ({ ...ravi, relationship: 'self' }));

@@ -16,7 +16,9 @@ vi.mock('react-native', async () => {
   return {
     Platform: { OS: 'android' },
     ActivityIndicator: native('ActivityIndicator'),
+    Image: native('Image'),
     Pressable: native('Pressable'),
+    StyleSheet: { create: <T,>(styles: T) => styles },
     Text: native('Text'),
     View: native('View')
   };

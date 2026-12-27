@@ -79,7 +79,7 @@ export const enterFreePan = (camera: MapCameraState): MapCameraState => ({
  * next turn and a quest stop 200 m away. City zoom (11–12) put the whole of
  * Mumbai on screen and the runner was a dot.
  */
-export const FOLLOW_ZOOM = 16;
+export const FOLLOW_ZOOM = 17;
 
 /**
  * Start following you, closing in to street level if the map is further out.

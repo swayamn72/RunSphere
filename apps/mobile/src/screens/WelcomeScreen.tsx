@@ -35,7 +35,8 @@ export function WelcomeScreen({
   onGetStarted,
   onSignIn,
   legal,
-  onOpenLegal
+  onOpenLegal,
+  onDragging
 }: {
   state: WelcomeState;
   onChange: (next: WelcomeState) => void;
@@ -43,6 +44,8 @@ export function WelcomeScreen({
   onSignIn: () => void;
   legal: readonly LegalLink[];
   onOpenLegal: (url: string) => void;
+  /** The practice loop is under a finger, so the page must not scroll. */
+  onDragging?: (dragging: boolean) => void;
 }) {
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -200,7 +203,7 @@ export function WelcomeScreen({
 
       {(step === 'loop' || step === 'claimed') && (
         <>
-          <LoopDemo closed={step === 'claimed'} onClose={closeLoop} />
+          <LoopDemo closed={step === 'claimed'} onClose={closeLoop} onDragging={onDragging} />
           <Text style={styles.caption}>
             {waiting ? 'Drag the dot to the start' : claimedLine(goal)}
           </Text>

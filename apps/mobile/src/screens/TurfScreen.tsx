@@ -1372,6 +1372,9 @@ export function TurfScreen({
             <Text style={styles.body}>{status}</Text>
             <Text style={styles.helper}>{summaryLine(summary)}</Text>
             <Text style={styles.helper}>Season resets in {seasonDaysLeft(new Date())} days.</Text>
+            {renderPlan.kind === 'provider' && (
+              <Text style={styles.helper}>Map: {renderPlan.provider.attribution}</Text>
+            )}
             {onOpenStory ? (
               <Pressable
                 hitSlop={TEXT_TAP_SLOP}

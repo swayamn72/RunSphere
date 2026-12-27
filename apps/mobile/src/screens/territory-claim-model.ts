@@ -283,7 +283,7 @@ export const CLAIM_GRID_ZOOM = 15.5;
  * Where the Turf map opens: street level, close enough that the 3D buildings
  * stand at full height (owner's call, 2026-12-27).
  */
-export const TURF_STREET_ZOOM = 16;
+export const TURF_STREET_ZOOM = 16.8;
 
 /** "City view": just inside the polygon tier, with room to see nearby loops. */
 export const TURF_OVERVIEW_ZOOM = 11.6;

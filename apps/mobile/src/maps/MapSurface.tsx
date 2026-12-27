@@ -17,6 +17,7 @@ import { LocalGeoJsonLayers, type LocalGeoJsonLayer } from './LocalGeoJsonLayers
 import { mapProductCopy, resolveMapRenderPlan } from './map-config';
 import { gameWorldFor } from '../theme/game-world';
 import { MapLoadingCover, useMapLoadingCover } from './MapLoadingCover';
+import { MapCredit } from './MapCredit';
 import { useMapBuildings } from './map-preferences';
 import {
   cachedTurfWorldStyle,
@@ -26,9 +27,7 @@ import {
 import {
   adjustMapZoom,
   applyNativeCameraState,
-  assertAttributionFontSize,
   cameraView,
-  attributionFontSize,
   initialMapCameraState,
   recenterMap,
   resetCompass,
@@ -377,19 +376,7 @@ export function MapSurface({
       )}
       {isProviderMap && showControls && controlOverlay}
       {showAttribution && isProviderMap && providerConfig.kind === 'provider' && (
-        <Text
-          accessible
-          maxFontSizeMultiplier={1.3}
-          accessibilityLabel={`Map attribution: ${providerConfig.provider.attribution}`}
-          style={[
-            styles.attribution,
-            !showControls && { right: space.sm, maxWidth: '100%' },
-            { bottom: 8 + coveredBottom },
-            { backgroundColor: tokens.map.scrim, color: tokens.map.controlText }
-          ]}
-        >
-          {providerConfig.provider.attribution}
-        </Text>
+        <MapCredit credit={providerConfig.provider.attribution} bottom={8 + coveredBottom} />
       )}
     </View>
   );
@@ -540,15 +527,5 @@ const styles = StyleSheet.create({
   controls: { gap: space.sm, position: 'absolute', right: 12, top: 12 },
   locate: { position: 'absolute', right: 12 },
   controlText: { fontSize: 20, fontWeight: '700' },
-  tiltText: { fontSize: 15, fontWeight: '700' },
-  attribution: {
-    bottom: 8,
-    fontSize: assertAttributionFontSize(attributionFontSize),
-    left: 8,
-    lineHeight: 16,
-    maxWidth: '72%',
-    paddingHorizontal: 6,
-    paddingVertical: space.xs,
-    position: 'absolute'
-  }
+  tiltText: { fontSize: 15, fontWeight: '700' }
 });

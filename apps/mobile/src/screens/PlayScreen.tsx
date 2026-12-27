@@ -26,6 +26,8 @@ import type { RunnerSelection } from './RunnerProfileSheet';
 import { LoopCallout } from '../components/LoopCallout';
 import { BackHeader, PrimaryButton } from '../components/primitives';
 import { TerritoryPanel } from './TerritoryPanel';
+import { SceneCard } from '../components/SceneCard';
+import { StandingsBoard } from '../components/StandingsBoard';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { SeasonHistory } from './SeasonHistory';
 import { useLoopGuidance } from '../components/useLoopGuidance';
@@ -702,22 +704,16 @@ export function PlayScreen({
       {standings && (
         <View style={styles.friendBoardCard}>
           <Text style={styles.weekLabel}>{weekTitle(standings.periodStart)} · Active minutes</Text>
-          {rows.map((row) => (
-            <View
-              key={row.accountId}
-              accessible
-              accessibilityLabel={row.accessibilityLabel}
-              style={[styles.standingRow, row.isSelf && styles.standingSelf]}
-            >
-              <Text style={styles.rank}>{row.rank}</Text>
-              <Text style={styles.standingName}>{row.nameLabel}</Text>
-              <Text style={styles.standingScore}>{row.minutesLabel}</Text>
-            </View>
-          ))}
-          {!rows.length && (
-            <Text style={styles.body}>Add a friend to see your weekly standings.</Text>
-          )}
+          <StandingsBoard rows={rows} />
         </View>
+      )}
+      {standings && rows.length <= 1 && (
+        <SceneCard
+          scene="friends"
+          title="Bring your crew"
+          body="Add a friend to see your weekly standings."
+          action={{ label: 'Add a friend', onPress: () => setScreen('friends') }}
+        />
       )}
       {standingsRemoteState === 'offline' && (
         <Unavailable
@@ -752,13 +748,16 @@ export function PlayScreen({
         </View>
       )}
       {globalBoard && !globalBoard.participating && (
-        <View style={styles.card}>
-          <Text style={styles.helper}>{GLOBAL_BOARD_JOIN_CONSEQUENCE}</Text>
-          <PrimaryButton
-            label="Join the global board"
-            onPress={() =>
-              void setGlobalParticipating(true).then((failure) => setNotice(failure ?? ''))
-            }
+        <View style={styles.sceneGap}>
+          <SceneCard
+            scene="podium"
+            title="Run with everyone"
+            body={GLOBAL_BOARD_JOIN_CONSEQUENCE}
+            action={{
+              label: 'Join the global board',
+              onPress: () =>
+                void setGlobalParticipating(true).then((failure) => setNotice(failure ?? ''))
+            }}
           />
         </View>
       )}
@@ -768,18 +767,7 @@ export function PlayScreen({
             {weekTitle(globalBoard.periodStart)} · Active minutes
             {globalBoard.division ? ` · ${globalDivisionLabel(globalBoard.division)}` : ''}
           </Text>
-          {globalRows.map((row) => (
-            <View
-              key={row.accountId}
-              accessible
-              accessibilityLabel={row.accessibilityLabel}
-              style={[styles.standingRow, row.isSelf && styles.standingSelf]}
-            >
-              <Text style={styles.rank}>{row.rank}</Text>
-              <Text style={styles.standingName}>{row.nameLabel}</Text>
-              <Text style={styles.standingScore}>{row.minutesLabel}</Text>
-            </View>
-          ))}
+          <StandingsBoard rows={globalRows} />
           {!globalRows.length && !ownGlobalRank && (
             <Text style={styles.body}>{GLOBAL_BOARD_EMPTY}</Text>
           )}
@@ -822,6 +810,7 @@ export function PlayScreen({
   const eventsNote = eventsLoading
     ? 'Loading nearby events…'
     : eventAvailability(territoryRemoteState === 'empty', competitionsRemoteState === 'empty');
+  const nothingNearby = territoryRemoteState === 'empty' && competitionsRemoteState === 'empty';
   const nearbyView = (
     <>
       {territory?.season && (
@@ -959,12 +948,16 @@ export function PlayScreen({
         />
       )}
       <SeasonHistory api={api} />
-      {eventsNote && (
+      {eventsNote && nothingNearby ? (
+        <View style={styles.sceneGap}>
+          <SceneCard scene="nearby" title="All quiet for now" body={eventsNote} />
+        </View>
+      ) : eventsNote ? (
         <View style={styles.eventsNote}>
           <NavigationIcon name="calendar" color={tokens.text.secondary} size={18} />
           <Text style={[styles.flexCopy, styles.weekLabel]}>{eventsNote}</Text>
         </View>
-      )}
+      ) : null}
     </>
   );
 
@@ -1301,6 +1294,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       marginTop: space.xl
     },
     sectionHeader: { marginTop: space.md },
+    sceneGap: { marginTop: space.md },
     sectionTitle: { color: t.text.primary, fontSize: 20, fontWeight: '700', lineHeight: 26 },
     manageFriends: {
       alignItems: 'center',
