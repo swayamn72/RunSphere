@@ -23,10 +23,11 @@ the address is built into the app, so changing it means a new build.
 
 1. Build here, not on the server: `docker build -f Dockerfile.api -t turfr-api .` and the same for
    `Dockerfile.worker` / `turfr-worker`. Send them with `docker save … | gzip | ssh … docker load`.
-2. Copy `infra/single-server/` over and write `.env` beside it (never in git):
-   `POSTGRES_PASSWORD`, `AUTH_TOKEN_SECRET` (one generated secret each, see
-   [deploy-railway.md](deploy-railway.md)), `SITE_ADDRESS`, and the `LEGAL_*`, email and push
-   variables listed there.
+2. Copy `infra/single-server/` over and write three files beside it (never in git), each secret
+   generated and different (see [deploy-railway.md](deploy-railway.md) for the full lists):
+   - `.env`: `POSTGRES_PASSWORD`, `SITE_ADDRESS`
+   - `.env.api`: `AUTH_TOKEN_SECRET`, `APP_BASE_URL`, and the `LEGAL_*` and Google variables
+   - `.env.worker`: `APP_BASE_URL`, and the email and push variables
 3. `docker compose up -d`. Migrations run first; the API and worker start only if they succeed.
 4. Check `https://<address>/ready`.
 

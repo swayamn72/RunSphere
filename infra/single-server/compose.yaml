@@ -52,7 +52,7 @@ services:
     image: turfr-api
     pull_policy: never
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.api
     environment:
       <<: *app-environment
       # One proxy (Caddy) in front, so rate limits see the runner's own address.
@@ -65,7 +65,7 @@ services:
     image: turfr-worker
     pull_policy: never
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.worker
     environment: *app-environment
     depends_on:
       migrate: { condition: service_completed_successfully }
