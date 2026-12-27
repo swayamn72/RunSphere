@@ -1,0 +1,88 @@
+# The whole backend on one small server: Caddy (HTTPS) -> API, worker, PostGIS.
+# For the demo and closed test, where cost matters more than staying up through
+# a server failure. Steps: docs/deploy-single-server.md.
+#
+# The images are built elsewhere (a 2 GB server cannot build them comfortably)
+# and loaded with `docker load`, so nothing here pulls from a private registry.
+name: turfr
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: '3'
+
+x-app-environment: &app-environment
+  DATABASE_URL: postgresql://turfr:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/turfr
+
+services:
+  postgres:
+    image: postgis/postgis:18-3.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: turfr
+      POSTGRES_USER: turfr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    command:
+      [postgres, -c, shared_buffers=256MB, -c, effective_cache_size=768MB, -c, max_connections=60]
+    # Loopback only: reached from outside through an SSH tunnel, never directly.
+    ports: ['127.0.0.1:5432:5432']
+    volumes: ['postgres-data:/var/lib/postgresql']
+    healthcheck:
+      # -h: the first-boot setup server listens on the socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U turfr -d turfr']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    logging: *logging
+
+  migrate:
+    image: turfr-api
+    pull_policy: never
+    restart: 'no'
+    environment: *app-environment
+    command: [node, packages/db/dist/migrate-cli.js]
+    depends_on:
+      postgres: { condition: service_healthy }
+    logging: *logging
+
+  api:
+    image: turfr-api
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app-environment
+      # One proxy (Caddy) in front, so rate limits see the runner's own address.
+      TRUST_PROXY: '1'
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  worker:
+    image: turfr-worker
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env
+    environment: *app-environment
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [api]
+    logging: *logging
+
+volumes:
+  postgres-data:
+  caddy-data:
