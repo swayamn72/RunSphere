@@ -522,6 +522,85 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     });
   });
 
+  it('pages late phone uploads by when they were run, across the Kolkata week (B127)', async () => {
+    const owner = await runner();
+    const friend = await runner();
+    await befriend(owner.id, friend.id);
+    const phone = async (createdAt: string, startedAt: string) => {
+      const id = await run(owner.id, { createdAt: new Date(createdAt), route: null });
+      // Passed as text: a JS Date would drop the microseconds.
+      await db.query(
+        'UPDATE activity_submissions SET client_started_at = $2::timestamptz WHERE id = $1',
+        [id, startedAt]
+      );
+      return id;
+    };
+    // Same start, different upload times: only the ID may decide.
+    const tied = [
+      await phone('2026-12-23T04:00:00Z', '2026-12-19T04:00:00Z'),
+      await phone('2026-12-19T05:00:00Z', '2026-12-19T04:00:00Z')
+    ]
+      .sort()
+      .reverse();
+    const watch = await run(owner.id, { createdAt: new Date('2026-12-25'), route: null });
+    await db.query(
+      `UPDATE activity_submissions SET source = 'health_connect', source_activity_id = 'late-watch',
+         run_started_at = $2, run_ended_at = $2::timestamptz + interval '10 minutes' WHERE id = $1`,
+      [watch, '2026-12-20T04:00:00Z']
+    );
+    // Monday 21 December starts at 18:30 UTC on Sunday. The two Monday runs
+    // share a millisecond, and the earlier one was uploaded later.
+    const sunday = await phone('2026-12-24T04:00:00Z', '2026-12-20T18:29:59.999900Z');
+    const mondayFirst = await phone('2026-12-23T05:00:00Z', '2026-12-20T18:30:00.000300Z');
+    const mondayNext = await phone('2026-12-21T04:00:00Z', '2026-12-20T18:30:00.000700Z');
+    // No phone start recorded: the upload time stands in.
+    const latest = await run(owner.id, {
+      createdAt: new Date('2026-12-22T04:00:00Z'),
+      route: null
+    });
+    const expected = [
+      [latest, '2026-12-22'],
+      [mondayNext, '2026-12-21'],
+      [mondayFirst, '2026-12-21'],
+      [sunday, '2026-12-20'],
+      [watch, '2026-12-20'],
+      [tied[0], '2026-12-19'],
+      [tied[1], '2026-12-19']
+    ];
+
+    const ownLog = (query: string) =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/runs${query}`,
+        headers: { authorization: `Bearer ${owner.token}` }
+      });
+    const friendLog = (query: string) => profileRuns(friend, owner.username, query);
+    for (const read of [ownLog, friendLog]) {
+      // Each page size puts the boundaries on different runs.
+      for (const limit of [1, 2, 3]) {
+        const seen: string[][] = [];
+        let cursor: string | null = null;
+        do {
+          const response = await read(`?limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`);
+          expect(response.statusCode).toBe(200);
+          if (read === friendLog) expect(response.body).not.toContain('startedAt');
+          const result: RunLogResponse = response.json<RunLogResponse>();
+          seen.push(...result.data.map((item) => [item.id, item.startedOn]));
+          cursor = result.nextCursor;
+        } while (cursor && seen.length <= expected.length);
+        expect(seen).toEqual(expected);
+      }
+    }
+
+    // A late upload deleted between pages still marks its place.
+    await db.query(
+      "UPDATE activity_submissions SET status = 'deleted', deleted_at = now() WHERE id = $1",
+      [sunday]
+    );
+    const next = (await ownLog(`?cursor=${sunday}`)).json<RunLogResponse>();
+    expect(next.data.map((item) => item.id)).toEqual([watch, ...tied]);
+  });
+
   it('cuts an already-derived route when its owner adds a zone later', async () => {
     const { owner, friend } = await setup();
     const zone = await app.inject({

@@ -226,15 +226,14 @@ export const runLogPage = async (
   view: RunLogView,
   size: number = RUN_LOG_PAGE_SIZE
 ): Promise<{ data: RunLogItem[]; nextCursor: string | null }> => {
-  // The ordering time can be a hidden watch start (ADR-0015). Resolve the ID
-  // within this log and keep the full microsecond comparison in PostgreSQL.
+  // Order by the same start the card is dated by, so a late upload stays in its
+  // own week. That start can be hidden (ADR-0015): resolve the ID within this
+  // log and keep the full microsecond comparison in PostgreSQL.
   const rows = await database.query<RunLogRow>(
     `WITH account_runs AS NOT MATERIALIZED (
        SELECT submission.id, submission.account_id, submission.status, submission.deleted_at,
          submission.summary, submission.run_mode, submission.source, submission.source_device,
          submission.quest_version_id, submission.ghost_claim_id,
-         CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
-           THEN submission.run_started_at ELSE submission.created_at END AS listed_at,
          ${runStartedAtSql} AS started_at
        FROM activity_submissions submission
        WHERE submission.account_id = $1
@@ -268,11 +267,11 @@ export const runLogPage = async (
      LEFT JOIN quest_versions quest ON quest.id = submission.quest_version_id
      WHERE submission.status = 'derived' AND submission.deleted_at IS NULL
        -- A run deleted between pages can still locate the boundary, but is never listed.
-       AND ($2::uuid IS NULL OR (submission.listed_at, submission.id) < (
-         SELECT anchor.listed_at, anchor.id FROM account_runs anchor
+       AND ($2::uuid IS NULL OR (submission.started_at, submission.id) < (
+         SELECT anchor.started_at, anchor.id FROM account_runs anchor
          WHERE anchor.id = $2 AND anchor.status IN ('derived', 'deleted')
        ))
-     ORDER BY submission.listed_at DESC, submission.id DESC
+     ORDER BY submission.started_at DESC, submission.id DESC
      LIMIT $3`,
     [accountId, cursor ?? null, size + 1]
   );

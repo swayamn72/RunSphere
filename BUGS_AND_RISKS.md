@@ -1187,6 +1187,13 @@ The encrypted queue records pending cleanup before logout and resumes it before 
 restoration. Background uploads skip pending sign-outs. Expiry keeps saved runs. A fresh
 sign-in claims the push address even if the previous registration could not be erased.
 
+### B127 — Late uploads split weeks in the run log (S3, fixed 2026-12-28)
+
+Phone runs were dated by when they started but ordered by when they uploaded. A run from
+19 December uploaded on the 23rd appeared above runs from the 22nd and 20th, so its week showed
+twice. Both run logs now order and page by the start time used for the date, with the run ID
+breaking ties. Page tokens still contain only the run ID (B121).
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |
