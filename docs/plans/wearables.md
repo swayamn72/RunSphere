@@ -43,6 +43,14 @@ A fresh session should read this block, then the details further down as needed.
   groundwork (5a) with token refresh and revoking a replaced brand account; **Polar** (live on
   production, webhook `x5l1n10d`); **Wahoo** (needs Wahoo's app approval and `WAHOO_*`
   settings); account erasure revokes brand access; longer retries for watch jobs.
+- **2026-12-27, Apple Health on iPhone (`feat/apple-health`):** built, compiles, database tests
+  pass; never run against real Health data. It reuses the Health Connect sync under the source
+  `apple_health` (migration 087; Swift module `apps/mobile/modules/turfr-health`). Before it is
+  used: deploy the API and worker (the policy version moves to `2026-12-27`, so everyone accepts
+  again), then ship the app; an app that is ahead of the server gets a 400 and gives up on that
+  run. The unsigned `.ipa` carries no Health entitlement, so test with a signed build.
+- **2026-12-27, Polar moved to the AWS address:** webhook and redirect URL both updated. Both
+  change again with a new domain (`polar:webhook set-url`, then admin.polaraccesslink.com).
 - **Decided against:** Health Connect background sync (Android hides other apps' routes from
   background reads; see 4d below).
 - **Not built, and why:**

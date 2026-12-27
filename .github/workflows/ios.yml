@@ -3,6 +3,8 @@ name: iOS
 # Separate from ci.yml: macOS minutes cost ~10x Linux, so this only runs when
 # the mobile app or the native iOS project changes.
 on:
+  # By hand, for a branch with no pull request yet.
+  workflow_dispatch:
   pull_request:
     paths:
       - 'scripts/verify-ios-project.mjs'

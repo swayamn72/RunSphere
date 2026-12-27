@@ -2476,6 +2476,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - TurfrHealth (1.0.0):
+    - ExpoModulesCore
   - UMAppLoader (57.0.2)
   - Yoga (0.0.0)
 
@@ -2598,6 +2600,7 @@ DEPENDENCIES:
   - "RNReanimated (from `../../../node_modules/.pnpm/react-native-reanimated@4.5.1_react-native-worklets@0.10.1_@babel+core@7.29.7_@react-na_16f2b192a59a7148cad807cf1b6b3a54/node_modules/react-native-reanimated`)"
   - "RNSVG (from `../../../node_modules/.pnpm/react-native-svg@15.15.4_react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-con_2104fcc27cb140ca503cd9d24c5afa91/node_modules/react-native-svg`)"
   - "RNWorklets (from `../../../node_modules/.pnpm/react-native-worklets@0.10.1_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babe_e87bab8b92f8d5c77a7c275c51bd2db6/node_modules/react-native-worklets`)"
+  - TurfrHealth (from `../modules/turfr-health/ios`)
   - "UMAppLoader (from `../../../node_modules/.pnpm/unimodules-app-loader@57.0.2/node_modules/unimodules-app-loader/ios`)"
   - "Yoga (from `../../../node_modules/.pnpm/react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babel+core@7._7085890747de376bc4c924382e585daa/node_modules/react-native/ReactCommon/yoga`)"
 
@@ -2849,6 +2852,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/react-native-svg@15.15.4_react-native@0.86.3_@babel+core@7.29.7_@react-native+metro-con_2104fcc27cb140ca503cd9d24c5afa91/node_modules/react-native-svg"
   RNWorklets:
     :path: "../../../node_modules/.pnpm/react-native-worklets@0.10.1_@babel+core@7.29.7_@react-native+metro-config@0.86.3_@babe_e87bab8b92f8d5c77a7c275c51bd2db6/node_modules/react-native-worklets"
+  TurfrHealth:
+    :path: "../modules/turfr-health/ios"
   UMAppLoader:
     :path: "../../../node_modules/.pnpm/unimodules-app-loader@57.0.2/node_modules/unimodules-app-loader/ios"
   Yoga:
@@ -2981,6 +2986,7 @@ SPEC CHECKSUMS:
   RNReanimated: 1e0b9add82bb7e393a5ab7cadd9e1505478fd08a
   RNSVG: 3fe8590403ac9f107b4d14591bc6e54da4894e5c
   RNWorklets: 27995f3e7f6a335839c68ee0408e3bd6527529a6
+  TurfrHealth: b88bd836f41dd82ce03ab0dba33725e4f1a3e982
   UMAppLoader: d69910810f31d2e2cfd49706e89ad372161b0561
   Yoga: 18b74b3ade30bebc1904004dfaceae1dd02a330a
 
