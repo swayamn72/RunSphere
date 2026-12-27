@@ -86,23 +86,17 @@ export const runLogViewFor = (
   };
 };
 
-interface Cursor {
-  createdAt: string;
-  id: string;
-}
+const runId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-const encodeCursor = (cursor: Cursor) =>
-  Buffer.from(JSON.stringify([cursor.createdAt, cursor.id])).toString('base64url');
-
-/** Undefined for a cursor this server didn't write. */
-export const decodeCursor = (value: string): Cursor | undefined => {
+/** Pages already open during rollout may send the old [time, id] cursor. Use only its ID. */
+export const decodeCursor = (value: string): string | undefined => {
+  if (runId.test(value)) return value;
   try {
     const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as unknown;
     if (!Array.isArray(parsed) || parsed.length !== 2) return undefined;
     const [createdAt, id] = parsed as unknown[];
     if (typeof createdAt !== 'string' || Number.isNaN(Date.parse(createdAt))) return undefined;
-    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
-    return { createdAt, id };
+    return typeof id === 'string' && runId.test(id) ? id : undefined;
   } catch {
     return undefined;
   }
@@ -110,8 +104,6 @@ export const decodeCursor = (value: string): Cursor | undefined => {
 
 interface RunLogRow {
   id: string;
-  created_at: Date;
-  cursor_at: string;
   started_at: Date;
   started_on: string;
   summary: { distanceMeters?: number; durationSeconds?: number } | null;
@@ -230,19 +222,25 @@ export async function profileTraining(
 export const runLogPage = async (
   database: Pick<Database, 'query'>,
   accountId: string,
-  cursor: Cursor | undefined,
+  cursor: string | undefined,
   view: RunLogView,
   size: number = RUN_LOG_PAGE_SIZE
 ): Promise<{ data: RunLogItem[]; nextCursor: string | null }> => {
+  // The ordering time can be a hidden watch start (ADR-0015). Resolve the ID
+  // within this log and keep the full microsecond comparison in PostgreSQL.
   const rows = await database.query<RunLogRow>(
-    `SELECT submission.id, submission.created_at,
-       -- The cursor carries the full microseconds. A JavaScript Date keeps only
-       -- milliseconds, and a cursor cut to them skipped any run created later
-       -- in the same millisecond as the last one on the page.
-       to_char(timing.listed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-         AS cursor_at,
-       timing.started_at,
-       to_char(timing.started_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
+    `WITH account_runs AS NOT MATERIALIZED (
+       SELECT submission.id, submission.account_id, submission.status, submission.deleted_at,
+         submission.summary, submission.run_mode, submission.source, submission.source_device,
+         submission.quest_version_id, submission.ghost_claim_id,
+         CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
+           THEN submission.run_started_at ELSE submission.created_at END AS listed_at,
+         ${runStartedAtSql} AS started_at
+       FROM activity_submissions submission
+       WHERE submission.account_id = $1
+     )
+     SELECT submission.id, submission.started_at,
+       to_char(submission.started_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
        submission.summary, submission.run_mode, submission.source, submission.source_device,
        metrics.moving_seconds, metrics.elevation_gain_meters,
        (metrics.metrics->>'movingPaceSecondsPerKm')::double precision AS moving_pace,
@@ -264,34 +262,25 @@ export const runLogPage = async (
        EXISTS (SELECT 1 FROM territory_claims raced
          JOIN territory_claims mine ON mine.id = raced.released_to_claim_id
          WHERE raced.id = submission.ghost_claim_id AND mine.activity_id = submission.id) AS ghost_won
-     FROM activity_submissions submission
-     -- A phone run is uploaded as it finishes, so its upload time places it.
-     -- A run from a file or a watch can arrive months later (ADR-0020): it is
-     -- dated and placed by its own first point, or last year's run would sit
-     -- under "This week".
-     CROSS JOIN LATERAL (SELECT
-       CASE WHEN submission.source <> 'phone' AND submission.run_started_at IS NOT NULL
-         THEN submission.run_started_at ELSE submission.created_at END AS listed_at,
-       ${runStartedAtSql} AS started_at
-     ) timing
+     FROM account_runs submission
      JOIN activity_derivations derivation ON derivation.activity_id = submission.id
      LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
      LEFT JOIN quest_versions quest ON quest.id = submission.quest_version_id
-     WHERE submission.account_id = $1 AND submission.status = 'derived'
-       AND submission.deleted_at IS NULL
-       AND ($2::timestamptz IS NULL OR (timing.listed_at, submission.id) < ($2::timestamptz, $3::uuid))
-     ORDER BY timing.listed_at DESC, submission.id DESC
-     LIMIT $4`,
-    [accountId, cursor?.createdAt ?? null, cursor?.id ?? null, size + 1]
+     WHERE submission.status = 'derived' AND submission.deleted_at IS NULL
+       -- A run deleted between pages can still locate the boundary, but is never listed.
+       AND ($2::uuid IS NULL OR (submission.listed_at, submission.id) < (
+         SELECT anchor.listed_at, anchor.id FROM account_runs anchor
+         WHERE anchor.id = $2 AND anchor.status IN ('derived', 'deleted')
+       ))
+     ORDER BY submission.listed_at DESC, submission.id DESC
+     LIMIT $3`,
+    [accountId, cursor ?? null, size + 1]
   );
   const page = rows.rows.slice(0, size);
   const last = page[page.length - 1];
   return {
     data: page.map((row) => itemFrom(row, view)),
-    nextCursor:
-      rows.rows.length > size && last
-        ? encodeCursor({ createdAt: last.cursor_at, id: last.id })
-        : null
+    nextCursor: rows.rows.length > size && last ? last.id : null
   };
 };
 

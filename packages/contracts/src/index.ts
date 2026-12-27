@@ -1002,17 +1002,20 @@ export const RunLogItemSchema = Type.Object(
 );
 export const RunLogQuerySchema = Type.Object(
   {
+    /** Includes cursors returned before the switch to run IDs. */
     cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
     /** A shorter page, such as your profile's first few runs; 20 without it. */
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RUN_LOG_PAGE_SIZE }))
   },
   { ...Strict, $id: 'RunLogQuery' }
 );
+/** Only the last run's ID may leave the server as a cursor, even for imported runs. */
+const RunLogCursorSchema = Type.Union([UuidSchema, Type.Null()]);
 export const RunLogResponseSchema = Type.Object(
   {
     data: Type.Array(RunLogItemSchema, { maxItems: RUN_LOG_PAGE_SIZE }),
     /** Pass back as `cursor` for the next page; null on the last one. */
-    nextCursor: Type.Union([Type.String(), Type.Null()])
+    nextCursor: RunLogCursorSchema
   },
   { $id: 'RunLogResponse' }
 );
@@ -1024,7 +1027,7 @@ export const ProfileRunsResponseSchema = Type.Object(
   {
     visible: Type.Boolean(),
     data: Type.Array(RunLogItemSchema, { maxItems: RUN_LOG_PAGE_SIZE }),
-    nextCursor: Type.Union([Type.String(), Type.Null()])
+    nextCursor: RunLogCursorSchema
   },
   { $id: 'ProfileRunsResponse' }
 );

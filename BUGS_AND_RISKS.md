@@ -1139,6 +1139,13 @@ and closing-loop pulses now redraw one layer instead of the whole screen.
 The 25-second limit ended when the headers arrived, so a connection lost during the body waited
 for good. The limit now covers the body.
 
+### B121 — Run log pages revealed hidden start times (S2 privacy, fixed 2026-12-27)
+
+Even when a runner hid start times, the next page token included the exact start of a watch
+or file run if it ended the page. Both run logs now return only the last run's ID. PostgreSQL
+looks up its ordering time within that runner's log. Pages opened before the update still work
+because the API reads only the ID from older tokens.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

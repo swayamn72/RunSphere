@@ -225,7 +225,7 @@ describePostgis('run log (M9 9.13)', () => {
     expect(first.statusCode).toBe(200);
     const page1 = first.json() as RunLogResponse;
     expect(page1.data.map((item) => item.id)).toEqual(ids.slice(3).reverse());
-    expect(page1.nextCursor).toEqual(expect.any(String));
+    expect(page1.nextCursor).toBe(ids[3]);
 
     const page2 = (await log(me.token, page1.nextCursor!)).json() as RunLogResponse;
     expect(page2.data.map((item) => item.id)).toEqual(ids.slice(0, 3).reverse());
@@ -301,7 +301,52 @@ describePostgis('run log (M9 9.13)', () => {
     }
   });
 
-  it('refuses a cursor it did not write', async () => {
+  it('keeps tied runs in order after a deletion and ignores the time in old cursors', async () => {
+    const me = await runner();
+    const createdAt = new Date('2026-11-01T04:00:00Z');
+    const ids = [
+      await run(me.id, { createdAt, route: null }),
+      await run(me.id, { createdAt, route: null }),
+      await run(me.id, { createdAt, route: null })
+    ]
+      .sort()
+      .reverse();
+    const first = await app.inject({
+      method: 'GET',
+      url: '/v1/runs?limit=1',
+      headers: { authorization: `Bearer ${me.token}` }
+    });
+    const cursor = first.json<RunLogResponse>().nextCursor!;
+    expect(cursor).toBe(ids[0]);
+    await db.query(
+      "UPDATE activity_submissions SET status = 'deleted', deleted_at = now() WHERE id = $1",
+      [cursor]
+    );
+    const legacy = Buffer.from(JSON.stringify(['2020-01-01T00:00:00Z', cursor])).toString(
+      'base64url'
+    );
+    for (const after of [cursor, legacy]) {
+      const next = (await log(me.token, after)).json<RunLogResponse>();
+      expect(next.data.map((item) => item.id)).toEqual(ids.slice(1));
+      expect(next.nextCursor).toBeNull();
+    }
+  });
+
+  it('never uses another account’s run or an unlisted upload as the page boundary', async () => {
+    const me = await runner();
+    const other = await runner();
+    await run(me.id, { createdAt: new Date('2026-11-01'), route: null });
+    const createdAt = new Date('2026-11-02');
+    const foreign = await run(other.id, { createdAt, route: null });
+    const pending = await run(me.id, { createdAt, status: 'validating' });
+    for (const cursor of [foreign, pending, randomUUID()]) {
+      const response = await log(me.token, cursor);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ data: [], nextCursor: null });
+    }
+  });
+
+  it('refuses a malformed cursor', async () => {
     const me = await runner();
     expect((await log(me.token, 'not-a-cursor')).statusCode).toBe(400);
   });
@@ -376,10 +421,10 @@ describePostgis('run log (M9 9.13)', () => {
 });
 
 describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)', () => {
-  const profileRuns = async (reader: { token: string }, username: string) =>
+  const profileRuns = async (reader: { token: string }, username: string, query = '') =>
     app.inject({
       method: 'GET',
-      url: `/v1/profiles/by-username/${username}/runs`,
+      url: `/v1/profiles/by-username/${username}/runs${query}`,
       headers: { authorization: `Bearer ${reader.token}` }
     });
   const befriend = async (a: string, b: string) =>
@@ -433,6 +478,48 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     const hidden = await profileRuns(stranger, owner.username);
     expect(hidden.statusCode).toBe(200);
     expect(hidden.json()).toEqual({ visible: false, data: [], nextCursor: null });
+  });
+
+  it('keeps watch start times out of the entire response for friends and public viewers', async () => {
+    const { owner, friend, stranger } = await setup();
+    const startedAt = '2026-11-11T07:23:45.000Z';
+    const watch = await run(owner.id, { createdAt: new Date('2026-11-13'), route: null });
+    await db.query(
+      `UPDATE activity_submissions SET source = 'health_connect', source_activity_id = 'watch',
+         run_started_at = $2, run_ended_at = $2::timestamptz + interval '10 minutes' WHERE id = $1`,
+      [watch, startedAt]
+    );
+    // This phone run sits between the watch's start and its upload. It must
+    // never reappear after the watch's page boundary.
+    const phone = await run(owner.id, { createdAt: new Date('2026-11-12'), route: null });
+    const firstPage = '?limit=2';
+    const nextPage = `?cursor=${watch}`;
+    for (const reader of [friend, stranger]) {
+      if (reader === stranger) await settle(owner.id, { runs: 'everyone' });
+      const first = await profileRuns(reader, owner.username, firstPage);
+      expect(first.statusCode).toBe(200);
+      const result = first.json<ProfileRunsResponse>();
+      expect(result.data.map((item) => item.id)).toEqual([phone, watch]);
+      expect(result.nextCursor).toBe(watch);
+      expect(first.body).not.toContain('startedAt');
+      expect(first.body).not.toMatch(/T\d\d:\d\d:/);
+      const next = await profileRuns(reader, owner.username, nextPage);
+      expect(next.json()).toMatchObject({
+        visible: true,
+        data: [{ startedOn: '2026-11-10' }],
+        nextCursor: null
+      });
+      expect(next.body).not.toContain('startedAt');
+    }
+    expect((await page(owner, owner.username)).data[1]?.startedAt).toBe(startedAt);
+    await settle(owner.id, { times: true });
+    expect((await page(friend, owner.username)).data[1]?.startedAt).toBe(startedAt);
+    await settle(owner.id, { runs: 'only_me' });
+    expect((await profileRuns(friend, owner.username, nextPage)).json()).toEqual({
+      visible: false,
+      data: [],
+      nextCursor: null
+    });
   });
 
   it('cuts an already-derived route when its owner adds a zone later', async () => {
