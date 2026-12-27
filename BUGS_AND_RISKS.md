@@ -1211,6 +1211,18 @@ row, and the worker reads entrants, scores and notifies in that one transaction.
 withdrawal are refused from Kolkata midnight at the end of the last day, checked after any wait,
 even if the worker hasn't closed it yet. The API and worker must both be updated.
 
+### B130 — Large competitions could leave the leader off the standings (S3, fixed 2026-12-28)
+
+The API ranked an arbitrary 500 entrants. In a larger competition it could omit the winner or
+the runner viewing the standings. Live ranks could also change at closure because the worker
+counted entrants whose profiles were hidden.
+
+The API now reads runs for 1,000 entrants at a time and ranks the same field as the worker.
+Live and stored standings show the first 500 visible runners, using display name and account
+ID to order ties. Blocks, suspensions and pending account deletions hide profiles without
+renumbering ranks or taking up places in the list. The updated app shows a runner's own
+rank and score above the list when they fall outside it.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

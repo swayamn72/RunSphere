@@ -2,6 +2,9 @@
 
 ## December release review
 
+- 2026-12-28 B130 ranks a competition's whole field, as the final result does, before hiding anyone
+  or cutting the standings to 500. Deploy the API to apply the fix. Showing your own rank above the
+  list needs an app build. Older apps keep working, and no database migration is needed.
 - 2026-12-28 B129 stops a runner who withdraws as a competition closes from being ranked or
   notified. Deploy the API and worker together, away from a competition's closing midnight: the
   fix only holds once both run it. No app build or database migration is needed.

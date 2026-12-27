@@ -714,6 +714,36 @@ describe('scheduled competitions', () => {
     expect(rendered).toContain('Maya (you)');
   });
 
+  it.each([
+    ['active_minutes', 'Your rank · #620 · 3 min'],
+    ['active_days', 'Your rank · #620 · 3 active days']
+  ] as const)('shows your own %s rank once, above a list without you', async (mode, label) => {
+    const running = competition({ enrolled: true, status: 'open', mode });
+    const show = async (entries: CompetitionStandingsResponse['entries']) =>
+      renderedText(
+        await renderNearby(
+          stubApi({
+            competitions: [running],
+            competitionStandings: competitionStandings({
+              competition: running,
+              me: { rank: 620, score: 3 },
+              entries
+            })
+          })
+        )
+      );
+    const [ravi, me] = competitionStandings().entries;
+
+    const outside = await show([ravi!]);
+    expect(outside.split(label)).toHaveLength(2);
+    expect(outside.split(label)[1]).toContain('Ravi');
+    expect(outside).not.toContain('(you)');
+
+    const listed = await show([ravi!, me!]);
+    expect(listed).toContain('Maya (you)');
+    expect(listed).not.toContain('Your rank');
+  });
+
   it('offers no entry control once the window has closed', async () => {
     const renderer = await renderNearby(
       stubApi({ competitions: [competition({ status: 'finalized', enrolled: true })] })

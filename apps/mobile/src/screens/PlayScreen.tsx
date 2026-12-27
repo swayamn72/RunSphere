@@ -51,6 +51,7 @@ import {
   competitionFailureNotice,
   competitionProvisionalNotice,
   competitionRows,
+  competitionSelfLabel,
   competitionStandingRows,
   currentCompetition,
   eventAvailability,
@@ -506,6 +507,10 @@ export function PlayScreen({
   const competitionEntries = leadCompetition
     ? competitionStandingRows(competitionStandings?.entries ?? [], leadCompetition.mode)
     : [];
+  const ownCompetitionRank =
+    leadCompetition &&
+    competitionStandings &&
+    competitionSelfLabel(competitionStandings, leadCompetition.mode);
 
   // An invite waiting on the reader outranks an empty board: one asks for an
   // answer, the other only explains why a list is short.
@@ -925,6 +930,8 @@ export function PlayScreen({
               {competitionProvisionalNotice(leadCompetition) && (
                 <Text style={styles.helper}>{competitionProvisionalNotice(leadCompetition)}</Text>
               )}
+              {/* Above the list, which can be 500 rows long. */}
+              {ownCompetitionRank && <Text style={styles.helper}>{ownCompetitionRank}</Text>}
               {competitionEntries.map((entry) => (
                 <View
                   key={entry.accountId}
@@ -937,7 +944,9 @@ export function PlayScreen({
                   <Text style={styles.standingScore}>{entry.scoreLabel}</Text>
                 </View>
               ))}
-              {!competitionEntries.length && <Text style={styles.helper}>No scores yet.</Text>}
+              {!competitionEntries.length && !ownCompetitionRank && (
+                <Text style={styles.helper}>No scores yet.</Text>
+              )}
             </>
           )}
         </View>

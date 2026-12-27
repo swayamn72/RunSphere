@@ -28,11 +28,21 @@ const competitionRow = (overrides: Record<string, unknown> = {}) => ({
 const upcomingRow = (overrides: Record<string, unknown> = {}) =>
   competitionRow({ period_start: '2999-09-07', period_end: '2999-09-14', ...overrides });
 
+interface Participant {
+  account_id: string;
+  display_name: string | null;
+  cosmetic: { avatarKey: string } | null;
+  activity_visibility: string;
+  blocked_either_way: boolean;
+  stored_score: number | null;
+  stored_rank: number | null;
+}
+
 const participantRow = (
   accountId: string,
   displayName: string | null,
-  extras: Record<string, unknown> = {}
-) => ({
+  extras: Partial<Participant> = {}
+): Participant => ({
   account_id: accountId,
   display_name: displayName,
   cosmetic: displayName ? { avatarKey: 'loop-1' } : null,
@@ -43,6 +53,37 @@ const participantRow = (
   ...extras
 });
 
+/**
+ * What the standings page query answers, from the ranks the route sends it or,
+ * once closed, the stored ones. `concurrent-requests.integration.test.ts` runs
+ * the real SQL.
+ */
+const standingsPage = (participants: Participant[], values: readonly unknown[] = []) => {
+  const [, reader, ids, scores, ranks] = values as [
+    string,
+    string,
+    string[] | undefined,
+    number[],
+    number[]
+  ];
+  return participants
+    .filter((row) => !row.blocked_either_way)
+    .flatMap((row) => {
+      const index = ids?.indexOf(row.account_id);
+      const score = index === undefined ? row.stored_score : scores[index];
+      const rank = index === undefined ? row.stored_rank : ranks[index];
+      return typeof score === 'number' && typeof rank === 'number' ? [{ ...row, score, rank }] : [];
+    })
+    .sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        (left.display_name ?? '').localeCompare(right.display_name ?? '') ||
+        left.account_id.localeCompare(right.account_id)
+    )
+    .map((row, index) => ({ ...row, place: index + 1 }))
+    .filter((row) => row.place <= 500 || row.account_id === reader);
+};
+
 interface Stubs {
   roles?: { role: string }[];
   competitions?: Record<string, unknown>[];
@@ -50,7 +91,7 @@ interface Stubs {
   competition?: Record<string, unknown>[];
   counts?: { count: string; enrolled: boolean };
   priorWeeks?: string;
-  participants?: Record<string, unknown>[];
+  participants?: Participant[];
   activities?: Record<string, unknown>[];
   rule?: Record<string, unknown>[];
   changed?: Record<string, unknown>[];
@@ -62,7 +103,7 @@ interface Stubs {
 
 const fakeDatabase = (stubs: Stubs = {}) => {
   const calls: { sql: string; values: readonly unknown[] | undefined }[] = [];
-  const respond = (sql: string) => {
+  const respond = (sql: string, values?: readonly unknown[]) => {
     if (sql.includes('FROM staff_role_assignments')) return { rows: stubs.roles ?? [] };
     if (sql.includes("kind = 'competition'"))
       return {
@@ -91,6 +132,8 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     }
     if (sql.includes('FROM competitions WHERE id'))
       return { rows: stubs.competition ?? [competitionRow()] };
+    if (sql.includes('row_number() OVER'))
+      return { rows: standingsPage(stubs.participants ?? [], values) };
     if (sql.includes('FROM competition_enrollments enrollment'))
       return { rows: stubs.participants ?? [] };
     if (sql.includes('FROM competition_enrollments WHERE competition_id'))
@@ -102,12 +145,17 @@ const fakeDatabase = (stubs: Stubs = {}) => {
           }
         ]
       };
-    if (sql.includes('FROM activity_submissions')) return { rows: stubs.activities ?? [] };
+    if (sql.includes('FROM activity_submissions')) {
+      const asked = new Set(values?.[0] as string[]);
+      return {
+        rows: (stubs.activities ?? []).filter((row) => asked.has(row['account_id'] as string))
+      };
+    }
     return { rows: [] };
   };
   const query = vi.fn(async (sql: string, values?: readonly unknown[]) => {
     calls.push({ sql, values });
-    return respond(sql);
+    return respond(sql, values);
   });
   /** What ran on the transaction's own connection, in order. */
   const clientSql: string[] = [];
@@ -451,6 +499,102 @@ describe('GET /v1/competitions/:competitionId/standings', () => {
     expect(
       response.json().entries.map((entry: { profile: { id: string } }) => entry.profile.id)
     ).toEqual([ME]);
+  });
+
+  const numbered = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  const WINNER = numbered(900);
+  const BLOCKED = numbered(901);
+  const ran = (accountId: string, minutes: number) => ({
+    account_id: accountId,
+    active_duration_seconds: minutes * 60,
+    scored_at: new Date('2026-09-08T05:00:00.000Z')
+  });
+
+  it.each(['open', 'closed'])(
+    'ranks a field of over 500 before cutting the list (%s)',
+    async (status) => {
+      const others = Array.from({ length: 600 }, (_, index) => numbered(index));
+      // The reader is read first and the winner last, so a cut before the
+      // ranking would lose the winner.
+      const stored = (score: number, rank: number): Partial<Participant> =>
+        status === 'closed' ? { stored_score: score, stored_rank: rank } : {};
+      const db = fakeDatabase({
+        competition: [competitionRow({ status })],
+        participants: [
+          participantRow(ME, 'Maya', stored(0, 603)),
+          ...others.map((id) => participantRow(id, 'Runner', stored(10, 3))),
+          participantRow(BLOCKED, 'Hidden', { blocked_either_way: true, ...stored(200, 1) }),
+          participantRow(WINNER, 'Zoya', stored(100, 2))
+        ],
+        activities: [...others.map((id) => ran(id, 10)), ran(BLOCKED, 200), ran(WINNER, 100)]
+      });
+      const body = (await standings(db)).json();
+
+      expect(body.entries).toHaveLength(500);
+      expect(body.entries[0]).toMatchObject({ profile: { id: WINNER }, rank: 2, score: 100 });
+      // Equal ranks and names fall back to the account id.
+      expect(
+        body.entries.slice(1).map((entry: { profile: { id: string } }) => entry.profile.id)
+      ).toEqual(others.slice(0, 499));
+      expect(body.entries.at(-1).rank).toBe(3);
+      expect(body.me).toEqual({ rank: 603, score: 0 });
+      expect(JSON.stringify(body)).not.toContain(BLOCKED);
+    }
+  );
+
+  it.each([
+    [1000, [1000]],
+    [1001, [1000, 1]]
+  ])('reads the runs of %i entrants in batches and ranks them together', async (size, batches) => {
+    const ids = Array.from({ length: size }, (_, index) => numbered(index));
+    const [first, last] = [ids[0]!, ids.at(-1)!];
+    const db = fakeDatabase({
+      competition: [competitionRow({ status: 'open' })],
+      participants: ids.map((id) => participantRow(id, 'Runner')),
+      activities: [ran(first, 50), ran(last, 90)]
+    });
+    const body = (await standings(db)).json();
+
+    const reads = db.calls.filter((call) => call.sql.includes('activity_validation_outputs'));
+    expect(reads.map((call) => (call.values![0] as string[]).length)).toEqual(batches);
+    expect(
+      body.entries
+        .slice(0, 3)
+        .map((entry: { rank: number; score: number; profile: { id: string } }) => [
+          entry.profile.id,
+          entry.rank,
+          entry.score
+        ])
+    ).toEqual([
+      [last, 1, 90],
+      [first, 2, 50],
+      [ids[1], 3, 0]
+    ]);
+  });
+
+  it('shares a rank between equal live scores and sends no second copy of the reader', async () => {
+    const db = fakeDatabase({
+      competition: [competitionRow({ status: 'open' })],
+      participants: [
+        participantRow(ME, 'Maya'),
+        participantRow(RAVI, 'Ravi'),
+        participantRow(WINNER, 'Anu')
+      ],
+      activities: [ran(ME, 60), ran(RAVI, 90), ran(WINNER, 90)]
+    });
+    const body = (await standings(db)).json();
+
+    expect(
+      body.entries.map((entry: { rank: number; profile: { displayName: string } }) => [
+        entry.rank,
+        entry.profile.displayName
+      ])
+    ).toEqual([
+      [1, 'Anu'],
+      [1, 'Ravi'],
+      [3, 'Maya']
+    ]);
+    expect(body).not.toHaveProperty('me');
   });
 
   it('never reads route, location, pace, or distance', async () => {

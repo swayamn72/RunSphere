@@ -2,6 +2,7 @@ import type {
   ChallengeMode,
   ChallengeSummary,
   CompetitionStanding,
+  CompetitionStandingsResponse,
   CompetitionStatus,
   CompetitionSummary,
   FriendStandingsResponse,
@@ -350,6 +351,20 @@ export interface CompetitionStandingRow {
   readonly accessibilityLabel: string;
 }
 
+const competitionScoreLabel = (score: number, mode: CompetitionSummary['mode']): string => {
+  if (mode === 'active_minutes') return `${score} min`;
+  return score === 1 ? '1 active day' : `${score} active days`;
+};
+
+// As on the global board: a separate rank only when the list leaves the runner out.
+export const competitionSelfLabel = (
+  standings: Pick<CompetitionStandingsResponse, 'entries' | 'me'>,
+  mode: CompetitionSummary['mode']
+): string | undefined =>
+  standings.me && !standings.entries.some((entry) => entry.isSelf)
+    ? `Your rank · #${standings.me.rank} · ${competitionScoreLabel(standings.me.score, mode)}`
+    : undefined;
+
 export const competitionStandingRows = (
   entries: readonly CompetitionStanding[],
   mode: CompetitionSummary['mode']
@@ -358,12 +373,7 @@ export const competitionStandingRows = (
     const nameLabel = entry.isSelf
       ? `${entry.profile.displayName} (you)`
       : entry.profile.displayName;
-    const scoreLabel =
-      mode === 'active_minutes'
-        ? `${entry.score} min`
-        : entry.score === 1
-          ? '1 active day'
-          : `${entry.score} active days`;
+    const scoreLabel = competitionScoreLabel(entry.score, mode);
     return {
       accountId: entry.profile.id,
       rank: entry.rank,

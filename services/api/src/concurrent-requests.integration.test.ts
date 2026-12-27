@@ -339,7 +339,7 @@ describePostgis('who and what the Turf boards show', () => {
 });
 
 // Longer than both lock waits below, so a missing waiter fails with its own message.
-describePostgis('entering or leaving as a competition closes (B129)', { timeout: 30_000 }, () => {
+describePostgis('competitions closing and ranking (B129, B130)', { timeout: 30_000 }, () => {
   /** A seven-day competition whose window ends `endsIn` days from today in Kolkata. */
   const openCompetition = async (staff: Runner, endsIn: number): Promise<string> => {
     const row = await db.query<{ id: string }>(
@@ -499,6 +499,129 @@ describePostgis('entering or leaving as a competition closes (B129)', { timeout:
     const id = await openCompetition(who, 0);
     expect((await setEntered(who, id, true)).statusCode).toBe(409);
     expect(await enteredIds(id)).toEqual([]);
+  });
+
+  /** Accounts and profiles in one go, in the order of `names`. */
+  const runnersNamed = async (names: string[]): Promise<Runner[]> => {
+    const made = names.map((name) => {
+      const username = `cr_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      return { id: randomUUID() as string, username, email: `${username}@example.test`, name };
+    });
+    const ids = made.map((who) => who.id);
+    created.push(...ids);
+    await db.query(
+      `INSERT INTO accounts (id, email, username, password_hash, age_asserted_at,
+         age_policy_version, email_verified_at, email_verification_status, trust_established_at)
+       SELECT id, email, username, 'x', now(), '2026-01', now(), 'verified', now()
+       FROM unnest($1::uuid[], $2::text[], $3::text[]) AS made(id, email, username)`,
+      [ids, made.map((who) => who.email), made.map((who) => who.username)]
+    );
+    await db.query(
+      `INSERT INTO profiles (account_id, display_name, cosmetic)
+       SELECT id, name, '{"avatarKey":"default"}'::jsonb
+       FROM unnest($1::uuid[], $2::text[]) AS made(id, name)
+       ON CONFLICT (account_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+      [ids, names]
+    );
+    return made;
+  };
+
+  const ranFor = async (who: Runner, minutes: number) => {
+    const run = await db.query<{ id: string }>(
+      `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type,
+         request_fingerprint, status, processed_at, finalized_at, summary)
+       VALUES ($1, $2, 'run', 'fixture', 'derived', now(), now(), '{}'::jsonb) RETURNING id`,
+      [who.id, randomUUID()]
+    );
+    await db.query(
+      `INSERT INTO activity_validation_outputs (activity_id, active_duration_seconds,
+         distance_meters, accepted_point_count, rejected_point_count, rejected_gap_count,
+         validation_algorithm_version)
+       VALUES ($1, $2, 1000, 10, 0, 0, 'fixture')`,
+      [run.rows[0]!.id, minutes * 60]
+    );
+  };
+
+  it('ranks everybody before cutting the list to 500, live and closed (B130)', async () => {
+    // The three nobody may see outscore everyone who is listed.
+    const field = await runnersNamed([
+      '0 Suspended',
+      '0 Leaving',
+      '0 Withdrawn',
+      ...Array.from({ length: 505 }, (_, index) => `Runner ${String(index).padStart(3, '0')}`),
+      'Z Reader',
+      'Z Blocker',
+      'Z Winner'
+    ]);
+    const [suspended, leaving, withdrawn] = field as [Runner, Runner, Runner];
+    const [reader, blocker, winner] = field.slice(-3) as [Runner, Runner, Runner];
+    const id = await openCompetition(reader, 2);
+    await db.query(
+      `INSERT INTO competition_enrollments (competition_id, account_id, withdrawn_at)
+       SELECT $1::uuid, account_id, CASE WHEN account_id = $3::uuid THEN now() END
+       FROM unnest($2::uuid[]) AS entrant(account_id)`,
+      [id, field.map((who) => who.id), withdrawn.id]
+    );
+    await db.query(
+      `INSERT INTO sanctions (account_id, kind, reason, statement, issued_by_account_id)
+       VALUES ($1, 'social_suspension', 'harassment', 'Test suspension.', $2)`,
+      [suspended.id, reader.id]
+    );
+    await db.query('UPDATE accounts SET deletion_requested_at = now() WHERE id = $1', [leaving.id]);
+    await db.query('INSERT INTO blocks (blocker_account_id, blocked_account_id) VALUES ($1, $2)', [
+      blocker.id,
+      reader.id
+    ]);
+    await ranFor(withdrawn, 120);
+    await ranFor(suspended, 110);
+    await ranFor(leaving, 100);
+    await ranFor(blocker, 90);
+    await ranFor(winner, 60);
+
+    interface Standings {
+      live: boolean;
+      me?: { rank: number; score: number };
+      entries: { profile: { id: string }; rank: number; score: number }[];
+    }
+    const standingsFor = async (who: Runner): Promise<Standings> => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/v1/competitions/${id}/standings`,
+        headers: as(who)
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json() as Standings;
+    };
+
+    // The suspended, leaving and blocking runners keep ranks 1 to 3, which the
+    // reader sees as a gap; the withdrawn one has no rank. None use up the 500.
+    const expected = [[winner.id, 4, 60], ...field.slice(3, 502).map((who) => [who.id, 5, 0])];
+    const listed = (standings: Standings) =>
+      standings.entries.map((entry) => [entry.profile.id, entry.rank, entry.score]);
+
+    const expectStandings = async (isLive: boolean) => {
+      const seen = await standingsFor(reader);
+      expect(seen.live).toBe(isLive);
+      expect(listed(seen)).toEqual(expected);
+      expect(seen.me).toEqual({ rank: 5, score: 0 });
+
+      // Neither the winner nor the suspended runner is blocked, so both see the
+      // blocker. The suspended one is not shown even their own place.
+      for (const who of [winner, suspended]) {
+        const theirs = await standingsFor(who);
+        expect(listed(theirs).slice(0, 2)).toEqual([
+          [blocker.id, 3, 90],
+          [winner.id, 4, 60]
+        ]);
+        expect(theirs.entries).toHaveLength(500);
+        expect(theirs).not.toHaveProperty('me');
+      }
+    };
+
+    await expectStandings(true);
+    expect(await close(id)).toBe(true);
+    // Closing freezes the ranks people were already looking at.
+    await expectStandings(false);
   });
 });
 

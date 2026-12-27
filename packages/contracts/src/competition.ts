@@ -104,11 +104,26 @@ export const CompetitionStandingSchema = Type.Object(
   { $id: 'CompetitionStanding' }
 );
 
+/** The reader's own standing. No profile: they already know who they are. */
+export const CompetitionSelfSchema = Type.Object(
+  {
+    rank: Type.Integer({ minimum: 1 }),
+    score: Type.Integer({ minimum: 0 })
+  },
+  { $id: 'CompetitionSelf' }
+);
+
+/** The most runners one standings response lists. */
+export const COMPETITION_STANDINGS_PAGE_SIZE = 500;
+
 /**
  * The standings of one competition. `enrolled` gates `entries` exactly as
  * every other board's opt-in does, and `provisional` says out loud that the
  * dispute period is still running, so a result is never presented as final
  * before it is.
+ *
+ * `entries` is the top of the full ranking, so ranks can have gaps where an
+ * account is hidden from the reader.
  */
 export const CompetitionStandingsResponseSchema = Type.Object(
   {
@@ -117,7 +132,9 @@ export const CompetitionStandingsResponseSchema = Type.Object(
     live: Type.Boolean(),
     /** True once results exist but the dispute period has not elapsed. */
     provisional: Type.Boolean(),
-    entries: Type.Array(CompetitionStandingSchema, { maxItems: 500 })
+    /** Present only when the reader is ranked but falls outside `entries`. */
+    me: Type.Optional(CompetitionSelfSchema),
+    entries: Type.Array(CompetitionStandingSchema, { maxItems: COMPETITION_STANDINGS_PAGE_SIZE })
   },
   { $id: 'CompetitionStandingsResponse' }
 );
@@ -149,6 +166,7 @@ export type CompetitionSummary = Static<typeof CompetitionSummarySchema>;
 export type CompetitionListResponse = Static<typeof CompetitionListResponseSchema>;
 export type CompetitionEnrollmentRequest = Static<typeof CompetitionEnrollmentRequestSchema>;
 export type CompetitionStanding = Static<typeof CompetitionStandingSchema>;
+export type CompetitionSelf = Static<typeof CompetitionSelfSchema>;
 export type CompetitionStandingsResponse = Static<typeof CompetitionStandingsResponseSchema>;
 export type CompetitionParams = Static<typeof CompetitionParamsSchema>;
 export type CompetitionCreateRequest = Static<typeof CompetitionCreateRequestSchema>;

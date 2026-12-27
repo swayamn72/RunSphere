@@ -23,6 +23,7 @@ import {
   competitionFailureNotice,
   competitionProvisionalNotice,
   competitionRows,
+  competitionSelfLabel,
   competitionStandingRows,
   currentCompetition,
   globalBoardRows,
@@ -439,6 +440,22 @@ describe('scheduled competitions', () => {
     expect(competitionStandingRows([entry(1)], 'active_days')[0]?.accessibilityLabel).toBe(
       'Rank 1, Maya (you), 1 active day'
     );
+  });
+
+  it('shows a separate standing, in the scored unit, only outside the list', () => {
+    const own = { profile: profile(ME, 'Maya'), rank: 620, score: 1, isSelf: true };
+    const rival = { profile: profile(RAVI, 'Ravi'), rank: 1, score: 9, isSelf: false };
+    const me = { rank: 620, score: 1 };
+
+    expect(competitionSelfLabel({ me, entries: [rival] }, 'active_minutes')).toBe(
+      'Your rank · #620 · 1 min'
+    );
+    expect(competitionSelfLabel({ me, entries: [rival] }, 'active_days')).toBe(
+      'Your rank · #620 · 1 active day'
+    );
+    expect(competitionSelfLabel({ me, entries: [rival, own] }, 'active_days')).toBeUndefined();
+    // An API from before B130 sends no `me`.
+    expect(competitionSelfLabel({ entries: [rival] }, 'active_days')).toBeUndefined();
   });
 
   it('says a closed result is provisional until the published deadline', () => {
