@@ -55,7 +55,7 @@ export function WatchesScreen({
   source,
   store,
   onBack,
-  onRunsDeleted,
+  onRunsChanged,
   brandReturns,
   openUrl,
   strap
@@ -69,8 +69,8 @@ export function WatchesScreen({
   source: HealthConnectSource;
   store: SyncStore;
   onBack: () => void;
-  /** Runs went: lists that show them should load again. */
-  onRunsDeleted?: () => void;
+  /** Runs were sent or deleted: lists must drop what they hold and load again. */
+  onRunsChanged?: () => void;
   /** For tests: the app's own inbox and browser otherwise. */
   brandReturns?: BrandReturnInbox;
   openUrl?: (url: string) => Promise<unknown>;
@@ -104,9 +104,9 @@ export function WatchesScreen({
   const getRuns = async (askForRoutes: boolean) => {
     setBusy(true);
     try {
-      setLines(
-        resultLines(await syncHealthConnect({ api, source, store, accountId, askForRoutes }))
-      );
+      const summary = await syncHealthConnect({ api, source, store, accountId, askForRoutes });
+      if (summary.added > 0) onRunsChanged?.();
+      setLines(resultLines(summary));
     } catch (error) {
       setLines([failureMessage(error, GET_RUNS_FAILED)]);
     } finally {
@@ -137,9 +137,22 @@ export function WatchesScreen({
     setBusy(true);
     setDeleting(runs === 'delete');
     try {
-      const deleted = await disconnectHealthConnect({ api, source, store, accountId, runs });
+      const deleted = await disconnectHealthConnect({
+        api: {
+          // Told as soon as the server has deleted them, since a later step on the phone can
+          // still fail. Also for none: a retry after a lost answer finds them already gone.
+          deleteRunsFromSource: async (from, account) => {
+            const result = await api.deleteRunsFromSource(from, account);
+            onRunsChanged?.();
+            return result;
+          }
+        },
+        source,
+        store,
+        accountId,
+        runs
+      });
       setLines([disconnectedNote(runs === 'keep' ? 'kept' : deleted)]);
-      if (deleted > 0) onRunsDeleted?.();
     } catch (error) {
       setLines([failureMessage(error, DELETE_RUNS_FAILED)]);
     } finally {
@@ -234,7 +247,7 @@ export function WatchesScreen({
         api={api}
         {...(brandReturns ? { brandReturns } : {})}
         {...(openUrl ? { openUrl } : {})}
-        {...(onRunsDeleted ? { onRunsDeleted } : {})}
+        {...(onRunsChanged ? { onRunsDeleted: onRunsChanged } : {})}
       />
       {strap ? (
         <>

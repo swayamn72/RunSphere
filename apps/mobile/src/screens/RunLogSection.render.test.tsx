@@ -2,6 +2,8 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunLogItem } from '@runsphere/contracts';
+import type { MobileApiClient } from '../api-client';
+import { createProfileCache } from './profile-cache';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -150,6 +152,78 @@ describe('run log section (M9 9.15)', () => {
     expect(
       texts(renderer).some((line) => line.startsWith('Thu 1 Oct') && line.endsWith('FREE RUN'))
     ).toBe(true);
+  });
+
+  it('drops every page when a bulk delete lands while showing, late pages too (B128)', async () => {
+    let finish!: (page: { data: RunLogItem[]; nextCursor: string | null }) => void;
+    const olderPage = new Promise<{ data: RunLogItem[]; nextCursor: string | null }>((resolve) => {
+      finish = resolve;
+    });
+    const getRunLog = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [run('a', '2026-11-17')], nextCursor: 'next' })
+      .mockReturnValueOnce(olderPage)
+      .mockResolvedValueOnce({ data: [run('c', '2026-10-01')], nextCursor: null });
+    const cache = createProfileCache({ getRunLog } as unknown as MobileApiClient);
+    const load = (cursor?: string) => (cursor ? getRunLog(cursor) : cache.runs.load());
+    const renderer = await mount(
+      <RunLogSection load={load} onCleared={cache.runs.onCleared} owner />
+    );
+    // Only a clear reloads: a single delete takes its own card out.
+    await act(async () => cache.runs.invalidate());
+    expect(getRunLog).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      renderer.root
+        .find(
+          (node) =>
+            (node.type as unknown) === 'Pressable' &&
+            node.props.accessibilityLabel === 'Show more runs'
+        )
+        .props.onPress();
+    });
+
+    await act(async () => cache.runs.invalidate(true));
+    expect(texts(renderer)).toContain('Thu 1 Oct · FREE RUN');
+    expect(texts(renderer)).not.toContain('Tue 17 Nov · FREE RUN');
+    await act(async () => {
+      finish({ data: [run('b', '2026-11-03')], nextCursor: null });
+      await olderPage;
+    });
+    expect(texts(renderer)).not.toContain('Tue 3 Nov · FREE RUN');
+
+    await act(async () => renderer.unmount());
+    cache.runs.invalidate(true);
+    expect(getRunLog).toHaveBeenCalledTimes(3);
+  });
+
+  it('loads again when a watch import lands while showing, ignoring the older answer (B128)', async () => {
+    type Page = { data: RunLogItem[]; nextCursor: string | null };
+    let finish!: (page: Page) => void;
+    const before = new Promise<Page>((resolve) => {
+      finish = resolve;
+    });
+    const getRunLog = vi
+      .fn()
+      .mockReturnValueOnce(before)
+      .mockResolvedValueOnce({
+        data: [run('watch', '2026-11-17'), run('phone', '2026-11-03')],
+        nextCursor: null
+      });
+    const cache = createProfileCache({ getRunLog } as unknown as MobileApiClient);
+    const renderer = await mount(
+      <RunLogSection load={cache.runs.load} onCleared={cache.runs.onCleared} owner />
+    );
+    expect(getRunLog).toHaveBeenCalledTimes(1);
+
+    await act(async () => cache.runs.invalidate(true));
+    expect(getRunLog).toHaveBeenCalledTimes(2);
+    expect(texts(renderer)).toContain('Tue 17 Nov · FREE RUN');
+    await act(async () => {
+      finish({ data: [run('phone', '2026-11-03')], nextCursor: null });
+      await before;
+    });
+    expect(texts(renderer)).toContain('Tue 17 Nov · FREE RUN');
+    expect(texts(renderer)).toContain('Tue 3 Nov · FREE RUN');
   });
 
   it('says when someone keeps their runs to themselves, and when yours are empty', async () => {

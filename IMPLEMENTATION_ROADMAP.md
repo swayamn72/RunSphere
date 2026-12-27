@@ -2,6 +2,10 @@
 
 ## December release review
 
+- 2026-12-28 B128 removes deleted watch runs from Profile at once after a Health Connect or Polar
+  disconnect, and reloads an open Profile after a Health Connect import. It needs an app build.
+  Check both disconnects on a phone, reopening Profile straight away, and an import with Profile
+  open. Imported runs appear once they've been checked and Profile refreshes.
 - 2026-12-28 B127 keeps late phone uploads in the week they were run in both run logs. Deploy the
   API to apply the fix. No app build or database migration is needed.
 - 2026-12-28 B38 leaves short pauses out of a run's time and distance after upload. It applies to

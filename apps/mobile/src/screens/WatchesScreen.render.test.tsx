@@ -7,6 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { HealthConnectSource } from '../health-connect-model';
 import type { SyncStore } from '../health-connect-sync';
+import { GET_RUNS_LABEL } from './watches-model';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -97,7 +98,7 @@ const api = {
 const mount = async (
   health: HealthConnectSource,
   store = memoryStore(),
-  onRunsDeleted: () => void = () => undefined
+  onRunsChanged: () => void = () => undefined
 ) => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
@@ -108,7 +109,7 @@ const mount = async (
         source={health}
         store={store}
         onBack={() => undefined}
-        onRunsDeleted={onRunsDeleted}
+        onRunsChanged={onRunsChanged}
       />
     );
   });
@@ -151,6 +152,29 @@ describe('Watches and devices (ADR-0020 4c)', () => {
       (node) => (node.type as unknown) === 'Setting' && node.props.label === 'Connected'
     );
     expect(status.props.value).toMatch(/^Last checked /);
+  });
+
+  it('refreshes the run lists only when a sync added runs (B128)', async () => {
+    const onRunsChanged = vi.fn();
+    const renderer = await mount(source(), memoryStore(), onRunsChanged);
+    await press(renderer, 'Primary', 'Connect to Health Connect');
+    expect(onRunsChanged).toHaveBeenCalledTimes(1);
+    await press(renderer, 'Primary', GET_RUNS_LABEL);
+    expect(onRunsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops deleted runs even when the phone can’t finish disconnecting (B128)', async () => {
+    const store = memoryStore();
+    const onRunsChanged = vi.fn();
+    const renderer = await mount(source(), store, onRunsChanged);
+    await press(renderer, 'Primary', 'Connect to Health Connect');
+    onRunsChanged.mockClear();
+    store.deleteItemAsync = store.setItemAsync = async () => {
+      throw new Error('storage');
+    };
+    await press(renderer, 'Setting', 'Disconnect');
+    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    expect(onRunsChanged).toHaveBeenCalledTimes(1);
   });
 
   it('says nothing was connected when Android gets a no', async () => {
@@ -202,10 +226,13 @@ describe('Watches and devices (ADR-0020 4c)', () => {
   it('disconnects and keeps the runs already added', async () => {
     const health = source();
     api.deleteRunsFromSource.mockClear();
-    const renderer = await mount(health);
+    const onRunsChanged = vi.fn();
+    const renderer = await mount(health, memoryStore(), onRunsChanged);
     await press(renderer, 'Primary', 'Connect to Health Connect');
+    onRunsChanged.mockClear();
     await press(renderer, 'Setting', 'Disconnect');
     await press(renderer, 'Setting', 'Keep runs and disconnect');
+    expect(onRunsChanged).not.toHaveBeenCalled();
     expect(health.disconnect).toHaveBeenCalled();
     expect(api.deleteRunsFromSource).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain('Disconnected. Runs kept.');
@@ -214,28 +241,30 @@ describe('Watches and devices (ADR-0020 4c)', () => {
 
   it('deletes the runs it added when the runner chooses to', async () => {
     const health = source();
-    const onRunsDeleted = vi.fn();
-    const renderer = await mount(health, memoryStore(), onRunsDeleted);
+    const onRunsChanged = vi.fn();
+    const renderer = await mount(health, memoryStore(), onRunsChanged);
     await press(renderer, 'Primary', 'Connect to Health Connect');
+    onRunsChanged.mockClear();
     await press(renderer, 'Setting', 'Disconnect');
     await press(renderer, 'Setting', 'Delete runs and disconnect');
     expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect', 'account-1');
     expect(health.disconnect).toHaveBeenCalled();
-    expect(onRunsDeleted).toHaveBeenCalledTimes(1);
+    expect(onRunsChanged).toHaveBeenCalledTimes(1);
     expect(texts(renderer)).toContain('Disconnected. Deleted 2 runs.');
     expect(connectButtons(renderer)).toHaveLength(1);
   });
 
   it('stays connected when the runs couldn’t be deleted', async () => {
     const health = source();
-    const onRunsDeleted = vi.fn();
+    const onRunsChanged = vi.fn();
     api.deleteRunsFromSource.mockRejectedValueOnce(new Error('offline'));
-    const renderer = await mount(health, memoryStore(), onRunsDeleted);
+    const renderer = await mount(health, memoryStore(), onRunsChanged);
     await press(renderer, 'Primary', 'Connect to Health Connect');
+    onRunsChanged.mockClear();
     await press(renderer, 'Setting', 'Disconnect');
     await press(renderer, 'Setting', 'Delete runs and disconnect');
     expect(health.disconnect).not.toHaveBeenCalled();
-    expect(onRunsDeleted).not.toHaveBeenCalled();
+    expect(onRunsChanged).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain('Still connected. Couldn’t delete runs. Try again.');
     expect(connectButtons(renderer)).toHaveLength(0);
   });

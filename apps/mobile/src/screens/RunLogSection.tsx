@@ -37,6 +37,7 @@ export function RunLogSection({
   preview = false,
   flush = false,
   emptyAction,
+  onCleared,
   onOpenRun
 }: {
   load: (cursor?: string) => Promise<RunLogPage>;
@@ -48,6 +49,8 @@ export function RunLogSection({
   flush?: boolean;
   /** The one thing to do when the runner's own log is empty. */
   emptyAction?: { label: string; onPress: () => void };
+  /** Subscribes to the host dropping its runs: every loaded page goes, and the first loads again. */
+  onCleared?: (listener: () => void) => () => void;
   /**
    * Opens the run's detail (9.16), with where the card is on screen so the
    * detail can grow out of it (9.17). Without it, cards aren't tappable.
@@ -98,6 +101,17 @@ export function RunLogSection({
       generation.current += 1;
     };
   }, [fetchPage]);
+
+  // A watch import or disconnect can finish while this list is showing (B128).
+  useEffect(
+    () =>
+      onCleared?.(() => {
+        setItems([]);
+        setCursor(null);
+        void fetchPage();
+      }),
+    [fetchPage, onCleared]
+  );
 
   const weeks = useMemo(() => runWeeks(items), [items]);
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);

@@ -118,7 +118,8 @@ export function WatchBrands({
     try {
       const { deleted } = await api.disconnectWearable(provider, runs);
       setLines([disconnectedNote(runs === 'keep' ? 'kept' : deleted)]);
-      if (deleted > 0) onRunsDeleted?.();
+      // Also for none: a retry after a lost answer finds them already gone.
+      if (runs === 'delete') onRunsDeleted?.();
     } catch (error) {
       setLines([failureMessage(error, DISCONNECT_FAILED)]);
     } finally {

@@ -184,9 +184,24 @@ describe('watch accounts (ADR-0020 5c)', () => {
     expect(find(renderer, 'Primary', 'Connect Polar')).toHaveLength(1);
   });
 
+  it('drops the runs only once a delete succeeds, even if a retry finds none (B128)', async () => {
+    const api = fakeApi([polar({ connected: true })]);
+    const onRunsDeleted = vi.fn();
+    const renderer = await mount(api, createBrandReturnInbox(), { onRunsDeleted });
+    api.disconnectWearable.mockRejectedValueOnce(new Error('offline'));
+    await press(renderer, 'Setting', 'Disconnect Polar');
+    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    expect(onRunsDeleted).not.toHaveBeenCalled();
+    api.disconnectWearable.mockResolvedValueOnce({ provider: 'polar', deleted: 0 });
+    await press(renderer, 'Setting', 'Disconnect Polar');
+    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    expect(onRunsDeleted).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the runs when chosen, and Cancel changes nothing', async () => {
     const api = fakeApi([polar({ connected: true })]);
-    const renderer = await mount(api);
+    const onRunsDeleted = vi.fn();
+    const renderer = await mount(api, createBrandReturnInbox(), { onRunsDeleted });
     await press(renderer, 'Setting', 'Disconnect Polar');
     await press(renderer, 'Setting', 'Cancel');
     expect(texts(renderer)).not.toContain('Keep runs from Polar?');
@@ -194,5 +209,6 @@ describe('watch accounts (ADR-0020 5c)', () => {
     await press(renderer, 'Setting', 'Keep runs and disconnect');
     expect(api.disconnectWearable).toHaveBeenCalledWith('polar', 'keep');
     expect(texts(renderer)).toContain('Disconnected. Runs kept.');
+    expect(onRunsDeleted).not.toHaveBeenCalled();
   });
 });

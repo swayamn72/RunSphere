@@ -1194,6 +1194,15 @@ Phone runs were dated by when they started but ordered by when they uploaded. A 
 twice. Both run logs now order and page by the start time used for the date, with the run ID
 breaking ties. Page tokens still contain only the run ID (B121).
 
+### B128 — Deleted watch runs came back on Profile (S3, fixed 2026-12-28, needs an app build)
+
+Disconnecting Health Connect or Polar and deleting its runs left them in two phone caches, so
+Profile could show them again for over a minute. A successful bulk delete now drops every cached
+run page, the Profile's runs and its training totals, and ignores reads that started earlier. A
+run list already on screen reloads. Keeping the runs or a failed delete changes nothing. Health
+Connect imports that add runs, automatic or from "Get new runs", now reload Profile the same way.
+A run still being checked appears on a later refresh.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

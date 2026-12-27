@@ -29,6 +29,14 @@ const readPolicies: ReadonlyArray<{
   { paths: /^\/v1\/routes\/suggest$/, group: 'routes', seconds: 60 }
 ];
 
+/** Writes that add, remove or claim runs. A source's bulk delete counts as one run's does (B128). */
+const runWrites: readonly RegExp[] = [
+  /^\/v1\/activities\/[^/]+(?:\/finalize)?$/,
+  /^\/v1\/activity-sources\/[^/]+\/runs$/,
+  /^\/v1\/wearables\/[^/?]+\?runs=delete$/,
+  /^\/v1\/territory\/claims$/
+];
+
 type Entry = { group: ReadGroup; pending: Promise<unknown>; expiresAt: number };
 
 /** Successful, short-lived reads. Full query strings and auth sessions are separate keys. */
@@ -85,7 +93,7 @@ export class ApiReadCache {
     if (/^\/v1\/notifications\/(read|preferences)$/.test(path)) groups.add('inbox');
     if (/^\/v1\/quests\//.test(path)) groups.add('quests');
     if (/^\/v1\/(territory|blocks)(\/|$)/.test(path)) groups.add('turf');
-    if (/^\/v1\/(activities\/[^/]+(?:\/finalize)?$|territory\/claims$)/.test(path)) {
+    if (runWrites.some((route) => route.test(path))) {
       for (const group of ['runs', 'profile', 'quests', 'turf', 'social'] as const)
         groups.add(group);
     }

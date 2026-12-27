@@ -294,7 +294,8 @@ function RunSphereApp() {
       })
       .catch(() => undefined);
   }, [activeTab, accountId, profileCache]);
-  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(), [profileCache]);
+  // Cleared, not just expired, so a run list already open loads again (B128).
+  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(true), [profileCache]);
   // New watch runs on app open, for an account that connected Health Connect (ADR-0020 4c).
   useHealthConnectAutoSync({
     enabled: WEARABLES_ENABLED && onboarding.step === 'complete',

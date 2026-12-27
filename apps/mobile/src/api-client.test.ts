@@ -121,6 +121,69 @@ describe('mobile API read reuse', () => {
       `${base}&grid=0`
     ]);
   });
+
+  describe('run log pages after the runs change (B128)', () => {
+    const setup = async () => {
+      const storage = createAuthStorage(new MemorySecureStore());
+      await storage.save({
+        ...session,
+        accessToken: `${btoa(JSON.stringify({ sub: 'account-1' }))}.signature`
+      });
+      const fetcher = vi.fn<typeof fetch>(async () =>
+        Response.json({ data: [], nextCursor: null })
+      );
+      const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+      return {
+        client,
+        fetcher,
+        reads: () => fetcher.mock.calls.filter(([, init]) => init?.method === 'GET').length,
+        readPages: () => Promise.all([client.getRunLog(undefined, 5), client.getRunLog('next')])
+      };
+    };
+
+    it.each<[string, (client: MobileApiClient) => Promise<unknown>]>([
+      ['Health Connect delete', (api) => api.deleteRunsFromSource('health_connect', 'account-1')],
+      ['Polar disconnect and delete', (api) => api.disconnectWearable('polar', 'delete')],
+      ['file import', (api) => api.importActivityFile(new Uint8Array([1]))],
+      ['watch run upload', (api) => api.finalizeActivity('run-1', [], 'account-1')]
+    ])('loads every page again after a %s, but not after a failed one', async (_name, change) => {
+      const { client, fetcher, reads, readPages } = await setup();
+      await readPages();
+      fetcher.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+      await expect(change(client)).rejects.toMatchObject({ status: 503 });
+      await readPages();
+      expect(reads()).toBe(2);
+      await change(client);
+      await readPages();
+      expect(reads()).toBe(4);
+    });
+
+    it('keeps the pages when Polar is disconnected and its runs stay', async () => {
+      const { client, reads, readPages } = await setup();
+      await readPages();
+      await client.disconnectWearable('polar', 'keep');
+      await readPages();
+      expect(reads()).toBe(2);
+    });
+
+    it('never reuses a read that started before the delete and answered after it', async () => {
+      const { client, fetcher, reads } = await setup();
+      let answer!: (response: Response) => void;
+      fetcher.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        })
+      );
+      const late = client.getRunLog(undefined, 5);
+      await vi.waitFor(() => expect(reads()).toBe(1));
+      await client.deleteRunsFromSource('health_connect', 'account-1');
+      await client.getRunLog(undefined, 5);
+      answer(Response.json({ data: [{ id: 'deleted' }], nextCursor: null }));
+      await late;
+      expect((await client.getRunLog(undefined, 5)).data).toEqual([]);
+      expect(reads()).toBe(2);
+    });
+  });
 });
 
 describe('mobile API auth client', () => {

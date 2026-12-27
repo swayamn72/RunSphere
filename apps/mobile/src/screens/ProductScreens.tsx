@@ -394,7 +394,7 @@ export function ProfileScreen({
           ? { strap: { source: heartRateStrap, store: strapStore } }
           : {})}
         onBack={() => setScreen('settings')}
-        onRunsDeleted={() => resources.runs.invalidate()}
+        onRunsChanged={() => resources.runs.invalidate(true)}
       />
     );
   if (screen === 'clubs' && CLUBS_ENABLED)
@@ -559,6 +559,7 @@ export function ProfileScreen({
       <RunLogSection
         load={loadRunLog}
         initialPage={resources.runs.peek()}
+        onCleared={resources.runs.onCleared}
         owner
         preview
         flush
