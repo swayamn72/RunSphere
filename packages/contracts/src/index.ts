@@ -341,14 +341,16 @@ export const SafetyContactParamsSchema = Type.Object(
 export const SafetyShareRequestSchema = Type.Object(
   {
     safetyContactId: UuidSchema,
-    activityId: Type.Optional(UuidSchema),
-    durationMinutes: Type.Integer({ minimum: 15, maximum: 480 })
+    /** Reserved on this phone before recording, then used as the upload idempotency key. */
+    recordingId: UuidSchema,
+    durationMinutes: Type.Integer({ minimum: 15, maximum: 60 })
   },
   { ...Strict, $id: 'SafetyShareRequest' }
 );
 export const SafetyShareResponseSchema = Type.Object(
   {
     id: UuidSchema,
+    recordingId: UuidSchema,
     safetyContactId: UuidSchema,
     status: Type.Union([Type.Literal('active'), Type.Literal('revoked'), Type.Literal('expired')]),
     delayMinutes: Type.Literal(15),
@@ -384,8 +386,13 @@ export const SafetyShareParamsSchema = Type.Object(
   { shareId: UuidSchema },
   { ...Strict, $id: 'SafetyShareParams' }
 );
+export const SafetyRecordingParamsSchema = Type.Object(
+  { recordingId: UuidSchema },
+  { ...Strict, $id: 'SafetyRecordingParams' }
+);
 export const SafetyShareUpdateRequestSchema = Type.Object(
   {
+    recordingId: UuidSchema,
     latitude: Type.Number({ minimum: -90, maximum: 90 }),
     longitude: Type.Number({ minimum: -180, maximum: 180 }),
     observedAt: Type.String({ format: 'date-time' })

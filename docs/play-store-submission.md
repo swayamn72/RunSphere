@@ -109,8 +109,9 @@ latest uploaded code and the approval status of both permissions in Play Console
 
 - Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
   short video of the connect flow (answers and shot list below).
-- The privacy notice covering watch data and heart rate (version `2026-12-16`) is live at
-  `/privacy`, and the bundle was built with the same `LEGAL_POLICY_VERSION`.
+- Verify the notice at `/privacy` and the bundle have the same `LEGAL_POLICY_VERSION`.
+  The next version (`2026-12-27`) adds one-run sharing and offline stops. Check the acceptance
+  prompt on upgrade and the [two-phone test](adr/0026-one-run-safety-shares.md).
 - The Data safety row above (heart rate under Health and fitness) is entered in the form.
 
 #### Draft answers for the Health Connect declaration (2026-12-06, still current)

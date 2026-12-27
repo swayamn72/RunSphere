@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   runSubscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
+    safety: { nextRecordingId: vi.fn() },
     create: vi.fn(),
     get: vi.fn(),
     liveSamples: vi.fn(),
@@ -335,6 +336,7 @@ describe('activity render lifecycle regressions', () => {
   );
 
   it('finishes recording without changing hook order', async () => {
+    const safetyShares = { refresh: vi.fn(), observer: vi.fn(), end: vi.fn() };
     let stored = { ...session };
     mocks.recorder.get.mockImplementation(async () => stored);
     mocks.recorder.transition.mockImplementation(async (_id, _account, _from, to) => {
@@ -352,6 +354,7 @@ describe('activity render lifecycle regressions', () => {
           accountId={session.accountId}
           onChange={vi.fn()}
           onExit={onExit}
+          safetyShares={safetyShares}
           sync={sync as never}
         />
       );
@@ -365,6 +368,8 @@ describe('activity render lifecycle regressions', () => {
         .find((node) => node.props['accessibilityLabel'] === 'Pause run')!
         .props.onPress()
     );
+    expect(safetyShares.refresh).toHaveBeenCalledWith(session.id, session.accountId);
+    expect(safetyShares.end).not.toHaveBeenCalled();
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
       .find((node) => node.props['accessibilityLabel'] === 'Finish');
@@ -381,6 +386,7 @@ describe('activity render lifecycle regressions', () => {
     });
     expect(haptic).toHaveBeenCalledWith('commit');
 
+    expect(safetyShares.end).toHaveBeenCalledWith(session.id, session.accountId);
     expect(text(renderer)).toContain('Run done');
 
     // Discarding asks first: one tap on the link alone never throws a run away.

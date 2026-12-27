@@ -536,6 +536,75 @@ describe('removing recorded points', () => {
   });
 });
 
+describe('one safety share reservation per run', () => {
+  it.each(['finish', 'discard', 'remove'] as const)(
+    'persists the stop across an offline %s and restart without affecting the next run',
+    async (action) => {
+      const { sqlite, recorder } = sqliteRecorder();
+      await recorder.initialize();
+      expect(await recorder.safety.reserve(ACCOUNT, ID)).toBe(ID);
+      expect(await recorder.safety.reserve(ACCOUNT, 'another-contact')).toBe(ID);
+      expect(await recorder.safety.nextRecordingId('other')).toBeUndefined();
+      const start = async (id: string) =>
+        recorder.create({
+          id,
+          accountId: ACCOUNT,
+          movementType: 'run',
+          state: 'active',
+          startedAt: at(0),
+          updatedAt: at(0),
+          lastHeartbeatAt: at(0)
+        });
+      await start(ID);
+      expect(await recorder.safety.nextRecordingId(ACCOUNT)).toBeUndefined();
+      await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(5));
+      expect(await recorder.safety.suppressed(ACCOUNT)).toEqual(new Set());
+      if (action === 'remove') await recorder.remove(ID, ACCOUNT);
+      else if (action === 'discard')
+        await recorder.transition(ID, ACCOUNT, 'paused', 'discarded', at(6));
+      else await recorder.transition(ID, ACCOUNT, 'paused', 'finishing', at(6));
+      const api = {
+        stopSafetyShare: vi.fn(),
+        stopSafetyRecording: vi.fn().mockRejectedValueOnce(new Error('offline'))
+      };
+      expect(await recorder.safety.flush(ACCOUNT, api)).toBe(false);
+      const reopened = sqliteRecorder(sqlite).recorder;
+      await reopened.initialize();
+      await reopened.safety.flush('other', api);
+      expect(api.stopSafetyRecording).toHaveBeenCalledTimes(1);
+      expect(await reopened.safety.suppressed(ACCOUNT)).toEqual(new Set([ID]));
+      expect(await reopened.safety.reserve(ACCOUNT, 'run-2')).toBe('run-2');
+      await start('run-2');
+      expect(await reopened.safety.flush(ACCOUNT, api)).toBe(true);
+      await reopened.safety.flush(ACCOUNT, api);
+      expect(api.stopSafetyRecording.mock.calls).toEqual([
+        [ID, ACCOUNT],
+        [ID, ACCOUNT]
+      ]);
+      expect(await reopened.safety.suppressed(ACCOUNT)).toEqual(new Set());
+      sqlite.close();
+    }
+  );
+
+  it('queues a manual stop before contacting the API and retries only for the same account', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    const api = {
+      stopSafetyRecording: vi.fn(),
+      stopSafetyShare: vi.fn().mockRejectedValueOnce(new Error('offline'))
+    };
+    await recorder.safety.stopShare(ACCOUNT, 'share');
+    expect(await recorder.safety.flush(ACCOUNT, api)).toBe(false);
+    expect(await recorder.safety.suppressed(ACCOUNT)).toEqual(new Set(['share']));
+    await recorder.safety.flush('someone-else', api);
+    expect(api.stopSafetyShare).toHaveBeenCalledTimes(1);
+    await recorder.safety.flush(ACCOUNT, api);
+    expect(api.stopSafetyShare).toHaveBeenLastCalledWith('share', ACCOUNT);
+    expect(await recorder.safety.suppressed(ACCOUNT)).toEqual(new Set());
+    sqlite.close();
+  });
+});
+
 describe('recovering a locally completed run', () => {
   it('selects the newest completed result without deleting other pending results', async () => {
     const { recorder } = sqliteRecorder();

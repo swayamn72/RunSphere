@@ -213,8 +213,10 @@ export function ActivityPreparation({
     activationStarted.current = true;
     cleanup();
     const now = new Date().toISOString();
-    const id = `activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
+      const id =
+        (await activityRecorder.safety.nextRecordingId(accountId)) ??
+        `activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       // Deliberate M1 deviation: preparation remains in-memory until the acquisition gate passes.
       // No pre-route row or acquisition fix can enter recovery/history; legacy rows are discarded at init.
       await activityRecorder.create({
@@ -507,7 +509,7 @@ export function ActivityRecording({
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
   /** Sends this run's position to any safety share the runner has running. */
-  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer'>;
+  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer' | 'end'>;
 }) {
   const styles = useAppStyles();
   const { reduceMotion } = useAppTheme();
@@ -747,12 +749,12 @@ export function ActivityRecording({
     if (recording) {
       // Which shares are running is read when recording starts or resumes, so a
       // share started on Safety before the run is picked up.
+      void safetyShares?.refresh(current.id, accountId);
       const observeSafety = safetyShares?.observer();
-      void safetyShares?.refresh();
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
           try {
-            observeSafety?.(sample);
+            if (!cancelled) observeSafety?.(sample);
             await activityRecorder.appendSample(current.id, accountId, {
               ...sample,
               heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null
@@ -814,7 +816,7 @@ export function ActivityRecording({
       return;
     }
     try {
-      await activityRecorder.transition(
+      const moved = await activityRecorder.transition(
         current.id,
         accountId,
         from,
@@ -822,6 +824,7 @@ export function ActivityRecording({
         new Date().toISOString(),
         to === 'paused' ? 'manual' : undefined
       );
+      if (moved && to === 'discarded') safetyShares?.end(current.id, accountId);
     } catch {
       showActionFailure(to === 'paused' ? 'pause' : 'resume');
       return;
@@ -838,8 +841,15 @@ export function ActivityRecording({
       const at = new Date().toISOString();
       await activityRecorder.heartbeat(current.id, accountId, at);
       const from = await savedState();
-      if (canTransition(from, 'finishing'))
-        await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
+      if (canTransition(from, 'finishing')) {
+        if (!(await activityRecorder.transition(current.id, accountId, from, 'finishing', at))) {
+          showActionFailure('finish');
+          return;
+        }
+      }
+      // SQLite queued the stop atomically with finishing. Invalidate the GPS
+      // observer now, even if saving the result below has to be retried.
+      safetyShares?.end(current.id, accountId);
       await activityRecorder.transition(
         current.id,
         accountId,

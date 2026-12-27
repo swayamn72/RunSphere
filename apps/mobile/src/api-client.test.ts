@@ -411,10 +411,11 @@ const json = (payload: unknown, status = 200) =>
 
 /** Signed-in client that records every outbound call for boundary assertions. */
 const recordingClient = async (
-  responder: (call: RecordedCall) => Response
+  responder: (call: RecordedCall) => Response,
+  credentials = session
 ): Promise<{ client: MobileApiClient; calls: RecordedCall[] }> => {
   const storage = createAuthStorage(new MemorySecureStore());
-  await storage.save(session);
+  await storage.save(credentials);
   const calls: RecordedCall[] = [];
   const client = new MobileApiClient(
     'https://api.runsphere.test',
@@ -673,8 +674,11 @@ describe('mobile API non-JSON answers', () => {
   });
 
   it('still accepts a body-less 204 on an empty-response route', async () => {
-    const { client } = await recordingClient(() => new Response(null, { status: 204 }));
-    await expect(client.stopSafetyShare('share-1')).resolves.toBeUndefined();
+    const { client } = await recordingClient(() => new Response(null, { status: 204 }), {
+      ...session,
+      accessToken: `${globalThis.btoa(JSON.stringify({ sub: 'owner' }))}.signature`
+    });
+    await expect(client.stopSafetyShare('share-1', 'owner')).resolves.toBeUndefined();
   });
 });
 
@@ -905,6 +909,31 @@ describe('a run upload bound to its account', () => {
     expiresInSeconds: 900
   });
   const chunk = { sequence: 0, points: [] };
+
+  it('only sends safety stops for the signed-in account and accepts a repeated stop', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(signedInAs('owner'));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ message: 'Already ended' }, { status: 404 }));
+    const client = new MobileApiClient('https://api.runsphere.test', request, storage);
+    await expect(client.stopSafetyRecording('one', 'another')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    await expect(client.stopSafetyShare('share-1', 'another')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    expect(request).not.toHaveBeenCalled();
+    await client.stopSafetyRecording('one', 'owner');
+    expect(request).toHaveBeenCalledWith(
+      'https://api.runsphere.test/v1/safety-shares/recordings/one',
+      expect.objectContaining({ method: 'DELETE' })
+    );
+    await client.stopSafetyShare('share-1', 'owner');
+    await expect(client.stopSafetyShare('share-1', 'owner')).resolves.toBeUndefined();
+  });
 
   it('sends nothing as another account that signed in mid-upload', async () => {
     // Account A's points are already loaded when A signs out and B signs in.

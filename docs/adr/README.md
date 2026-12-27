@@ -25,3 +25,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0023: One-tap runs and optional Turf claims](0023-one-tap-runs.md)
 - [ADR-0024: Start from the run map](0024-run-map.md) — replaces the separate Map tab and countdown in ADR-0023
 - [ADR-0025 — Raw run samples on the phone](0025-phone-sample-retention.md)
+- [ADR-0026 — One run per safety share](0026-one-run-safety-shares.md)

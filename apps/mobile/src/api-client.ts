@@ -541,26 +541,47 @@ export class MobileApiClient {
       body: {}
     });
   }
-  async startSafetyShare(share: SafetyShareRequest): Promise<SafetyShareResponse> {
-    return this.request('/v1/safety-shares', { method: 'POST', body: share });
+  async startSafetyShare(share: SafetyShareRequest, account: string): Promise<SafetyShareResponse> {
+    return this.request('/v1/safety-shares', { method: 'POST', body: share, account });
   }
   /** Your own shares still running, so stopping one works after leaving Safety. */
-  async listActiveSafetyShares(): Promise<readonly SafetyShareResponse[]> {
+  async listActiveSafetyShares(account: string): Promise<readonly SafetyShareResponse[]> {
     return (
-      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', { method: 'GET' })
+      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', {
+        method: 'GET',
+        account
+      })
     ).data;
   }
   /** One position for a share. The server coarsens it to a tile and holds it back 15 minutes. */
-  async sendSafetyShareUpdate(id: string, update: SafetyShareUpdateRequest): Promise<void> {
+  async sendSafetyShareUpdate(
+    id: string,
+    update: SafetyShareUpdateRequest,
+    account: string
+  ): Promise<void> {
     await this.request(`/v1/safety-shares/${encodeURIComponent(id)}/updates`, {
       method: 'POST',
+      account,
       body: update,
       empty: true
     });
   }
-  async stopSafetyShare(id: string): Promise<void> {
-    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {
+  async stopSafetyShare(id: string, account: string): Promise<void> {
+    try {
+      await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        account,
+        empty: true
+      });
+    } catch (error) {
+      // Already stopped or expired since the last attempt.
+      if (!(error instanceof ApiFailure && error.status === 404)) throw error;
+    }
+  }
+  async stopSafetyRecording(id: string, account: string): Promise<void> {
+    await this.request(`/v1/safety-shares/recordings/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      account,
       empty: true
     });
   }

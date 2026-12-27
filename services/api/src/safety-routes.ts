@@ -12,6 +12,7 @@ import {
   SafetyContactRequestSchema,
   SafetyContactResponseSchema,
   SafetyInvitationListResponseSchema,
+  SafetyRecordingParamsSchema,
   SafetyShareListResponseSchema,
   SafetyShareParamsSchema,
   SafetyShareReceivedListResponseSchema,
@@ -561,15 +562,6 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      if (request.body.activityId) {
-        const activity = await database.query<{ id: string }>(
-          `SELECT id FROM activity_submissions
-           WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL`,
-          [request.body.activityId, accountId]
-        );
-        if (!activity.rows[0])
-          return reply.code(403).send({ message: 'Activity not available for sharing' });
-      }
       const share = await withTransaction(database, async (client) => {
         // Block and share creation serialize on the same ordered account pair.
         // Read block state in a fresh statement after waiting for those locks.
@@ -592,6 +584,13 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
           [request.body.safetyContactId, accountId]
         );
         if (!contact.rows[0]) return undefined;
+        // The phone reserves the recording ID before the run. Once that key
+        // has been uploaded the recording is over, even if its stop was lost.
+        const finished = await client.query(
+          'SELECT 1 FROM activity_submissions WHERE account_id = $1 AND idempotency_key = $2::uuid::text',
+          [accountId, request.body.recordingId]
+        );
+        if (finished.rows.length) return undefined;
         const share = await client.query<{
           id: string;
           safety_contact_id: string;
@@ -599,13 +598,13 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
           expires_at: Date;
         }>(
           `INSERT INTO safety_share_sessions
-           (account_id, safety_contact_id, activity_id, delay_minutes, tile_size_meters, expires_at)
+           (account_id, safety_contact_id, recording_id, delay_minutes, tile_size_meters, expires_at)
          VALUES ($1, $2, $3, $4, $5, now() + ($6::text || ' minutes')::interval)
          RETURNING id, safety_contact_id, status, expires_at`,
           [
             accountId,
             request.body.safetyContactId,
-            request.body.activityId ?? null,
+            request.body.recordingId,
             safetyShareDelayMinutes,
             safetyShareTileSizeMeters,
             request.body.durationMinutes
@@ -620,6 +619,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
           .send({ message: 'An accepted, verified safety contact is required' });
       return reply.code(201).send({
         id: share.rows[0]!.id,
+        recordingId: request.body.recordingId,
         safetyContactId: share.rows[0]!.safety_contact_id,
         status: share.rows[0]!.status,
         delayMinutes: safetyShareDelayMinutes,
@@ -664,20 +664,42 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
              AND ST_DWithin(ST_MakeEnvelope($3, $4, $5, $6, 4326)::geography,
                zone.center::geography, zone.radius_meters)) AS inside_zone
          FROM safety_share_sessions
-         WHERE id = $1 AND account_id = $2 AND status = 'active' AND expires_at > now()`,
-        [request.params.shareId, accountId, bounds.west, bounds.south, bounds.east, bounds.north]
+         WHERE id = $1 AND account_id = $2 AND recording_id = $7
+           AND status = 'active' AND expires_at > now()`,
+        [
+          request.params.shareId,
+          accountId,
+          bounds.west,
+          bounds.south,
+          bounds.east,
+          bounds.north,
+          request.body.recordingId
+        ]
       );
       if (!shareActive.rows[0])
         return reply.code(404).send({ message: 'Active safety share not found' });
       if (shareActive.rows[0].inside_zone) return reply.code(204).send();
       const tile = coarseTile(request.body.latitude, request.body.longitude);
+      // Serialize with stop/expiry. A concurrent insert must either precede
+      // the deletion of the tiles or see the closed session and write none.
       const saved = await database.query<{ id: string }>(
-        `INSERT INTO safety_share_updates (share_session_id, tile_x, tile_y, observed_at, available_at)
+        `WITH sending AS (
+           SELECT id FROM safety_share_sessions
+           WHERE id = $1 AND account_id = $2 AND recording_id = $6
+             AND status = 'active' AND expires_at > now() FOR UPDATE
+         )
+         INSERT INTO safety_share_updates (share_session_id, tile_x, tile_y, observed_at, available_at)
          SELECT id, $3, $4, least($5::timestamptz, now()), now() + interval '15 minutes'
-         FROM safety_share_sessions
-         WHERE id = $1 AND account_id = $2 AND status = 'active' AND expires_at > now()
+         FROM sending
          ON CONFLICT (share_session_id, observed_at) DO NOTHING RETURNING id`,
-        [request.params.shareId, accountId, tile.x, tile.y, request.body.observedAt]
+        [
+          request.params.shareId,
+          accountId,
+          tile.x,
+          tile.y,
+          request.body.observedAt,
+          request.body.recordingId
+        ]
       );
       return saved.rows[0]
         ? reply.code(204).send()
@@ -709,11 +731,12 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       if (!accountId) return;
       const shares = await database.query<{
         id: string;
+        recording_id: string;
         safety_contact_id: string;
         expires_at: Date;
       }>(
-        `SELECT id, safety_contact_id, expires_at FROM safety_share_sessions
-         WHERE account_id = $1 AND status = 'active' AND expires_at > now()
+        `SELECT id, recording_id, safety_contact_id, expires_at FROM safety_share_sessions
+         WHERE account_id = $1 AND status = 'active' AND expires_at > now() AND recording_id IS NOT NULL
          ORDER BY created_at DESC
          LIMIT 50`,
         [accountId]
@@ -721,6 +744,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
       return {
         data: shares.rows.map((row) => ({
           id: row.id,
+          recordingId: row.recording_id,
           safetyContactId: row.safety_contact_id,
           status: 'active' as const,
           delayMinutes: safetyShareDelayMinutes,
@@ -771,7 +795,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
            AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
            AND ${notBlockedSql('recipient.id', 'sharer.id')}
-           AND session.status = 'active' AND session.expires_at > now()
+           AND session.status = 'active' AND session.expires_at > now() AND session.recording_id IS NOT NULL
          ORDER BY session.created_at DESC
          LIMIT 50`,
         [accountId]
@@ -819,7 +843,7 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
          JOIN safety_contacts contact ON contact.id = session.safety_contact_id
          JOIN accounts recipient ON recipient.id = contact.contact_account_id
          JOIN accounts sharer ON sharer.id = session.account_id
-         WHERE session.id = $1 AND recipient.id = $2 AND contact.status = 'accepted'
+         WHERE session.id = $1 AND recipient.id = $2 AND contact.status = 'accepted' AND session.recording_id IS NOT NULL
            AND recipient.email_verified_at IS NOT NULL AND recipient.trust_established_at IS NOT NULL
            AND recipient.deleted_at IS NULL AND sharer.deleted_at IS NULL
            AND ${notBlockedSql('recipient.id', 'sharer.id')}`,
@@ -841,6 +865,13 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
            FROM safety_share_updates update_row
            JOIN safety_share_sessions session ON session.id = update_row.share_session_id
            WHERE update_row.share_session_id = $1 AND update_row.available_at <= now()
+             AND session.status = 'active' AND session.expires_at > now()
+             -- Time passing alone cannot release a tile after an offline finish.
+             -- Require a further update from this same run after the delay.
+             AND update_row.available_at <= (
+               SELECT max(later.created_at) FROM safety_share_updates later
+               WHERE later.share_session_id = $1
+             )
          ), bounds AS (
            SELECT tiles.*,
              greatest(0.01, least(cos(radians(south)), cos(radians(north)))) AS min_cos,
@@ -881,6 +912,34 @@ export const registerSafetyRoutes = ({ routes, database, authSecret }: SafetyRou
           observedAt: new Date(update.observed_at).toISOString()
         }))
       };
+    }
+  );
+
+  // One idempotent stop covers all contacts, even if the phone never received
+  // the list of shares or lost the response to its previous stop.
+  routes.delete<{ Params: { recordingId: string } }>(
+    '/v1/safety-shares/recordings/:recordingId',
+    {
+      schema: {
+        params: SafetyRecordingParamsSchema,
+        headers: ActivityAuthorizationHeadersSchema,
+        response: { 204: { type: 'null' }, 401: ErrorResponseSchema, 503: ErrorResponseSchema }
+      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      const accountId = requireAccount(request, reply, authSecret);
+      if (!accountId) return;
+      await withTransaction(database, async (client) => {
+        const revoked = await client.query<{ id: string }>(
+          `UPDATE safety_share_sessions SET status = 'revoked', revoked_at = now()
+           WHERE account_id = $1 AND recording_id = $2 AND status = 'active' RETURNING id`,
+          [accountId, request.params.recordingId]
+        );
+        for (const row of revoked.rows)
+          await audit(client, accountId, 'safety_share.revoked', 'safety_share', row.id);
+      });
+      return reply.code(204).send();
     }
   );
 

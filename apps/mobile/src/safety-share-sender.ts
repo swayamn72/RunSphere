@@ -21,13 +21,18 @@ import {
  * rather than dropping the share on the spot.
  */
 export interface SafetyShareSenderApi {
-  listActiveSafetyShares(): Promise<readonly SafetyShareResponse[]>;
-  sendSafetyShareUpdate(id: string, update: SafetyShareUpdateRequest): Promise<void>;
+  listActiveSafetyShares(accountId: string): Promise<readonly SafetyShareResponse[]>;
+  sendSafetyShareUpdate(
+    id: string,
+    update: SafetyShareUpdateRequest,
+    accountId: string
+  ): Promise<void>;
 }
 
 export interface SafetyShareSender {
-  /** Re-read which shares are running. Keeps the last list if this fails. */
-  refresh(): Promise<void>;
+  /** A different recording invalidates every callback and cached share. */
+  refresh(recordingId: string, accountId: string): Promise<void>;
+  end(recordingId: string, accountId: string): void;
   /** A new fix from the recording run. Never throws; sending happens in the background. */
   observe(sample: SampleForShare): void;
   /** Captures this recording's account epoch; callbacks from an old run are ignored. */
@@ -51,6 +56,7 @@ export const createSafetyShareSender = (
   now: () => number = Date.now
 ): SafetyShareSender => {
   let shares = new Map<string, ShareState>();
+  let current: { recordingId: string; accountId: string } | undefined;
   let refreshing: Promise<void> | undefined;
   // Increments on sign-out so an old account's in-flight list cannot publish
   // into the new account after its request finally returns.
@@ -65,14 +71,17 @@ export const createSafetyShareSender = (
   let discoverySample: SampleForShare | undefined;
 
   const refresh = (): Promise<void> => {
+    if (!current) return Promise.resolve();
+    const { recordingId, accountId } = current;
     if (refreshing) return refreshing;
     const refreshEpoch = epoch;
     const task = api
-      .listActiveSafetyShares()
+      .listActiveSafetyShares(accountId)
       .then((found) => {
         if (refreshEpoch !== epoch) return;
         const next = new Map<string, ShareState>();
         for (const share of found) {
+          if (share.recordingId !== recordingId || share.status !== 'active') continue;
           const kept = shares.get(share.id);
           next.set(
             share.id,
@@ -118,16 +127,21 @@ export const createSafetyShareSender = (
   };
 
   const flush = (share: ShareState) => {
-    if (share.inFlight || !share.pending) return;
+    if (!current || share.inFlight || !share.pending) return;
     const sample = share.pending;
     const sendEpoch = epoch;
     share.pending = undefined;
     share.inFlight = api
-      .sendSafetyShareUpdate(share.id, {
-        latitude: sample.latitude,
-        longitude: sample.longitude,
-        observedAt: sample.recordedAt
-      })
+      .sendSafetyShareUpdate(
+        share.id,
+        {
+          recordingId: current.recordingId,
+          latitude: sample.latitude,
+          longitude: sample.longitude,
+          observedAt: sample.recordedAt
+        },
+        current.accountId
+      )
       .then(() => {
         Object.assign(share, {
           lastSentAtMs: Date.parse(sample.recordedAt),
@@ -148,7 +162,7 @@ export const createSafetyShareSender = (
   };
 
   const observe = (sample: SampleForShare, observerEpoch: number) => {
-    if (observerEpoch !== epoch) return;
+    if (!current || observerEpoch !== epoch) return;
     const at = now();
     if (!discovered) {
       discoverySample = sample;
@@ -166,7 +180,17 @@ export const createSafetyShareSender = (
   };
 
   return {
-    refresh,
+    refresh(recordingId, accountId) {
+      if (current?.recordingId !== recordingId || current.accountId !== accountId) {
+        this.clear();
+        current = { recordingId, accountId };
+        nextDiscoveryAtMs = 0;
+      }
+      return refresh();
+    },
+    end(recordingId, accountId) {
+      if (current?.recordingId === recordingId && current.accountId === accountId) this.clear();
+    },
     observe(sample) {
       observe(sample, epoch);
     },
@@ -175,6 +199,7 @@ export const createSafetyShareSender = (
       return (sample) => observe(sample, observerEpoch);
     },
     clear() {
+      current = undefined;
       epoch += 1;
       // Do not make a new account share the old account's pending list.
       refreshing = undefined;

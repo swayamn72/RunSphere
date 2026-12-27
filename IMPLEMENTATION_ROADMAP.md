@@ -2,6 +2,10 @@
 
 ## December release review
 
+- 2026-12-27 B123 binds safety sharing to one run. Migration `086` closes existing shares and
+  erases their areas. Coordinate the API and mobile update. Older apps cannot start new shares.
+  The revised notice (`2026-12-27`) requires renewed acceptance on release. Check offline finish
+  and a second run with two phones. See [ADR-0026](docs/adr/0026-one-run-safety-shares.md).
 - 2026-12-27 B122 applies the 30-day limit to confirmed runs on the phone. The next app build
   cleans up existing installations. Check a device upgrade with an interrupted upload and an
   older processed run before release.

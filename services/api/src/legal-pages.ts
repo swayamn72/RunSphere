@@ -132,9 +132,12 @@ privacy settings to leave it.</li>
 started. Turn off Allow Ghost Races on my loops in the same privacy settings.</li>
 <li>Global leaderboards are off until you turn them on, and show only scores.</li>
 <li>Club members see club results, never your route or location.</li>
-<li>If you share a run with a safety contact, they see a rough area (at least 500 m across), at
-least 15 minutes late, and only until the run ends or you stop sharing. TURFR is not an
-emergency service.</li>
+<li>You can share your next run on this phone with a safety contact. They see a rough area
+(at least 500 m across), at least 15 minutes late. Each share ends when you finish, discard
+the run or stop sharing, with a maximum of 60 minutes from when you turn it on. If you’re
+offline, your phone stops sending updates and retries the stop when it can connect. Your
+contact may still see earlier areas until we receive the stop or the share expires.
+We erase those areas when the share closes. TURFR is not an emergency service.</li>
 </ul>
 
 <h2>Who processes data for us</h2>

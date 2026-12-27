@@ -1,6 +1,7 @@
 import type { ActivityLifecycleStatus, ActivityMetrics, RunMode } from '@runsphere/contracts';
 import type { RunVerification, RunVerificationMethod } from '@runsphere/domain';
 import { purgeExpiredSamples } from './activity-retention';
+import { createSafetyShareStore, safetyShareSchema } from './safety-share-store';
 import { runStartFields, runStartFromColumns, type RunStart } from './run-start';
 
 /**
@@ -192,6 +193,7 @@ export const activityRecorderSchema = `
   CREATE INDEX IF NOT EXISTS activity_samples_by_activity ON activity_location_samples(activity_id, recorded_at);
   CREATE UNIQUE INDEX IF NOT EXISTS unique_activity_sample ON activity_location_samples(activity_id, recorded_at, latitude, longitude);
   CREATE INDEX IF NOT EXISTS activities_by_account_state ON recorded_activities(account_id, state, updated_at);
+  ${safetyShareSchema}
   PRAGMA user_version = ${ACTIVITY_RECORDER_SCHEMA_VERSION};
 `;
 
@@ -366,6 +368,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     );
   };
   return {
+    safety: createSafetyShareStore(database),
     async initialize(): Promise<void> {
       const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
       const current = version?.user_version ?? 0;
@@ -1009,6 +1012,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       await eraseRun(id, accountId);
     },
     async clearAccount(accountId: string): Promise<void> {
+      await this.safety.clearAccount(accountId);
       await database.runAsync('DELETE FROM recorded_activities WHERE account_id = ?', accountId);
     }
   };

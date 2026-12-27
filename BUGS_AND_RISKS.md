@@ -1152,6 +1152,14 @@ Restarting the recorder left all points of a 50-day-old processed run in SQLite.
 removes expired samples after a confirmed result, saves the splits for older runs and keeps
 unfinished uploads intact. See [ADR-0025](docs/adr/0025-phone-sample-retention.md).
 
+### B123 — Safety sharing could outlive a run (S2 privacy, fixed 2026-12-27, migration 086 and app build)
+
+An hour-long share could send a second run's locations and reveal more of the first run after
+it finished. Each share now belongs to one recording. Finishing or discarding queues a durable
+stop. The API checks the recording on every update and erases tiles on closure. A delayed area
+needs a later update from that run before a contact can read it. See
+[ADR-0026](docs/adr/0026-one-run-safety-shares.md) for offline behavior and rollout.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

@@ -125,7 +125,22 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
-const safetyShareSender = createSafetyShareSender(apiClient);
+const safetyShareSender = createSafetyShareSender({
+  async listActiveSafetyShares(accountId) {
+    const shares = await apiClient.listActiveSafetyShares(accountId);
+    const stopped = await activityRecorder.safety.suppressed(accountId);
+    return shares.filter((share) => !stopped.has(share.id) && !stopped.has(share.recordingId));
+  },
+  sendSafetyShareUpdate: (id, update, accountId) =>
+    apiClient.sendSafetyShareUpdate(id, update, accountId)
+});
+const recordingShares = {
+  ...safetyShareSender,
+  end(recordingId: string, accountId: string) {
+    safetyShareSender.end(recordingId, accountId);
+    void activityRecorder.safety.flush(accountId, apiClient);
+  }
+};
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -141,7 +156,13 @@ if (TaskManager && BackgroundFetch) {
           return session ? accountIdFromSession(session) : undefined;
         },
         openStore: () => activityRecorder.initialize(),
-        syncPending: (accountId) => activitySync.syncPending(accountId),
+        syncPending: async (accountId) => {
+          const [results] = await Promise.all([
+            activitySync.syncPending(accountId),
+            activityRecorder.safety.flush(accountId, apiClient)
+          ]);
+          return results;
+        },
         onError: (error) => console.error('Background sync failed:', error)
       });
       return outcome === 'new-data'
@@ -227,6 +248,19 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  useEffect(() => {
+    if (!accountId) return;
+    const retry = () => void activityRecorder.safety.flush(accountId, apiClient);
+    retry();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') retry();
+    });
+    const timer = setInterval(retry, 30_000);
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [accountId]);
   const [runner, setRunner] = useState<RunnerSelection>();
   // Only the newest authenticated recovery may restore a local route.
   const recoveryAttempt = useRef(0);
@@ -692,7 +726,7 @@ function RunSphereApp() {
         api={apiClient}
         session={recording}
         accountId={accountId}
-        safetyShares={safetyShareSender}
+        safetyShares={recordingShares}
         {...(routeGuide ? { guide: routeGuide } : {})}
         {...(questRun ? { quest: questRun } : {})}
         onOpenMap={(runId) => {
