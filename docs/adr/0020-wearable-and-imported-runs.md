@@ -27,7 +27,9 @@ through two paths.
 1. **Sources, in build order.**
    1. **File import** (GPX, TCX, FIT): the catch-all, and it builds the shared pipeline.
    2. **Health Connect** on Android: Galaxy Watch, Pixel Watch and Fitbit, Wear OS watches, and the
-      bands whose phone apps write to it.
+      bands whose phone apps write to it. **Apple Health** is the same thing on iPhone (added
+      2026-12-27): same upload, same rules, source `apple_health`, read through our own small
+      Swift module (`apps/mobile/modules/turfr-health`) rather than another library.
    3. **Garmin** through its cloud API (Activity API only).
    4. **Polar, Coros, Suunto, Wahoo**, one adapter each behind a shared `WearableProvider`
       interface, in the order testers need them.

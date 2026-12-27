@@ -11,6 +11,7 @@ export const RUN_SOURCES = [
   'phone',
   'file',
   'health_connect',
+  'apple_health',
   'garmin',
   'polar',
   'coros',

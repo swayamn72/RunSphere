@@ -644,6 +644,12 @@ export const RunModeSchema = Type.Union(
   { $id: 'RunMode' }
 );
 
+/** The stores of runs kept on a phone: Health Connect on Android, Apple Health on iPhone (ADR-0020). */
+export const PhoneHealthSourceSchema = Type.Union([
+  Type.Literal('health_connect'),
+  Type.Literal('apple_health')
+]);
+export type PhoneHealthSource = Static<typeof PhoneHealthSourceSchema>;
 export const ActivityCreateRequestSchema = Type.Object(
   {
     movementType: Type.Literal('run'),
@@ -664,12 +670,12 @@ export const ActivityCreateRequestSchema = Type.Object(
     /** Required for, and only allowed on, a `ghost` run: a rival claim you may race. */
     ghostClaimId: Type.Optional(UuidSchema),
     /**
-     * A run read from Health Connect rather than recorded by the app
+     * A run read from Health Connect or Apple Health rather than recorded by the app
      * (ADR-0020). Absent for app runs. Comes with `sourceActivityId` and
      * `startedAt`, and without a mode, quest, ghost race or verification:
      * the run was started on a watch, not in TURFR.
      */
-    source: Type.Optional(Type.Literal('health_connect')),
+    source: Type.Optional(PhoneHealthSourceSchema),
     /** The source's own id for the run, so a re-sync never adds it twice. */
     sourceActivityId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
     /** What recorded it, such as a watch model or app. */
@@ -829,6 +835,7 @@ export const ActivitySourceSchema = Type.Union(
     Type.Literal('phone'),
     Type.Literal('file'),
     Type.Literal('health_connect'),
+    Type.Literal('apple_health'),
     Type.Literal('garmin'),
     Type.Literal('polar'),
     Type.Literal('coros'),
@@ -1064,6 +1071,7 @@ export const ActivityDeleteResponseSchema = Type.Null({ $id: 'ActivityDeleteResp
 export const ConnectedRunSourceSchema = Type.Union(
   [
     Type.Literal('health_connect'),
+    Type.Literal('apple_health'),
     Type.Literal('garmin'),
     Type.Literal('polar'),
     Type.Literal('coros'),

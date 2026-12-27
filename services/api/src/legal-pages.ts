@@ -102,6 +102,9 @@ first.</p>
 import only runs and ignore other workouts. The first import looks back up to 30 days. Android may
 ask you to allow each run's route. We read the run's heart rate if you allow it. TURFR never writes to
 Health Connect.</li>
+<li><strong>Apple Health on iPhone:</strong> we ask to read workouts, their routes and heart rate. We
+import only runs and ignore other workouts. The first import looks back up to 30 days. TURFR never
+writes to Apple Health, and never uses what it reads there for advertising or sells it.</li>
 <li><strong>Polar:</strong> you sign in with Polar and let TURFR read your training data. Polar tells
 us about new workouts, and we import runs finished after you connect. We keep your Polar account id
 and encrypted access keys to stay connected. We never see your Polar password.</li>
@@ -166,7 +169,7 @@ your data. It covers your account, settings, privacy zones, runs and their heart
 ground, XP, badges, friends,
 blocks, safety contacts, reports you made, notification choices and what you agreed to.</li>
 <li><strong>Disconnect a watch:</strong> in Devices &amp; connections, tap Disconnect and choose
-whether to keep or delete its runs. Removing access in Health Connect or Polar alone stops new imports
+whether to keep or delete its runs. Removing access in Health Connect, Apple Health or Polar alone stops new imports
 but keeps earlier runs in TURFR. Deleting a run in TURFR doesn't delete it from the watch service.</li>
 <li><strong>Correct it:</strong> edit your profile, username and settings in the app.</li>
 <li><strong>Delete it:</strong> open a run and tap Delete run to delete that run, or delete

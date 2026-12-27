@@ -349,7 +349,8 @@ export const deleteSourceRuns = async (
   // a rival holder. We do not mutate the account key here, so FOR UPDATE would
   // only create a holder-delete/claim lock cycle (A36).
   await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [accountId]);
-  if (source !== 'health_connect') {
+  // A phone's own store has no connection on the server to lock.
+  if (source !== 'health_connect' && source !== 'apple_health') {
     const connection = await client.query<{ id: string }>(
       `SELECT id FROM wearable_connections
        WHERE account_id = $1 AND provider = $2
@@ -377,15 +378,15 @@ export interface ActivityRouteDeps {
   routes: FastifyInstance;
   database: Database | undefined;
   authSecret: string;
-  /** Runs from Health Connect (ADR-0020), on with `WEARABLES_ENABLED`. */
+  /** Runs from Health Connect and Apple Health (ADR-0020), on with `WEARABLES_ENABLED`. */
   syncedRuns?: boolean;
 }
 
 /**
  * Why an upload that names a source can't be taken, or nothing (ADR-0020).
- * A run synced from Health Connect was started on a watch, so it carries no
+ * A run synced from Health Connect or Apple Health was started on a watch, so it carries no
  * TURFR mode, quest, ghost race or phone verification. Anyone could label a
- * run `health_connect`, but a synced run is allowed less than a phone run
+ * run as synced, but a synced run is allowed less than a phone run
  * (XP only in its own week, claims only within 72 h), so the label buys
  * nothing.
  */

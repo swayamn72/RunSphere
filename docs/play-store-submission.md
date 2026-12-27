@@ -104,7 +104,7 @@ latest uploaded code and the approval status of both permissions in Play Console
 
 - Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
   short video of the connect flow (answers and shot list below).
-- The privacy notice covering watch data and heart rate (version `2026-12-16`) is live at
+- The privacy notice covering watch data and heart rate (version `2026-12-16` or later) is live at
   `/privacy`, and the bundle was built with the same `LEGAL_POLICY_VERSION`.
 - The Data safety row above (heart rate under Health and fitness) is entered in the form.
 
@@ -130,7 +130,7 @@ Check each against the form's current wording before pasting; Play changes it.
 - **Sharing:** health data is not sold, not used for advertising, not shared with third parties
   (stored on TURFR's own server host only), and is deleted with the run or the account. The user
   can disconnect and choose to delete the runs Health Connect added.
-- **Privacy policy:** the policy URL Play has on file. Version `2026-12-16` covers Health Connect,
+- **Privacy policy:** the policy URL Play has on file. Versions from `2026-12-16` cover Health Connect,
   Polar and heart rate.
 - **Video (about a minute), shot list:** Settings → Watches and devices → the screen's text on
   what is read → Connect Health Connect → Android's sheet listing Exercise and Heart rate → Allow

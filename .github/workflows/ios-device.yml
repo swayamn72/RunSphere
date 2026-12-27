@@ -12,6 +12,11 @@ name: iOS device build (unsigned)
 
 on:
   workflow_dispatch:
+    inputs:
+      update_lock:
+        description: Resolve native dependencies afresh and upload Podfile.lock (after adding one)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,7 +86,20 @@ jobs:
 
       - name: Install locked native dependencies
         working-directory: apps/mobile/ios
+        if: ${{ !inputs.update_lock }}
         run: pod install --deployment
+
+      - name: Resolve native dependencies afresh
+        # Podspec checksums need a Mac; commit the uploaded file to update the lock.
+        if: ${{ inputs.update_lock }}
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.update_lock }}
+        with:
+          name: Podfile.lock
+          path: apps/mobile/ios/Podfile.lock
 
       - name: Build for iPhone (no signing)
         working-directory: apps/mobile/ios

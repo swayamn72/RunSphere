@@ -325,7 +325,10 @@ const syncedRun = async (
   token: string,
   start: Date,
   sourceActivityId: string,
-  { finalize = true } = {}
+  {
+    finalize = true,
+    source = 'health_connect'
+  }: { finalize?: boolean; source?: 'health_connect' | 'apple_health' } = {}
 ) => {
   const headers = { authorization: `Bearer ${token}` };
   const created = await app.inject({
@@ -335,7 +338,7 @@ const syncedRun = async (
     payload: {
       movementType: 'run',
       startedAt: start.toISOString(),
-      source: 'health_connect',
+      source,
       sourceActivityId,
       sourceDevice: 'Test Watch HC'
     }
@@ -393,6 +396,23 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
     expect(row).toMatchObject({ status: 'derived', source: 'health_connect' });
     expect(row.run_started_at?.toISOString()).toBe(start.toISOString());
     expect(await allDerivedActivities(db, accountIdOf(token))).toMatchObject([{ endedAt: start }]);
+  });
+
+  it('takes a run from Apple Health the same way, and deletes only its runs', async () => {
+    const token = await register();
+    const created = await syncedRun(token, anHourAgo(), 'ah-first', { source: 'apple_health' });
+    expect(created.statusCode).toBe(201);
+    const id = (created.json() as { id: string }).id;
+    await processActivity(db, id);
+    expect(await runRow(id)).toMatchObject({ status: 'derived', source: 'apple_health' });
+    const remove = (source: string) =>
+      app.inject({
+        method: 'DELETE',
+        url: `/v1/activity-sources/${source}/runs`,
+        headers: { authorization: `Bearer ${token}` }
+      });
+    expect((await remove('health_connect')).json()).toMatchObject({ deleted: 0 });
+    expect((await remove('apple_health')).json()).toEqual({ source: 'apple_health', deleted: 1 });
   });
 
   it('finishes a part-sent synced run whose readings changed between tries', async () => {

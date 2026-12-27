@@ -65,6 +65,7 @@ describe('legal pages', () => {
     // Watch imports (ADR-0020): Play's health declaration needs the notice to cover them.
     expect(privacy).toContain('Watch runs and heart rate');
     expect(privacy).toContain('Health Connect');
+    expect(privacy).toContain('Apple Health');
     expect(privacy).toContain('Heart rate is shown only to you');
     expect(privacy).not.toContain('health data such as heart rate');
   });
