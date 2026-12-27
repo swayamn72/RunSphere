@@ -76,7 +76,7 @@ export const createWebhook = async (
   if (typeof secret !== 'string') return 'Created, but Polar sent no signing secret.';
   return [
     `Created: ${webhookUrl(baseUrl)}`,
-    'Polar shows this secret only now. Put it in .env (and on Railway, for the API) as:',
+    'Polar shows this secret only now. Put it in .env (and on the server, for the API) as:',
     `POLAR_WEBHOOK_SECRET=${secret}`,
     'then redeploy the API. Until then Polar retries its notices.'
   ].join('\n');
@@ -92,6 +92,8 @@ export const setWebhookUrl = async (
   const hook = webhookFrom(((await listed.json()) as { data?: unknown }).data);
   if (!hook) return 'No webhook yet. Run `create`.';
   const response = await call(fetcher, credentials, 'PATCH', `/webhooks/${hook.id}`, {
+    // Polar answers a bare 400, without trying the address, when these are missing.
+    events: ['EXERCISE'],
     url: webhookUrl(baseUrl)
   });
   return response.ok

@@ -51,6 +51,7 @@ describe('setting up Polar’s webhook (ADR-0020 5b)', () => {
     );
     expect(moved.calls[1]!.url).toBe('https://www.polaraccesslink.com/v3/webhooks/w1');
     expect(moved.calls[1]!.init!.method).toBe('PATCH');
+    expect(JSON.parse(String(moved.calls[1]!.init!.body))).toMatchObject({ events: ['EXERCISE'] });
 
     expect(await activateWebhook(scripted(json(200, {})).fetcher, credentials)).toBe(
       'Active again.'
