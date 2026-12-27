@@ -1,6 +1,6 @@
 /**
  * Local demo data: runs (and Turf) for one existing account, plus two demo
- * runners: one already a friend, one a stranger to send a request to.
+ * runners: one already a friend, one with a friend request waiting.
  *
  * Runs go through the real API (create → chunks → finalize) in-process, the
  * same path the app uses; run the worker afterwards to validate them and award
@@ -266,6 +266,25 @@ const seedRuns = async (accountId: string, plans: Plan[]) => {
   return ids;
 };
 
+/** A friend request from `from`, accepted for the account when `accept`. */
+const befriend = async (me: string, username: string, from: string, accept: boolean) => {
+  const already = await db.query(
+    `SELECT 1 FROM friendships WHERE (account_id = $1 AND friend_account_id = $2)
+        OR (account_id = $2 AND friend_account_id = $1)`,
+    [me, from]
+  );
+  if (already.rows.length > 0) return;
+  await call('POST', '/v1/friends/requests', createAccessToken(from, SECRET), { username });
+  if (!accept) return;
+  const token = createAccessToken(me, SECRET);
+  const pending = await call('GET', '/v1/friends/requests', token);
+  const request = (pending.json() as { data: { id: string; accountId: string }[] }).data.find(
+    (entry) => entry.accountId === from
+  );
+  if (request)
+    await call('POST', `/v1/friends/requests/${request.id}/respond`, token, { accept: true });
+};
+
 // --- Main -----------------------------------------------------------------
 const main = async () => {
   const username = process.argv[2];
@@ -348,28 +367,16 @@ const main = async () => {
     JSON.stringify([...mine, ...kabirs, ...riyas].filter((r) => r.claim).map((r) => r.id)) + '\n'
   );
 
-  // Kabir is already a friend; Riya is left for the app.
-  const already = await db.query(
-    `SELECT 1 FROM friendships WHERE (account_id = $1 AND friend_account_id = $2)
-        OR (account_id = $2 AND friend_account_id = $1)`,
-    [me, kabir]
-  );
-  if (already.rows.length === 0) {
-    await call('POST', '/v1/friends/requests', createAccessToken(kabir, SECRET), { username });
-    const pending = await call('GET', '/v1/friends/requests', createAccessToken(me, SECRET));
-    const request = (pending.json() as { data: { id: string; accountId: string }[] }).data.find(
-      (entry) => entry.accountId === kabir
-    );
-    if (request)
-      await call(
-        'POST',
-        `/v1/friends/requests/${request.id}/respond`,
-        createAccessToken(me, SECRET),
-        {
-          accept: true
-        }
-      );
+  // Kabir is already a friend; Riya's request is left for the app. SEED_FRIENDS
+  // names more existing demo runners to befriend (comma-separated usernames).
+  const extra = (process.env.SEED_FRIENDS ?? '').split(',').filter(Boolean);
+  await befriend(me, username, kabir, true);
+  for (const name of extra) {
+    const friend = await accountByUsername(name);
+    if (friend) await befriend(me, username, friend, true);
+    else console.log(`@${name}: no such account, skipped`);
   }
+  await befriend(me, username, riya, false);
   console.log(
     `runs: @${username} ${mine.length}, @kabir_k ${kabirs.length}, @riya_runs ${riyas.length}`
   );
