@@ -1146,6 +1146,12 @@ or file run if it ended the page. Both run logs now return only the last run's I
 looks up its ordering time within that runner's log. Pages opened before the update still work
 because the API reads only the ID from older tokens.
 
+### B122 — Processed runs kept raw GPS and heart rate on the phone (S2 privacy, fixed 2026-12-27, needs an app build)
+
+Restarting the recorder left all points of a 50-day-old processed run in SQLite. The app now
+removes expired samples after a confirmed result, saves the splits for older runs and keeps
+unfinished uploads intact. See [ADR-0025](docs/adr/0025-phone-sample-retention.md).
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

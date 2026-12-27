@@ -119,6 +119,14 @@ describe('runMetricsPanel (M9 9.12)', () => {
     expect(runMetricsPanel(counted(), [])).toBeNull();
   });
 
+  it('prefers server metrics over saved splits and hides them for rejected or deleted runs', () => {
+    const saved = { ...serverMetrics, distanceMeters: 1_500 };
+    expect(runMetricsPanel(counted(), [], saved)?.metrics).toBe(saved);
+    expect(runMetricsPanel(counted(serverMetrics), [], saved)?.metrics).toBe(serverMetrics);
+    expect(runMetricsPanel({ state: 'rejected' }, [], saved)).toBeNull();
+    expect(runMetricsPanel({ state: 'deleted' }, [], saved)).toBeNull();
+  });
+
   it('shows nothing for a run that did not count or was deleted', () => {
     expect(runMetricsPanel({ state: 'rejected' }, samples)).toBeNull();
     expect(runMetricsPanel({ state: 'deleted' }, samples)).toBeNull();

@@ -1,5 +1,6 @@
-import type { ActivityLifecycleStatus, RunMode } from '@runsphere/contracts';
+import type { ActivityLifecycleStatus, ActivityMetrics, RunMode } from '@runsphere/contracts';
 import type { RunVerification, RunVerificationMethod } from '@runsphere/domain';
+import { purgeExpiredSamples } from './activity-retention';
 import { runStartFields, runStartFromColumns, type RunStart } from './run-start';
 
 /**
@@ -153,6 +154,7 @@ export const activityRecorderSchema = `
     remote_id TEXT,
     remote_status TEXT CHECK (remote_status IN ('received', 'validating', 'accepted', 'rejected', 'derived', 'deleted')),
     sync_error TEXT,
+    device_metrics TEXT,
     -- Run verification. Null together on every row older than schema 9, and on
     -- any row whose device could not be asked; run-verification.ts explains
     -- why "nothing to ask" still produces a run.
@@ -333,6 +335,12 @@ const storedHeartRate = (bpm: number | null | undefined): number | null =>
 
 export const createActivityRecorder = (database: RecorderDatabase) => {
   let appendQueue: Promise<unknown> = Promise.resolve();
+  // Maintenance must never turn a confirmed upload into a failed retry or
+  // prevent recovery of a live recording. The next sweep can retry safely.
+  const cleanUp = (run?: Pick<ActivitySession, 'id' | 'accountId'>) =>
+    purgeExpiredSamples(database, run).catch(() => {
+      console.warn('Could not clear expired run samples. Will retry on the next sweep.');
+    });
   /**
    * A live reader joins the same queue as appends. A paused/finished transition
    * can make a just-inserted point roll back, so exposing it before that repair
@@ -480,6 +488,10 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           await database.execAsync(
             'ALTER TABLE recorded_activities ADD COLUMN upload_chunk_size INTEGER NOT NULL DEFAULT 250;'
           );
+        if (!activityColumns.some((column) => column.name === 'device_metrics'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN device_metrics TEXT;'
+          );
         // No schema version of its own: version 13 is already taken by
         // another branch (feat/ios-app), and a metadata check on every start
         // is cheap and safe to repeat. Points saved before it have none.
@@ -508,6 +520,18 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
            (SELECT id FROM recorded_activities WHERE state = 'discarded')`
       );
       await database.runAsync("DELETE FROM recorded_activities WHERE state = 'discarded'");
+      await cleanUp();
+    },
+    purgeExpiredSamples: () => cleanUp(),
+    /** Read on demand so listing runs never loads every split and chart. */
+    async deviceMetrics(id: string, accountId: string): Promise<ActivityMetrics | undefined> {
+      const row = await database.getFirstAsync<{ metrics: string | null }>(
+        `SELECT device_metrics AS metrics FROM recorded_activities
+         WHERE id = ? AND account_id = ? AND state = 'processed' AND remote_status = 'derived'`,
+        id,
+        accountId
+      );
+      return row?.metrics ? (JSON.parse(row.metrics) as ActivityMetrics) : undefined;
     },
     async discardLegacyPreparation(accountId: string): Promise<number> {
       const result = await database.runAsync(
@@ -608,6 +632,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         await eraseRun(id, accountId);
         return true;
       }
+      if (result.changes === 1 && to === 'processed') await cleanUp({ id, accountId });
       if (result.changes === 1 && before) {
         const stopwatch = nextStopwatch(before, to, at, pauseReason);
         await database.runAsync(
@@ -951,6 +976,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       remoteStatus: RemoteActivityStatus
     ): Promise<ActivitySession | undefined> {
       await this.setRemoteStatus(session.id, session.accountId, remoteStatus);
+      if (session.state === 'processed' && session.remoteStatus !== remoteStatus)
+        await cleanUp(session);
       if (
         ['derived', 'rejected', 'deleted'].includes(remoteStatus) &&
         ['queued', 'failed', 'syncing'].includes(session.state)

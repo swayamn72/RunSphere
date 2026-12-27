@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computeRunMetrics } from '@runsphere/domain';
 import {
   activityRecorderSchema,
@@ -10,6 +10,7 @@ import {
 } from './activity-recorder-core';
 import { liveDurationSeconds, runClockSeconds } from './screens/live-activity-model';
 import { metricsPointsFromSamples } from './screens/run-metrics-preview-model';
+import { createActivitySyncCoordinator, samplesToChunks } from './activity-sync';
 
 /**
  * The recorder on a real SQLite database, replaying a run the way a phone
@@ -346,7 +347,7 @@ describe('a run replayed on a real database', () => {
   });
 });
 
-describe('discarding a run', () => {
+describe('removing recorded points', () => {
   const recordShortRun = async () => {
     const { sqlite, recorder } = sqliteRecorder();
     await recorder.initialize();
@@ -360,13 +361,154 @@ describe('discarding a run', () => {
       lastHeartbeatAt: at(0)
     });
     for (let second = 1; second <= 60; second += 5)
-      await recorder.appendSample(ID, ACCOUNT, fix(second));
+      await recorder.appendSample(ID, ACCOUNT, { ...fix(second), heartRateBpm: 140 + second });
     await recorder.transition(ID, ACCOUNT, 'active', 'finishing', at(61));
     await recorder.transition(ID, ACCOUNT, 'finishing', 'completed-local', at(62));
     return { sqlite, recorder };
   };
   const pointsLeft = (sqlite: DatabaseSync) =>
     Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n']);
+
+  const day = 86_400_000;
+  const expiry = Date.parse(at(62)) + 30 * day;
+  afterEach(() => vi.restoreAllMocks());
+
+  it('upgrades an old phone, removing expired points but keeping the run and its splits', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(expiry + 20 * day);
+    const { sqlite, recorder } = await recordShortRun();
+    // Simulate the data left by the previous build. A recent sync must not restart the clock.
+    sqlite.exec('ALTER TABLE recorded_activities DROP COLUMN device_metrics');
+    sqlite
+      .prepare(
+        "UPDATE recorded_activities SET state = 'processed', remote_id = 'remote', remote_status = 'derived', updated_at = ?"
+      )
+      .run(new Date(Date.now()).toISOString());
+    const summary = await recorder.get(ID, ACCOUNT);
+    const points = await recorder.samples(ID, ACCOUNT);
+    const expected = computeRunMetrics(metricsPointsFromSamples(points));
+    expect(points).toHaveLength(12);
+    expect(expected.splits.length).toBeGreaterThan(0);
+    const reopened = sqliteRecorder(sqlite).recorder;
+    await reopened.initialize();
+    await reopened.initialize();
+    expect(pointsLeft(sqlite)).toBe(0);
+    expect(await reopened.list(ACCOUNT)).toEqual([summary]);
+    expect(await reopened.liveSamples(ID, ACCOUNT)).toEqual([]);
+    const metrics = await reopened.deviceMetrics(ID, ACCOUNT);
+    expect(metrics).toEqual({ ...expected, heartRate: { averageBpm: 169, maxBpm: 196 } });
+    expect(JSON.stringify(metrics)).not.toMatch(/latitude|longitude|recordedAt|heartRateBpm/);
+    expect(await reopened.deviceMetrics(ID, 'someone-else')).toBeUndefined();
+    await reopened.remove(ID, ACCOUNT);
+    expect(await reopened.deviceMetrics(ID, ACCOUNT)).toBeUndefined();
+    sqlite.close();
+  });
+
+  it('resumes a cleanup interrupted after saving splits without marking the upload failed', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(expiry + day);
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { sqlite, recorder } = await recordShortRun();
+    await recorder.transition(ID, ACCOUNT, 'completed-local', 'queued', at(63));
+    await recorder.setRemote(ID, ACCOUNT, 'remote', 'validating');
+    sqlite.exec(`CREATE TRIGGER interrupt_cleanup BEFORE DELETE ON activity_location_samples
+      BEGIN SELECT RAISE(ABORT, 'interrupted'); END`);
+    await recorder.applyRemoteStatus((await recorder.get(ID, ACCOUNT))!, 'derived');
+    const saved = await recorder.deviceMetrics(ID, ACCOUNT);
+    expect(saved?.splits.length).toBeGreaterThan(0);
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(pointsLeft(sqlite)).toBe(12);
+    sqlite.exec('DROP TRIGGER interrupt_cleanup');
+    await recorder.initialize();
+    expect(await recorder.get(ID, ACCOUNT)).toMatchObject({ state: 'processed' });
+    expect(await recorder.deviceMetrics(ID, ACCOUNT)).toEqual(saved);
+    expect(pointsLeft(sqlite)).toBe(0);
+    sqlite.close();
+  });
+
+  it.each(['derived', 'rejected', 'deleted'] as const)(
+    'expires a %s run exactly 30 days after completion, even without restarting',
+    async (status) => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(expiry - 1);
+      const { sqlite, recorder } = await recordShortRun();
+      await recorder.transition(ID, ACCOUNT, 'completed-local', 'queued', at(63));
+      await recorder.setRemote(ID, ACCOUNT, 'remote', 'validating');
+      const processed = await recorder.applyRemoteStatus(
+        (await recorder.get(ID, ACCOUNT))!,
+        status
+      );
+      await recorder.initialize();
+      expect(pointsLeft(sqlite)).toBe(12);
+      now.mockReturnValue(expiry);
+      await recorder.purgeExpiredSamples();
+      expect(pointsLeft(sqlite)).toBe(0);
+      expect(await recorder.get(ID, ACCOUNT)).toEqual(processed);
+      if (status !== 'derived') expect(await recorder.deviceMetrics(ID, ACCOUNT)).toBeUndefined();
+      sqlite.close();
+    }
+  );
+
+  it('protects old recordings, unsent and unconfirmed uploads until the server settles them', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(expiry + day);
+    const { sqlite, recorder } = await recordShortRun();
+    const points = await recorder.samples(ID, ACCOUNT);
+    for (const [state, remoteId, status] of [
+      ['active', null, null],
+      ['paused', null, null],
+      ['resumed', null, null],
+      ['finishing', null, null],
+      ['completed-local', null, null],
+      ['queued', null, null],
+      ['syncing', 'remote', 'received'],
+      ['failed', 'remote', 'received'],
+      ['queued', 'remote', 'validating'],
+      ['queued', 'remote', 'accepted'],
+      ['processed', null, 'derived'],
+      ['processed', 'remote', 'validating'],
+      ['processed', 'remote', null]
+    ] as const) {
+      sqlite
+        .prepare('UPDATE recorded_activities SET state = ?, remote_id = ?, remote_status = ?')
+        .run(state, remoteId, status);
+      await recorder.initialize();
+      expect(await recorder.samples(ID, ACCOUNT), state).toEqual(points);
+    }
+    // Older builds left processed rows without a known status. A later refresh confirms it.
+    await recorder.applyRemoteStatus((await recorder.get(ID, ACCOUNT))!, 'derived');
+    expect(pointsLeft(sqlite)).toBe(0);
+    sqlite.close();
+  });
+
+  it('retries an interrupted upload unchanged and expires it as soon as processing is confirmed', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(expiry + day);
+    const { sqlite, recorder } = await recordShortRun();
+    const chunks = samplesToChunks(await recorder.samples(ID, ACCOUNT), true);
+    await recorder.transition(ID, ACCOUNT, 'completed-local', 'queued', at(63));
+    await recorder.transition(ID, ACCOUNT, 'queued', 'syncing', at(64));
+    await recorder.setRemote(ID, ACCOUNT, 'remote', 'received');
+    const reopened = sqliteRecorder(sqlite).recorder;
+    await reopened.initialize();
+    const api = {
+      recoverActivitySync: vi.fn().mockResolvedValue({ status: 'received', missingSequences: [0] }),
+      uploadActivityChunk: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(undefined),
+      finalizeActivity: vi.fn().mockResolvedValue({ status: 'derived' })
+    };
+    const sync = createActivitySyncCoordinator(api as never, reopened);
+    await sync.syncPending(ACCOUNT);
+    expect((await reopened.get(ID, ACCOUNT))?.state).toBe('failed');
+    await reopened.initialize();
+    expect(samplesToChunks(await reopened.samples(ID, ACCOUNT), true)).toEqual(chunks);
+    await sync.syncPending(ACCOUNT);
+    expect(api.uploadActivityChunk).toHaveBeenCalledTimes(2);
+    expect(api.uploadActivityChunk.mock.calls[1]).toEqual(api.uploadActivityChunk.mock.calls[0]);
+    expect(await reopened.get(ID, ACCOUNT)).toMatchObject({
+      state: 'processed',
+      remoteStatus: 'derived'
+    });
+    expect(pointsLeft(sqlite)).toBe(0);
+    sqlite.close();
+  });
 
   it('erases the run and every GPS point it recorded', async () => {
     const { sqlite, recorder } = await recordShortRun();

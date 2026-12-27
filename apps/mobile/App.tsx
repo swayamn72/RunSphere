@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { Text } from './src/components/Text';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
@@ -263,6 +263,20 @@ function RunSphereApp() {
   const [initializationState, setInitializationState] = useState<
     'loading' | 'ready' | 'storage-failure'
   >('loading');
+  // Native initialization runs only once per process. A phone can resume the
+  // same process days later, or keep the app open across a retention deadline.
+  useEffect(() => {
+    if (initializationState !== 'ready') return;
+    const sweep = () => void activityRecorder.purgeExpiredSamples();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sweep();
+    });
+    const timer = setInterval(sweep, 60 * 60 * 1_000);
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [initializationState]);
   const [selectedQuest, setSelectedQuest] = useState<QuestSummary>();
   /**
    * The surface open over the current tab, if any. One value rather than a

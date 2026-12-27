@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     create: vi.fn(),
     get: vi.fn(),
     liveSamples: vi.fn(),
+    deviceMetrics: vi.fn(),
     liveSamplePage: vi.fn(),
     heartbeat: vi.fn(),
     transition: vi.fn(),
@@ -1119,6 +1120,36 @@ describe('activity render lifecycle regressions', () => {
       renderer.root
         .findAllByType('PrimaryButton' as React.ElementType)
         .find((node) => node.props['label'] === 'Claim Turf');
+
+    it('shows saved splits without a raw map after the phone points expire', async () => {
+      mocks.recorder.deviceMetrics.mockResolvedValueOnce({
+        distanceMeters: 1200,
+        elapsedSeconds: 600,
+        movingPaceSecondsPerKm: 500,
+        fastestSplitKm: 1,
+        bestEfforts: [],
+        splits: [
+          {
+            km: 1,
+            distanceMeters: 1000,
+            movingSeconds: 500,
+            paceSecondsPerKm: 500,
+            elevationChangeMeters: null,
+            partial: false
+          }
+        ]
+      });
+      const renderer = await counted({
+        ...session,
+        state: 'processed',
+        remoteId: 'remote-1',
+        remoteStatus: 'derived'
+      });
+      expect(mocks.recorder.deviceMetrics).toHaveBeenCalledWith(session.id, session.accountId);
+      expect(text(renderer)).toContain('From your phone');
+      expect(text(renderer)).toContain('Km 1 · Best');
+      expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(0);
+    });
 
     it('offers to claim a counted Turf run on the Map, but not a counted Free run', async () => {
       const base = {

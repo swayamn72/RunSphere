@@ -92,7 +92,7 @@ import {
 import { ROUTE_GUIDE_CAPTION, routeGuideLayers, type RouteGuide } from './route-preview-model';
 import { ghostCard, ghostLayers, type GhostRun } from './ghost-race-model';
 import type { RunStart } from '../run-start';
-import type { QuestDetail } from '@runsphere/contracts';
+import type { ActivityMetrics, QuestDetail } from '@runsphere/contracts';
 import {
   canClaim,
   countedNext,
@@ -1167,6 +1167,7 @@ export function ActivityDetail({
   const [current, setCurrent] = useState(session);
   const [detail, setDetail] = useState<ActivityDetail>();
   const [localSamples, setLocalSamples] = useState<RecordedLocationSample[]>([]);
+  const [savedMetrics, setSavedMetrics] = useState<ActivityMetrics>();
   const [deleteState, setDeleteState] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const deleteInFlight = useRef(false);
   const mounted = useRef(true);
@@ -1189,8 +1190,8 @@ export function ActivityDetail({
   const loopFound = Boolean(claimRun && detail?.summary?.loopDetected);
   const sourceLabel = runSourceLabel(detail?.source, detail?.sourceDevice);
   const metricsPanel = useMemo(
-    () => runMetricsPanel(presentation, localSamples),
-    [presentation, localSamples]
+    () => runMetricsPanel(presentation, localSamples, savedMetrics),
+    [presentation, localSamples, savedMetrics]
   );
   // Only a counted run is shared, and with the route the server returns, so the
   // image never shows a part of the route the runner chose to hide.
@@ -1207,11 +1208,21 @@ export function ActivityDetail({
   );
 
   useEffect(() => {
+    setLocalSamples([]);
+    setSavedMetrics(undefined);
     if (current.serverOnly) return;
     let isMounted = true;
-    void activityRecorder.liveSamples(current.id, current.accountId).then((samples) => {
-      if (isMounted) setLocalSamples(samples);
-    });
+    void activityRecorder
+      .liveSamples(current.id, current.accountId)
+      .then(async (samples) => {
+        if (!isMounted) return;
+        if (samples.length) return setLocalSamples(samples);
+        const metrics = await activityRecorder.deviceMetrics(current.id, current.accountId);
+        if (isMounted) setSavedMetrics(metrics);
+      })
+      .catch(() => {
+        // The fetched summary can still render without a phone preview.
+      });
     return () => {
       isMounted = false;
     };

@@ -142,13 +142,14 @@ const panelFrom = (
 
 export const runMetricsPanel = (
   presentation: ActivityResultPresentation,
-  samples: readonly LocationSample[]
+  samples: readonly LocationSample[],
+  savedMetrics?: ActivityMetrics
 ): RunMetricsPanel | null => {
   if (presentation.state === 'rejected' || presentation.state === 'deleted') return null;
   if (presentation.state === 'validated' && presentation.detail.metrics)
     return panelFrom(presentation.detail.metrics, 'server', null);
-  if (samples.length < 2) return null;
-  const local = computeRunMetrics(metricsPointsFromSamples(samples));
+  if (!savedMetrics && samples.length < 2) return null;
+  const local = savedMetrics ?? computeRunMetrics(metricsPointsFromSamples(samples));
   return panelFrom(
     local,
     'device',

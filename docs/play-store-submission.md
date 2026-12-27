@@ -92,6 +92,11 @@ behalf.
 | App info and performance                                      | No                             | —                                                   | —                                                                                 | No crash reporting or analytics SDK is included.                                                                                                                                                                                                                                                        |
 | Photos, audio, contacts, messages, files, calendar, financial | No                             | —                                                   | —                                                                                 |                                                                                                                                                                                                                                                                                                         |
 
+For the phone copy, check the upgrade with a processed run over 30 days old and an unfinished
+upload. The first should keep its summary and lose its raw points when the updated app opens.
+The second must still upload. See [ADR-0025](adr/0025-phone-sample-retention.md) for when a
+phone can complete cleanup.
+
 ### Health apps declaration
 
 Answer: the app offers **Activity and fitness** features (records runs: distance, time, route) and

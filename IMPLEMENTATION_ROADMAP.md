@@ -2,6 +2,9 @@
 
 ## December release review
 
+- 2026-12-27 B122 applies the 30-day limit to confirmed runs on the phone. The next app build
+  cleans up existing installations. Check a device upgrade with an interrupted upload and an
+  older processed run before release.
 - 2026-12-27 B121 keeps hidden start times out of run log page tokens. Deploy the API to apply
   the fix. No app build or database migration is needed.
 - 2026-12-22 full review: B113–B120 in `BUGS_AND_RISKS.md` (challenges could not be started, a dropped
