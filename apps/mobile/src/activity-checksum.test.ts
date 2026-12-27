@@ -7,7 +7,8 @@ const hash = (input: string) => createHash('sha256').update(input).digest('hex')
 
 describe('activity checksums', () => {
   it('keeps every combination of optional fields canonical on upload and resume', () => {
-    const points = Array.from({ length: 16 }, (_, mask) => ({
+    const points = Array.from({ length: 32 }, (_, mask) => ({
+      ...(mask & 16 ? { afterPause: true } : {}),
       recordedAt: new Date(1_800_000_000_000 + mask * 1000).toISOString(),
       ...(mask & 1 ? { mocked: true } : {}),
       ...(mask & 2 ? { heartRateBpm: 130 } : {}),

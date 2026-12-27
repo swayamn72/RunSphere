@@ -45,6 +45,13 @@ export interface LocationSample {
    * exactly as before.
    */
   mocked?: boolean;
+  /**
+   * First clear point after a pause (B38): the step into it doesn't count.
+   * Read back only when true, and only on runs recorded with
+   * `ActivitySession.uploadsAfterPause`, so an older run's chunks upload
+   * exactly as before.
+   */
+  afterPause?: boolean;
 }
 
 export type SampleDisposition =
@@ -103,6 +110,12 @@ export interface ActivitySession {
    * checksums, so the server would refuse to finalize it.
    */
   uploadsAltitude?: boolean | undefined;
+  /**
+   * Mark the first clear point after each pause in uploads and metrics (B38).
+   * Set at creation and never changed. False on rows recorded before it, for
+   * the same reason as `uploadsAltitude`.
+   */
+  uploadsAfterPause?: boolean | undefined;
   /** Immutable for the life of the recording, including retries after an app upgrade. */
   uploadChunkSize?: 250 | 500;
   /**
@@ -171,6 +184,8 @@ export const activityRecorderSchema = `
     upload_chunk_size INTEGER NOT NULL DEFAULT 250,
     -- 1 on runs recorded from schema 11, whose chunks carry altitude.
     upload_altitude INTEGER NOT NULL DEFAULT 0,
+    -- 1 on runs whose chunks mark the first clear point after a pause (B38).
+    upload_after_pause INTEGER NOT NULL DEFAULT 0,
     -- The stopwatch (schema 12): see ActivitySession.activeSeconds.
     active_seconds REAL NOT NULL DEFAULT 0,
     active_since TEXT
@@ -227,6 +242,7 @@ const rowToSession = (row: Record<string, unknown>): ActivitySession => ({
   runStart: runStartFromColumns(row.runMode, row.questId, row.ghostClaimId),
   refusedRunMode: (row.refusedRunMode as RunMode | null) ?? undefined,
   uploadsAltitude: Boolean(row.uploadAltitude),
+  uploadsAfterPause: Boolean(row.uploadAfterPause),
   uploadChunkSize: row.uploadChunkSize === 500 ? 500 : 250,
   activeSeconds: row.activeSeconds === undefined ? undefined : Number(row.activeSeconds),
   activeSince: (row.activeSince as string | null | undefined) ?? undefined
@@ -317,6 +333,7 @@ const sessionSelect = `SELECT id, account_id AS accountId, movement_type AS move
   verification_method AS verificationMethod, verified_at AS verifiedAt, verification_device_id AS verificationDeviceId,
   run_mode AS runMode, quest_id AS questId, ghost_claim_id AS ghostClaimId, refused_run_mode AS refusedRunMode,
   upload_chunk_size AS uploadChunkSize, upload_altitude AS uploadAltitude,
+  upload_after_pause AS uploadAfterPause,
   active_seconds AS activeSeconds, active_since AS activeSince FROM recorded_activities`;
 
 const migrationChecksum = (
@@ -495,6 +512,12 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           await database.execAsync(
             'ALTER TABLE recorded_activities ADD COLUMN device_metrics TEXT;'
           );
+        // Runs already here, including one in progress, stay at 0: a chunk of
+        // theirs may be on the server without the marker (B38).
+        if (!activityColumns.some((column) => column.name === 'upload_after_pause'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN upload_after_pause INTEGER NOT NULL DEFAULT 0;'
+          );
         // No schema version of its own: version 13 is already taken by
         // another branch (feat/ios-app), and a metadata check on every start
         // is cheap and safe to repeat. Points saved before it have none.
@@ -549,8 +572,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const mode = session.runStart ? runStartFields(session.runStart) : undefined;
       await database.runAsync(
         `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, paused_at, pause_reason, completed_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at,
-         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_chunk_size, upload_altitude)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ${SYNC_CHUNK_SIZE}, 1)`,
+         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_chunk_size, upload_after_pause, upload_altitude)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ${SYNC_CHUNK_SIZE}, 1, 1)`,
         session.id,
         session.accountId,
         session.movementType,
@@ -727,12 +750,15 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         !weak && previous && (elapsed > EXCLUDED_GAP_SECONDS || !previousCanConnect)
       );
       const resumeAnchor = Boolean(!weak && session.state === 'resumed');
+      // Resume goes before impossible: someone may travel while paused, and
+      // that step isn't a GPS spike. A weak point stays weak, since no step
+      // touching one counts here or on the server, with or without a pause.
       const disposition: SampleDisposition = weak
         ? 'weak-accuracy'
-        : impossible
-          ? 'impossible-segment'
-          : resumeAnchor
-            ? 'resume-anchor'
+        : resumeAnchor
+          ? 'resume-anchor'
+          : impossible
+            ? 'impossible-segment'
             : gapAnchor
               ? 'gap-anchor'
               : 'usable';
@@ -858,15 +884,22 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const session = await this.get(id, accountId);
       if (!session) return [];
       const rows = await database.getAllAsync<
-        Omit<LocationSample, 'mocked'> & { mocked: number | null }
+        Omit<LocationSample, 'mocked' | 'afterPause'> & {
+          mocked: number | null;
+          disposition: SampleDisposition;
+        }
       >(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, heart_rate_bpm AS heartRateBpm, mocked FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, heart_rate_bpm AS heartRateBpm, mocked, disposition FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
       );
-      // `mocked` only when set, so a sample reads exactly as it did before.
-      return rows.map(({ mocked, ...sample }) =>
-        mocked === 1 ? { ...sample, mocked: true } : sample
-      );
+      // Each mark only when set, so a sample reads exactly as it did before.
+      return rows.map(({ mocked, disposition, ...sample }) => ({
+        ...sample,
+        ...(mocked === 1 ? { mocked: true } : {}),
+        ...(session.uploadsAfterPause && disposition === 'resume-anchor'
+          ? { afterPause: true }
+          : {})
+      }));
     },
     async list(accountId: string): Promise<ActivitySession[]> {
       const rows = await database.getAllAsync<Record<string, unknown>>(

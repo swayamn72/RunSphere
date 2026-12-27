@@ -181,6 +181,8 @@ export interface ActivityPoint {
   heartRateBpm?: number;
   /** Android marked this fix as mock location (B100). Sent only when true. */
   mocked?: boolean;
+  /** First clear point after a pause: the step into it doesn't count (B38). Sent only when true. */
+  afterPause?: boolean;
 }
 export interface ActivityChunk {
   sequence: number;

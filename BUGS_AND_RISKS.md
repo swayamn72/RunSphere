@@ -438,15 +438,16 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   stream is keyed on recording or not. The quest countdown now ticks each second and starts at
   the first clear point, as the server times it.
 
-### B38 — A pause under 60 s counts as running time on the server (S3, server ready, app still open)
+### B38 — A pause of 60 s or less counted as running time on the server (S3, fixed 2026-12-28, needs an app build)
 
-- Pauses are not uploaded, so `validateTrace` and `computeRunMetrics` join the points either
-  side of a short pause (a wait at a signal) and count its time, and any distance moved, while
-  the live clock leaves it out. Moving time still drops a stationary pause.
-- The server side is done: a point can carry `afterPause`, and both functions skip the step into
-  it. File imports send it. The phone recorder doesn't yet, so its runs still behave as above.
-- What is left is a recorder schema flag, so a part-uploaded run's chunks keep
-  their checksums.
+- Pauses were not uploaded, so `validateTrace` and `computeRunMetrics` joined the points either
+  side of a short pause (a wait at a signal) and counted its time, and any distance moved, while
+  the phone's live totals left it out. Two 5 s stretches around a 30 s pause became 40 s.
+- Fix: the phone sends `afterPause` on the first clear point after a resume, including a
+  recovered run, and uses it in its own metrics. A resume now takes priority over the too-fast
+  check. Steps touching a weak point never count, so a weak first point needs no marker.
+- `upload_after_pause` is set when a run is created and stays off for runs already on the phone,
+  so their chunks and checksums don't change. Those runs still count short pauses.
 
 ### B39 — The live clock ran backwards on weak GPS and in tunnels (S2, fixed 2026-11-29, needs an app build)
 

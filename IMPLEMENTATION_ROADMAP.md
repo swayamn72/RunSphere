@@ -2,6 +2,8 @@
 
 ## December release review
 
+- 2026-12-28 B38 leaves short pauses out of a run's time and distance after upload. It applies to
+  runs started on the next app build. Check a 30-second pause on a phone, before and after upload.
 - 2026-12-28 B126 separates push revocation from credential cleanup. Queue schema 4 records
   interrupted logouts. Check offline logout, restart and account switching on a shared phone.
 - 2026-12-28 B125 keeps Health Connect off after logout or account deletion, including when

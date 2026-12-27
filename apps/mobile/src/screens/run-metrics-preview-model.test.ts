@@ -150,6 +150,19 @@ describe('runMetricsPanel (M9 9.12)', () => {
     expect(points[0]).toMatchObject({ accuracyMeters: null, altitudeMeters: null });
   });
 
+  it('leaves the step into the first point after a pause out of time and distance (B38)', () => {
+    const paused = samples.map((sample, index) =>
+      index === 200 ? { ...sample, afterPause: true } : sample
+    );
+    const points = metricsPointsFromSamples(paused);
+    expect(points.flatMap((point, index) => (point.afterPause ? [index] : []))).toEqual([200]);
+    expect(points[0]).not.toHaveProperty('afterPause');
+    const before = runMetricsPanel({ state: 'pending' }, samples)!.metrics;
+    const after = runMetricsPanel({ state: 'pending' }, paused)!.metrics;
+    expect(before.activeSeconds - after.activeSeconds).toBe(1);
+    expect(after.distanceMeters).toBeLessThan(before.distanceMeters);
+  });
+
   it('formats time and pace the way the result screen does', () => {
     expect(clock(3_725)).toBe('01:02:05');
     expect(paceClock(299.6)).toBe('5:00');

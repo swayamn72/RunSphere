@@ -117,6 +117,28 @@ describe('samplesToChunks mock location (B100)', () => {
   });
 });
 
+describe('samplesToChunks pauses (B38)', () => {
+  it('marks only the first point after a pause, even when it opens a chunk', () => {
+    const chunks = samplesToChunks([samples[0]!, { ...samples[1]!, afterPause: true }], true, 250);
+    expect(chunks[0]!.points[0]).not.toHaveProperty('afterPause');
+    expect(chunks[0]!.points[1]).toMatchObject({ afterPause: true });
+    const long = Array.from({ length: 251 }, (_, index) => ({
+      ...samples[0]!,
+      recordedAt: new Date(Date.parse(session.startedAt) + index * 1_000).toISOString(),
+      ...(index === 250 ? { afterPause: true } : {})
+    }));
+    const [first, second] = samplesToChunks(long, true, 250);
+    expect(JSON.stringify(first)).not.toContain('afterPause');
+    expect(second!.points).toEqual([expect.objectContaining({ afterPause: true })]);
+  });
+  it('leaves a run with no marked point byte for byte as before', () => {
+    const read = samples.map((sample) => ({ ...sample, afterPause: false }));
+    expect(JSON.stringify(samplesToChunks(read, true))).toBe(
+      JSON.stringify(samplesToChunks(samples, true))
+    );
+  });
+});
+
 describe('samplesToChunks altitude (M9 9.9)', () => {
   const withAltitude = [
     { ...samples[0]!, altitude: 12.5 },

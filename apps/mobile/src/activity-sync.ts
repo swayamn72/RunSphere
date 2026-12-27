@@ -30,9 +30,9 @@ export const samplesToChunks = (
   for (let index = 0; index < samples.length; index += chunkSize)
     chunks.push({
       sequence: chunks.length,
-      points: samples
-        .slice(index, index + chunkSize)
-        .map(({ latitude, longitude, recordedAt, accuracy, altitude, heartRateBpm, mocked }) => ({
+      points: samples.slice(index, index + chunkSize).map((sample) => {
+        const { latitude, longitude, recordedAt, accuracy, altitude, heartRateBpm } = sample;
+        return {
           latitude,
           longitude,
           recordedAt,
@@ -45,8 +45,12 @@ export const samplesToChunks = (
           ...(typeof heartRateBpm === 'number' ? { heartRateBpm } : {}),
           // Only a fix Android marked as mock location has it, so no other
           // run's chunks change (B100).
-          ...(mocked === true ? { mocked: true } : {})
-        }))
+          ...(sample.mocked === true ? { mocked: true } : {}),
+          // The recorder sets it only on runs created with the marker, so
+          // a part-uploaded older run's chunks don't change (B38).
+          ...(sample.afterPause === true ? { afterPause: true } : {})
+        };
+      })
     });
   return chunks;
 };

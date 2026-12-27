@@ -1,5 +1,9 @@
 import { computeRunMetrics, type RunMetricsPoint } from '@runsphere/domain';
-import type { ActivitySession, RecorderDatabase } from './activity-recorder-core';
+import type {
+  ActivitySession,
+  RecorderDatabase,
+  SampleDisposition
+} from './activity-recorder-core';
 
 const RAW_SAMPLE_LIFETIME_MS = 30 * 24 * 60 * 60 * 1_000;
 
@@ -15,8 +19,8 @@ type Run = Pick<ActivitySession, 'id' | 'accountId'>;
 /** One run at a time, including on the first open after an upgrade (ADR-0025). */
 export async function purgeExpiredSamples(database: RecorderDatabase, run?: Run): Promise<void> {
   const cutoff = new Date(Date.now() - RAW_SAMPLE_LIFETIME_MS).toISOString();
-  const due = await database.getAllAsync<Run & { needsMetrics: number }>(
-    `SELECT id, account_id AS accountId,
+  const due = await database.getAllAsync<Run & { needsMetrics: number; marksPauses: number }>(
+    `SELECT id, account_id AS accountId, upload_after_pause AS marksPauses,
        (remote_status = 'derived' AND device_metrics IS NULL) AS needsMetrics
      FROM recorded_activities WHERE ${expired}
        ${run ? 'AND id = ? AND account_id = ?' : ''}
@@ -25,17 +29,23 @@ export async function purgeExpiredSamples(database: RecorderDatabase, run?: Run)
     cutoff,
     ...(run ? [run.id, run.accountId] : [])
   );
-  for (const { id, accountId, needsMetrics } of due) {
+  for (const { id, accountId, needsMetrics, marksPauses } of due) {
     if (needsMetrics) {
       // Older runs may have no server splits. Keep the same coordinate-free
       // result as the finish screen, with only the mean and peak heart rate.
-      const points = await database.getAllAsync<RunMetricsPoint>(
+      const rows = await database.getAllAsync<
+        Omit<RunMetricsPoint, 'afterPause'> & { disposition: SampleDisposition }
+      >(
         `SELECT recorded_at AS recordedAt, latitude, longitude, accuracy AS accuracyMeters,
-                altitude AS altitudeMeters, heart_rate_bpm AS heartRateBpm
+                altitude AS altitudeMeters, heart_rate_bpm AS heartRateBpm, disposition
          FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at`,
         id
       );
-      if (!points.length) continue;
+      if (!rows.length) continue;
+      // The same pauses the upload marked, or these splits would differ (B38).
+      const points = rows.map(({ disposition, ...point }): RunMetricsPoint =>
+        marksPauses && disposition === 'resume-anchor' ? { ...point, afterPause: true } : point
+      );
       await database.runAsync(
         `UPDATE recorded_activities SET device_metrics = ?
          WHERE id = ? AND account_id = ? AND ${expired}
