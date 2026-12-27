@@ -989,6 +989,9 @@ describe('a run upload bound to its account', () => {
     await expect(client.deleteActivity('run-1', 'account-a')).rejects.toMatchObject({
       kind: 'session-changed'
     });
+    await expect(client.deleteRunsFromSource('health_connect', 'account-a')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

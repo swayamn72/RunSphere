@@ -2,6 +2,8 @@
 
 ## December release review
 
+- 2026-12-28 B125 keeps Health Connect off after logout or account deletion, including when
+  an older read finishes later. Check sign-out during a watch import and reconnect on Android.
 - 2026-12-27 B124 retries safety updates during recording and shows the last confirmed queue
   time, privacy gaps and failures. Release the API before the app so it can distinguish queued
   areas from hidden ones. Check offline start, connection loss and recovery on two phones.

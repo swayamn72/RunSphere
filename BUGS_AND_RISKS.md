@@ -1169,6 +1169,14 @@ The live screen warns about failures and stale updates. It shows the oldest last
 across active contacts and distinguishes an area hidden by a privacy zone. A queued area still
 needs the delay and a later update before it can appear. See [ADR-0026](docs/adr/0026-one-run-safety-shares.md).
 
+### B125 — Health Connect could restore consent after logout (S2 privacy, fixed 2026-12-28, needs an app build)
+
+Even an empty Health Connect read could finish after logout or account deletion and write
+`connected: true` again. Cleanup now invalidates pending reads, uploads and permission requests
+for that account and waits for outstanding local writes before removing the preference.
+A new sign-in starts independently. Disconnect still waits for an active sync before deleting
+imported runs, and that deletion is bound to the account that requested it.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

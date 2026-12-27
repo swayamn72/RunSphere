@@ -219,7 +219,7 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     await press(renderer, 'Primary', 'Connect to Health Connect');
     await press(renderer, 'Setting', 'Disconnect');
     await press(renderer, 'Setting', 'Delete runs and disconnect');
-    expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect');
+    expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect', 'account-1');
     expect(health.disconnect).toHaveBeenCalled();
     expect(onRunsDeleted).toHaveBeenCalledTimes(1);
     expect(texts(renderer)).toContain('Disconnected. Deleted 2 runs.');

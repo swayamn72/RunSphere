@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiFailure, type ActivityChunk } from './api-client';
+import { clearAccountData } from './account-cleanup';
+import { coordinateLogout } from './logout-coordinator';
 import type {
   HealthConnectRoute,
   HealthConnectSession,
   HealthConnectSource
 } from './health-connect-model';
 import {
+  clearHealthConnectState,
   connectHealthConnect,
   disconnectHealthConnect,
   loadHealthConnectState,
@@ -78,7 +81,224 @@ const accountId = 'account-1';
 const connected = async (store: SyncStore, extra: { settled?: string[] } = {}) =>
   saveHealthConnectState(store, accountId, { connected: true, settled: extra.settled ?? [] });
 
+// Exercise the same phone cleanup that Settings passes to both coordinators.
+vi.mock('expo-secure-store', () => memoryStore());
+vi.mock('./activity-recorder.native', () => ({ activityRecorder: { clearAccount: vi.fn() } }));
+vi.mock('./heart-rate-strap', () => ({ strapStore: memoryStore() }));
+
+const gate = () => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+};
+
 afterEach(() => resetHealthConnectSync());
+
+describe('Health Connect consent during account cleanup', () => {
+  it.each(['logout', 'deletion'])(
+    'ignores a late empty read after %s and stays off at sign-in',
+    async (reason) => {
+      const { clearAccountOnPhone, healthConnectStore: store } = await import('./account-on-phone');
+      await connected(store);
+      const source = fakeSource([]);
+      const paused = gate();
+      vi.mocked(source.runningSessions).mockImplementationOnce(async () => {
+        await paused.wait;
+        return [];
+      });
+      const options = { api: fakeApi(), source, store, accountId, now };
+      const old = syncHealthConnect(options);
+      await vi.waitFor(() => expect(source.runningSessions).toHaveBeenCalledOnce());
+      const recorder = { clear: () => clearAccountOnPhone(accountId) };
+      const queue = { clear: vi.fn() };
+      const auth = { clear: vi.fn() };
+      if (reason === 'logout') {
+        await coordinateLogout({ api: { logout: vi.fn() }, queue, auth, recorder });
+      } else {
+        await clearAccountData(
+          queue,
+          auth,
+          { read: vi.fn(), save: vi.fn(), clear: vi.fn() },
+          recorder
+        );
+      }
+      expect((await loadHealthConnectState(store, accountId)).connected).toBe(false);
+      paused.release();
+      await old;
+      expect(await loadHealthConnectState(store, accountId)).toEqual({
+        connected: false,
+        settled: []
+      });
+      await syncHealthConnect(options);
+      expect(source.runningSessions).toHaveBeenCalledOnce();
+    }
+  );
+
+  it.each(['success', 'error'])(
+    'stops after a late upload %s and never writes the old state',
+    async (outcome) => {
+      const store = memoryStore();
+      await connected(store);
+      const source = fakeSource([run('a'), run('b')]);
+      const api = fakeApi();
+      const paused = gate();
+      api.uploadActivityChunk.mockImplementationOnce(async () => {
+        await paused.wait;
+        if (outcome === 'error') throw new TypeError('offline');
+      });
+      const old = syncHealthConnect({ api, store, source, accountId, now });
+      await vi.waitFor(() => expect(api.uploadActivityChunk).toHaveBeenCalledOnce());
+      await clearHealthConnectState(store, accountId);
+      paused.release();
+      expect(await old).toEqual({ added: 0, skipped: 0, needRoute: [] });
+      expect(api.finalizeActivity).not.toHaveBeenCalled();
+      expect(api.createSyncedActivity).toHaveBeenCalledOnce();
+      expect(store.items.size).toBe(0);
+    }
+  );
+
+  it('lets a new sign-in sync independently and protects it from the previous read', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const api = fakeApi();
+    const source = fakeSource([]);
+    const before = gate();
+    const after = gate();
+    vi.mocked(source.runningSessions)
+      .mockImplementationOnce(async () => {
+        await before.wait;
+        return [run('old')];
+      })
+      .mockImplementationOnce(async () => {
+        await after.wait;
+        return [run('new')];
+      });
+    const options = { api, store, source, accountId, now };
+    const old = syncHealthConnect(options);
+    await vi.waitFor(() => expect(source.runningSessions).toHaveBeenCalledOnce());
+    await clearHealthConnectState(store, accountId);
+    expect(await connectHealthConnect(options)).toBe('connected');
+    const fresh = syncHealthConnect(options);
+    expect(fresh).not.toBe(old);
+    before.release();
+    await old;
+    expect(syncHealthConnect(options)).toBe(fresh);
+    expect(api.createSyncedActivity).not.toHaveBeenCalled();
+    after.release();
+    expect((await fresh).added).toBe(1);
+    expect((await loadHealthConnectState(store, accountId)).settled).toEqual(['new']);
+  });
+
+  it('clears after an already started native write and blocks new work meanwhile', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const write = store.setItemAsync;
+    const paused = gate();
+    const started = gate();
+    store.setItemAsync = async (key, value) => {
+      started.release();
+      await paused.wait;
+      await write(key, value);
+    };
+    const source = fakeSource([]);
+    const options = { api: fakeApi(), source, store, accountId, now };
+    const old = syncHealthConnect(options);
+    await started.wait;
+    const clearing = clearHealthConnectState(store, accountId);
+    expect(clearHealthConnectState(store, accountId)).toBe(clearing);
+    const during = syncHealthConnect(options);
+    await expect(connectHealthConnect(options)).rejects.toMatchObject({ kind: 'session-changed' });
+    expect(source.requestAccess).not.toHaveBeenCalled();
+    paused.release();
+    await Promise.all([old, clearing, during]);
+    expect(store.items.size).toBe(0);
+    expect(source.runningSessions).toHaveBeenCalledOnce();
+  });
+
+  it('does not let a disconnect waiting for a sync delete runs after sign-out', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const source = fakeSource([]);
+    const paused = gate();
+    vi.mocked(source.runningSessions).mockImplementationOnce(async () => {
+      await paused.wait;
+      return [run('old')];
+    });
+    const old = syncHealthConnect({ api: fakeApi(), store, source, accountId, now });
+    await vi.waitFor(() => expect(source.runningSessions).toHaveBeenCalledOnce());
+    const api = deleteApi();
+    const disconnect = disconnectHealthConnect({ store, source, api, accountId, runs: 'delete' });
+    await clearHealthConnectState(store, accountId);
+    await connectHealthConnect({ store, source, accountId });
+    paused.release();
+    await expect(disconnect).rejects.toMatchObject({ kind: 'session-changed' });
+    await old;
+    expect(api.deleteRunsFromSource).not.toHaveBeenCalled();
+    expect(source.disconnect).not.toHaveBeenCalled();
+    expect((await loadHealthConnectState(store, accountId)).connected).toBe(true);
+  });
+
+  it('does not stop another account when a Health Connect read fails after cleanup', async () => {
+    const store = memoryStore();
+    await connected(store);
+    const source = fakeSource([run('other')]);
+    const api = fakeApi();
+    const paused = gate();
+    vi.mocked(source.runningSessions).mockImplementationOnce(async () => {
+      await paused.wait;
+      throw new Error('late failure');
+    });
+    const options = { store, source, api, accountId, now };
+    const old = syncHealthConnect(options);
+    await vi.waitFor(() => expect(source.runningSessions).toHaveBeenCalledOnce());
+    const other = { ...options, accountId: 'account-2' };
+    await connectHealthConnect(other);
+    const fresh = syncHealthConnect(other);
+    await clearHealthConnectState(store, accountId);
+    paused.release();
+    expect((await old).added).toBe(0);
+    expect((await fresh).added).toBe(1);
+    expect((await loadHealthConnectState(store, accountId)).connected).toBe(false);
+    expect((await loadHealthConnectState(store, other.accountId)).settled).toEqual(['other']);
+  });
+
+  it('overwrites consent and run IDs if deleting the stored preference fails', async () => {
+    const store = memoryStore();
+    await connected(store, { settled: ['old'] });
+    store.deleteItemAsync = vi.fn().mockRejectedValue(new Error('cannot remove'));
+    await clearHealthConnectState(store, accountId);
+    expect(await loadHealthConnectState(store, accountId)).toEqual({
+      connected: false,
+      settled: []
+    });
+  });
+
+  it('reports a failed cleanup if the opt-out cannot be saved either', async () => {
+    const store = memoryStore();
+    await connected(store);
+    store.deleteItemAsync = vi.fn().mockRejectedValueOnce(new Error('cannot remove'));
+    store.setItemAsync = vi.fn().mockRejectedValueOnce(new Error('cannot write'));
+    await expect(clearHealthConnectState(store, accountId)).rejects.toThrow('cannot write');
+  });
+
+  it('ignores an Android permission answer from a previous sign-in', async () => {
+    const store = memoryStore();
+    const source = fakeSource([]);
+    const paused = gate();
+    vi.mocked(source.requestAccess).mockImplementationOnce(async () => {
+      await paused.wait;
+      return { exercise: true, heartRate: true };
+    });
+    const connecting = connectHealthConnect({ source, store, accountId });
+    await vi.waitFor(() => expect(source.requestAccess).toHaveBeenCalledOnce());
+    await clearHealthConnectState(store, accountId);
+    paused.release();
+    await expect(connecting).rejects.toMatchObject({ kind: 'session-changed' });
+    expect(store.items.size).toBe(0);
+  });
+});
 
 describe('Health Connect sync (ADR-0020 4c)', () => {
   it('does nothing until this account has connected', async () => {
@@ -291,7 +511,7 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     expect(await disconnectHealthConnect({ api, source, store, accountId, runs: 'delete' })).toBe(
       3
     );
-    expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect');
+    expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect', accountId);
     expect(vi.mocked(api.deleteRunsFromSource).mock.invocationCallOrder[0]!).toBeLessThan(
       vi.mocked(source.disconnect).mock.invocationCallOrder[0]!
     );

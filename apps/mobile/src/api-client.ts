@@ -767,8 +767,11 @@ export class MobileApiClient {
    * it and chooses to (ADR-0020 decision 7). The server never takes `phone`
    * or `file` here, so runs recorded or added one by one can't go this way.
    */
-  async deleteRunsFromSource(source: ConnectedRunSource): Promise<SourceRunsDeleteResponse> {
-    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE' });
+  async deleteRunsFromSource(
+    source: ConnectedRunSource,
+    account: string
+  ): Promise<SourceRunsDeleteResponse> {
+    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE', account });
   }
 
   /** Watch brands the runner can connect, or has (ADR-0020 step 5). */
