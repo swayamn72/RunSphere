@@ -1177,6 +1177,15 @@ for that account and waits for outstanding local writes before removing the pref
 A new sign-in starts independently. Disconnect still waits for an active sync before deleting
 imported runs, and that deletion is bound to the account that requested it.
 
+### B126 — Push storage failures could block logout (S2, fixed 2026-12-28, needs an app build)
+
+Push registration errors could prevent both remote logout and local credential removal.
+Settings and automatic expiry now attempt credential removal even if push or network calls
+fail. The app verifies the signed-out value and keeps account screens closed on failure.
+The encrypted queue records pending cleanup before logout and resumes it before session
+restoration. Background uploads skip pending sign-outs. Expiry keeps saved runs. A fresh
+sign-in claims the push address even if the previous registration could not be erased.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

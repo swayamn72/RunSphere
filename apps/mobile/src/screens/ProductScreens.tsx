@@ -37,8 +37,6 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
-import { coordinateLogout } from '../logout-coordinator';
-import { revokePushRegistration } from '../push-registration';
 import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
@@ -202,6 +200,7 @@ export function ProfileScreen({
   api,
   cache,
   accountId,
+  onLogout,
   onLogoutComplete,
   onSessionExpired,
   onReplayTour,
@@ -212,6 +211,7 @@ export function ProfileScreen({
   api: MobileApiClient;
   cache?: ProfileCache | undefined;
   accountId: string | undefined;
+  onLogout: () => void;
   onLogoutComplete: () => void;
   onSessionExpired: () => void;
   /** Starts the guided tour again (M9 9.21, 9.25). */
@@ -311,21 +311,7 @@ export function ProfileScreen({
         {
           text: 'Log out',
           style: 'destructive',
-          onPress: () =>
-            void coordinateLogout({
-              api,
-              auth: authStorage,
-              queue: activityQueue,
-              push: { revoke: () => revokePushRegistration({ api, store: pushRegistrationStore }) },
-              ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
-            })
-              .then(onLogoutComplete)
-              .catch(() =>
-                Alert.alert(
-                  'Unable to log out',
-                  'TURFR could not clear all local account data. Please try again.'
-                )
-              )
+          onPress: onLogout
         }
       ]
     );

@@ -60,7 +60,8 @@ import { RunDetailScreen } from './src/screens/RunDetailScreen';
 import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-prompt-model';
 import { PrimaryButton } from './src/components/primitives';
 import { useAppStyles } from './src/components/styles';
-import { coordinateLogout } from './src/logout-coordinator';
+import { createSessionLogout } from './src/logout-coordinator';
+import { LogoutScreen } from './src/screens/LogoutScreen';
 import { setGuidanceStore } from './src/loop-guidance';
 import { persistentGuidanceStore } from './src/loop-guidance.native';
 import {
@@ -124,6 +125,13 @@ setGuidanceStore(persistentGuidanceStore);
 setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
+const sessionLogout = createSessionLogout({
+  api: apiClient,
+  auth: authStorage,
+  queue: activityQueue,
+  clearAccount: clearAccountOnPhone,
+  push: { revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore }) }
+});
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
 const safetyShareSender = createSafetyShareSender({
   async listActiveSafetyShares(accountId, recordingId) {
@@ -154,6 +162,8 @@ if (TaskManager && BackgroundFetch) {
     TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
       const outcome = await runBackgroundSync({
         readAccountId: async () => {
+          await activityQueue.initialize();
+          if (await activityQueue.pendingLogout()) return undefined;
           const session = await authStorage.read();
           return session ? accountIdFromSession(session) : undefined;
         },
@@ -250,6 +260,8 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  // Undefined keeps the current screen. A null target preserves runs on expiry.
+  const [signOutTarget, setSignOutTarget] = useState<string | null>();
   useEffect(() => {
     if (!accountId) return;
     const retry = () => void activityRecorder.safety.flush(accountId, apiClient);
@@ -393,11 +405,12 @@ function RunSphereApp() {
    * which `gameplay.md` requires to happen in context — the context being an
    * account that now has an inbox, rather than a cold first launch.
    */
-  const claimPushAddress = useCallback(() => {
+  const claimPushAddress = useCallback((freshSignIn = false) => {
     void registerForPush({
       api: apiClient,
       source: nativePushTokenSource,
-      store: pushRegistrationStore
+      store: pushRegistrationStore,
+      freshSignIn
     });
   }, []);
   const restoreAccountRecording = useCallback(
@@ -434,6 +447,12 @@ function RunSphereApp() {
     void (async () => {
       try {
         await Promise.all([activityQueue.initialize(), activityRecorder.initialize()]);
+        // Never restore a session interrupted during sign-out.
+        const pending = await activityQueue.pendingLogout();
+        if (pending) {
+          if (mounted) setSignOutTarget(pending.clearAccountId);
+          return;
+        }
 
         if (BackgroundFetch) {
           try {
@@ -492,20 +511,17 @@ function RunSphereApp() {
     setStoryOpen(false);
     setAccountId(undefined);
     setRunner(undefined);
+    setSignOutTarget(undefined);
     dispatch({ type: 'logoutComplete' });
   }, []);
-  const expireSession = useCallback(() => {
-    void coordinateLogout({
-      api: apiClient,
-      auth: authStorage,
-      queue: activityQueue,
-      push: {
-        revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
-      },
-      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {}),
-      clearRecorder: false
-    }).then(finishSession);
-  }, [accountId, finishSession]);
+  const signOut = useCallback((clearAccountId: string | null) => {
+    setSignOutTarget((current) => (current === undefined ? clearAccountId : current));
+    // Hide the account and stop starting work for it, including on a failed wipe.
+    recoveryAttempt.current++;
+    safetyShareSender.clear();
+    setAccountId(undefined);
+  }, []);
+  const expireSession = useCallback(() => signOut(null), [signOut]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
   // text the account agreed to predates runs being visible, otherwise "We
   // updated our terms". Unknown never blocks the app.
@@ -558,6 +574,14 @@ function RunSphereApp() {
       }),
     [accountId]
   );
+  if (signOutTarget !== undefined)
+    return (
+      <LogoutScreen
+        clearAccountId={signOutTarget}
+        start={sessionLogout.start}
+        onComplete={finishSession}
+      />
+    );
   if (initializationState === 'loading')
     return (
       <SafeAreaView
@@ -659,7 +683,7 @@ function RunSphereApp() {
           void (async () => {
             const current = await authStorage.readCurrent();
             if (!current || accountIdFromSession(current) !== scope) return;
-            if (await restoreAccountRecording(scope, current)) claimPushAddress();
+            if (await restoreAccountRecording(scope, current)) claimPushAddress(true);
           })().catch(() => setInitializationState('storage-failure'));
         }}
       />
@@ -860,6 +884,7 @@ function RunSphereApp() {
           cache={profileCache}
           accountId={accountId}
           initialScreen={profileEntry}
+          onLogout={() => signOut(accountId ?? null)}
           onLogoutComplete={finishSession}
           onSessionExpired={expireSession}
           onReplayTour={() => setTour({ index: 0 })}

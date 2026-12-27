@@ -2,6 +2,8 @@
 
 ## December release review
 
+- 2026-12-28 B126 separates push revocation from credential cleanup. Queue schema 4 records
+  interrupted logouts. Check offline logout, restart and account switching on a shared phone.
 - 2026-12-28 B125 keeps Health Connect off after logout or account deletion, including when
   an older read finishes later. Check sign-out during a watch import and reconnect on Android.
 - 2026-12-27 B124 retries safety updates during recording and shows the last confirmed queue

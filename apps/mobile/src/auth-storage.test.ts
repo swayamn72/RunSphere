@@ -15,6 +15,24 @@ class MemorySecureStore implements SecureKeyValueStore {
 }
 
 describe('auth storage', () => {
+  it('blocks old credentials in memory if the sign-out write does not stick and allows a retry', async () => {
+    const store = new MemorySecureStore();
+    const storage = createAuthStorage(store);
+    const session = { accessToken: 'access', refreshToken: 'refresh', expiresInSeconds: 900 };
+    await storage.save(session);
+    const before = await storage.readCurrent();
+    vi.spyOn(store, 'setItemAsync').mockResolvedValueOnce(undefined);
+    await expect(storage.clear()).rejects.toThrow('Could not confirm session removal.');
+    expect(storage.isCurrent(before!)).toBe(false);
+    expect(await storage.read()).toBeUndefined();
+    expect(await storage.readCurrent()).toBeUndefined();
+    expect(await createAuthStorage(store).read()).toEqual(session);
+    await storage.clear();
+    expect(await createAuthStorage(store).read()).toBeUndefined();
+    await storage.save({ ...session, accessToken: 'new' });
+    expect((await storage.read())?.accessToken).toBe('new');
+  });
+
   it('stores a whole session atomically, then clears its credentials', async () => {
     const storage = createAuthStorage(new MemorySecureStore());
     const session = {

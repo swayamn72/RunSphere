@@ -116,6 +116,39 @@ describe('registerForPush', () => {
     expect(store.save).toHaveBeenCalledWith({ deviceId: 'device-1', token: 'token-1' });
   });
 
+  it('reclaims the same token on sign-in even if the old record survived a storage outage', async () => {
+    const store = memoryStore({ deviceId: 'old-device', token: 'token-1' });
+    vi.mocked(store.clear).mockRejectedValueOnce(new Error('unavailable'));
+    const previous = api();
+    const auth = { clear: vi.fn() };
+    await coordinateLogout({
+      api: { logout: vi.fn() },
+      auth,
+      queue: { clear: vi.fn() },
+      push: { revoke: () => revokePushRegistration({ api: previous, store }) }
+    });
+    expect(auth.clear).toHaveBeenCalledOnce();
+    const next = api();
+    expect(
+      await registerForPush({
+        api: next,
+        store,
+        source: source('granted', 'token-1'),
+        freshSignIn: true
+      })
+    ).toBe('registered');
+    expect(next.registerPushDevice).toHaveBeenCalledWith('token-1');
+    expect(await store.read()).toEqual({ deviceId: 'device-1', token: 'token-1' });
+  });
+
+  it('contains a storage failure during permission withdrawal', async () => {
+    const store = memoryStore({ deviceId: 'old-device', token: 'token-1' });
+    vi.mocked(store.clear).mockRejectedValueOnce(new Error('unavailable'));
+    await expect(registerForPush({ api: api(), store, source: source('denied') })).resolves.toBe(
+      'failed'
+    );
+  });
+
   it('makes no request when the stored token is still current', async () => {
     const store = memoryStore({ deviceId: 'device-1', token: 'token-1' });
     const client = api();
@@ -193,6 +226,23 @@ describe('registerForPush', () => {
 });
 
 describe('revokePushRegistration', () => {
+  it('still clears the local registration when the secure read fails', async () => {
+    const store = memoryStore({ deviceId: 'old-device', token: 'token-1' });
+    vi.mocked(store.read).mockRejectedValueOnce(new Error('cannot read'));
+    const client = api();
+    await revokePushRegistration({ api: client, store });
+    expect(client.revokePushDevice).not.toHaveBeenCalled();
+    expect(await store.read()).toBeUndefined();
+  });
+
+  it('does not reject an unawaited registration when storage is unavailable', async () => {
+    const store = memoryStore();
+    vi.mocked(store.read).mockRejectedValue(new Error('cannot read'));
+    await expect(
+      registerForPush({ api: api(), source: source('granted', 'token-1'), store })
+    ).resolves.toBe('failed');
+  });
+
   it('does nothing when this installation never registered', async () => {
     const store = memoryStore();
     const client = api();
@@ -219,6 +269,13 @@ describe('createPushRegistrationStore', () => {
     getItemAsync: vi.fn(async () => value),
     setItemAsync: vi.fn(async () => undefined),
     deleteItemAsync: vi.fn(async () => undefined)
+  });
+
+  it('overwrites an old token when secure deletion fails', async () => {
+    const secure = secureStore(JSON.stringify({ deviceId: 'old-device', token: 'token-1' }));
+    secure.deleteItemAsync.mockRejectedValueOnce(new Error('cannot delete'));
+    await revokePushRegistration({ api: api(), store: createPushRegistrationStore(secure) });
+    expect(secure.setItemAsync).toHaveBeenCalledWith('runsphere.push.registration', 'null');
   });
 
   it('keeps the provider token in the secure store, not in plain app storage', async () => {

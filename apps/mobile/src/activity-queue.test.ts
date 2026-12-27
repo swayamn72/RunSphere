@@ -38,7 +38,7 @@ describe('activity queue', () => {
     const database = new MemoryDatabase();
     const queue = createActivityQueue(database);
     await queue.initialize();
-    expect(database.version).toBe(3);
+    expect(database.version).toBe(4);
 
     const activity = {
       id: 'activity-1',

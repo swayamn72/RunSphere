@@ -10,6 +10,42 @@ const deferred = <T>() => {
 };
 
 describe('logout coordinator', () => {
+  it.each([true, false])(
+    'always clears credentials after push storage and network failures (clear recorder %s)',
+    async (clearRecorder) => {
+      const api = { logout: vi.fn().mockRejectedValue(new Error('offline')) };
+      const auth = { clear: vi.fn() };
+      const queue = { clear: vi.fn() };
+      const recorder = { clear: vi.fn() };
+      const push = { revoke: vi.fn().mockRejectedValue(new Error('push store unavailable')) };
+      await coordinateLogout({ api, auth, queue, recorder, push, clearRecorder });
+      expect(api.logout).toHaveBeenCalledOnce();
+      expect(auth.clear).toHaveBeenCalledOnce();
+      expect(queue.clear).toHaveBeenCalledOnce();
+      expect(recorder.clear).toHaveBeenCalledTimes(clearRecorder ? 1 : 0);
+    }
+  );
+
+  it('waits for other cleanup to settle before reporting a failed credential wipe', async () => {
+    const pending = deferred<void>();
+    const auth = { clear: vi.fn().mockRejectedValue(new Error('credentials still stored')) };
+    const recorder = { clear: vi.fn(() => pending.promise) };
+    const failed = vi.fn();
+    const done = coordinateLogout({
+      api: { logout: vi.fn() },
+      queue: { clear: vi.fn() },
+      auth,
+      recorder
+    }).catch(failed);
+    await vi.waitFor(() => expect(recorder.clear).toHaveBeenCalledOnce());
+    expect(failed).not.toHaveBeenCalled();
+    pending.resolve();
+    await done;
+    expect(failed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'credentials still stored' })
+    );
+  });
+
   it('attempts remote logout before clearing auth and the account queue', async () => {
     const calls: string[] = [];
     await coordinateLogout({
