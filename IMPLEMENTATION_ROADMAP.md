@@ -289,8 +289,8 @@ Wearables (ADR-0020, on `main` since 2026-12-15, behind `WEARABLES_ENABLED`, pla
   phone). 🟡 4d: ✅ keep-or-delete runs on disconnect (`DELETE /v1/activity-sources/:source/runs`,
   2026-12-05), ✅ "why TURFR asks" screen for Health Connect, ✅ heart rate on the run page
   (2026-12-06); background sync decided against (Android hides other apps' routes in the
-  background; plan); ✅ Bluetooth strap heart rate on phone runs (6a/6b, 2026-12-06;
-  not yet tried with a real strap); left: Play declaration. ✅ Wahoo and token refresh (2026-12-06); Suunto, Garmin and COROS
+  background; plan); Bluetooth strap heart rate removed
+  2026-12-27, never switched on; left: Play declaration. ✅ Wahoo and token refresh (2026-12-06); Suunto, Garmin and COROS
   wait on partner access.
 - 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
   connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,

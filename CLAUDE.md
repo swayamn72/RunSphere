@@ -148,7 +148,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - **Wearables (ADR-0020, on `main`):** gated by
   `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
   while off). From app 0.2.1 the app flag is on for Health Connect, "Watches and
-  devices" and Polar only (`WATCH_BRANDS`); the Bluetooth strap stays off (`HEART_RATE_STRAP_ENABLED`)
+  devices" and Polar only (`WATCH_BRANDS`); the Bluetooth strap was removed (2026-12-27)
   and file import has no entry point. Rules per source live in `packages/domain/src/run-source.ts`; file readers live in
   `packages/application/src/run-import/`, and `POST /v1/activities/import` stays in
   `services/api/src/run-import/` (both server-only, never in `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent

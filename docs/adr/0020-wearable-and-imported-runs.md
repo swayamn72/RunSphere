@@ -32,6 +32,8 @@ through two paths.
    4. **Polar, Coros, Suunto, Wahoo**, one adapter each behind a shared `WearableProvider`
       interface, in the order testers need them.
    5. **Bluetooth heart-rate straps** (standard Heart Rate service) during a phone-recorded run.
+      Removed 2026-12-27 before it was ever switched on (owner): too few runners would use one
+      to justify the Bluetooth permissions.
 
    Later, and each a separate decision: Huawei and Zepp's own APIs (where their apps don't write
    routes to Health Connect), Apple Health and Apple Watch (needs iOS), and TURFR watch apps.

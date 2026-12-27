@@ -99,7 +99,7 @@ reads running sessions and heart rate from Health Connect (ADR-0020). It doesn't
 measurements or medical data, and writes nothing to Health Connect.
 
 Since 0.2.1 (`WEARABLES_ENABLED` on) the manifest declares `android.permission.health.READ_EXERCISE`
-and `READ_HEART_RATE`. The 0.2.0 bundle (code 3) had neither. For 0.3.0 (code 11), check the
+and `READ_HEART_RATE`. The 0.2.0 bundle (code 3) had neither. For 0.3.1 (code 12), check the
 latest uploaded code and the approval status of both permissions in Play Console. **Before uploading:**
 
 - Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
@@ -173,9 +173,9 @@ location, network state, foreground service (+ location), internet, notification
 fingerprint (the OS screen-lock prompt for run verification; the app only receives yes/no), and
 vibrate. Blocked: background location, activity recognition, Wi-Fi state, overlay, external storage.
 Since 0.2.1, also Health Connect's exercise and heart rate reads (see the Health apps
-declaration above), and Bluetooth for a heart rate strap: "Nearby devices" (`BLUETOOTH_SCAN`,
-declared `neverForLocation`, and `BLUETOOTH_CONNECT`) on Android 12 and later, `BLUETOOTH` and
-`BLUETOOTH_ADMIN` up to Android 11. Asked only when the runner taps "Add heart rate strap".
+declaration above). No Bluetooth: the heart rate strap was removed in 0.3.1.
+
+In the Location permissions declaration, tick **Live tracking** only.
 
 Libraries add a few normal, non-prompting permissions to the merged manifest (wake lock, boot
 completed for notifications, Wi-Fi multicast, launcher badges, Play install referrer). They need no

@@ -247,7 +247,6 @@ export interface LiveRunPanelProps {
   readonly pace: string;
   readonly context: LiveRunContext | undefined;
   readonly ghost: GhostCard | undefined;
-  readonly heartRate: string | undefined;
   /** What went wrong, if anything. Shown in both sizes, never hidden. */
   readonly problems: readonly string[];
   readonly largeStats: boolean;
@@ -271,7 +270,6 @@ export function LiveRunPanel({
   pace,
   context,
   ghost,
-  heartRate,
   problems,
   largeStats,
   onLargeStats,
@@ -415,9 +413,6 @@ export function LiveRunPanel({
         )}
 
         {/* Not a live region: a reading a second would talk over everything else. */}
-        {heartRate ? (
-          <Text style={[styles.noticeCopy, { textAlign: 'center' }]}>{heartRate}</Text>
-        ) : null}
       </View>
 
       {problems.map((problem) => (

@@ -41,11 +41,10 @@ import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
-import { CLUBS_ENABLED, HEART_RATE_STRAP_ENABLED, WEARABLES_ENABLED } from '../launch-features';
+import { CLUBS_ENABLED, WEARABLES_ENABLED } from '../launch-features';
 import { healthConnect } from '../health-connect';
 import { healthConnectStore } from '../account-on-phone';
 import { WatchesScreen } from './WatchesScreen';
-import { heartRateStrap, strapStore, strapSupported } from '../heart-rate-strap';
 import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PickRunnerScreen } from './PickRunnerScreen';
@@ -410,9 +409,6 @@ export function ProfileScreen({
         accountId={accountId}
         source={healthConnect}
         store={healthConnectStore}
-        {...(HEART_RATE_STRAP_ENABLED && strapSupported
-          ? { strap: { source: heartRateStrap, store: strapStore } }
-          : {})}
         onBack={() => setScreen('settings')}
         onRunsDeleted={() => resources.runs.invalidate()}
       />

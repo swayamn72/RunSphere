@@ -114,10 +114,6 @@ import { liveQuestPins, questMapLayers, questSecondsLeft } from './quest-map-mod
 import { LiveRunChips, liveRunContext, LiveRunPanel } from './LiveRunHud';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
-import { HEART_RATE_STRAP_ENABLED } from '../launch-features';
-import { heartRateStrap, strapStore } from '../heart-rate-strap';
-import { useStrapDuringRun } from '../heart-rate-strap-live';
-import { liveStrapLine } from './heart-rate-strap-screen-model';
 
 /**
  * Why a start stopped, in a few words: the Try again button under it is the
@@ -740,16 +736,6 @@ export function ActivityRecording({
       showRefreshFailure();
     });
   }, [current.state, refresh, showRefreshFailure]);
-  // A strap stays connected through a pause; each point takes its latest reading.
-  const strap = useStrapDuringRun({
-    enabled: HEART_RATE_STRAP_ENABLED && !session.serverOnly,
-    active: recording || current.state === 'paused',
-    accountId,
-    source: heartRateStrap,
-    store: strapStore
-  });
-  const strapLine = liveStrapLine(strap.status, strap.bpm);
-  const { bpmAt } = strap;
   useEffect(() => {
     let subscription: Location.LocationSubscription | undefined;
     let cancelled = false;
@@ -762,10 +748,7 @@ export function ActivityRecording({
         .subscribe(async (sample) => {
           try {
             observeSafety?.(sample);
-            await activityRecorder.appendSample(current.id, accountId, {
-              ...sample,
-              heartRateBpm: bpmAt(Date.parse(sample.recordedAt)) ?? null
-            });
+            await activityRecorder.appendSample(current.id, accountId, sample);
             if (!cancelled) await refresh();
           } catch {
             if (!cancelled) showRefreshFailure();
@@ -786,7 +769,7 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, bpmAt, current.id, recording, refresh, safetyShares, showRefreshFailure]);
+  }, [accountId, current.id, recording, refresh, safetyShares, showRefreshFailure]);
   useEffect(() => {
     if (!recording) return;
     // The clock ticks every second; the heartbeat and reread stay at five.
@@ -1103,7 +1086,6 @@ export function ActivityRecording({
         pace={provisionalPace(current)}
         context={context}
         ghost={ghostStatus}
-        heartRate={strapLine}
         problems={[refreshError, subscriptionError].filter(
           (problem): problem is string => problem !== undefined
         )}

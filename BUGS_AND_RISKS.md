@@ -24,7 +24,7 @@ say. Older commit messages use the previous numbers.
   checks passed. The live notice now shows `2026-12-16` and covers Health Connect, Polar and heart rate.
 - 🟡 Confirm Play's Health Connect approval and Data safety answers, then run the phone checks in
   `docs/plans/wearables.md`. The minimum Android version rose from 7.0 in 0.2.0 to 8.0.
-  The manifest also declares Bluetooth permissions while the strap feature is off.
+  The unused Bluetooth permissions were removed on 2026-12-27 with the strap feature.
 - ✅ Agreeing to a new notice no longer refuses an older app's version (409): the API records the
   text in force, as sign-up does. Without this, 0.2.0 testers would have been stuck on the agree
   prompt until they updated.

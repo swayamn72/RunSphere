@@ -21,8 +21,8 @@ A fresh session should read this block, then the details further down as needed.
 
 - **2026-12-07, app 0.2.1 turns it on (owner's call):** `WEARABLES_ENABLED = true` in the app
   for Health Connect, "Watches and devices" and Polar. `WATCH_BRANDS = ['polar']` keeps other
-  brands out even if the server gets their keys; `HEART_RATE_STRAP_ENABLED = false` keeps the
-  strap section and its use during runs off until a real strap is tried. File import has no
+  brands out even if the server gets their keys; the
+  Bluetooth strap is gone. File import has no
   entry point since `293c79a`. Before a Play upload: the Health Connect declaration approved,
   the privacy policy and Data safety form covering watch and heart-rate data, and the phone
   check in "Waiting on the owner" item 2 (Polar, Health Connect, the "why" link).
@@ -46,8 +46,9 @@ A fresh session should read this block, then the details further down as needed.
 - **Decided against:** Health Connect background sync (Android hides other apps' routes from
   background reads; see 4d below).
 - **Not built, and why:**
-  - Bluetooth strap heart rate is built (6b, 2026-12-06) but not yet tried with a real strap;
-    see "Bluetooth strap heart rate" below.
+  - Bluetooth strap heart rate was built (6b) and **removed on 2026-12-27** (owner): never
+    switched on, and it cost Bluetooth permissions. The notes on it below are history; the code
+    is in git at `8b00e96`.
   - Suunto, Garmin, COROS: technical docs need partner access. Build each only from its
     current docs once the owner has access.
 - **Waiting on the owner (nothing here blocks code):**

@@ -87,13 +87,6 @@ const required = new Set([
   // are separate permissions, not declared yet.
   'android.permission.health.READ_EXERCISE',
   'android.permission.health.READ_HEART_RATE',
-  // A Bluetooth heart rate strap on phone runs (ADR-0020 plan 6b), asked only
-  // when the runner adds one. BLUETOOTH_SCAN is declared neverForLocation;
-  // BLUETOOTH and BLUETOOTH_ADMIN stop at Android 11 (maxSdkVersion 30).
-  'android.permission.BLUETOOTH',
-  'android.permission.BLUETOOTH_ADMIN',
-  'android.permission.BLUETOOTH_CONNECT',
-  'android.permission.BLUETOOTH_SCAN',
   'android.permission.INTERNET',
   // Android 13+ runtime grant, added by the expo-notifications plugin and
   // requested in context after sign-in.

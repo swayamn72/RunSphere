@@ -39,13 +39,11 @@ import {
   resultLines
 } from './watches-model';
 import { WatchBrands, type WatchBrandsApi } from './WatchBrands';
-import { HeartRateStrap } from './HeartRateStrap';
-import type { StrapSource, StrapStore } from '../heart-rate-strap-model';
 import type { BrandReturnInbox } from '../brand-sign-in-return';
 
 /**
  * "Watches and devices" (ADR-0020 step 4c): connect Health Connect, get new
- * runs, disconnect; add a heart rate strap for phone runs (plan 6b). Android's permission sheet only ever opens from a tap
+ * runs, disconnect. Android's permission sheet only ever opens from a tap
  * here, and disconnecting asks whether to keep or delete the runs already
  * added (ADR-0020 decision 7).
  */
@@ -57,8 +55,7 @@ export function WatchesScreen({
   onBack,
   onRunsDeleted,
   brandReturns,
-  openUrl,
-  strap
+  openUrl
 }: {
   api: Pick<
     MobileApiClient,
@@ -74,8 +71,6 @@ export function WatchesScreen({
   /** For tests: the app's own inbox and browser otherwise. */
   brandReturns?: BrandReturnInbox;
   openUrl?: (url: string) => Promise<unknown>;
-  /** A Bluetooth heart rate strap for phone runs (ADR-0020 plan 6b). */
-  strap?: { source: StrapSource; store: StrapStore };
 }) {
   const styles = useAppStyles();
   const [availability, setAvailability] = useState<HealthConnectAvailability>();
@@ -236,14 +231,6 @@ export function WatchesScreen({
         {...(openUrl ? { openUrl } : {})}
         {...(onRunsDeleted ? { onRunsDeleted } : {})}
       />
-      {strap ? (
-        <>
-          <Text accessibilityRole="header" style={styles.connectionSection}>
-            Live heart rate
-          </Text>
-          <HeartRateStrap accountId={accountId} source={strap.source} store={strap.store} />
-        </>
-      ) : null}
       <Text style={styles.settingsHint}>{WATCHES_TURF}</Text>
     </View>
   );

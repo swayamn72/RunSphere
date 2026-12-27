@@ -105,7 +105,7 @@ const config: ExpoConfig = {
   slug: 'runsphere',
   // Friend invite links open the app: runsphere://invite/<token> (ADR-0014).
   scheme: 'runsphere',
-  version: '0.3.0',
+  version: '0.3.1',
   orientation: 'portrait',
   // Light by default; the runner can pick Dark or Match phone (ADR-0016). The
   // app sets the scheme itself, which needs the platform to allow either.
@@ -113,7 +113,7 @@ const config: ExpoConfig = {
   newArchEnabled: true,
   android: {
     package: 'com.runsphere.app',
-    versionCode: 11,
+    versionCode: 12,
     allowBackup: false,
     permissions: [
       'android.permission.ACCESS_COARSE_LOCATION',
@@ -138,11 +138,6 @@ const config: ExpoConfig = {
       // only after the runner connects it.
       'android.permission.health.READ_EXERCISE',
       'android.permission.health.READ_HEART_RATE'
-      // The Bluetooth permissions for a heart rate strap (ADR-0020 plan 6b)
-      // aren't listed here: this list can't carry `neverForLocation` or
-      // `maxSdkVersion`, and an entry without them would override the flags
-      // `react-native-ble-plx` merges in. The library's manifest declares them;
-      // the committed main manifest repeats them (apps/mobile/DEVELOPMENT.md).
     ],
     // Absent when no Firebase config has been placed in the checkout; see
     // `resolveGoogleServicesFile` above and `apps/mobile/DEVELOPMENT.md`.

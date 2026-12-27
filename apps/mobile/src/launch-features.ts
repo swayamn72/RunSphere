@@ -17,6 +17,3 @@ export const ROUTE_BROWSING_ENABLED = false;
 export const WEARABLES_ENABLED = true;
 // Brands offered in "Watches and devices", whatever the server has keys for.
 export const WATCH_BRANDS: readonly WearableProviderId[] = ['polar'];
-// A Bluetooth strap during phone runs (wearables plan 6b): built, not yet tried
-// with a real strap, so held back.
-export const HEART_RATE_STRAP_ENABLED = false;
