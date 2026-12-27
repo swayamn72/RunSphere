@@ -1,17 +1,18 @@
 # Deploying to one small server
 
 The demo setup (2026-12-27), replacing Railway after its trial ended: PostGIS, API, worker and
-Caddy (HTTPS) on one Linux server, from `infra/single-server/`. Tried on a local Docker machine with
-15 demo claims loaded: about 250 MB of memory in use while idle. Not yet run on AWS.
+Caddy (HTTPS) on one Linux server, from `infra/single-server/`. Live since 2026-12-27.
 
 One server means a server failure takes everything down until it is restored. That is fine for a
 demo; look at it again before public launch.
 
 ## Server
 
-Amazon Lightsail in Mumbai (`ap-south-1`), Ubuntu, 1 GB plan with a public IPv4 address, plus 2 GB
-of swap. Open ports 80 and 443 to everyone and 22 to your own address only. Never open 5432. Attach a
-static IP. Turn on automatic snapshots once the data matters (billed separately).
+Amazon EC2 in Sydney (`ap-southeast-2`; the account's organisation rules refuse Mumbai): one
+`t3.micro` (1 GB) with 2 GB of swap, Ubuntu 24.04, a 12 GB encrypted disk and a fixed address, all
+tagged `project=turfr`. From India a request takes about 0.3 s once connected. Ports 80 and 443 are
+open to everyone and 22 to the owner's address only (update the `turfr-demo` security group when that
+address changes). Never open 5432. There are no backups yet: add them before real users.
 
 ## Address
 
