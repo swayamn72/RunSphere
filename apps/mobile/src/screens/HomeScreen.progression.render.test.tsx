@@ -149,18 +149,25 @@ const resolvedStyle = (style: unknown): Record<string, unknown> =>
   Object.assign({}, ...flatStyles(style)) as Record<string, unknown>;
 
 describe('Home dashboard renders', () => {
-  it('shows the runner’s initials beside the title', async () => {
+  it('greets the runner by first name, with their initials', async () => {
     const text = renderedText(await renderHome(stubApi({})));
-    expect(text).toContain('Home');
+    expect(text).toContain('Hi, Maya');
+    expect(text).not.toContain('Chen');
     expect(text).toContain('MC');
   });
 
   it('reports the served Turf points and weekly figures', async () => {
-    const text = renderedText(await renderHome(stubApi({})));
-    expect(text).toContain('Turf points');
+    const renderer = await renderHome(stubApi({}));
+    const text = renderedText(renderer);
+    // The heading is a drawing, so the card says the words.
+    expect(
+      hostsMatching(
+        renderer,
+        (props) => props['accessibilityLabel'] === '120 Turf points this season'
+      )
+    ).toHaveLength(1);
     expect(text).toContain('120');
     expect(text).toContain('this season');
-    expect(text).toContain('Distance');
     expect(text).toContain('3.2');
     expect(text).toContain('Active time');
 
@@ -169,9 +176,11 @@ describe('Home dashboard renders', () => {
       expect(text).not.toContain(absent);
   });
 
-  it('ticks the active days and reads them out once', async () => {
+  it('marks the active days and reads them out once', async () => {
     const renderer = await renderHome(stubApi({}));
-    expect(renderedText(renderer)).toContain('3 active days');
+    expect(
+      hostsMatching(renderer, (props) => props['accessibilityLabel'] === 'Active days, 3')
+    ).toHaveLength(1);
 
     const rows = hostsMatching(
       renderer,
@@ -184,7 +193,7 @@ describe('Home dashboard renders', () => {
     const dots = rows[0]!
       .findAll((node) => (node.type as unknown) === 'View')
       .map((node) => resolvedStyle(node.props['style']))
-      .filter((style) => style['width'] === 26);
+      .filter((style) => style['width'] === 8);
     expect(dots).toHaveLength(7);
     const fills = dots.map((style) => style['backgroundColor']);
     expect(fills.map((fill) => fill === appPalette.accent)).toEqual([
@@ -215,9 +224,8 @@ describe('Home dashboard renders', () => {
     ).toHaveLength(1);
   });
 
-  it('shows the weekly goal as the progress card, with a real bar', async () => {
+  it('shows the weekly goal as a ring with a real value', async () => {
     const renderer = await renderHome(stubApi({}));
-    expect(renderedText(renderer)).toContain('Weekly goal');
     const bars = hostsMatching(
       renderer,
       (props) => props['accessibilityLabel'] === 'Weekly goal progress'
@@ -229,8 +237,8 @@ describe('Home dashboard renders', () => {
   it('offers no progress card and no goal-relative claim when no target is configured', async () => {
     const renderer = await renderHome(stubApi({ goal: () => Promise.resolve(goalWithoutTargets) }));
     const text = renderedText(renderer);
-    expect(text).not.toContain('Weekly goal');
     expect(text).not.toContain('Set weekly goal');
+    expect(text).not.toContain('40 min of');
     expect(
       hostsMatching(renderer, (props) => props['accessibilityLabel'] === 'Weekly goal progress')
     ).toHaveLength(0);
@@ -242,7 +250,7 @@ describe('Home dashboard renders', () => {
     );
     const text = renderedText(renderer);
     expect(text).not.toMatch(/\d\sXP/);
-    expect(text).not.toContain('active days');
+    expect(text).not.toContain('Active days');
     expect(text).not.toContain('1,240');
   });
 

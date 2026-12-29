@@ -128,13 +128,13 @@ describe('theme provider', () => {
     expect(setColorScheme).toHaveBeenLastCalledWith('dark');
   });
 
-  it('still opens, in light, when the saved choice cannot be read', async () => {
+  it('still opens, in dark, when the saved choice cannot be read', async () => {
     await mount(
       <ThemeProvider store={store('broken')}>
         <Probe />
       </ThemeProvider>
     );
-    expect(latest().colorScheme).toBe('light');
+    expect(latest().colorScheme).toBe('dark');
   });
 
   it('draws in the platform font when Inter will not load, and in Inter when it does', async () => {

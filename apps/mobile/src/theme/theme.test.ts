@@ -27,7 +27,7 @@ const contrast = (foreground: string, background: string) => {
   return (light + 0.05) / (dark + 0.05);
 };
 
-describe('light-default theme (ADR-0016)', () => {
+describe('dark-default theme (ADR-0026)', () => {
   it('lets the app pick its own appearance on Expo, Android and iOS', () => {
     const expoConfig = readFileSync('app.config.ts', 'utf8');
     const nativeStrings = readFileSync('android/app/src/main/res/values/strings.xml', 'utf8');
@@ -56,9 +56,9 @@ describe('light-default theme (ADR-0016)', () => {
     }
   });
 
-  it('is light until the runner chooses, whatever the phone is set to', () => {
-    expect(defaultThemePreference).toBe('light');
-    expect(resolveColorScheme(defaultThemePreference, 'dark')).toBe('light');
+  it('is dark until the runner chooses, whatever the phone is set to', () => {
+    expect(defaultThemePreference).toBe('dark');
+    expect(resolveColorScheme(defaultThemePreference, 'light')).toBe('dark');
     expect(resolveColorScheme('light', 'dark')).toBe('light');
     expect(resolveColorScheme('dark', 'light')).toBe('dark');
   });

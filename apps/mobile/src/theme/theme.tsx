@@ -32,10 +32,10 @@ export interface ThemeValue {
 const ThemeContext = createContext<ThemeValue | undefined>(undefined);
 
 /**
- * Holds the appearance for the whole app: the saved preference (light until the
+ * Holds the appearance for the whole app: the saved preference (dark until the
  * runner chooses), the phone's setting for "Match phone", and whether Inter is
  * ready. Children are not drawn until the preference and the fonts have
- * settled, so a runner who chose dark never sees a light frame first. The wait
+ * settled, so nobody sees a frame of the wrong theme first. The wait
  * is the splash screen's, so it is invisible in practice.
  */
 export function ThemeProvider({

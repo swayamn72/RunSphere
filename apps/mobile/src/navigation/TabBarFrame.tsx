@@ -1,33 +1,31 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { space } from '@runsphere/ui';
-import { useAppTheme } from '../theme/theme';
+import { radius, space } from '@runsphere/ui';
+import { useGlass } from '../theme/use-glass';
+import { tabBarPosition } from './dock';
 
-/** Material marks the selected icon; iOS marks the whole item (ADR-0025). */
-export const selectionShape: 'icon' | 'item' = 'icon';
-
-/** Android: an opaque Material bar joined to the bottom edge. */
+/**
+ * Android: the same floating capsule as iPhone (ADR-0026). Tinted almost solid
+ * instead of blurred: a live blur over the moving map costs frames.
+ */
 export function TabBarFrame({ children }: { children: ReactNode }) {
-  const { tokens } = useAppTheme();
+  const { bar } = useGlass();
   const insets = useSafeAreaInsets();
   return (
     <View
       accessibilityRole="tablist"
-      style={{
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        flexDirection: 'row',
-        backgroundColor: tokens.background.surfaceRaised,
-        borderTopColor: tokens.border.subtle,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        paddingTop: space.xs,
-        paddingBottom: insets.bottom + space.xs,
-        paddingLeft: insets.left,
-        paddingRight: insets.right
-      }}
+      style={[
+        tabBarPosition(insets),
+        {
+          backgroundColor: bar.fill,
+          borderColor: bar.border,
+          borderRadius: radius.pill,
+          borderWidth: 1,
+          flexDirection: 'row',
+          padding: space.xs
+        }
+      ]}
     >
       {children}
     </View>

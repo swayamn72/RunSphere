@@ -132,7 +132,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - **Colours:** core tokens in `packages/ui`; the Turf map/HUD palette in
   `apps/mobile/src/theme/game-world.ts`. `theme.test.ts` fails on any hex literal elsewhere and checks
   AA contrast.
-- **Design system (in progress, ADR-0016):** light is the default in both apps and dark is optional
+- **Design system (in progress, ADR-0016):** dark is the default in the mobile app (ADR-0026) and light in the admin; the other stays optional
   (Light / Dark / Match device). Maps and the live run follow the theme (ADR-0017): map colours come
   from `useGameWorld()` / `gameWorldFor(scheme)`, never `gameWorld` directly in a screen. Accent stays TURFR lime: a fill
   for yours and selected, never text on light (use `text.accent`). The typeface is Inter, weights

@@ -80,6 +80,8 @@ import { registerForPush, revokePushRegistration } from './src/push-registration
 import { nativePushTokenSource, pushRegistrationStore } from './src/push-registration.native';
 import { RunMapScreen } from './src/screens/RunMapScreen';
 import { TabBar } from './src/navigation/TabBar';
+import { useTabAvatar } from './src/navigation/use-tab-avatar';
+import { GlowBackdrop } from './src/components/GlowBackdrop';
 import { isTabBarVisible, selectAppShell } from './src/navigation/app-shell';
 import {
   activityFlowReducer,
@@ -181,6 +183,7 @@ if (TaskManager) {
 const MAP_SLOT = <></>;
 
 const keepAliveStyles = StyleSheet.create({
+  clear: { backgroundColor: 'transparent' },
   shown: { flex: 1 },
   // Out of layout and out of sight, but the native map and its state live on.
   hidden: { display: 'none' }
@@ -234,6 +237,7 @@ function RunSphereApp() {
     () => (accountId ? createProfileCache(apiClient) : undefined),
     [accountId]
   );
+  const tabAvatar = useTabAvatar(profileCache, activeTab);
   // Opening Profile retries any run that hasn't uploaded yet, as the old
   // "Your runs" list did, so a run that failed offline doesn't wait for the
   // next background sync. One upload per run is kept by `activitySync` (B58).
@@ -827,6 +831,8 @@ function RunSphereApp() {
     );
 
   const mapShown = content === MAP_SLOT;
+  // Screens move to glass one at a time (ADR-0026). Home is the first.
+  const glass = shell === 'tab-scroll' && activeTab === 'Home';
 
   return (
     <ForceTheme>
@@ -834,6 +840,8 @@ function RunSphereApp() {
         edges={isTabBarVisible(shell) ? ['top'] : ['top', 'bottom']}
         style={styles.screen}
       >
+        {/* Here rather than inside the screen, so it also fills the status bar. */}
+        {glass && <GlowBackdrop />}
         <RunDetailProvider
           renderDetail={(props) => (
             <RunDetailScreen
@@ -847,7 +855,7 @@ function RunSphereApp() {
           {/* What the tour's panels blur on Android (M9 9.23). */}
           <BlurTargetView
             ref={tourBlurTarget}
-            style={styles.screen}
+            style={[styles.screen, glass && keepAliveStyles.clear]}
             // Android has no accessibilityViewIsModal: hide the app from
             // TalkBack while the tour is over it (found on a phone, M9 9.29).
             importantForAccessibility={tour || runOpen || runner ? 'no-hide-descendants' : 'auto'}
@@ -890,7 +898,7 @@ function RunSphereApp() {
               </TurfTabRetention>
             ) : null}
             {mapShown ? null : shell === 'tab-scroll' ? (
-              <TabScrollShell>{content}</TabScrollShell>
+              <TabScrollShell glass={glass}>{content}</TabScrollShell>
             ) : shell === 'tab-map' || shell === 'focused-map' ? (
               <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
             ) : shell === 'focused-scroll' ? (
@@ -901,6 +909,7 @@ function RunSphereApp() {
             {isTabBarVisible(shell) && (
               <TabBar
                 activeTab={activeTab}
+                avatarKey={tabAvatar}
                 onChange={(tab) => {
                   setSelectedQuest(undefined);
                   setFocus('none');

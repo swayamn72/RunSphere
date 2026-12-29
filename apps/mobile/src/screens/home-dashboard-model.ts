@@ -29,9 +29,12 @@ export interface ActiveDay {
   /** Monday's "M". Absent when the server only sent a count. */
   readonly letter?: string;
   readonly today?: boolean;
+  /** Day of the month, for the week strip. Absent with the letter. */
+  readonly date?: number;
 }
 
 export interface ActiveDaysPresentation {
+  readonly count: number;
   /** "3 active days" */
   readonly label: string;
   readonly days: readonly ActiveDay[];
@@ -39,6 +42,33 @@ export interface ActiveDaysPresentation {
 }
 
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+];
+
+/** "Tuesday, 29 December", on the same India day the week strip marks. */
+export const homeDateLabel = (now: Date): string => {
+  const date = new Date(`${guidanceDay(now)}T00:00:00.000Z`);
+  return `${WEEK[(date.getUTCDay() + 6) % 7]}, ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+};
+
+/** "Hi, Maya". Just "Hi" until the profile loads, never a made-up name. */
+export const homeGreeting = (displayName: string | undefined): string => {
+  const first = displayName?.trim().split(/\s+/)[0];
+  return first ? `Hi, ${first}` : 'Hi';
+};
 
 const dayAfter = (date: string, days: number): string =>
   new Date(Date.parse(`${date}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -59,6 +89,7 @@ export const activeDaysPresentation = (
   const { activeDates, periodStart } = consistency;
   if (!activeDates)
     return {
+      count,
       label,
       days: WEEK.map((_, index) => ({ index, active: index < count })),
       accessibilityLabel: `${spoken}.`
@@ -70,11 +101,13 @@ export const activeDaysPresentation = (
       index,
       letter: name.slice(0, 1),
       active: activeDates.includes(date),
-      today: date === today
+      today: date === today,
+      date: Number(date.slice(8))
     };
   });
   const names = days.filter((day) => day.active).map((day) => WEEK[day.index]);
   return {
+    count,
     label,
     days,
     accessibilityLabel: names.length ? `${spoken}: ${names.join(', ')}.` : `${spoken}.`

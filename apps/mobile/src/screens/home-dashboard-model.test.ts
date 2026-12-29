@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
-import { activeDaysPresentation, dashboardTiles } from './home-dashboard-model.js';
+import {
+  activeDaysPresentation,
+  dashboardTiles,
+  homeDateLabel,
+  homeGreeting
+} from './home-dashboard-model.js';
 
 const goal: WeeklyGoalResponse = {
   weekStartsOn: '2026-09-07',
@@ -35,6 +40,7 @@ describe('active days', () => {
     expect(card.days.map((day) => day.letter).join('')).toBe('MTWTFSS');
     expect(card.days.filter((day) => day.active).map((day) => day.index)).toEqual([0, 3]);
     expect(card.days.filter((day) => day.today).map((day) => day.index)).toEqual([4]);
+    expect(card.days.map((day) => day.date)).toEqual([7, 8, 9, 10, 11, 12, 13]);
     expect(card.accessibilityLabel).toBe('2 of 7 days active this week: Monday, Thursday.');
   });
 
@@ -77,5 +83,17 @@ describe('dashboard tiles', () => {
     const labels = dashboardTiles(goal).map((tile) => tile.label);
     for (const absent of ['CALORIES', 'KCAL', 'STREAK', 'ZONES CAPTURED', 'RUNS'])
       expect(labels).not.toContain(absent);
+  });
+});
+
+describe('Home header', () => {
+  it('names the India day, even when it is still yesterday in UTC', () => {
+    expect(homeDateLabel(new Date('2026-12-28T19:00:00Z'))).toBe('Tuesday, 29 December');
+  });
+
+  it('greets by first name only, and makes none up', () => {
+    expect(homeGreeting('  Maya  Chen ')).toBe('Hi, Maya');
+    expect(homeGreeting(undefined)).toBe('Hi');
+    expect(homeGreeting('  ')).toBe('Hi');
   });
 });

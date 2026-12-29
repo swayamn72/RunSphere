@@ -36,6 +36,7 @@ vi.mock('react-native-svg', async () => {
     G: host('G'),
     Defs: host('Defs'),
     LinearGradient: host('LinearGradient'),
+    RadialGradient: host('RadialGradient'),
     Stop: host('Stop')
   };
 });

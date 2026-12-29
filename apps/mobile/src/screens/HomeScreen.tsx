@@ -22,18 +22,25 @@ import {
   previewProgression,
   previewTurfQuests
 } from './dashboard-preview';
+import type { GlassPalette } from '../theme/glass';
 import { useAppTheme } from '../theme/theme';
 import {
-  ActiveDaysCard,
-  DashboardGrid,
   HomeHeader,
   HomeLinkRow,
   HomeSectionTitle,
   HomeStartButton,
   HomeTurfCard,
-  WeeklyGoalCard
+  QuestCard,
+  WeekCard,
+  WeekStrip
 } from './HomeDashboard';
-import { activeDaysPresentation, dashboardTiles } from './home-dashboard-model';
+import {
+  activeDaysPresentation,
+  dashboardTiles,
+  homeDateLabel,
+  homeGreeting
+} from './home-dashboard-model';
+import { useGlass } from '../theme/use-glass';
 import {
   homeErrorState,
   homeStatusMessage,
@@ -336,7 +343,8 @@ export function HomeScreen({
   }, [api]);
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
-  const local = useMemo(() => createStyles(tokens), [tokens]);
+  const glass = useGlass();
+  const local = useMemo(() => createStyles(tokens, glass), [tokens, glass]);
   const {
     unreadCount,
     goal,
@@ -354,7 +362,12 @@ export function HomeScreen({
 
   const metrics = goal ? weeklyGoalMetrics(goal) : [];
   const featured = metrics[0];
-  const activeDays = activeDaysPresentation(progression, new Date());
+  const now = new Date();
+  const activeDays = activeDaysPresentation(progression, now);
+  const weekStats = [
+    ...(activeDays ? [{ label: 'Active days', value: String(activeDays.count) }] : []),
+    ...(progression?.level ? [{ label: 'Level', value: String(progression.level.level) }] : [])
+  ];
   const unreadLabel = unreadBadgeLabel(unreadCount);
   const statusMessage = homeStatusMessage(
     goalState,
@@ -374,6 +387,8 @@ export function HomeScreen({
       </Text>
 
       <HomeHeader
+        date={homeDateLabel(now)}
+        greeting={homeGreeting(profile?.displayName)}
         initials={profileInitials(profile?.displayName)}
         avatarKey={profile?.cosmetic.avatarKey}
         {...(unreadLabel ? { unreadLabel } : {})}
@@ -383,24 +398,13 @@ export function HomeScreen({
 
       {dashboardPreviewEnabled && <Text style={styles.muted}>Sample dashboard data</Text>}
 
-      <TutorialTarget id="home-turf">
-        <HomeTurfCard
-          points={turf && formatTurfPoints(turf.totalAreaSqm)}
-          onPress={onOpenMap}
-          onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
-        />
-      </TutorialTarget>
-      {/* The gap below sits outside the target, so the tour's ring hugs the button. */}
-      <TutorialTarget id="home-start" style={local.startSlot}>
-        <HomeStartButton onPress={onStart} />
-      </TutorialTarget>
-
-      <HomeSectionTitle>This week</HomeSectionTitle>
-      <View style={local.panel}>
-        <DashboardGrid tiles={dashboardTiles(goal)} />
-        {activeDays && <ActiveDaysCard card={activeDays} />}
-
-        {featured && <WeeklyGoalCard metric={featured} onPress={onOpenChallenges} />}
+      {activeDays && <WeekStrip card={activeDays} />}
+      <WeekCard
+        tiles={dashboardTiles(goal)}
+        goal={featured}
+        stats={weekStats}
+        onOpenGoal={onOpenChallenges}
+      >
         {goalState === 'offline' && (
           <Guide
             local={local}
@@ -427,7 +431,18 @@ export function HomeScreen({
             onAction={reloadGoals}
           />
         )}
-      </View>
+      </WeekCard>
+      <TutorialTarget id="home-turf">
+        <HomeTurfCard
+          points={turf && formatTurfPoints(turf.totalAreaSqm)}
+          onPress={onOpenMap}
+          onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
+        />
+      </TutorialTarget>
+      {/* The gap below sits outside the target, so the tour's ring hugs the button. */}
+      <TutorialTarget id="home-start" style={local.startSlot}>
+        <HomeStartButton onPress={onStart} />
+      </TutorialTarget>
       {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       {(progressionState === 'offline' || progressionState === 'error') && (
         <Unavailable
@@ -475,12 +490,10 @@ export function HomeScreen({
           quests
             .slice(0, 3)
             .map((quest) => (
-              <HomeLinkRow
+              <QuestCard
                 key={quest.id}
-                icon="flag"
                 title={quest.title}
                 detail={`${quest.checkpointCount} ${quest.checkpointCount === 1 ? 'stop' : 'stops'}`}
-                questImage
                 onPress={() => onSelectQuest(quest)}
               />
             ))}
@@ -588,27 +601,18 @@ function Unavailable({
   );
 }
 
-const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
+const createStyles = (t: ReturnType<typeof useAppTheme>['tokens'], glass: GlassPalette) =>
   StyleSheet.create({
     startSlot: { marginBottom: space.lg },
-    panel: {
-      backgroundColor: t.background.surfaceRaised,
-      borderColor: t.border.subtle,
-      borderWidth: 1,
-      borderRadius: radius.card,
-      marginBottom: space.lg,
-      // Holds its place while the week loads, so Quests doesn't jump.
-      minHeight: 88,
-      padding: space.md
-    },
     questHeader: {
       alignItems: 'center',
       flexDirection: 'row',
       justifyContent: 'space-between'
     },
     viewAll: {
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      backgroundColor: glass.card.fill,
+      borderColor: glass.card.border,
+      borderRadius: radius.pill,
       borderWidth: 1,
       justifyContent: 'center',
       // Matches the heading's own gap, which keeps the two level.

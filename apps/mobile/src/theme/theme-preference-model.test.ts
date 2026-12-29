@@ -21,8 +21,8 @@ const fakeStorage = (
 };
 
 describe('theme preference store', () => {
-  it('is light for a runner who has never chosen', async () => {
-    expect(await createThemePreferenceStore(fakeStorage()).load()).toBe('light');
+  it('is dark for a runner who has never chosen', async () => {
+    expect(await createThemePreferenceStore(fakeStorage()).load()).toBe('dark');
   });
 
   it('keeps what the runner chose', async () => {
@@ -34,8 +34,8 @@ describe('theme preference store', () => {
     expect(await createThemePreferenceStore(storage).load()).toBe('system');
   });
 
-  it('falls back to light for an unknown value or an unreadable store', async () => {
-    expect(await createThemePreferenceStore(fakeStorage('sepia')).load()).toBe('light');
-    expect(await createThemePreferenceStore(fakeStorage('dark', true)).load()).toBe('light');
+  it('falls back to dark for an unknown value or an unreadable store', async () => {
+    expect(await createThemePreferenceStore(fakeStorage('sepia')).load()).toBe('dark');
+    expect(await createThemePreferenceStore(fakeStorage('light', true)).load()).toBe('dark');
   });
 });

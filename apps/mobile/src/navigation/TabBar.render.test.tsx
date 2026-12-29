@@ -1,7 +1,8 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contrastRatio, semanticTokens } from '@runsphere/ui';
+import { contrastRatio } from '@runsphere/ui';
+import { glassPalettes } from '../theme/glass.js';
 import { tutorialTargets } from '../tutorial-targets.js';
 import type { Tab } from './types.js';
 
@@ -24,6 +25,7 @@ vi.mock('react-native', async () => {
   return {
     Dimensions: { addEventListener: listener },
     Keyboard: { addListener: listener },
+    Image: native('Image'),
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
     Text: native('Text'),
@@ -42,10 +44,10 @@ const { TabBar } = await import('./TabBar.js');
 type Node = ReactTestRenderer['root'];
 const hosts = (root: Node, type: string) => root.findAll((node) => (node.type as unknown) === type);
 let renderer: ReactTestRenderer | undefined;
-const render = async (activeTab: Tab = 'Home') => {
+const render = async (activeTab: Tab = 'Home', avatarKey?: string) => {
   const onChange = vi.fn();
   await act(async () => {
-    renderer = create(<TabBar activeTab={activeTab} onChange={onChange} />, {
+    renderer = create(<TabBar activeTab={activeTab} avatarKey={avatarKey} onChange={onChange} />, {
       createNodeMock: () => ({
         measureInWindow: (report: (x: number, y: number, w: number, h: number) => void) =>
           report(174, 720, 52, 52)
@@ -97,18 +99,36 @@ describe('bottom bar', () => {
   });
 
   it.each(['light', 'dark'] as const)(
-    'uses the selected tab accent for the runner in the %s theme',
+    'marks the open tab with one soft pill, never solid white, in the %s theme',
     async (scheme) => {
       theme.scheme = scheme;
-      const { run } = await render('Run');
-      const tokens = semanticTokens[scheme];
+      const { root, run } = await render('Run');
+      const { bar } = glassPalettes[scheme];
+      const pills = hosts(root, 'View').filter((view) =>
+        [view.props.style].flat(3).some((style) => style && style.backgroundColor === bar.selected)
+      );
+      expect(pills).toHaveLength(1);
+      expect(bar.selected).toHaveLength(9); // #RRGGBBAA: see-through
       const [solid, outline] = hosts(run, 'Path');
-      const ink = outline!.props.stroke as string;
-      expect(solid!.props.fill).toBe(ink);
-      expect(ink).toBe(tokens.text.accent);
-      expect(contrastRatio(ink, tokens.background.surfaceRaised)).toBeGreaterThanOrEqual(4.5);
+      expect(solid!.props.fill).toBe(bar.icon);
+      expect(outline!.props.stroke).toBe(bar.icon);
+      expect(contrastRatio(bar.icon, bar.fill.slice(0, 7))).toBeGreaterThanOrEqual(4.5);
     }
   );
+
+  it('shows icons only, with each name kept for screen readers', async () => {
+    const { root } = await render('Home');
+    expect(hosts(root, 'Text')).toHaveLength(0);
+  });
+
+  it('shows the runner’s mascot on Profile once they have picked one', async () => {
+    const { root } = await render('Home', 'crew-zuri');
+    const profile = hosts(root, 'Pressable').find(
+      (node) => node.props.accessibilityLabel === 'Profile'
+    )!;
+    expect(hosts(profile, 'Image')).toHaveLength(1);
+    expect(hosts(profile, 'Path')).toHaveLength(0);
+  });
 
   it('reports every bar button to the tour, Run included', async () => {
     const { root } = await render();

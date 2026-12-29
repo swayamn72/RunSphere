@@ -1,6 +1,6 @@
 import { semanticTokens, type SemanticTokens } from '@runsphere/ui';
 
-/** What is on screen. Light is the default appearance (ADR-0016). */
+/** What is on screen. Dark is the default appearance (ADR-0026). */
 export type AppColorScheme = 'light' | 'dark';
 
 /** What the runner picked. `system` follows the phone. */
@@ -8,15 +8,15 @@ export type ThemePreference = AppColorScheme | 'system';
 
 export const themePreferences: readonly ThemePreference[] = ['light', 'dark', 'system'];
 
-/** A runner who has never chosen gets light, whatever the phone is set to. */
-export const defaultThemePreference: ThemePreference = 'light';
+/** A runner who has never chosen gets dark, whatever the phone is set to. */
+export const defaultThemePreference: ThemePreference = 'dark';
 
 export const isThemePreference = (value: unknown): value is ThemePreference =>
   typeof value === 'string' && (themePreferences as readonly string[]).includes(value);
 
 /**
  * Turns a preference into the scheme to draw. Only `system` consults the phone,
- * and an unreported phone setting reads as light, the default.
+ * and an unreported phone setting reads as light.
  */
 export const resolveColorScheme = (
   preference: ThemePreference,

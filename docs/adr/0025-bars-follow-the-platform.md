@@ -1,6 +1,7 @@
 # ADR-0025 — Bars follow the platform
 
-Accepted 2026-12-26. Adds to [ADR-0016](0016-design-system-light-default.md). Navigation stays as in
+Accepted 2026-12-26. The tab bar, the "never for cards" rule and Home's lime start button are replaced by
+[ADR-0026](0026-glass-look.md). Adds to [ADR-0016](0016-design-system-light-default.md). Navigation stays as in
 [ADR-0024](0024-run-map.md).
 
 TURFR should feel at home on each phone. Colours, type, icons, content and order are the same everywhere.

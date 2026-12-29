@@ -1,0 +1,54 @@
+import { StyleSheet, View } from 'react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { useAppTheme } from '../theme/theme';
+import { useGlass } from '../theme/use-glass';
+
+/**
+ * The colour glows behind a glass screen (ADR-0026). Drawn once and never
+ * animated; the screen scrolls over it.
+ */
+export function GlowBackdrop() {
+  const { tokens } = useAppTheme();
+  const { glow } = useGlass();
+  const spots = [
+    { id: 'glow-start', color: glow.start, cx: 14, cy: 4 },
+    { id: 'glow-end', color: glow.end, cx: 90, cy: 6 }
+  ];
+  return (
+    <View
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.fill, { backgroundColor: tokens.background.canvas }]}
+    >
+      <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <Defs>
+          {spots.map(({ id, color, cx, cy }) => (
+            <RadialGradient
+              key={id}
+              id={id}
+              gradientUnits="userSpaceOnUse"
+              cx={cx}
+              cy={cy}
+              rx={72}
+              ry={46}
+              fx={cx}
+              fy={cy}
+            >
+              <Stop offset="0" stopColor={color} stopOpacity={glow.opacity} />
+              <Stop offset="0.5" stopColor={color} stopOpacity={glow.opacity * 0.42} />
+              <Stop offset="1" stopColor={color} stopOpacity={0} />
+            </RadialGradient>
+          ))}
+        </Defs>
+        {spots.map(({ id }) => (
+          <Rect key={id} x={0} y={0} width={100} height={100} fill={`url(#${id})`} />
+        ))}
+      </Svg>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 }
+});
