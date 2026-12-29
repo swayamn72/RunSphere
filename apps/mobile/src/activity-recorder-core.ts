@@ -336,6 +336,16 @@ const sessionSelect = `SELECT id, account_id AS accountId, movement_type AS move
   upload_after_pause AS uploadAfterPause,
   active_seconds AS activeSeconds, active_since AS activeSince FROM recorded_activities`;
 
+/** Totals from the phone's own points must skip paused steps, as the server does (B38). */
+const liveSample = (
+  session: ActivitySession,
+  row: RecordedLocationSample
+): RecordedLocationSample => ({
+  ...row,
+  segmentBreak: Boolean(row.segmentBreak),
+  ...(session.uploadsAfterPause && row.disposition === 'resume-anchor' ? { afterPause: true } : {})
+});
+
 const migrationChecksum = (
   rows: readonly Pick<ActivitySession, 'id' | 'remoteId' | 'updatedAt'>[]
 ): string => {
@@ -826,15 +836,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           id,
           accountId
         );
-        // The result screen measures these, so it must skip paused steps as the
-        // server does (B38).
-        return rows.map((row) => ({
-          ...row,
-          segmentBreak: Boolean(row.segmentBreak),
-          ...(session.uploadsAfterPause && row.disposition === 'resume-anchor'
-            ? { afterPause: true }
-            : {})
-        }));
+        return rows.map((row) => liveSample(session, row));
       });
     },
     /** A bounded, account-owned page for the live screen's incremental projection. */
@@ -843,6 +845,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       accountId: string,
       after?: string
     ): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
       return committedRead(async () => {
         // Avoid an OR around the cursor: it prevents SQLite from using the
         // activity_id, recorded_at range index on every live append.
@@ -863,7 +867,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           accountId,
           LIVE_SAMPLE_PAGE_SIZE
         );
-        return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+        return rows.map((row) => liveSample(session, row));
       });
     },
     /** Incremental live route reads avoid reparsing the full route every GPS fix. */
@@ -872,6 +876,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       accountId: string,
       after: string
     ): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
       const rows = await committedRead(() =>
         database.getAllAsync<RecordedLocationSample>(
           `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
@@ -888,7 +894,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           accountId
         )
       );
-      return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+      return rows.map((row) => liveSample(session, row));
     },
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
