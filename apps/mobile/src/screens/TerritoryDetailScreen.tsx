@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { radius, space } from '@runsphere/ui';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import type { TerritoryClaim, TerritoryClaimHistoryResponse } from '@runsphere/contracts';
 import { TurfHolder, TurfStats } from './TurfSummary';

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import type { Profile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { avatarKeyFor, crewCharacterMeta, crewCharacters, pickedCrew } from '../crew';

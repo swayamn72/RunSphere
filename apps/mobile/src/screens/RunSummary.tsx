@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';

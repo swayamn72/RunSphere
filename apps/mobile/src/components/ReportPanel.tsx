@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Alert, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { Text } from './Text';
 import type { ReportReason, ReportSubjectType } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';

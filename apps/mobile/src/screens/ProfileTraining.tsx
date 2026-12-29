@@ -1,13 +1,18 @@
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { radius, space, type SemanticTokens } from '@runsphere/ui';
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable } from '../components/Pressable';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming
+} from 'react-native-reanimated';
+import { motion, radius, space, type SemanticTokens } from '@runsphere/ui';
 import { HeroFill } from '../components/HeroFill';
 import { NavigationIcon } from '../components/NavigationIcon';
+import { SegmentedChoice } from '../components/SegmentedTabs';
 import { Skeleton } from '../components/Skeleton';
 import { Text } from '../components/Text';
-import { openNativeChoices } from '../components/native-choices';
-import { slopFor } from '../components/touch';
-import { haptic } from '../haptics';
 import { useAppTheme } from '../theme/theme';
 import type { ProfileTrainingView, TrainingWindow } from './profile-training-model';
 
@@ -17,9 +22,12 @@ const NO_VALUE = '—';
 const BAR_HEIGHT = 108;
 const PLOT_HEIGHT = 132;
 const GRID_LINES = [0, 1, 2, 3, 4, 5] as const;
-const PICKER_HEIGHT = 40;
 
-const windowLabel = (weeks: TrainingWindow) => `Last ${weeks} weeks`;
+const WINDOW_OPTIONS = WINDOWS.map((weeks) => ({
+  key: weeks,
+  label: `${weeks} wk`,
+  accessibilityLabel: `Last ${weeks} weeks`
+}));
 export const TRAINING_EMPTY = 'Your weekly distance shows up here after a run.';
 export const NO_5K_YET = 'No 5K yet';
 const barKm = (km: number) => (Number.isFinite(km) && km > 0 ? km : 0);
@@ -44,94 +52,38 @@ export function ProfileTraining({
   loading: boolean;
   onRetry: () => void;
 }) {
-  const { tokens, colorScheme } = useAppTheme();
+  const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
-  const [choosing, setChoosing] = useState(false);
   const best5k = view?.best5k ?? NO_VALUE;
-  const choose = (weeks: TrainingWindow) => {
-    setChoosing(false);
-    if (weeks === windowWeeks) return;
-    haptic('select');
-    onWindowChange(weeks);
-  };
-  const openPicker = () => {
-    const opened = openNativeChoices({
-      title: 'Training period',
-      labels: WINDOWS.map(windowLabel),
-      selected: WINDOWS.indexOf(windowWeeks),
-      scheme: colorScheme,
-      onChoose: (index) => choose(WINDOWS[index]!)
-    });
-    if (!opened) setChoosing((open) => !open);
-  };
-  const picker = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Training period, ${windowLabel(windowWeeks)}`}
-      accessibilityState={{ expanded: choosing }}
-      hitSlop={slopFor(PICKER_HEIGHT)}
-      onPress={openPicker}
-      style={({ pressed }) => [styles.picker, pressed && styles.pressed]}
-    >
-      <Text style={styles.pickerText}>{windowLabel(windowWeeks)}</Text>
-      <View style={{ transform: [{ rotate: choosing ? '-90deg' : '90deg' }] }}>
-        <NavigationIcon name="chevron" color={tokens.text.primary} size={16} />
-      </View>
-    </Pressable>
-  );
-
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>
-        Training
-      </Text>
-
-      {choosing ? (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Training period"
-          style={styles.choices}
-        >
-          {WINDOWS.map((weeks) => {
-            const checked = weeks === windowWeeks;
-            return (
-              <Pressable
-                key={weeks}
-                accessibilityRole="radio"
-                accessibilityLabel={windowLabel(weeks)}
-                accessibilityState={{ checked }}
-                onPress={() => choose(weeks)}
-                style={({ pressed }) => [
-                  styles.choice,
-                  checked && styles.choiceChecked,
-                  pressed && styles.pressed
-                ]}
-              >
-                <Text style={[styles.choiceText, checked && styles.choiceTextChecked]}>
-                  {windowLabel(weeks)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          Training
+        </Text>
+        {/* All three in view: one tap, and nothing below moves. */}
+        <SegmentedChoice
+          compact
+          label="Training period"
+          options={WINDOW_OPTIONS}
+          selected={windowWeeks}
+          onChange={onWindowChange}
+        />
+      </View>
 
       {view ? (
         <View
           accessibilityState={{ busy: loading }}
           style={[styles.card, loading && styles.updating]}
         >
-          <View style={styles.header}>
-            <View
-              accessible
-              accessibilityLabel={`Total distance, ${view.distance}`}
-              style={styles.total}
-            >
-              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.distance}>
-                {view.distance}
-              </Text>
-            </View>
-            {picker}
+          <View
+            accessible
+            accessibilityLabel={`Distance, last ${windowWeeks} weeks, ${view.distance}`}
+          >
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.distance}>
+              {view.distance}
+            </Text>
+            <Text style={styles.caption}>{`Distance, last ${windowWeeks} weeks`}</Text>
           </View>
           {/* An empty window says so in one line: no empty chart, no row of
               zeros and dashes underneath it. */}
@@ -239,6 +191,30 @@ export function ProfileTraining({
   );
 }
 
+/** Grows to its height, so a change of period reads as the chart changing. */
+function Bar({
+  height,
+  style,
+  children
+}: {
+  height: number;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const { reduceMotion } = useAppTheme();
+  const grown = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    grown.value = withTiming(height, { duration: motion.slow, easing: Easing.out(Easing.cubic) });
+  }, [grown, height, reduceMotion]);
+  const growing = useAnimatedStyle(() => ({ height: grown.value }));
+  return (
+    <Animated.View testID="training-bar" style={[style, reduceMotion ? { height } : growing]}>
+      {children}
+    </Animated.View>
+  );
+}
+
 function WeeklyBars({
   weeks,
   styles
@@ -311,16 +287,15 @@ function WeeklyBars({
                 </Text>
               ) : null}
               {km > 0 ? (
-                <View
-                  testID="training-bar"
-                  style={[
-                    styles.bar,
-                    index === last && styles.latestBar,
-                    { height: Math.max(2, (km / topKm) * BAR_HEIGHT) }
-                  ]}
+                <Bar
+                  // A new period grows its own bars; new figures for the same
+                  // period move the ones already there.
+                  key={weeks.length}
+                  height={Math.max(2, (km / topKm) * BAR_HEIGHT)}
+                  style={[styles.bar, index === last && styles.latestBar]}
                 >
                   {index === last ? null : <View style={styles.priorFill} />}
-                </View>
+                </Bar>
               ) : null}
             </View>
           );
@@ -354,38 +329,7 @@ const createStyles = (t: SemanticTokens) => {
       justifyContent: 'space-between'
     },
     heading: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.2 },
-    total: { flexShrink: 1 },
-    picker: {
-      alignItems: 'center',
-      backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.pill,
-      flexDirection: 'row',
-      gap: space.sm,
-      minHeight: PICKER_HEIGHT,
-      paddingHorizontal: space.md
-    },
-    pickerText: { color: t.text.primary, fontSize: 13, fontWeight: '600' },
     pressed: { opacity: 0.8 },
-    choices: { flexDirection: 'row', gap: space.sm },
-    choice: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flex: 1,
-      justifyContent: 'center',
-      minHeight: 48,
-      paddingHorizontal: space.xs
-    },
-    choiceChecked: { backgroundColor: t.action.selected, borderColor: t.action.selected },
-    choiceText: {
-      color: t.text.primary,
-      fontSize: 13,
-      fontWeight: '600',
-      textAlign: 'center'
-    },
-    choiceTextChecked: { color: t.text.onSelected },
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,

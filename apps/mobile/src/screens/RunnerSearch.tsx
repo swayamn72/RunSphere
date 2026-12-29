@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, Pressable, Share, View } from 'react-native';
+import { Keyboard, Share, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text, TextInput } from '../components/Text';
 import type { PublicProfile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';

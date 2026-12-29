@@ -1139,6 +1139,13 @@ and closing-loop pulses now redraw one layer instead of the whole screen.
 The 25-second limit ended when the headers arrived, so a connection lost during the body waited
 for good. The limit now covers the body.
 
+### B123 — Quiet hours and competition alerts were wrong in alert settings (S3, fixed 2026-12-22, needs an app build)
+
+The quiet-hours boxes refused every half-typed time, so a time could not be edited by typing. The
+screen also said competition alerts were not available, though the worker announces a closed one.
+Fixed with the new inbox: settings moved to their own screen (`NotificationSettingsScreen`), fields
+keep what is being typed, and the switch for quests and streaks is hidden until something sends them.
+
 ## 2. Security risks
 
 | ID  | Risk                                                                                                                                                                                                                                                                                                                            | Severity      | Confidence | Evidence / note                                                      |

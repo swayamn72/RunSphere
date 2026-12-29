@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { InboxEntry, NotificationKind, NotificationPreferences } from '@runsphere/contracts';
-import { NOTIFICATION_CATEGORY_BY_KIND } from '@runsphere/domain';
+import {
+  NOTIFICATION_CATEGORY_BY_KIND,
+  NOTIFICATION_KIND_BY_TYPE,
+  NOTIFICATION_TYPES_WITHOUT_PRODUCERS
+} from '@runsphere/domain';
 import { AuthFailure } from '../auth-failure';
 import {
   DEFAULT_QUIET_HOURS,
   NOTIFICATION_CATEGORY_LABEL,
+  NOTIFICATION_CATEGORIES_WITHOUT_ALERTS,
   NOTIFICATION_CATEGORY_HINT,
   NOTIFICATION_CATEGORY_ORDER,
   NOTIFICATION_KIND_LABEL,
@@ -13,9 +18,11 @@ import {
   NOTIFICATION_TARGET_FOCUS,
   NOTIFICATION_TARGET_TAB,
   hasPreferenceEdits,
+  inboxLayout,
   inboxRows,
   inboxState,
   notificationAgeLabel,
+  notificationShortAge,
   notificationTarget,
   type NotificationTarget,
   notificationsErrorState,
@@ -137,6 +144,59 @@ describe('age label', () => {
   });
 });
 
+describe('short age', () => {
+  it('fits a list row, with a readable date beyond a week', () => {
+    expect(notificationShortAge('2026-09-04T11:59:30.000Z', NOW)).toBe('Now');
+    expect(notificationShortAge('2026-09-04T11:30:00.000Z', NOW)).toBe('30 min');
+    expect(notificationShortAge('2026-09-04T02:00:00.000Z', NOW)).toBe('10 h');
+    expect(notificationShortAge('2026-09-01T02:00:00.000Z', NOW)).toBe('3 d');
+    expect(notificationShortAge('2026-08-20T20:00:00.000Z', NOW)).toBe('21 Aug');
+    expect(notificationShortAge('not a date', NOW)).toBe('');
+  });
+});
+
+describe('inbox layout', () => {
+  const layout = (entries: InboxEntry[]) => inboxLayout(inboxRows(entries, NOW), NOW);
+
+  it('groups by the India calendar day and leaves out empty days', () => {
+    const { sections } = layout([
+      entry({ id: 'a' }),
+      // 00:30 in India on the 4th, still the 3rd in UTC.
+      entry({ id: 'b', createdAt: '2026-09-03T19:00:00.000Z' }),
+      entry({ id: 'c', createdAt: '2026-09-03T18:00:00.000Z' })
+    ]);
+    expect(sections.map((s) => [s.title, s.rows.map((r) => r.id)])).toEqual([
+      ['Today', ['a', 'b']],
+      ['Yesterday', ['c']]
+    ]);
+  });
+
+  it('counts an entry from a slow phone clock as today', () => {
+    const { sections } = layout([entry({ createdAt: '2026-09-05T12:00:00.000Z' })]);
+    expect(sections.map((s) => s.title)).toEqual(['Today']);
+  });
+
+  it('lifts out only the newest unread ground news, and lists it once', () => {
+    const ground = { kind: 'territory_claim', title: 'Your claim held' } as const;
+    const { hero, sections } = layout([
+      entry({ id: 'other' }),
+      entry({ id: 'old', ...ground, createdAt: '2026-09-04T09:00:00.000Z' }),
+      entry({ id: 'new', ...ground, createdAt: '2026-09-04T11:00:00.000Z' })
+    ]);
+    expect(hero?.id).toBe('new');
+    expect(sections.flatMap((s) => s.rows.map((r) => r.id))).toEqual(['other', 'old']);
+  });
+
+  it('has no dark card once ground news is read, or for a season summary', () => {
+    expect(
+      layout([
+        entry({ id: 'a', kind: 'territory_claim', readAt: '2026-09-04T11:45:00.000Z' }),
+        entry({ id: 'b', kind: 'territory_season' })
+      ]).hero
+    ).toBeUndefined();
+  });
+});
+
 describe('deep-link target', () => {
   it('sends a challenge notice to the surface that lists challenges', () => {
     expect(notificationTarget(entry({ deepLink: 'runsphere://challenges/abc' }))).toBe(
@@ -214,15 +274,25 @@ describe('categories', () => {
       expect(NOTIFICATION_KIND_LABEL[kind]).toBeTruthy();
       const category = NOTIFICATION_CATEGORY_BY_KIND[kind];
       // Clubs are held back for v1 (`launch-features.ts`), so their switch is too.
-      if (category === 'clubs') expect(NOTIFICATION_CATEGORY_ORDER).not.toContain(category);
+      // A category nothing sends yet has no switch either.
+      if (category === 'clubs' || NOTIFICATION_CATEGORIES_WITHOUT_ALERTS.includes(category))
+        expect(NOTIFICATION_CATEGORY_ORDER).not.toContain(category);
       else expect(NOTIFICATION_CATEGORY_ORDER).toContain(category);
     }
   });
 
-  it('says so where a toggle currently governs nothing', () => {
-    // Quests are never assigned and nothing counts consecutive runs, so
-    // `progress` has no producer yet. A silent switch would imply otherwise.
-    expect(NOTIFICATION_CATEGORY_HINT.progress).toContain('alerts aren’t available yet');
+  it('hides a switch only while every notice behind it has no producer', () => {
+    // The catalogue lists what nothing sends yet. If a quest or streak notice
+    // ships, this fails until its switch is back on the screen.
+    const silent = new Set(Object.keys(NOTIFICATION_TYPES_WITHOUT_PRODUCERS));
+    for (const [type, kind] of Object.entries(NOTIFICATION_KIND_BY_TYPE))
+      if (NOTIFICATION_CATEGORIES_WITHOUT_ALERTS.includes(NOTIFICATION_CATEGORY_BY_KIND[kind]))
+        expect(silent).toContain(type);
+  });
+
+  it('keeps the competitions switch, because the worker announces a closed one', () => {
+    expect(NOTIFICATION_CATEGORY_ORDER).toContain('competitions');
+    expect(NOTIFICATION_CATEGORY_HINT.competitions).toBeUndefined();
   });
 
   it('flips one category and leaves the rest alone', () => {

@@ -14,7 +14,8 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, AppState, BackHandler, Linking, Pressable, Share, View } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Share, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -49,6 +50,7 @@ import { WatchesScreen } from './WatchesScreen';
 import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PickRunnerScreen } from './PickRunnerScreen';
+import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
 import { profileInitials, profileNameLabel } from './profile-model';
@@ -233,6 +235,7 @@ export function ProfileScreen({
     | 'identity'
     | 'picture'
     | 'notifications'
+    | 'notification-settings'
     | 'achievements'
     | 'clubs'
     | 'delete-account'
@@ -246,6 +249,13 @@ export function ProfileScreen({
     setScreen(target);
   };
   const goBack = () => setScreen(returnTo);
+  // Alerts opens from the inbox as well as from Settings. Kept apart from
+  // `returnTo`, which the inbox still needs for its own Back.
+  const [alertsReturnTo, setAlertsReturnTo] = useState<'notifications' | 'settings'>('settings');
+  const openAlerts = (from: typeof alertsReturnTo) => {
+    setAlertsReturnTo(from);
+    setScreen('notification-settings');
+  };
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
   const { value: profile, loading: profileLoading } = useProfileResource(
@@ -386,6 +396,7 @@ export function ProfileScreen({
       <NotificationsScreen
         api={api}
         onBack={goBack}
+        onOpenSettings={() => openAlerts('notifications')}
         onOpenTarget={(target) => {
           // Location & safety is a screen here on Profile, not another tab.
           if (target === 'safety') {
@@ -395,6 +406,14 @@ export function ProfileScreen({
           setScreen('profile');
           onNavigate?.(target);
         }}
+        onSessionExpired={onSessionExpired}
+      />
+    );
+  if (screen === 'notification-settings')
+    return (
+      <NotificationSettingsScreen
+        api={api}
+        onBack={() => setScreen(alertsReturnTo)}
         onSessionExpired={onSessionExpired}
       />
     );
@@ -436,7 +455,7 @@ export function ProfileScreen({
         />
         <Setting label="Profile picture" onPress={() => openFrom('settings', 'picture')} />
         <Setting label="Change email" onPress={() => setScreen('change-email')} />
-        <Setting label="Notifications" onPress={() => openFrom('settings', 'notifications')} />
+        <Setting label="Alerts" onPress={() => openAlerts('settings')} />
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
         <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
@@ -1028,9 +1047,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         </>
       ) : section === 'contacts' ? (
         <>
+          {/* What needs an answer comes first, each in its own card. */}
+          <SafetyInvitations api={api} />
+          <SharedWithYou api={api} />
           <SettingsGroup title="Invite a contact">
-            <SafetyInvitations api={api} />
-            <SharedWithYou api={api} />
             <Text style={styles.settingsHint}>
               Contacts must join TURFR and verify their email to accept. They can’t see your exact
               location, route or past runs.
@@ -1093,7 +1113,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                   accessibilityLabel="Stop sharing"
                   onPress={() => void stopShare(share)}
                 >
-                  <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
+                  <Text style={[styles.link, styles.destructive]}>Stop sharing</Text>
                 </Pressable>
               </View>
             ))}

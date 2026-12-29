@@ -1,7 +1,8 @@
 import type { ProgressionSummary } from '@runsphere/contracts';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { Chevron } from '../components/Chevron';
 import { NavigationIcon } from '../components/NavigationIcon';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { SettingsButton } from '../components/SettingsButton';
 import { Skeleton } from '../components/Skeleton';

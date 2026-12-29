@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { PanResponder, Pressable, View } from 'react-native';
+import { PanResponder, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import { Pressable } from '../components/Pressable';
 import { motion, radius, space, typeScale } from '@runsphere/ui';
 import type { RecordingState } from '../activity-recorder-core';
 import { FloatingSurface } from '../components/FloatingSurface';

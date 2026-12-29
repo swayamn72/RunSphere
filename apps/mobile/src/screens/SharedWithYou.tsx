@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { Text } from '../components/Text';
 import type { SafetyShareReceived } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import {
   approximateAreaUrl,
@@ -11,7 +12,6 @@ import {
   sharedRowLabel,
   type LatestUpdate
 } from './shared-with-you-model';
-import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Safety shares other runners are sending you (M3.6). Each one can be checked:
@@ -54,45 +54,45 @@ export function SharedWithYou({
 
   if (shares.length === 0) return null;
   return (
-    <View style={styles.settingStack}>
-      <Text style={styles.fieldLabel}>SHARED WITH YOU</Text>
+    <SettingsGroup title="Sharing with you">
       {shares.map((share) => {
         const label = sharedRowLabel(share);
         const result = checked[share.id];
         return (
-          <View key={share.id} style={styles.settingStack}>
+          <View key={share.id} style={styles.settingBlock}>
             <Text style={styles.rowTitle}>{label.title}</Text>
             <Text style={styles.rowDetail}>{label.detail}</Text>
-            <Pressable
-              hitSlop={TEXT_TAP_SLOP}
-              accessibilityRole="button"
-              accessibilityLabel={`Check in on ${share.sharerDisplayName}`}
-              onPress={() => void check(share.id)}
-            >
-              <Text style={styles.link}>Check in</Text>
-            </Pressable>
+            <View style={styles.cardRow}>
+              <View style={styles.flexCopy}>
+                <PrimaryButton
+                  compact
+                  label="Check in"
+                  accessibilityLabel={`Check in on ${share.sharerDisplayName}`}
+                  onPress={() => void check(share.id)}
+                />
+              </View>
+              {result && typeof result !== 'string' && result.kind === 'seen' && (
+                <View style={styles.flexCopy}>
+                  <PrimaryButton
+                    compact
+                    outlined
+                    label="Open area"
+                    accessibilityLabel={`Open the approximate area for ${share.sharerDisplayName} in maps`}
+                    onPress={() => void openUrl(approximateAreaUrl(result.centre))}
+                  />
+                </View>
+              )}
+            </View>
             {typeof result === 'string' ? (
               <Text style={styles.rowDetail}>{result}</Text>
             ) : result ? (
-              <>
-                <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-                  {result.message}
-                </Text>
-                {result.kind === 'seen' && (
-                  <Pressable
-                    hitSlop={TEXT_TAP_SLOP}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open the approximate area for ${share.sharerDisplayName} in maps`}
-                    onPress={() => void openUrl(approximateAreaUrl(result.centre))}
-                  >
-                    <Text style={styles.link}>Open approximate area</Text>
-                  </Pressable>
-                )}
-              </>
+              <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
+                {result.message}
+              </Text>
             ) : null}
           </View>
         );
       })}
-    </View>
+    </SettingsGroup>
   );
 }

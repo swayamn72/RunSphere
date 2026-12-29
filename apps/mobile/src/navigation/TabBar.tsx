@@ -1,6 +1,7 @@
 import { space } from '@runsphere/ui';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { CrewAvatar } from '../components/CrewMascot';
+import { Pressable } from '../components/Pressable';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { TutorialTarget } from '../components/TutorialTarget';
 import { pickedCrew } from '../crew';

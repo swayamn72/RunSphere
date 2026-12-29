@@ -17,8 +17,8 @@ turns it solid when Reduce Transparency is on.
 Buttons over a map are circles on iPhone and rounded squares on Android (`components/FloatingSurface`,
 `FloatingButton`). Cards over a map, such as Turf's claim card, are solid on both.
 
-Choosing from a short list opens the iPhone's action sheet and the app's own list on Android
-(`components/native-choices`). Switches are the phone's own (`ToggleSwitch`). Moving between choices gives a
+Short choices stay in view as one sliding control (`SegmentedChoice`), and long lists open in a sheet
+(`ChoiceSheet`), on both phones. Switches are the phone's own (`ToggleSwitch`). Moving between choices gives a
 light tick (`haptic('select')`); tabs and links stay silent.
 
 Platform differences live in a `.ios.tsx` file beside the shared one (`navigation/TabBarFrame`), so screens

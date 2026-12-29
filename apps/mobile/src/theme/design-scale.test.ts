@@ -29,6 +29,13 @@ describe('type system guard (ADR-0016)', () => {
     expect(offenders(direct, (path) => path.endsWith(join('components', 'Text.tsx')))).toEqual([]);
   });
 
+  it('draws controls through the Pressable that answers a touch', () => {
+    const direct = /import\s*\{[^}]*\bPressable\b[^}]*\}\s*from\s*'react-native';/;
+    expect(offenders(direct, (path) => path.endsWith(join('components', 'Pressable.tsx')))).toEqual(
+      []
+    );
+  });
+
   it('uses only font sizes from the scale', () => {
     // The scale, plus the 14 px body-small role, a hidden 1 px live region and
     // the 112 px decorative glyph on the Turf illustration.

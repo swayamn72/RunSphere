@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Pressable, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
+import type { AccessibilityState, StyleProp, ViewStyle } from 'react-native';
+import { Pressable } from './Pressable';
 import { useAppTheme } from '../theme/theme';
 import { FloatingSurface } from './FloatingSurface';
 

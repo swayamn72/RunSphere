@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { space } from '@runsphere/ui';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { NavigationIcon } from './NavigationIcon';
+import { Pressable } from './Pressable';
 import { Text } from './Text';
 import { loopGuidance, type LoopGuidanceCue } from '../loop-guidance';
 import { isSafeMascotLabel } from '../mascot';
@@ -65,7 +67,7 @@ export function LoopCallout({
         onPress={onDismiss}
         style={styles.dismiss}
       >
-        <Text style={styles.dismissText}>✕</Text>
+        <NavigationIcon name="close" size={18} color={tokens.text.secondary} />
       </Pressable>
     </View>
   );
@@ -97,6 +99,5 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       paddingHorizontal: space.xs
     },
     actionText: { color: t.action.primary, fontSize: 14, fontWeight: '700' },
-    dismiss: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48 },
-    dismissText: { color: t.text.secondary, fontSize: 15, fontWeight: '700' }
+    dismiss: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48 }
   });

@@ -1,10 +1,11 @@
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { type SemanticTokens, radius, space } from '@runsphere/ui';
 import { CrewAvatar } from '../components/CrewMascot';
 import { GlassCard } from '../components/GlassCard';
 import { HeroFill } from '../components/HeroFill';
+import { Pressable } from '../components/Pressable';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { PixelLabel } from '../components/PixelLabel';
 import { Text } from '../components/Text';

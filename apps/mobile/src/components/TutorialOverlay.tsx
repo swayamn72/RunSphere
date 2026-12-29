@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Platform,
-  Pressable,
   StyleSheet,
   View,
   findNodeHandle,
   useWindowDimensions
 } from 'react-native';
+import { Pressable } from './Pressable';
 import { Text } from './Text';
 import { BlurView } from 'expo-blur';
 import Animated, {

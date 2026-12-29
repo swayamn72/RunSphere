@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import { radius, space, type SemanticTokens } from '@runsphere/ui';
 import { Confetti } from '../components/Confetti';
 import { GoButton } from '../components/GoButton';
 import { CrewMascot } from '../components/CrewMascot';
+import { Pressable } from '../components/Pressable';
 import { Icon } from '../components/Icon';
 import { LoopDemo } from '../components/LoopDemo';
 import { MovingMascot, type MascotMood } from '../components/MovingMascot';

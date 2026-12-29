@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Share, View } from 'react-native';
+import { Share, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text, TextInput } from '../components/Text';
 import type {
   Club,

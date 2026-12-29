@@ -3,7 +3,8 @@ import { weekTitle } from './run-log-model';
 import { kolkataDate, TERRITORY_CAPTURE_NOTE } from '@runsphere/domain';
 import { radius, space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import type {
   ChallengeLengthDays,

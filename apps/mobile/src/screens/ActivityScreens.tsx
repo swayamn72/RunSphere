@@ -1,7 +1,8 @@
 import * as Location from 'expo-location';
 import { space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, View } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { MaskReveal } from '../components/MaskReveal';
 import { BottomSheet } from '../components/BottomSheet';

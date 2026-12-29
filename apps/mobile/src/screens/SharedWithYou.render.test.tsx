@@ -20,6 +20,7 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));

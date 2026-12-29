@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { space } from '@runsphere/ui';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import type { QuestDetail, QuestSummary } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';

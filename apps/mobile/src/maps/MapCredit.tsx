@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { radius, space } from '@runsphere/ui';
 import { Icon } from '../components/Icon';
 import { Text } from '../components/Text';

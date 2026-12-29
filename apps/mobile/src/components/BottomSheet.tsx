@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   PanResponder,
-  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View
 } from 'react-native';
+import { Pressable } from './Pressable';
 import Animated, {
   Easing,
   runOnJS,
@@ -158,6 +158,7 @@ function SolidSheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
+          quiet
           onPress={onClose}
           style={styles.scrim}
         />

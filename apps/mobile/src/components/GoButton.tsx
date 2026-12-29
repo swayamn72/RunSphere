@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Pressable } from './Pressable';
 import { radius, space } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 import { HeroFill } from './HeroFill';

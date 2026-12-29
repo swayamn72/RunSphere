@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useEffect } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from './Pressable';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -194,12 +195,15 @@ export function BackHeader({
   label,
   onBack,
   prominent = false,
-  compactTitle = false
+  compactTitle = false,
+  trailing
 }: {
   label: string;
   onBack: () => void;
   prominent?: boolean;
   compactTitle?: boolean;
+  /** One action at the far end of a prominent header. */
+  trailing?: React.ReactNode;
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
@@ -227,6 +231,7 @@ export function BackHeader({
         {label}
       </Text>
       {!prominent && <View style={styles.backSpacer} />}
+      {prominent && trailing && <View style={styles.headerTrailing}>{trailing}</View>}
     </View>
   );
 }
