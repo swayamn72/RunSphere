@@ -11,7 +11,9 @@ import type {
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { LoopCallout } from '../components/LoopCallout';
-import { LoopMascot } from '../components/Mascot';
+import { CrewMascot } from '../components/CrewMascot';
+import type { CrewCharacter } from '../crew';
+import { profileInitials } from './profile-model';
 import { useAppStyles } from '../components/styles';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
@@ -31,11 +33,7 @@ import {
   HomeTurfCard,
   WeeklyGoalCard
 } from './HomeDashboard';
-import {
-  activeDaysPresentation,
-  dashboardTiles,
-  greetingPresentation
-} from './home-dashboard-model';
+import { activeDaysPresentation, dashboardTiles } from './home-dashboard-model';
 import {
   homeErrorState,
   homeStatusMessage,
@@ -284,7 +282,7 @@ export function HomeScreen({
       const request = ++generation;
       clearTimeout(retry);
       try {
-        const runs = await api.listActivities();
+        const runs = await api.listActivities('current');
         if (request !== generation) return;
         const ready = claimableRunId(runs);
         setReadyClaim(ready);
@@ -356,8 +354,7 @@ export function HomeScreen({
 
   const metrics = goal ? weeklyGoalMetrics(goal) : [];
   const featured = metrics[0];
-  const greeting = greetingPresentation(profile, new Date().getHours());
-  const activeDays = activeDaysPresentation(progression);
+  const activeDays = activeDaysPresentation(progression, new Date());
   const unreadLabel = unreadBadgeLabel(unreadCount);
   const statusMessage = homeStatusMessage(
     goalState,
@@ -377,7 +374,8 @@ export function HomeScreen({
       </Text>
 
       <HomeHeader
-        greeting={greeting}
+        initials={profileInitials(profile?.displayName)}
+        avatarKey={profile?.cosmetic.avatarKey}
         {...(unreadLabel ? { unreadLabel } : {})}
         onOpenNotifications={onOpenNotifications}
         onOpenProfile={onOpenProfile}
@@ -385,25 +383,20 @@ export function HomeScreen({
 
       {dashboardPreviewEnabled && <Text style={styles.muted}>Sample dashboard data</Text>}
 
-      {/* The thing a runner does next comes first (component plan 4.2). */}
+      <TutorialTarget id="home-turf">
+        <HomeTurfCard
+          points={turf && formatTurfPoints(turf.totalAreaSqm)}
+          onPress={onOpenMap}
+          onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
+        />
+      </TutorialTarget>
       {/* The gap below sits outside the target, so the tour's ring hugs the button. */}
       <TutorialTarget id="home-start" style={local.startSlot}>
         <HomeStartButton onPress={onStart} />
       </TutorialTarget>
 
-      <HomeTurfCard points={turf && formatTurfPoints(turf.totalAreaSqm)} onPress={onOpenMap} />
-      {readyClaim && onOpenClaim ? (
-        <HomeLinkRow
-          icon="map"
-          title="Claim your loop"
-          detail="Your run is ready to review on the map."
-          accessibilityLabel="Claim your loop"
-          onPress={() => onOpenClaim(readyClaim)}
-        />
-      ) : null}
-
+      <HomeSectionTitle>This week</HomeSectionTitle>
       <View style={local.panel}>
-        <HomeSectionTitle>This week</HomeSectionTitle>
         <DashboardGrid tiles={dashboardTiles(goal)} />
         {activeDays && <ActiveDaysCard card={activeDays} />}
 
@@ -412,7 +405,7 @@ export function HomeScreen({
           <Guide
             local={local}
             styles={styles}
-            variant="offline"
+            character="rho"
             label="Weekly progress is unavailable offline."
             actionLabel="Try again"
             onAction={reloadGoals}
@@ -460,7 +453,7 @@ export function HomeScreen({
         />
       ) : null}
 
-      <View style={local.quests}>
+      <View>
         <TutorialTarget id="home-quests" style={local.questHeader}>
           <HomeSectionTitle>Quests</HomeSectionTitle>
           <Pressable
@@ -474,7 +467,7 @@ export function HomeScreen({
         </TutorialTarget>
         {questState === 'loading' && (
           <View style={local.questLoading}>
-            <LoopMascot variant="loading" accessibility={{ mode: 'decorative' }} size={48} />
+            <CrewMascot character="mira" accessibility={{ mode: 'decorative' }} size={48} />
             <Text style={styles.muted}>Looking for quests.</Text>
           </View>
         )}
@@ -486,6 +479,7 @@ export function HomeScreen({
                 key={quest.id}
                 icon="flag"
                 title={quest.title}
+                detail={`${quest.checkpointCount} ${quest.checkpointCount === 1 ? 'stop' : 'stops'}`}
                 questImage
                 onPress={() => onSelectQuest(quest)}
               />
@@ -494,8 +488,8 @@ export function HomeScreen({
           <Guide
             local={local}
             styles={styles}
-            variant="empty"
-            label="No quests are available right now. You can explore or start a free run."
+            character="mira"
+            label="No quests are available right now. You can explore or start a run."
             actionLabel="Explore"
             onAction={onOpenQuests}
           />
@@ -504,7 +498,7 @@ export function HomeScreen({
           <Guide
             local={local}
             styles={styles}
-            variant="offline"
+            character="rho"
             label="Quests are unavailable offline."
             actionLabel="Try again"
             onAction={reloadQuests}
@@ -534,21 +528,21 @@ export function HomeScreen({
 function Guide({
   local,
   styles,
-  variant,
+  character,
   label,
   actionLabel,
   onAction
 }: {
   local: ReturnType<typeof createStyles>;
   styles: ReturnType<typeof useAppStyles>;
-  variant: 'empty' | 'offline';
+  character: CrewCharacter;
   label: string;
   actionLabel: string;
   onAction: () => void;
 }) {
   return (
     <View style={local.guide}>
-      <LoopMascot variant={variant} accessibility={{ mode: 'decorative' }} size={48} />
+      <CrewMascot character={character} accessibility={{ mode: 'decorative' }} size={48} />
       <View style={styles.flexCopy}>
         <Text style={styles.muted}>{label}</Text>
         <Pressable
@@ -596,27 +590,29 @@ function Unavailable({
 
 const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
   StyleSheet.create({
-    startSlot: { marginBottom: space.md },
+    startSlot: { marginBottom: space.lg },
     panel: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
       borderWidth: 1,
       borderRadius: radius.card,
-      marginBottom: space.md,
+      marginBottom: space.lg,
+      // Holds its place while the week loads, so Quests doesn't jump.
+      minHeight: 88,
       padding: space.md
     },
-    quests: { marginTop: space.xs },
     questHeader: {
       alignItems: 'center',
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: space.sm
+      justifyContent: 'space-between'
     },
     viewAll: {
       borderColor: t.border.subtle,
       borderRadius: radius.control,
       borderWidth: 1,
       justifyContent: 'center',
+      // Matches the heading's own gap, which keeps the two level.
+      marginBottom: space.sm,
       minHeight: 44,
       paddingHorizontal: space.md
     },

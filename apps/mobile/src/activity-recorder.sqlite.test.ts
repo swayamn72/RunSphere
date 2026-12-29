@@ -5,6 +5,7 @@ import {
   ACTIVITY_RECORDER_SCHEMA_VERSION,
   activityRecorderSchema,
   createActivityRecorder,
+  LIVE_SAMPLE_PAGE_SIZE,
   type LocationSample,
   type RecorderDatabase
 } from './activity-recorder-core';
@@ -132,6 +133,19 @@ const replay = async () => {
 };
 
 describe('a run replayed on a real database', () => {
+  it('reads the points after any one of them exactly as the whole route has them', async () => {
+    // The live screen adds these to what it already shows instead of rereading
+    // the route on every fix.
+    const { recorder } = await replay();
+    const route = await recorder.liveSamples(ID, ACCOUNT);
+    expect(route.length).toBeGreaterThan(2);
+    for (const index of [0, Math.floor(route.length / 2), route.length - 1])
+      await expect(
+        recorder.liveSamplesAfter(ID, ACCOUNT, route[index]!.recordedAt)
+      ).resolves.toEqual(route.slice(index + 1));
+    await expect(recorder.liveSamplesAfter(ID, 'someone-else', at(0))).resolves.toEqual([]);
+  });
+
   it('keeps the same totals the server credits', async () => {
     const { recorder } = await replay();
     const session = (await recorder.get(ID, ACCOUNT))!;
@@ -259,5 +273,306 @@ describe('a run replayed on a real database', () => {
       ACTIVITY_RECORDER_SCHEMA_VERSION
     );
     expect(session.uploadsPauseMarks).toBe(false);
+  });
+
+  it('preserves upload boundaries across an upgrade and subsequent restarts', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema.replace(/upload_chunk_size INTEGER NOT NULL DEFAULT 250,/, '')
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at,
+         last_heartbeat_at, remote_id) VALUES (?, ?, 'run', 'syncing', ?, ?, ?, 'partial')`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    await recorder.create({
+      id: 'new-run',
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'queued',
+      startedAt: at(70),
+      updatedAt: at(90),
+      lastHeartbeatAt: at(90)
+    });
+    const reopened = sqliteRecorder(sqlite).recorder;
+    await reopened.initialize();
+    expect(await reopened.get(ID, ACCOUNT)).toMatchObject({
+      remoteId: 'partial',
+      uploadChunkSize: 250
+    });
+    expect(await reopened.get('new-run', ACCOUNT)).toMatchObject({ uploadChunkSize: 500 });
+    expect((await reopened.list(ACCOUNT)).map((run) => run.uploadChunkSize).sort()).toEqual([
+      250, 500
+    ]);
+    sqlite.close();
+  });
+
+  it('keeps a strap reading on each point, and none where there was none (ADR-0020 6b)', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(1), heartRateBpm: 151 });
+    await recorder.appendSample(ID, ACCOUNT, fix(5));
+    // Out of the contract's range, or not a whole number: kept as none.
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(9), heartRateBpm: 400 });
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(13), heartRateBpm: 150.5 });
+    const saved = await recorder.samples(ID, ACCOUNT);
+    expect(saved.map((sample) => sample.heartRateBpm)).toEqual([151, null, null, null]);
+  });
+
+  it('adds the strap column to a schema 12 database without touching its points', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema.replace(
+        /,\s*-- A strap's reading[^\n]*\n\s*heart_rate_bpm INTEGER/,
+        ''
+      )
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at)
+         VALUES (?, ?, 'run', 'queued', ?, ?, 0, 0, 0, ?)`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    sqlite
+      .prepare(
+        `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude)
+         VALUES (?, ?, 10, 20, 8, 10)`
+      )
+      .run(ID, at(1));
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    // A second start finds the column already there.
+    await recorder.initialize();
+    expect((await recorder.samples(ID, ACCOUNT))[0]).toMatchObject({ heartRateBpm: null });
+    // Upgraded to 13 (the pause marks) on the way; the strap column has no version.
+    expect(Number(sqlite.prepare('PRAGMA user_version').get()!['user_version'])).toBe(13);
+  });
+
+  it('keeps the mock-location mark on a flagged point only (B100)', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(1));
+    await recorder.appendSample(ID, ACCOUNT, { ...fix(5), mocked: true });
+    const saved = await recorder.samples(ID, ACCOUNT);
+    expect(saved[0]).not.toHaveProperty('mocked');
+    expect(saved[1]).toMatchObject({ mocked: true });
+  });
+
+  it('adds the mock-location column to a database from before it, keeping its points', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(
+      activityRecorderSchema.replace(/,\s*-- 1 when Android marked[^\n]*\n\s*mocked INTEGER/, '')
+    );
+    sqlite
+      .prepare(
+        `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at)
+         VALUES (?, ?, 'run', 'queued', ?, ?, 0, 0, 0, ?)`
+      )
+      .run(ID, ACCOUNT, at(0), at(60), at(60));
+    sqlite
+      .prepare(
+        `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude)
+         VALUES (?, ?, 10, 20, 8, 10)`
+      )
+      .run(ID, at(1));
+    const columns = () =>
+      sqlite
+        .prepare('PRAGMA table_info(activity_location_samples)')
+        .all()
+        .map((column) => column['name']);
+    expect(columns()).not.toContain('mocked');
+    const { recorder } = sqliteRecorder(sqlite);
+    await recorder.initialize();
+    await recorder.initialize();
+    expect(columns()).toContain('mocked');
+    const [point] = await recorder.samples(ID, ACCOUNT);
+    expect(point).toMatchObject({ latitude: 10, longitude: 20 });
+    expect(point).not.toHaveProperty('mocked');
+  });
+});
+
+describe('discarding a run', () => {
+  const recordShortRun = async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    for (let second = 1; second <= 60; second += 5)
+      await recorder.appendSample(ID, ACCOUNT, fix(second));
+    await recorder.transition(ID, ACCOUNT, 'active', 'finishing', at(61));
+    await recorder.transition(ID, ACCOUNT, 'finishing', 'completed-local', at(62));
+    return { sqlite, recorder };
+  };
+  const pointsLeft = (sqlite: DatabaseSync) =>
+    Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n']);
+
+  it('erases the run and every GPS point it recorded', async () => {
+    const { sqlite, recorder } = await recordShortRun();
+    expect(pointsLeft(sqlite)).toBeGreaterThan(0);
+
+    await expect(
+      recorder.transition(ID, ACCOUNT, 'completed-local', 'discarded', at(70))
+    ).resolves.toBe(true);
+
+    expect(pointsLeft(sqlite)).toBe(0);
+    expect(await recorder.get(ID, ACCOUNT)).toBeUndefined();
+  });
+
+  it('erases the points an older build kept for a discarded run', async () => {
+    const { sqlite, recorder } = await recordShortRun();
+    // How an older build left it: discarded, with its points still there.
+    sqlite.prepare("UPDATE recorded_activities SET state = 'discarded'").run();
+
+    await recorder.initialize();
+
+    expect(pointsLeft(sqlite)).toBe(0);
+    expect(
+      Number(sqlite.prepare('SELECT count(*) AS n FROM recorded_activities').get()!['n'])
+    ).toBe(0);
+  });
+});
+
+describe('recovering a locally completed run', () => {
+  it('selects the newest completed result without deleting other pending results', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: 'run-earlier',
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'completed-local',
+      startedAt: at(0),
+      updatedAt: at(10),
+      completedAt: at(10),
+      lastHeartbeatAt: at(10)
+    });
+    await recorder.create({
+      id: 'run-later',
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'completed-local',
+      startedAt: at(20),
+      updatedAt: at(30),
+      completedAt: at(30),
+      lastHeartbeatAt: at(30)
+    });
+
+    await expect(recorder.recoverPaused(ACCOUNT, at(60))).resolves.toMatchObject({
+      id: 'run-later'
+    });
+    expect((await recorder.list(ACCOUNT)).map(({ id }) => id)).toEqual([
+      'run-later',
+      'run-earlier'
+    ]);
+  });
+});
+
+describe('a GPS fix that lands as the run is paused (B67)', () => {
+  it('is not added to a run paused while it was being written', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(1));
+    await recorder.appendSample(ID, ACCOUNT, fix(6, 8, 15));
+    const before = await recorder.get(ID, ACCOUNT);
+
+    // Started while active; the pause commits before its writes do.
+    const late = recorder.appendSample(ID, ACCOUNT, fix(11, 8, 30));
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(10));
+
+    await expect(late).resolves.toBe(false);
+    expect(await recorder.get(ID, ACCOUNT)).toMatchObject({
+      state: 'paused',
+      distanceMeters: before!.distanceMeters,
+      durationSeconds: before!.durationSeconds
+    });
+    expect(
+      Number(sqlite.prepare('SELECT count(*) AS n FROM activity_location_samples').get()!['n'])
+    ).toBe(2);
+  });
+});
+
+describe('bounded committed live pages', () => {
+  it('reads account-owned ordered pages without exposing an append that rolls back', async () => {
+    const { sqlite, recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    for (let second = 0; second < LIVE_SAMPLE_PAGE_SIZE + 3; second += 1)
+      sqlite
+        .prepare(
+          `INSERT INTO activity_location_samples (activity_id, recorded_at, latitude, longitude,
+           accuracy, altitude, disposition, segment_break) VALUES (?, ?, 10, 20, 8, 10, 'usable', 0)`
+        )
+        .run(ID, at(second));
+
+    const first = await recorder.liveSamplePage(ID, ACCOUNT);
+    const second = await recorder.liveSamplePage(ID, ACCOUNT, first.at(-1)!.recordedAt);
+    expect(first).toHaveLength(LIVE_SAMPLE_PAGE_SIZE);
+    expect(second).toHaveLength(3);
+    expect(await recorder.liveSamplePage(ID, 'other-account')).toEqual([]);
+    const plan = sqlite
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT sample.recorded_at FROM activity_location_samples sample
+         WHERE sample.activity_id = ? AND sample.recorded_at > ?
+           AND EXISTS (
+             SELECT 1 FROM recorded_activities activity
+             WHERE activity.id = sample.activity_id AND activity.account_id = ?
+           )
+         ORDER BY sample.recorded_at ASC LIMIT ?`
+      )
+      .all(ID, first.at(-1)!.recordedAt, ACCOUNT, LIVE_SAMPLE_PAGE_SIZE) as { detail: string }[];
+    expect(plan.map(({ detail }) => detail).join('\n')).toMatch(
+      /activity_samples_by_activity.*activity_id=\? AND recorded_at>\?/i
+    );
+
+    const late = recorder.appendSample(ID, ACCOUNT, fix(500));
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(499));
+    await expect(late).resolves.toBe(false);
+    const final = await recorder.liveSamplePage(ID, ACCOUNT, second.at(-1)!.recordedAt);
+    expect(final).toEqual([]);
   });
 });

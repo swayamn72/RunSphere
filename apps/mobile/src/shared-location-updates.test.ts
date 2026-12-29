@@ -64,6 +64,18 @@ describe('shared location updates (screen-off recording)', () => {
     expect(native.events.at(-1)).toBe('start');
   });
 
+  it('does not stop a service when a run subscribes while stale cleanup is queued', async () => {
+    const native = service();
+    const updates = createSharedLocationUpdates(native);
+
+    const staleCleanup = updates.stopLeftover();
+    await updates.subscribe(() => undefined);
+    await staleCleanup;
+
+    expect(native.stop).not.toHaveBeenCalled();
+    expect(native.start).toHaveBeenCalledOnce();
+  });
+
   it('stops delivering to a listener once it is removed', async () => {
     const updates = createSharedLocationUpdates(service());
     const seen: string[] = [];

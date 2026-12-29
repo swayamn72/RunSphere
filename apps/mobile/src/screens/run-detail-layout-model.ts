@@ -31,6 +31,13 @@ export const statCells = (item: RunLogItem, metrics: ActivityMetrics | undefined
     cells.push({ label: 'Climb', value: `${Math.round(climb)} m` });
   const best = metrics?.splits.find((split) => split.km === metrics.fastestSplitKm);
   if (best) cells.push({ label: 'Best km', value: paceLabel(best.paceSecondsPerKm) });
+  // From a watch or band (ADR-0020). Only your own run carries metrics, so
+  // only you see it; it never goes on a shared picture (`run-share-model`).
+  const heart = metrics?.heartRate;
+  if (heart) {
+    cells.push({ label: 'Avg heart rate', value: `${heart.averageBpm} bpm` });
+    cells.push({ label: 'Max heart rate', value: `${heart.maxBpm} bpm` });
+  }
   return cells;
 };
 
@@ -195,7 +202,7 @@ export const linesFromGeometry = (geometry: unknown): [number, number][][] | und
 };
 
 /** Someone else's run whose route they keep to themselves (9.20). */
-export const ROUTE_HIDDEN = 'This runner keeps their route maps to themselves.';
+export const ROUTE_HIDDEN = 'Route maps are private.';
 
 export const DELETE_CONFIRM = 'Delete this run? It comes off your profile for good.';
 export const DELETE_FAILED = "Couldn't delete this run. Check your connection and try again.";

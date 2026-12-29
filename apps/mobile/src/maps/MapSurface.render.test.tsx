@@ -6,18 +6,21 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
+const native = vi.hoisted(() => ({ moves: [] as { zoom: number }[] }));
+
 vi.mock('react-native', async () => {
   const React = await import('react');
-  const native =
+  const element =
     (name: string) =>
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
-    Pressable: native('Pressable'),
+    Pressable: element('Pressable'),
     StyleSheet: { absoluteFill: {}, create: <T,>(styles: T) => styles },
-    Text: native('Text'),
-    View: native('View')
+    Text: element('Text'),
+    View: element('View')
   };
 });
 const camera = vi.hoisted(() => ({ fitBounds: vi.fn() }));
@@ -25,31 +28,17 @@ vi.mock('@maplibre/maplibre-react-native', async () => {
   const React = await import('react');
   return {
     Camera: React.forwardRef((props: Record<string, unknown>, ref) => {
-      React.useImperativeHandle(ref, () => ({
-        fitBounds: camera.fitBounds,
-        setStop: vi.fn(),
-        jumpTo: vi.fn(),
-        easeTo: vi.fn()
-      }));
+      React.useImperativeHandle(ref, () => {
+        const move = (view: { zoom: number }) => native.moves.push(view);
+        return { fitBounds: camera.fitBounds, jumpTo: move, easeTo: move, setStop: move };
+      });
       return React.createElement('Camera' as React.ElementType, props);
     }),
     Map: ({ children, ...props }: Record<string, unknown>) =>
       React.createElement('Map' as React.ElementType, props, children as React.ReactNode)
   };
 });
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'dark',
-    reduceMotion: true,
-    tokens: {
-      background: { surfaceInset: '#000' },
-      border: { subtle: '#111' },
-      map: { control: '#222', controlText: '#fff', scrim: '#333' },
-      route: { line: '#fff' },
-      text: { primary: '#fff', secondary: '#aaa' }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 vi.mock('./map-config', () => ({
   mapProductCopy: () => 'Map unavailable',
   resolveMapRenderPlan: () => ({
@@ -64,6 +53,73 @@ const { FIT_FALLBACK_MS } = await import('./use-deferred-fit.js');
 const { resetTurfWorldStyleCache } = await import('./turf-world-style-cache.js');
 
 describe('map render interaction', () => {
+  it('passes settled viewports to the host and can follow from a wider scale', async () => {
+    const viewport = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <MapSurface
+          accessibilityLabel="Preview"
+          world={false}
+          initialFollow
+          initialFollowZoom={14}
+          liveCenter={[1, 1]}
+          onViewportChange={viewport}
+          controlOverlay={<React.Fragment>Extra control</React.Fragment>}
+        />
+      );
+    });
+    expect(
+      renderer.root.findByType('Camera' as React.ElementType).props.initialViewState.zoom
+    ).toBe(14);
+    const map = renderer.root.findByType('Map' as React.ElementType);
+    const event = { bounds: [0, 0, 2, 2], zoom: 14, pitch: 0, bearing: 0, userInteraction: false };
+    await act(async () => map.props.onRegionDidChange({ nativeEvent: event }));
+    expect(viewport).toHaveBeenCalledWith(event.bounds, 14);
+    await act(async () => renderer.unmount());
+  });
+  it('zooms out once near the start of a loop, however often the map reports its own moves', async () => {
+    const surface = (liveCenter: [number, number], approachingStart: boolean) => (
+      <MapSurface
+        accessibilityLabel="Live run"
+        world={false}
+        initialFollow
+        liveCenter={liveCenter}
+        approachingStart={approachingStart}
+      />
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(surface([1, 1], false));
+    });
+    const map = () => renderer.root.findByType('Map' as React.ElementType);
+    await act(async () => map().props.onDidFinishLoadingStyle());
+    // The native map reports where every move settled, the app's own included.
+    const settle = async () => {
+      for (let round = 0; round < 6; round += 1) {
+        const last = native.moves.at(-1)!;
+        await act(async () =>
+          map().props.onRegionDidChange({
+            nativeEvent: { bearing: 0, pitch: 0, ...last, userInteraction: false }
+          })
+        );
+      }
+    };
+    await settle();
+    const followed = native.moves.at(-1)!.zoom;
+
+    native.moves.length = 0;
+    await act(async () => renderer.update(surface([1, 1], true)));
+    await settle();
+    expect(native.moves.map((move) => move.zoom)).toEqual([followed - 1]);
+
+    // Away from the start again, the street view comes back.
+    native.moves.length = 0;
+    await act(async () => renderer.update(surface([1, 1], false)));
+    await settle();
+    expect(native.moves.map((move) => move.zoom)).toEqual([followed]);
+    await act(async () => renderer.unmount());
+  });
   it('reports follow to free-pan and delegates explicit recenter requests', async () => {
     const onEnterFreePan = vi.fn();
     const onRequestRecenter = vi.fn();
@@ -85,9 +141,10 @@ describe('map render interaction', () => {
     // North, 3D, zoom in, zoom out, recenter: a map that follows you offers 3D.
     expect(controls).toHaveLength(5);
     for (const control of controls) {
-      const style = control.props.style as Array<Record<string, unknown>>;
-      const dimensions = style.find((value) => value.height === 48 && value.width === 48);
-      expect(dimensions).toMatchObject({ minHeight: 48, minWidth: 48 });
+      // The button fills its surface, which is what carries the 48 dp target.
+      expect(control.props.style({ pressed: false })).toMatchObject({ flex: 1 });
+      const surface = control.parent!.parent!.parent!.props.style.flat(2);
+      expect(Object.assign({}, ...surface)).toMatchObject({ height: 48, width: 48 });
     }
     const map = renderer.root.findByType('Map' as React.ElementType);
     await act(async () => {

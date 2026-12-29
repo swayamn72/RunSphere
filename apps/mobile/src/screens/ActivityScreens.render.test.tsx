@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
 import { FREE_RUN } from '../run-start.js';
 import { haptic } from '../haptics';
@@ -11,9 +11,12 @@ import { haptic } from '../haptics';
 
 const mocks = vi.hoisted(() => ({
   warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
+  runSubscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
+    create: vi.fn(),
     get: vi.fn(),
     liveSamples: vi.fn(),
+    liveSamplePage: vi.fn(),
     heartbeat: vi.fn(),
     transition: vi.fn(),
     appendSample: vi.fn(),
@@ -60,11 +63,15 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
+    useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
     Linking: { openSettings: vi.fn() },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     Pressable: native('Pressable'),
     Text: native('Text'),
+    StyleSheet: { create: (styles: unknown) => styles },
+    ScrollView: native('ScrollView'),
     View: native('View')
   };
 });
@@ -84,24 +91,16 @@ vi.mock('../run-verification.native', () => ({
 vi.mock('../location-adapter', () => ({
   isSyntheticLocationEnabled: false,
   recordingLocationAdapter: { subscribe: mocks.warmUp },
-  runRecordingLocationAdapter: { subscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }) }
+  runRecordingLocationAdapter: { subscribe: mocks.runSubscribe }
 }));
 vi.mock('../components/styles', () => ({
+  SHEET_OVERLAP: 28,
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
 // The live screen reads one token directly: the ghost comparison card takes a
 // status colour that changes as the race does, so it cannot come from a
 // stylesheet entry.
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: {
-      border: { subtle: '#E2DED6' },
-      status: { success: '#075F52', warning: '#8A5A00', error: '#A83E2B', info: '#246D84' }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
 // Guidance has its own render tests; this file is about lifecycle, and the
 // callout would otherwise need the whole theme provider.
 vi.mock('../components/LoopCallout', () => ({ LoopCallout: () => null }));
@@ -115,22 +114,31 @@ vi.mock('../components/primitives', async () => {
 });
 // The quest stop pins are MapLibre markers, which cannot load here.
 vi.mock('./QuestStopMarkers', () => ({ QuestStopMarkers: () => null }));
+const mapDraws = vi.hoisted(() => vi.fn());
 vi.mock('../maps/MapSurface', async () => {
   const React = await import('react');
   return {
-    MapSurface: (props: Record<string, unknown>) =>
-      React.createElement('MapSurface' as React.ElementType, props)
+    MapSurface: (props: Record<string, unknown>) => {
+      mapDraws();
+      return React.createElement('MapSurface' as React.ElementType, props);
+    }
   };
 });
 
-const {
-  ActivityDetail,
-  ActivityHistory,
-  ActivityPreparation,
-  ActivityRecording,
-  loadActivityHistory,
-  reseedActivityDetailSession
-} = await import('./ActivityScreens.js');
+const mapPosition = vi.hoisted(() =>
+  vi.fn(() => ({ position: undefined, requestPosition: vi.fn() }))
+);
+vi.mock('../maps/use-turf-position', () => ({ useTurfPosition: mapPosition }));
+vi.mock('./HomeDashboard', async () => {
+  const React = await import('react');
+  return {
+    HomeStartButton: (props: Record<string, unknown>) =>
+      React.createElement('StartButton' as React.ElementType, props)
+  };
+});
+const { RunMapScreen } = await import('./RunMapScreen.js');
+const { ActivityDetail, ActivityPreparation, ActivityRecording, reseedActivityDetailSession } =
+  await import('./ActivityScreens.js');
 
 const session: ActivitySession = {
   id: 'local-1',
@@ -156,10 +164,72 @@ describe('activity render lifecycle regressions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.recorder.liveSamples.mockResolvedValue([]);
+    mocks.recorder.liveSamplePage.mockResolvedValue([]);
     mocks.recorder.appendSample.mockResolvedValue(false);
     mocks.recorder.get.mockResolvedValue(session);
     mocks.recorder.heartbeat.mockResolvedValue(undefined);
     mocks.recorder.transition.mockResolvedValue(true);
+  });
+
+  it('keeps the run map open through preparation and only warms up after Start', async () => {
+    const onStart = vi.fn();
+    const onOpenTurf = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<RunMapScreen onStart={onStart} onOpenTurf={onOpenTurf} />);
+    });
+    const map = () => renderer.root.findByType('MapSurface' as React.ElementType);
+    const initialMap = map();
+    expect(initialMap.props).toMatchObject({ tilt: true, compactControls: true });
+    expect(mapPosition).toHaveBeenLastCalledWith(true, false, false);
+    expect(mocks.warmUp).not.toHaveBeenCalled();
+    const turf = renderer.root.findByProps({ accessibilityLabel: 'Open Turf map' });
+    await act(async () => turf.props.onPress());
+    expect(onOpenTurf).toHaveBeenCalledOnce();
+    expect(onStart).not.toHaveBeenCalled();
+    await act(async () =>
+      renderer.root.findByType('StartButton' as React.ElementType).props.onPress()
+    );
+    expect(onStart).toHaveBeenCalledOnce();
+    await act(async () => {
+      renderer.update(
+        <RunMapScreen
+          preparation={{
+            accountId: session.accountId,
+            start: { mode: 'turf' },
+            onChange: vi.fn(),
+            onExit: vi.fn()
+          }}
+        />
+      );
+    });
+    expect(map()).toBe(initialMap);
+    expect(mapPosition).toHaveBeenLastCalledWith(false, false, false);
+    expect(mocks.warmUp).toHaveBeenCalledOnce();
+    expect(renderer.root.findAllByType('StartButton' as React.ElementType)).toHaveLength(0);
+    expect(mocks.recorder.create).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('shows the GPS warm-up as a progress bar, not a count of fixes', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityPreparation
+          accountId={session.accountId}
+          start={FREE_RUN}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+        />
+      );
+    });
+    const [bar] = renderer.root.findAll(
+      (node) => typeof node.type === 'string' && node.props.accessibilityRole === 'progressbar'
+    );
+    expect(bar?.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 0 });
+    expect(text(renderer)).toContain('Hold still while GPS locks on.');
+    expect(text(renderer)).not.toContain('usable fixes');
+    await act(async () => renderer.unmount());
   });
 
   it('lets the runner retry if Android never finishes setting up the GPS watcher', async () => {
@@ -185,14 +255,11 @@ describe('activity render lifecycle regressions', () => {
           />
         );
       });
-      await act(async () => {
-        renderer.root.findByType('PrimaryButton' as React.ElementType).props.onPress();
-      });
       expect(mocks.warmUp).toHaveBeenCalledTimes(1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
-      expect(text(renderer)).toContain("Couldn't get a clear GPS signal in 30 seconds");
+      expect(text(renderer)).toContain("Couldn't find a clear GPS signal.");
       await act(async () => finishWatcher({ remove }));
       expect(remove).toHaveBeenCalledTimes(1);
       expect(onChange).not.toHaveBeenCalled();
@@ -202,22 +269,62 @@ describe('activity render lifecycle regressions', () => {
     }
   });
 
-  it('shows local run history while the remote refresh is still pending', async () => {
-    mocks.recorder.list.mockResolvedValueOnce([session]);
-    const load = vi.fn(() => new Promise<never>(() => undefined));
-    let renderer!: ReactTestRenderer;
-    await act(async () => {
-      renderer = create(
-        <ActivityHistory
-          accountId={session.accountId}
-          cache={{ peek: () => undefined, load, invalidate: vi.fn() }}
-          onOpen={vi.fn()}
-        />
-      );
-    });
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(text(renderer)).toContain('0.10');
-  });
+  it.each([true, false])(
+    'starts once as soon as GPS is ready unless cancelled while acquiring (cancel %s)',
+    async (cancel) => {
+      vi.useFakeTimers();
+      try {
+        const remove = vi.fn();
+        const onChange = vi.fn();
+        const onExit = vi.fn();
+        mocks.warmUp.mockResolvedValueOnce({ remove });
+        let renderer!: ReactTestRenderer;
+        await act(async () => {
+          renderer = create(
+            <ActivityPreparation
+              accountId={session.accountId}
+              start={{ mode: 'turf' }}
+              onChange={onChange}
+              onExit={onExit}
+            />
+          );
+        });
+        expect(mocks.warmUp).toHaveBeenCalledTimes(1);
+        const fix = mocks.warmUp.mock.calls[0]![0];
+        await act(async () => {
+          fix({ accuracy: 5 });
+          fix({ accuracy: 5 });
+        });
+        expect(mocks.recorder.create).not.toHaveBeenCalled();
+        expect(text(renderer)).toContain('Finding a clear GPS signal');
+        expect(text(renderer)).not.toMatch(/screen lock|unverified|nothing to check/i);
+        if (cancel) {
+          await act(async () =>
+            renderer.root.findByType('Pressable' as React.ElementType).props.onPress()
+          );
+        }
+        await act(async () => {
+          fix({ accuracy: 5 });
+          fix({ accuracy: 5 });
+        });
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(text(renderer)).not.toContain('Starting in');
+        expect(mocks.recorder.create).toHaveBeenCalledTimes(cancel ? 0 : 1);
+        expect(onChange).toHaveBeenCalledTimes(cancel ? 0 : 1);
+        expect(onExit).toHaveBeenCalledTimes(cancel ? 1 : 0);
+        if (!cancel)
+          expect(mocks.recorder.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+              runStart: { mode: 'turf' },
+              verification: expect.objectContaining({ method: 'unenrolled' })
+            })
+          );
+        await act(async () => renderer.unmount());
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it('finishes recording without changing hook order', async () => {
     let stored = { ...session };
@@ -243,23 +350,30 @@ describe('activity render lifecycle regressions', () => {
     });
     // Found by the name a screen reader announces, which stays stable when
     // the visible label changes.
+    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Finish' })).toHaveLength(0);
+    await act(async () =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === 'Pause run')!
+        .props.onPress()
+    );
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
-      .find((node) => node.props['accessibilityLabel'] === 'End run');
+      .find((node) => node.props['accessibilityLabel'] === 'Finish');
     expect(finish).toBeDefined();
     // A tap alone never ends a run: it only says to hold.
     await act(async () => {
       finish!.props.onPress();
     });
-    expect(text(renderer)).toContain('Hold to end your run');
-    expect(text(renderer)).not.toContain('New ground covered');
+    expect(text(renderer)).toContain('Hold to finish');
+    expect(text(renderer)).not.toContain('Run done');
     expect(haptic).not.toHaveBeenCalledWith('commit');
     await act(async () => {
       finish!.props.onLongPress();
     });
     expect(haptic).toHaveBeenCalledWith('commit');
 
-    expect(text(renderer)).toContain('New ground covered');
+    expect(text(renderer)).toContain('Run done');
 
     // Discarding asks first: one tap on the link alone never throws a run away.
     const pressable = (label: string) =>
@@ -274,6 +388,225 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => pressable('Discard this run').props.onPress());
     await act(async () => pressable('Discard the run for good').props.onPress());
     expect(onExit).toHaveBeenCalled();
+  });
+
+  it('ticks the clock every second without drawing the map again', async () => {
+    vi.useFakeTimers({ now: Date.parse(session.updatedAt) });
+    onTestFinished(() => void vi.useRealTimers());
+    const live = { ...session, activeSeconds: 60, activeSince: session.updatedAt };
+    mocks.recorder.get.mockImplementation(async () => ({ ...live }));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={live}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const before = text(renderer);
+    mapDraws.mockClear();
+    // One at a time, as the phone does; the five-second reread falls inside.
+    for (let second = 0; second < 6; second += 1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+    expect(text(renderer)).not.toBe(before);
+    expect(mapDraws).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('coalesces a burst behind one paged refresh and reads every persisted page', async () => {
+    const rows = Array.from({ length: 256 }, (_, index) => ({
+      recordedAt: new Date(Date.UTC(2026, 7, 28, 6, 0, index)).toISOString(),
+      latitude: 19 + index / 100_000,
+      longitude: 72,
+      accuracy: 8,
+      altitude: null,
+      disposition: 'usable' as const,
+      segmentBreak: false
+    }));
+    mocks.recorder.liveSamplePage.mockResolvedValueOnce(rows).mockResolvedValueOnce([]);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mocks.recorder.liveSamplePage).toHaveBeenCalledTimes(2);
+    expect(mocks.recorder.liveSamplePage).toHaveBeenLastCalledWith(
+      session.id,
+      session.accountId,
+      rows.at(-1)!.recordedAt
+    );
+    await act(async () => renderer.unmount());
+  });
+
+  it('shows a recoverable notice after a live read fails, then accepts a later refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.recorder.liveSamplePage.mockRejectedValueOnce(new Error('temporary storage read'));
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityRecording
+            session={session}
+            accountId={session.accountId}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+            sync={
+              { sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never
+            }
+          />
+        );
+        await Promise.resolve();
+      });
+      expect(text(renderer)).toContain('Run progress could not refresh.');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(mocks.recorder.liveSamplePage).toHaveBeenCalledTimes(2);
+      await act(async () => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a private-route-safe notice when the initial live refresh fails', async () => {
+    mocks.recorder.liveSamplePage.mockRejectedValueOnce(new Error('storage unavailable'));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+      await Promise.resolve();
+    });
+    expect(text(renderer)).toContain(
+      'Run progress could not refresh. Your saved route remains private.'
+    );
+    await act(async () => renderer.unmount());
+  });
+
+  it('does not report a pause success when the refresh after transition fails', async () => {
+    mocks.recorder.liveSamplePage
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('read failed'));
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const pause = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'Pause run')!;
+    await act(async () => pause.props.onPress());
+    expect(text(renderer)).toContain(
+      'Run progress could not refresh. Your saved route remains private.'
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('names a failed pause write and does not report success', async () => {
+    mocks.recorder.transition.mockRejectedValueOnce(new Error('write failed'));
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const pause = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'Pause run')!;
+    await act(async () => pause.props.onPress());
+    expect(text(renderer)).toContain('Pausing this run failed. Your saved route remains private.');
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('does not report a finish success when the final refresh fails', async () => {
+    mocks.recorder.liveSamplePage
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('read failed'));
+    mocks.recorder.get.mockResolvedValue({ ...session, state: 'paused' });
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={{ ...session, state: 'paused' }}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const finish = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'Finish')!;
+    await act(async () => finish.props.onLongPress());
+    expect(text(renderer)).toContain(
+      'Run progress could not refresh. Your saved route remains private.'
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('names a failed finish write and does not report success', async () => {
+    mocks.recorder.transition.mockRejectedValueOnce(new Error('write failed'));
+    mocks.recorder.get.mockResolvedValue({ ...session, state: 'paused' });
+    const onChange = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={{ ...session, state: 'paused' }}
+          accountId={session.accountId}
+          onChange={onChange}
+          onExit={vi.fn()}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    const finish = renderer.root
+      .findAllByType('Pressable' as React.ElementType)
+      .find((node) => node.props['accessibilityLabel'] === 'Finish')!;
+    await act(async () => finish.props.onLongPress());
+    expect(text(renderer)).toContain('Ending this run failed. Your saved route remains private.');
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
   });
 
   it('finishes from the saved state when a point has moved the run on since the screen read it', async () => {
@@ -304,38 +637,20 @@ describe('activity render lifecycle regressions', () => {
         />
       );
     });
+    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Finish' })).toHaveLength(0);
+    await act(async () =>
+      renderer.root
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === 'Pause run')!
+        .props.onPress()
+    );
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
-      .find((node) => node.props['accessibilityLabel'] === 'End run');
+      .find((node) => node.props['accessibilityLabel'] === 'Finish');
     await act(async () => {
       finish!.props.onLongPress();
     });
     expect(stored.state).toBe('completed-local');
-  });
-
-  it('merges runs across devices with one list request and keeps pending local uploads', async () => {
-    const pending = { ...session, id: 'pending', state: 'queued' as const };
-    const uploaded = { ...session, remoteId: 'uploaded' };
-    mocks.recorder.list.mockResolvedValueOnce([pending, uploaded]);
-    const listRemote = vi.fn(async () => [
-      { id: 'uploaded', status: 'derived' as const },
-      { id: 'other-device', status: 'derived' as const, createdAt: '2026-08-29T06:00:00Z' },
-      { id: 'unfinished', status: 'received' as const }
-    ]);
-    const syncPending = vi.fn(async () => []);
-    const history = await loadActivityHistory(session.accountId, { listRemote, syncPending });
-
-    expect(syncPending).toHaveBeenCalledWith(session.accountId);
-    expect(listRemote).toHaveBeenCalledTimes(1);
-    expect(history.items.map((item) => item.id)).toEqual(['other-device', 'pending', session.id]);
-    expect(history.items[0]).toMatchObject({
-      accountId: session.accountId,
-      serverOnly: true,
-      remoteId: 'other-device',
-      state: 'processed'
-    });
-    expect(history.items[1]).toBe(pending);
-    expect(history.items[2]).toMatchObject({ remoteStatus: 'derived', distanceMeters: 100 });
   });
 
   it('opens a run from another phone using its remote detail', async () => {
@@ -396,8 +711,13 @@ describe('activity render lifecycle regressions', () => {
             .findAllByType('Text' as React.ElementType)
             .some((node) => node.children.includes(label))
         )!;
+    await act(async () => deleteButton('Delete run').props.onPress());
+    expect(sync.delete).not.toHaveBeenCalled();
+    await act(async () => deleteButton('Keep it').props.onPress());
+    expect(sync.delete).not.toHaveBeenCalled();
+    await act(async () => deleteButton('Delete run').props.onPress());
     await act(async () => {
-      const tap = deleteButton('Delete run').props.onPress;
+      const tap = deleteButton('Yes, delete it').props.onPress;
       tap();
       tap();
     });
@@ -498,7 +818,7 @@ describe('activity render lifecycle regressions', () => {
       );
     });
     expect(sync.refresh).toHaveBeenCalledTimes(2);
-    expect(text(renderer)).toContain('Verifying Your Run...');
+    expect(text(renderer)).toContain('Checking run…');
   });
 
   it('keeps a parent-learned remote ID when retrying a stale no-remote detail session', async () => {
@@ -551,6 +871,7 @@ describe('activity render lifecycle regressions', () => {
     expect(text(renderer)).toContain('Checking…');
     expect(text(renderer)).toContain('Km 1 · Best');
     expect(text(renderer)).toContain('5:00 /km');
+    expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(1);
 
     await act(async () => {
       resolveRefresh({
@@ -562,8 +883,9 @@ describe('activity render lifecycle regressions', () => {
           pointCount: 361,
           rejectedPointCount: 0,
           rejectedGapCount: 0,
-          privacyTrimmed: false
+          privacyTrimmed: true
         },
+        geometry: null,
         metrics: {
           metricsVersion: 1,
           elapsedSeconds: 360,
@@ -599,7 +921,9 @@ describe('activity render lifecycle regressions', () => {
       });
       await Promise.resolve();
     });
-    expect(text(renderer)).toContain('Your run counts.');
+    expect(text(renderer)).toContain('Run saved');
+    // The server removed all geometry. The local preview must disappear too.
+    expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(0);
     expect(text(renderer)).not.toContain('Checking…');
     expect(text(renderer)).toContain('4:52 /km');
     expect(text(renderer)).toContain('Last 0.20 km');
@@ -650,7 +974,7 @@ describe('activity render lifecycle regressions', () => {
 
     it('shows a Free run as stats only, even when a ghost is handed in', async () => {
       const renderer = await renderLive({ mode: 'free' }, { ghost });
-      expect(text(renderer)).toContain('FREE RUN');
+      expect(text(renderer)).not.toContain('FREE RUN');
       expect(text(renderer)).toContain('Distance');
       expect(text(renderer)).not.toContain('Ravi');
       expect(text(renderer)).not.toMatch(/stops passed/);
@@ -658,12 +982,12 @@ describe('activity render lifecycle regressions', () => {
 
     it('shows the ghost card only on a Ghost Race', async () => {
       const renderer = await renderLive({ mode: 'ghost', ghostClaimId: 'claim-1' }, { ghost });
-      expect(text(renderer)).toContain('GHOST RACE');
+      expect(text(renderer)).not.toContain('GHOST RACE');
       expect(text(renderer)).toContain('Ravi');
     });
 
     it('lists a Quest run’s stops, ticking off the ones passed', async () => {
-      mocks.recorder.liveSamples.mockResolvedValue([
+      mocks.recorder.liveSamplePage.mockResolvedValue([
         {
           recordedAt: '2026-08-28T06:00:30Z',
           latitude: 19.076,
@@ -691,31 +1015,90 @@ describe('activity render lifecycle regressions', () => {
         ]
       };
       const renderer = await renderLive({ mode: 'quest', questId: 'quest-1' }, { quest });
-      expect(text(renderer)).toContain('QUEST RUN');
+      expect(text(renderer)).not.toContain('QUEST RUN');
       expect(text(renderer)).toContain('1 of 2 stops passed · any order');
-      expect(text(renderer)).toContain('✓ Gate');
-      expect(text(renderer)).toContain('○ Pier');
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.accessibilityLabel).includes('Gate, passed')
+        ).length
+      ).toBeGreaterThan(0);
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.accessibilityLabel).includes('Pier, not passed yet')
+        ).length
+      ).toBeGreaterThan(0);
+      expect(text(renderer)).toContain('Time');
+      expect(text(renderer)).toContain('Pause');
+      expect(text(renderer)).not.toContain('Finish');
+    });
 
-      // Dragged or tapped down, the panel keeps the numbers and hides the rest.
-      const handle = renderer.root
-        .findAllByType('Pressable' as React.ElementType)
-        .find((node) => node.props['accessibilityLabel'] === 'Hide run details')!;
-      await act(async () => handle.props.onPress());
-      expect(text(renderer)).not.toContain('○ Pier');
-      expect(text(renderer)).not.toContain('End run');
-      expect(text(renderer)).toContain('Distance');
-      const show = renderer.root
-        .findAllByType('Pressable' as React.ElementType)
-        .find((node) => node.props['accessibilityLabel'] === 'Show run details')!;
-      await act(async () => show.props.onPress());
-      expect(text(renderer)).toContain('End run');
+    it('replays retained points when a Quest arrives after the recording screen', async () => {
+      mocks.recorder.liveSamplePage.mockResolvedValueOnce([
+        {
+          recordedAt: '2026-08-28T06:00:30Z',
+          latitude: 19.076,
+          longitude: 72.8777,
+          accuracy: 8,
+          altitude: null,
+          disposition: 'usable',
+          segmentBreak: false
+        }
+      ]);
+      const live: ActivitySession = {
+        ...session,
+        runStart: { mode: 'quest', questId: 'quest-1' }
+      };
+      mocks.recorder.get.mockResolvedValue(live);
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityRecording
+            session={live}
+            accountId={session.accountId}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+            sync={sync() as never}
+          />
+        );
+      });
+      expect(text(renderer)).toContain('Pass every stop on this run, in any order.');
+      const quest = {
+        checkpoints: [
+          {
+            id: 'a',
+            kind: 'place' as const,
+            title: 'Gate',
+            geometry: { type: 'Point' as const, coordinates: [72.8777, 19.076] }
+          }
+        ]
+      };
+      await act(async () => {
+        renderer.update(
+          <ActivityRecording
+            session={live}
+            accountId={session.accountId}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+            sync={sync() as never}
+            quest={quest as never}
+          />
+        );
+      });
+      expect(text(renderer)).toContain(
+        'Every stop passed. Your quest is checked once your run is saved.'
+      );
+      expect(
+        renderer.root.findAll((node) =>
+          String(node.props.accessibilityLabel).includes('Gate, passed')
+        ).length
+      ).toBeGreaterThan(0);
     });
 
     it.each([
       [{ mode: 'free' as const }, 'Run done'],
       [{ mode: 'quest' as const, questId: 'q' }, 'Quest run done'],
       [{ mode: 'ghost' as const, ghostClaimId: 'c' }, 'Race done'],
-      [undefined, 'New ground covered']
+      [undefined, 'Run done']
     ])('finishes a %o run on its own result', async (runStart, title) => {
       mocks.recorder.get.mockResolvedValue({
         ...session,
@@ -737,12 +1120,16 @@ describe('activity render lifecycle regressions', () => {
       expect(text(finished)).toContain(title);
     });
 
-    const counted = async (session2: ActivitySession, onOpenMap?: () => void) => {
+    const counted = async (
+      session2: ActivitySession,
+      onOpenMap?: () => void,
+      loopDetected?: boolean
+    ) => {
       const detailSync = sync();
       detailSync.refresh.mockResolvedValue({
         id: 'remote-1',
         status: 'derived',
-        summary: { distanceMeters: 1200, durationSeconds: 600, privacyTrimmed: true }
+        summary: { distanceMeters: 1200, durationSeconds: 600, privacyTrimmed: true, loopDetected }
       });
       mocks.recorder.get.mockResolvedValue(session2);
       let renderer!: ReactTestRenderer;
@@ -763,8 +1150,8 @@ describe('activity render lifecycle regressions', () => {
     };
     const claimButton = (renderer: ReactTestRenderer) =>
       renderer.root
-        .findAllByType('PrimaryButton' as React.ElementType)
-        .find((node) => node.props['label'] === 'Claim it on the Map');
+        .findAllByType('Pressable' as React.ElementType)
+        .find((node) => node.props['accessibilityLabel'] === 'Claim this turf');
 
     it('offers to claim a counted Turf run on the Map, but not a counted Free run', async () => {
       const base = {
@@ -774,12 +1161,16 @@ describe('activity render lifecycle regressions', () => {
         remoteStatus: 'derived' as const
       };
       const onOpenMap = vi.fn();
-      const turf = await counted({ ...base, runStart: { mode: 'turf' } }, onOpenMap);
-      expect(text(turf)).toContain('Your run counts.');
+      const openRun = await counted({ ...base, runStart: { mode: 'turf' } }, onOpenMap, false);
+      expect(claimButton(openRun)).toBeUndefined();
+      const turf = await counted({ ...base, runStart: { mode: 'turf' } }, onOpenMap, true);
+      expect(text(turf)).toContain('You closed a loop!');
+      expect(text(turf)).toContain('Maybe later');
+      expect(onOpenMap).not.toHaveBeenCalled();
       claimButton(turf)!.props.onPress();
       expect(onOpenMap).toHaveBeenCalled();
       const free = await counted({ ...base, runStart: { mode: 'free' } }, onOpenMap);
-      expect(text(free)).toContain('Your run counts.');
+      expect(text(free)).toContain('Run saved');
       expect(claimButton(free)).toBeUndefined();
     });
 
@@ -792,7 +1183,7 @@ describe('activity render lifecycle regressions', () => {
         runStart: { mode: 'turf' },
         refusedRunMode: 'ghost'
       });
-      expect(text(renderer)).toContain('counts as a Turf run');
+      expect(text(renderer)).toContain('Saved as a Turf run');
     });
   });
 });

@@ -6,9 +6,19 @@ import {
   type Database
 } from '@runsphere/db';
 import { createLogger, type Logger } from '@runsphere/observability';
-import { processActivity } from '@runsphere/api/activity';
-import { syncAchievementsForActivity } from '@runsphere/api/achievements';
-import { completeQuestsForActivity } from '@runsphere/api/quests';
+import { processActivity } from '@runsphere/application/activity';
+import { syncAchievementsForActivity } from '@runsphere/application/achievements';
+import {
+  LATE_IMPORT_PROGRESSION_TOPIC,
+  finalizeProgressionForLateImport
+} from '@runsphere/application/progression';
+import { completeQuestsForActivity } from '@runsphere/application/quests';
+import {
+  WEARABLE_IMPORT_TOPIC,
+  WEARABLE_REVOKE_TOPIC,
+  queueBrandRevokes,
+  queueExpiredCompletionRevokes
+} from '@runsphere/application/wearables';
 import {
   CHALLENGE_FINISHED_TOPIC,
   cancelExpiredChallengeInvites,
@@ -34,6 +44,7 @@ import {
   processQuestRecommendRetrain,
   readMlTrainerConfig
 } from './ml-retrain-job.js';
+import { createWakeSignal, startActivityListener } from './activity-wake.js';
 import { createConfiguredDelivery } from './delivery.js';
 import type { DeliveryHandler } from './push-delivery.js';
 
@@ -49,6 +60,18 @@ const pollMilliseconds = 5_000;
  * every job in it for good.
  */
 export const retryDelays = ['1 minute', '5 minutes', '15 minutes', '60 minutes'] as const;
+
+/**
+ * Watch-brand jobs (ADR-0020 5b) get about a day of tries, hourly after the
+ * fourth. A brand announces a run once and is already answered, so a job
+ * given up after 80 minutes of a brand outage loses the runner's run, or
+ * leaves an erased account's access unrevoked (Polar's agreement, 3.3).
+ */
+export const longRetryTopics = ['wearable.import', 'wearable.revoke'] as const;
+export const longRetryAttempts = 30;
+/** The SQL for a job's try budget, by its topic column; params `$long` and `$longAttempts`. */
+const attemptBudget = (column: string, max: string, long: string, longAttempts: string) =>
+  `CASE WHEN ${column} = ANY(${long}::text[]) THEN ${longAttempts}::int ELSE ${max}::int END`;
 
 /** Added to every queue's claim, so a failed job is not taken again before its wait is over. */
 const dueNow = 'AND (event.next_attempt_at IS NULL OR event.next_attempt_at <= now())';
@@ -83,22 +106,45 @@ const recordFailedTry = (
   db.query(
     `WITH failed AS (
        UPDATE outbox_events SET claimed_at = NULL, last_error = $2,
-         failed_at = CASE WHEN attempts >= $3 THEN now() END,
-         next_attempt_at = CASE WHEN attempts >= $3 THEN NULL
+         failed_at = CASE WHEN attempts >= ${attemptBudget('topic', '$3', '$6', '$7')} THEN now() END,
+         next_attempt_at = CASE WHEN attempts >= ${attemptBudget('topic', '$3', '$6', '$7')} THEN NULL
            ELSE now() + ($4::text[])[least(attempts, cardinality($4::text[]))]::interval END
        WHERE id = $1 AND attempts = $5 AND processed_at IS NULL AND failed_at IS NULL
        RETURNING topic, aggregate_id, failed_at
      ), ${rejectRunsOfFailedChecks}
      SELECT (SELECT count(*) FROM failed)::int AS updated`,
-    [job.id, safeWorkerError(error), maxAttempts, retryDelays, job.attempts]
+    [
+      job.id,
+      safeWorkerError(error),
+      maxAttempts,
+      retryDelays,
+      job.attempts,
+      longRetryTopics,
+      longRetryAttempts
+    ]
   );
+/**
+ * A paged delivery made durable progress and deliberately yielded before its
+ * provider budget expired. Undo the claim increment: this is continuation, not
+ * a failed provider attempt, and must never exhaust the retry budget.
+ */
+const recordDeferredDelivery = (
+  db: Database,
+  job: { id: string; attempts: number }
+): Promise<unknown> =>
+  db.query(
+    `UPDATE outbox_events
+     SET claimed_at = NULL, attempts = attempts - 1, next_attempt_at = now(),
+       last_error = 'delivery deferred: next device page'
+     WHERE id = $1 AND attempts = $2 AND processed_at IS NULL AND failed_at IS NULL`,
+    [job.id, job.attempts]
+  );
+
 export interface WorkerStartupResult {
   service: 'worker';
   status: 'ready';
   queuedJobs: number;
 }
-const sleep = (milliseconds: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 const safeWorkerError = (error: unknown): string => {
   const message = error instanceof Error ? error.message : 'unknown worker error';
   return message
@@ -171,6 +217,13 @@ export const pruneEndedSessions = async (db: Database): Promise<number> => {
   return pruned.rows.length;
 };
 
+/**
+ * Idle deployments still expire callback completions. The wearable helper
+ * transactionally queues each sealed revoke before deleting its completion.
+ */
+export const pruneExpiredWearableConnectCompletions = (db: Database): Promise<number> =>
+  queueExpiredCompletionRevokes(db);
+
 /** How long an upload may stay unfinished before its points are removed. */
 export const abandonedUploadRetention = '30 days';
 
@@ -186,26 +239,32 @@ export const abandonedUploadRetention = '30 days';
  * `received`. Batched, so a backlog can't hold one long transaction.
  */
 export const expireAbandonedUploads = async (db: Database): Promise<number> => {
-  const expired = await db.query<{ id: string }>(
-    `WITH due AS (
-       SELECT id FROM activity_submissions
+  return withTransaction(db, async (client) => {
+    const due = await client.query<{ id: string }>(
+      `SELECT id FROM activity_submissions
        WHERE status = 'received' AND deleted_at IS NULL AND created_at < now() - $1::interval
-       ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED
-     ), purged AS (
-       DELETE FROM activity_chunks WHERE activity_id IN (SELECT id FROM due)
-     ), raw_objects AS (
-       UPDATE raw_trace_objects SET purged_at = now()
-       WHERE activity_id IN (SELECT id FROM due) AND purged_at IS NULL
-     )
-     UPDATE activity_submissions submission
+       ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED`,
+      [abandonedUploadRetention]
+    );
+    const ids = due.rows.map((row) => row.id);
+    if (!ids.length) return 0;
+    // A new statement takes a fresh snapshot after the submission locks are held.
+    await client.query('DELETE FROM activity_chunks WHERE activity_id = ANY($1::uuid[])', [ids]);
+    await client.query(
+      'UPDATE raw_trace_objects SET purged_at = now() WHERE activity_id = ANY($1::uuid[]) AND purged_at IS NULL',
+      [ids]
+    );
+    const expired = await client.query<{ id: string }>(
+      `UPDATE activity_submissions submission
      SET status = 'rejected', rejection_reason = 'upload_incomplete', processed_at = now(),
        raw_trace_purged_at = coalesce(raw_trace_purged_at, now()),
        validation_errors = '["The upload never finished, so its location points were removed."]'::jsonb
-     WHERE submission.id IN (SELECT id FROM due)
+     WHERE submission.id = ANY($1::uuid[])
      RETURNING submission.id`,
-    [abandonedUploadRetention]
-  );
-  return expired.rows.length;
+      [ids]
+    );
+    return expired.rows.length;
+  });
 };
 
 /**
@@ -312,6 +371,10 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
       [account.id]
     );
     await client.query('DELETE FROM privacy_zones WHERE account_id = $1', [account.id]);
+    await client.query(
+      "UPDATE territory_claim_hall_of_fame SET display_name = 'Deleted runner' WHERE account_id = $1",
+      [account.id]
+    );
     // A club whose owner is erased would otherwise be left with members and
     // nobody able to appoint an admin or archive it, because the membership
     // row cascades away with the account. Archiving ends access for everyone
@@ -323,6 +386,9 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
            WHERE account_id = $1 AND role = 'owner' AND left_at IS NULL)`,
       [account.id]
     );
+    // Watch brands are told the runner is gone, by a job that can wait out a
+    // brand's outage; the connections themselves go with the account below.
+    await queueBrandRevokes(client, account.id);
     await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
     await client.query('DELETE FROM accounts WHERE id = $1', [account.id]);
   });
@@ -378,6 +444,13 @@ export interface MaintenanceJob {
 export const globalBoardIntervalMs = 5 * 60_000;
 
 /**
+ * Pruning keeps weeks of finished sessions and events, so ten minutes sooner
+ * or later changes nothing. Erasure, raw GPS removal and share expiry are
+ * promises with a clock on them and stay on every sweep.
+ */
+export const pruneIntervalMs = 10 * 60_000;
+
+/**
  * The scheduled jobs, in sweep order. The order still matters and is unchanged:
  *
  * - Deletion settles before challenge windows are queued, so an erased
@@ -404,6 +477,10 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   { name: 'abandoned_upload_expiry', run: (db) => expireAbandonedUploads(db) },
   { name: 'final_attempt_expiry', run: (db) => failExpiredFinalAttempts(db) },
   { name: 'account_deletion', run: (db) => convergeAccountDeletion(db) },
+  {
+    name: 'wearable_connect_completion_prune',
+    run: (db) => pruneExpiredWearableConnectCompletions(db)
+  },
   { name: 'safety_share_expiry', run: (db) => expireSafetyShares(db) },
   { name: 'challenge_invite_expiry', run: (db) => cancelExpiredChallengeInvites(db) },
   { name: 'challenge_enqueue', run: (db) => enqueueDueChallenges(db) },
@@ -412,7 +489,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   { name: 'global_boards', run: (db) => processGlobalBoards(db), everyMs: globalBoardIntervalMs },
   { name: 'competitions', run: (db) => processCompetitions(db) },
   { name: 'sanction_expiry', run: (db) => expireSanctions(db) },
-  { name: 'session_prune', run: (db) => pruneEndedSessions(db) },
+  { name: 'session_prune', run: (db) => pruneEndedSessions(db), everyMs: pruneIntervalMs },
   {
     // After account deletion, so an erased account is never granted XP (B2).
     name: 'progression_week_close',
@@ -459,7 +536,7 @@ export const maintenanceJobs: readonly MaintenanceJob[] = [
   },
   { name: 'campaigns', run: (db) => processCampaigns(db) },
   // Last: everything above has finished with this sweep's events.
-  { name: 'outbox_prune', run: (db) => pruneProcessedOutbox(db) }
+  { name: 'outbox_prune', run: (db) => pruneProcessedOutbox(db), everyMs: pruneIntervalMs }
 ];
 
 /**
@@ -489,6 +566,9 @@ export const processMaintenance = async (
     try {
       total += await job.run(db, now);
     } catch (error) {
+      // A failed run doesn't count as one: try again next sweep, not after
+      // the whole interval.
+      lastRunAt?.delete(job.name);
       logger?.error('worker.maintenance_job_failed', {
         job: job.name,
         error: safeWorkerError(error)
@@ -526,13 +606,20 @@ export const processNextChallengeFinish = async (db: Database): Promise<boolean>
   return true;
 };
 
+/**
+ * Claims runs whatever their status. A run's derivation commits before its
+ * event is marked processed, so a worker stopped between the two left a
+ * derived run behind a pending event; filtering on `validating` meant nothing
+ * claimed it again and it stayed in the queue for good. `processActivity` is a
+ * no-op for a run no longer `validating` (or deleted), so such an event is now
+ * claimed and closed.
+ */
 export const processNextActivity = async (db: Database): Promise<boolean> => {
   const event = await db.query<{ id: string; aggregate_id: string; attempts: number }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
        JOIN activity_submissions submission ON submission.id = event.aggregate_id
        WHERE event.topic = 'activity.finalized' AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $1
-       AND submission.deleted_at IS NULL AND submission.status = 'validating'
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $2::interval)
        ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
@@ -557,12 +644,24 @@ const activityFollowUpJobs = new Map<
   (db: Database, activityId: string) => Promise<unknown>
 >([
   ['quest.completion_requested', (db, activityId) => completeQuestsForActivity(db, activityId)],
-  ['achievement.sync_requested', (db, activityId) => syncAchievementsForActivity(db, activityId)]
+  ['achievement.sync_requested', (db, activityId) => syncAchievementsForActivity(db, activityId)],
+  [
+    LATE_IMPORT_PROGRESSION_TOPIC,
+    async (db, activityId) => {
+      if ((await finalizeProgressionForLateImport(db, activityId)) !== undefined) {
+        await syncAchievementsForActivity(db, activityId);
+      }
+    }
+  ]
 ]);
 const deliveryTopics = [
   'notification.created',
   'email.transactional',
   CAMPAIGN_TOPIC,
+  // Runs a watch brand said are new (ADR-0020 5b), fetched and stored.
+  WEARABLE_IMPORT_TOPIC,
+  // Watch brands told an erased account is gone.
+  WEARABLE_REVOKE_TOPIC,
   ...activityFollowUpJobs.keys()
 ] as const;
 
@@ -579,11 +678,11 @@ export const failExpiredFinalAttempts = async (db: Database): Promise<number> =>
        UPDATE outbox_events
        SET failed_at = now(), last_error = 'Worker claim expired on the final attempt'
        WHERE processed_at IS NULL AND failed_at IS NULL
-         AND attempts >= $1 AND claimed_at < now() - $2::interval
+         AND attempts >= ${attemptBudget('topic', '$1', '$3', '$4')} AND claimed_at < now() - $2::interval
        RETURNING topic, aggregate_id, failed_at
      ), ${rejectRunsOfFailedChecks}
      SELECT (SELECT count(*) FROM failed)::int AS updated`,
-    [maxAttempts, `${staleClaimSeconds} seconds`]
+    [maxAttempts, `${staleClaimSeconds} seconds`, longRetryTopics, longRetryAttempts]
   );
   return result.rows[0]?.updated ?? 0;
 };
@@ -612,24 +711,37 @@ export const processNextDelivery = async (
   }>(
     `UPDATE outbox_events SET claimed_at = now(), attempts = attempts + 1, last_error = NULL
      WHERE id = (SELECT event.id FROM outbox_events event
-       WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL AND event.attempts < $2
+       WHERE event.topic = ANY($1::text[]) AND event.processed_at IS NULL AND event.failed_at IS NULL
+       AND event.attempts < ${attemptBudget('event.topic', '$2', '$5', '$6')}
        AND (event.claimed_at IS NULL OR event.claimed_at < now() - $3::interval)
        AND ($4::uuid IS NULL OR event.aggregate_id = $4::uuid)
        ${dueNow}
        ORDER BY event.created_at FOR UPDATE OF event SKIP LOCKED LIMIT 1)
      RETURNING id, topic, aggregate_id, payload, attempts`,
-    [deliveryTopics, maxAttempts, `${staleClaimSeconds} seconds`, aggregateId ?? null]
+    [
+      deliveryTopics,
+      maxAttempts,
+      `${staleClaimSeconds} seconds`,
+      aggregateId ?? null,
+      longRetryTopics,
+      longRetryAttempts
+    ]
   );
   const claimed = event.rows[0];
   if (!claimed) return false;
   const activityFollowUp = activityFollowUpJobs.get(claimed.topic);
   try {
-    if (activityFollowUp) await activityFollowUp(db, claimed.aggregate_id);
-    else await deliver(claimed.topic, claimed.aggregate_id, claimed.payload);
-    await db.query(
-      'UPDATE outbox_events SET processed_at = now(), failed_at = NULL, last_error = NULL WHERE id = $1 AND attempts = $2 AND processed_at IS NULL',
-      [claimed.id, claimed.attempts]
-    );
+    const outcome = activityFollowUp
+      ? await activityFollowUp(db, claimed.aggregate_id)
+      : await deliver(claimed.topic, claimed.aggregate_id, claimed.payload, {
+          attempt: claimed.attempts
+        });
+    if (outcome === 'deferred') await recordDeferredDelivery(db, claimed);
+    else
+      await db.query(
+        'UPDATE outbox_events SET processed_at = now(), failed_at = NULL, last_error = NULL WHERE id = $1 AND attempts = $2 AND processed_at IS NULL',
+        [claimed.id, claimed.attempts]
+      );
   } catch (error) {
     await recordFailedTry(db, claimed, error);
   }
@@ -645,6 +757,14 @@ export const startWorker = (logger: Logger = createLogger('worker')): WorkerStar
 export const defaultMaintenanceIntervalMs = 30_000;
 /** Queue rounds per cycle, so a flood of work still lets maintenance run. */
 export const drainRoundLimit = 200;
+/**
+ * Slow provider calls are bounded separately from database queue work. Push
+ * pages have at most three 10-second sends (plus a 10-second OAuth cache miss),
+ * but this single worker cannot preempt a wearable import, which may still take
+ * about 90 seconds. Maintenance is therefore prompt between jobs, not a strict
+ * 30-second real-time guarantee.
+ */
+export const deliveryRoundsPerCycle = 3;
 
 export interface WorkerCycleDeps {
   db: Database;
@@ -655,6 +775,8 @@ export interface WorkerCycleDeps {
   nextActivity?: (db: Database) => Promise<boolean>;
   nextChallenge?: (db: Database) => Promise<boolean>;
   nextDelivery?: (db: Database, deliver: DeliveryHandler) => Promise<boolean>;
+  /** Monotonic wall-clock seam for bounded scheduling tests. */
+  clock?: () => number;
 }
 
 export interface WorkerCycleState {
@@ -665,8 +787,9 @@ export interface WorkerCycleState {
 }
 
 /**
- * Drain the three queues until they are empty (or `drainRoundLimit` rounds),
- * then run maintenance if its interval has passed.
+ * Run due maintenance, then drain each queue fairly. Delivery is separately
+ * capped because a provider attempt can consume its full timeout; a delivery
+ * backlog must not defer privacy and erasure maintenance indefinitely.
  *
  * Before this, every loop ran the full maintenance sweep and then processed at
  * most one activity, so a backlog of N runs cost N sweeps of ~20 jobs (B3).
@@ -677,7 +800,7 @@ export interface WorkerCycleState {
 export const runWorkerCycle = async (
   deps: WorkerCycleDeps,
   state: WorkerCycleState,
-  now: number = Date.now(),
+  now?: number,
   maintenanceIntervalMs: number = defaultMaintenanceIntervalMs
 ): Promise<{ processed: number; ranMaintenance: boolean }> => {
   const nextActivity = deps.nextActivity ?? processNextActivity;
@@ -688,13 +811,36 @@ export const runWorkerCycle = async (
     deps.maintenance ??
     ((db: Database, at: Date, logger: Logger) =>
       processMaintenance(db, at, logger, maintenanceJobs, jobLastRunAt));
+  const clock = deps.clock ?? (now === undefined ? Date.now : () => now);
 
   let processed = 0;
+  let ranMaintenance = false;
+  const runDueMaintenance = async (): Promise<void> => {
+    const instant = clock();
+    if (instant - state.lastMaintenanceAt < maintenanceIntervalMs) return;
+    state.lastMaintenanceAt = instant;
+    ranMaintenance = true;
+    try {
+      await maintenance(deps.db, new Date(instant), deps.logger);
+    } catch (error) {
+      // processMaintenance isolates its own jobs; this only catches an
+      // injected implementation that does not.
+      deps.logger.error('worker.maintenance_failed', { error: safeWorkerError(error) });
+    }
+  };
+
+  await runDueMaintenance();
+  let deliveryRounds = 0;
   try {
     for (let round = 0; round < drainRoundLimit; round += 1) {
+      // Fresh time prevents 200 sequential provider waits from blocking a
+      // scheduled sweep for over half an hour.
+      await runDueMaintenance();
       const hadActivity = await nextActivity(deps.db);
       const hadChallenge = await nextChallenge(deps.db);
-      const hadDelivery = await nextDelivery(deps.db, deps.deliver);
+      const hadDelivery =
+        deliveryRounds < deliveryRoundsPerCycle ? await nextDelivery(deps.db, deps.deliver) : false;
+      if (hadDelivery) deliveryRounds += 1;
       const worked = Number(hadActivity) + Number(hadChallenge) + Number(hadDelivery);
       processed += worked;
       if (worked === 0) break;
@@ -703,18 +849,6 @@ export const runWorkerCycle = async (
     deps.logger.error('worker.queue_drain_failed', { error: safeWorkerError(error) });
   }
 
-  let ranMaintenance = false;
-  if (now - state.lastMaintenanceAt >= maintenanceIntervalMs) {
-    state.lastMaintenanceAt = now;
-    ranMaintenance = true;
-    try {
-      await maintenance(deps.db, new Date(now), deps.logger);
-    } catch (error) {
-      // processMaintenance isolates its own jobs; this only catches an
-      // injected implementation that does not.
-      deps.logger.error('worker.maintenance_failed', { error: safeWorkerError(error) });
-    }
-  }
   return { processed, ranMaintenance };
 };
 
@@ -738,17 +872,32 @@ export const runWorker = async (): Promise<void> => {
   const once = process.env.WORKER_ONCE === 'true';
   const interval = maintenanceIntervalFrom(process.env);
   const state: WorkerCycleState = { lastMaintenanceAt: 0 };
+  // A finalized run wakes the idle wait at once; the poll stays as the safety
+  // net. A single sweep (WORKER_ONCE) never waits, so it never listens.
+  const wake = createWakeSignal();
+  const listener = once ? undefined : startActivityListener(db, wake, logger);
+  let stopping = false;
+  const shutdown = () => {
+    stopping = true;
+    wake.notify();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
   try {
     do {
       const { processed } = await runWorkerCycle(
         { db, deliver, logger },
         state,
-        Date.now(),
+        undefined,
         interval
       );
-      if (!once && processed === 0) await sleep(pollMilliseconds);
-    } while (!once);
+      if (!once && !stopping && processed === 0) await wake.wait(pollMilliseconds);
+    } while (!once && !stopping);
   } finally {
+    process.off('SIGTERM', shutdown);
+    process.off('SIGINT', shutdown);
+    // Before `db.end()`, which waits for every checked-out client.
+    listener?.stop();
     await db.end();
   }
 };

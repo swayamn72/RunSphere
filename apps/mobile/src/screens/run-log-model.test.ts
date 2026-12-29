@@ -47,11 +47,11 @@ describe('run log cards (M9 9.15)', () => {
       distance: '5.23 km',
       time: '26:00',
       pace: '4:58 /km',
-      badge: 'TURF RUN',
+      badge: 'RUN',
       result: 'Claimed 482 Turf points'
     });
     expect(runCard(item()).accessibilityLabel).toBe(
-      'Tue 17 Nov · 6:15, 5.23 km, 26:00, 4:58 /km, turf run, Claimed 482 Turf points'
+      'Tue 17 Nov · 6:15, 5.23 km, 26:00, 4:58 /km, run, Claimed 482 Turf points'
     );
   });
 
@@ -87,6 +87,17 @@ describe('run log cards (M9 9.15)', () => {
       time: '26:40',
       pace: '—'
     });
+  });
+
+  it('marks a run from a file, and names the watch when the log has it (ADR-0020)', () => {
+    expect(runCard(item()).source).toBeNull();
+    const fromFile = runCard(
+      item({ runMode: 'free', result: {}, source: 'file', sourceDevice: 'Forerunner 255' })
+    );
+    expect(fromFile.source).toBe('From a file · Forerunner 255');
+    expect(fromFile.accessibilityLabel).toContain('From a file · Forerunner 255');
+    // Someone else's log never carries the watch.
+    expect(runCard(item({ source: 'file' })).source).toBe('From a file');
   });
 });
 
@@ -158,8 +169,8 @@ describe('labels', () => {
   });
 
   it('explains an empty section for you, and for someone else', () => {
-    expect(runLogEmptyCopy(true, true)).toMatch(/^No counted runs yet/);
-    expect(runLogEmptyCopy(false, false)).toBe('This runner keeps their runs to themselves.');
+    expect(runLogEmptyCopy(true, true)).toMatch(/^No runs yet/);
+    expect(runLogEmptyCopy(false, false)).toBe('Runs are private.');
     expect(runLogEmptyCopy(false, true)).toBe('No runs to show yet.');
   });
 });

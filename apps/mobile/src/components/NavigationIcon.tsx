@@ -1,6 +1,9 @@
 import Svg, { Path } from 'react-native-svg';
 
 const icons = {
+  medal:
+    'M7.2 15 2.7 7.1a2 2 0 0 1 .1-2.2l1.6-2.1A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.1a2 2 0 0 1 .1 2.2L16.8 15M11 12 5.1 2.2M13 12l5.9-9.8M8 7h8M17 17a5 5 0 1 1-10 0 5 5 0 0 1 10 0z',
+  lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z',
   home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
   map: 'm3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15',
   run: 'M8 5v14l11-7z',
@@ -27,22 +30,34 @@ const icons = {
   settings: 'M4 7h16M4 17h16M9 4v6m6 4v6'
 };
 
+/** The part of each tab icon that fills in while its tab is selected. */
+const solids: Partial<Record<keyof typeof icons, string>> = {
+  home: icons.home,
+  profile: icons.profile,
+  runner: 'M16 4a1 1 0 1 0 2 0 1 1 0 0 0-2 0z',
+  social: 'M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2zM13.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0z'
+};
+
 export function NavigationIcon({
   name,
   color,
-  size = 22
+  size = 22,
+  solid = false
 }: {
   name: keyof typeof icons;
   color: string;
   size?: number;
+  /** Filled and heavier, for the selected tab. */
+  solid?: boolean;
 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+      {solid && solids[name] && <Path d={solids[name]} fill={color} />}
       <Path
         d={icons[name]}
         fill="none"
         stroke={color}
-        strokeWidth={1.8}
+        strokeWidth={solid ? 2.2 : 1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

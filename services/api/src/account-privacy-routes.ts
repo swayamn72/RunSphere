@@ -10,6 +10,7 @@ import {
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
+import { hideAccountPendingErasure } from './account-withdrawal.js';
 import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
 import { allowAuthAttempt, audit, requireAccount } from './auth-routes.js';
 import { settingsFrom, type SettingsRow } from './social-identity-routes.js';
@@ -45,7 +46,8 @@ const exportSections = async (
     reports,
     notifications,
     devices,
-    agreements
+    agreements,
+    watchAccounts
   ] = await Promise.all([
     database.query<SettingsRow>('SELECT * FROM privacy_settings WHERE account_id = $1', [
       accountId
@@ -69,13 +71,21 @@ const exportSections = async (
       distance_meters: number | null;
       duration_seconds: number | null;
       raw_gps_kept_until: Date | null;
+      heart_rate: { averageBpm: number; maxBpm: number } | null;
     }>(
-      `SELECT id, COALESCE(client_started_at, created_at) AS recorded_at, status, run_mode,
-         (summary->>'distanceMeters')::double precision AS distance_meters,
-         (summary->>'durationSeconds')::double precision AS duration_seconds,
-         CASE WHEN raw_trace_purged_at IS NULL AND raw_trace_retention_until > now()
-           THEN raw_trace_retention_until END AS raw_gps_kept_until
-       FROM activity_submissions WHERE account_id = $1 AND deleted_at IS NULL
+      `SELECT submission.id,
+         COALESCE(submission.client_started_at, submission.created_at) AS recorded_at,
+         submission.status, submission.run_mode,
+         (submission.summary->>'distanceMeters')::double precision AS distance_meters,
+         (submission.summary->>'durationSeconds')::double precision AS duration_seconds,
+         CASE WHEN submission.raw_trace_purged_at IS NULL
+             AND submission.raw_trace_retention_until > now()
+           THEN submission.raw_trace_retention_until END AS raw_gps_kept_until,
+         -- What the run detail shows (ADR-0020 decision 6). JSON null reads as none.
+         nullif(metrics.metrics->'heartRate', 'null'::jsonb) AS heart_rate
+       FROM activity_submissions submission
+       LEFT JOIN activity_metrics metrics ON metrics.activity_id = submission.id
+       WHERE submission.account_id = $1 AND submission.deleted_at IS NULL
        ORDER BY recorded_at`,
       [accountId]
     ),
@@ -149,6 +159,11 @@ const exportSections = async (
       `SELECT consent_type, granted, policy_version, recorded_at FROM consent_history
        WHERE account_id = $1 ORDER BY recorded_at, id`,
       [accountId]
+    ),
+    database.query<{ provider: string; connected_at: Date; last_synced_at: Date | null }>(
+      `SELECT provider, connected_at, last_synced_at FROM wearable_connections
+       WHERE account_id = $1 ORDER BY connected_at`,
+      [accountId]
     )
   ]);
   const choices = notifications.rows[0];
@@ -168,7 +183,10 @@ const exportSections = async (
       runMode: run.run_mode,
       distanceMeters: numberOrNull(run.distance_meters),
       durationSeconds: numberOrNull(run.duration_seconds),
-      rawGpsKeptUntil: isoOrNull(run.raw_gps_kept_until)
+      rawGpsKeptUntil: isoOrNull(run.raw_gps_kept_until),
+      heartRate: run.heart_rate
+        ? { averageBpm: run.heart_rate.averageBpm, maxBpm: run.heart_rate.maxBpm }
+        : null
     })),
     turfClaims: claims.rows.map((claim) => ({
       id: claim.id,
@@ -218,6 +236,11 @@ const exportSections = async (
       agreed: row.granted,
       version: row.policy_version,
       recordedAt: iso(row.recorded_at)
+    })),
+    watchAccounts: watchAccounts.rows.map((row) => ({
+      brand: row.provider,
+      connectedAt: iso(row.connected_at),
+      lastRunAddedAt: isoOrNull(row.last_synced_at)
     }))
   };
 };
@@ -351,6 +374,7 @@ export const registerAccountPrivacyRoutes = ({
            WHERE account_id = $1 AND status = 'active'`,
           [accountId]
         );
+        await hideAccountPendingErasure(client, accountId);
         await client.query(
           `INSERT INTO privacy_audit_events (account_id, actor_account_id, event_type, resource_type, resource_id)
            VALUES ($1, $1, 'account_deletion.requested', 'account', $1)`,

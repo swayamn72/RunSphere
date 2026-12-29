@@ -101,9 +101,6 @@ export function ExploreScreen({
           Quests
         </Text>
       </View>
-      <Text style={[styles.copy, { color: tokens.text.secondary }]}>
-        Pick a quest to see its stops on a map. Pass every stop on one run to finish it.
-      </Text>
       <QuestFiltersBar filters={filters} onChange={setFilters} />
       <QuestCatalog
         state={catalogState}
@@ -241,7 +238,7 @@ function QuestCatalog({
     return (
       <SheetState
         title="Quests unavailable"
-        copy="Couldn't load quests. You can still start a free run."
+        copy="Couldn't load quests. You can still start a run."
         action="Try again"
         onPress={onRetry}
       />
@@ -252,7 +249,7 @@ function QuestCatalog({
         <SheetState
           title="No quests here yet"
           copy={FAILURE_COPY.noQuests}
-          action="Start a free run"
+          action="Start a run"
           onPress={onStart}
         />
         {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}

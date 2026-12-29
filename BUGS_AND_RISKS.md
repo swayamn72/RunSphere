@@ -12,6 +12,120 @@ Severity: **S1** blocks launch or loses data/security · **S2** a core feature i
 
 ## 1. Functional bugs
 
+Numbers are unique but not in order. On 2026-12-22 seven entries that reused B78–B84 became
+B106–B112, and B100 and B102 swapped so that B100 is the mock-location check, as the code comments
+say. Older commit messages use the previous numbers.
+
+### Closed test 0.2.4 — watch data disclosure — 2026-12-16
+
+- ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
+  matches the 0.2.0 and 0.2.3 bundles. Bundletool validation and 16 KB alignment checks passed.
+- ✅ Railway deployed the API and worker from `main` at `c9e2c26`. Both health and readiness
+  checks passed. The live notice now shows `2026-12-16` and covers Health Connect, Polar and heart rate.
+- 🟡 Confirm Play's Health Connect approval and Data safety answers, then run the phone checks in
+  `docs/plans/wearables.md`. The minimum Android version rose from 7.0 in 0.2.0 to 8.0.
+  The unused Bluetooth permissions were removed on 2026-12-27 with the strap feature.
+- ✅ Agreeing to a new notice no longer refuses an older app's version (409): the API records the
+  text in force, as sign-up does. Without this, 0.2.0 testers would have been stuck on the agree
+  prompt until they updated.
+
+### Turf map retention and viewport loading — 2026-12-15
+
+- ✅ Hidden maps expire on a RAM-based timer or a memory warning. Returning restores
+  the account's last camera and overlay. A GPS fix respects a manually chosen view.
+- ✅ Polygon views request a margin, retry the visible bounds if truncated and skip
+  the cell grid. Grid and cluster views request the visible bounds directly.
+- Check memory recovery, pan responsiveness and grid transitions on a low-RAM Android
+  phone with a dense map. Automated tests simulate the timer and memory warnings.
+
+### Phone run uploads — 2026-12-15
+
+- ✅ A replayed create or interrupted upload still checks for missing chunks. Existing
+  recordings retain their original 250-point boundaries across the upgrade.
+- The immediate worker wake-up needs a session-capable PostgreSQL connection. The five-second
+  poll still runs if notifications are unavailable. Device testing on weak mobile data remains open.
+
+### Performance profile — 2026-12-13
+
+- ✅ The owner’s training summary covers counted runs beyond the first page of
+  the log. Deletion clears the cached personal best and weekly totals.
+- Device review remains open for the three chart periods, large text,
+  TalkBack and transitions between the latest run and the full log.
+
+### Friends, Nearby and Turf — 2026-12-16
+
+- ✅ The live map now draws held areas beneath the trail in Turf runs. A failed
+  territory request leaves recording, route and pause controls available.
+- ✅ Opening a profile no longer pushes the search field or the map controls down.
+  Clearing a search drops late replies. The profile and search row share the request status.
+- ✅ Nearby separates record values from names and dates. Empty events share one line.
+- ✅ The map's history button used dark text on a dark fill in light mode. View history
+  uses the theme's primary button pair. Failed history loads offer a retry and leave
+  unknown counts blank.
+- ✅ Tapping a city used to land between its claims. The camera opens wider and flat,
+  with a count from the current layer. Returning from history keeps the selected
+  area in view. A failed map refresh offers a retry.
+
+### Mobile screen copy — 2026-12-16
+
+- ✅ Run setup no longer repeats a screen-lock warning while waiting for GPS.
+  It keeps the verification method on the run and still stops on a failed or dismissed prompt.
+- ✅ Removed duplicate headings and repeated status text in Achievements, Devices and Social.
+  The Global board keeps the runner’s rank when it falls outside the visible standings.
+  Checked these screens on the Android emulator.
+- ✅ Inbox rows skip duplicate labels and generic friend-request text while preserving personal messages.
+- ✅ Friend tips now point to username search and invite links. Challenge invites show the
+  seven-day expiry. Device imports still explain read access and the effect of deleting runs.
+
+### Run map and results — 2026-12-15
+
+- ✅ New phone runs without a detected loop no longer prompt a claim. A loop can
+  close before the last point. Older summaries retain the Map review path.
+- ✅ Finish and history now share responsive stats, split rows, sharing and delete confirmation.
+  Checked the run map and Turf navigation on Android, and a short result at normal and 200% text.
+- Open device checks include cancelling during GPS acquisition, screen lock and recovery,
+  haptic cues and button clearance with Android gesture and three-button navigation.
+
+### December audit remediation — Prior automated cycle passed; completion follow-up in verification
+
+- **A04/A05/A07/A30/A33/A34:** Recover completed-local results, retain account-scoped offline runs
+  on automatic session expiry, remove local GPS on remote run deletion, retry safety-share discovery,
+  tolerate interrupted recorder upgrades, and serialize startup location cleanup. A32 uses incremental
+  trace pages and immutable renderer chunks; completion adds incremental loop/quest state and cached source serialization. Retained geometry remains linear and needs device profiling.
+- **A13–A19:** Serialize invite/block decisions and consent updates, hide pending erasures from
+  third-party identity surfaces, archive a last-owner club on departure, hash email capabilities before
+  SQL, commit webhook suppression with deduplication, and use consistent account/link lock ordering.
+- **A35–A39:** Keep provider codes server-side behind account-bound completion handles, bind imports
+  to exact grant generations, bound provider time/stream bytes, queue revocations before forgetting
+  credentials, and reject mixed-sport files. Apply migration 083 (written as 081) before running these paths.
+- These notes record implementation, not production deployment or device verification. Wearable,
+  club, ML and H3 launch gates remain unchanged. The prior full cycle passed 2,947 unit and 379 PostGIS tests. Shared-service, dependency and performance follow-ups need their new full cycle.
+
+### Audit A06/A08/A28/A31 — Fixed in code 2026-12-07 — Account-bound sessions
+
+- Mobile credentials use one atomic SecureStore value. Reads migrate the previous layout on the
+  next write; a persistent sign-out tombstone prevents stale legacy keys from restoring a session.
+- Mobile session generations invalidate late refreshes and responses after sign-out/account change.
+  Multi-request activity uploads can carry the original account identifier on every request.
+- Admin requests retain their sign-in generation across refresh/retry and reject actions carrying
+  tokens from another sign-in. Sign-out clears local access immediately and requests server-side
+  refresh-family revocation. An offline revoke cannot be confirmed and is not reported as successful.
+- Targeted storage/client tests pass. Full workspace/integration verification follows the complete
+  remediation batch. Other audit findings remain open until their own fixes and tests complete.
+
+### Audit A01/A02/A03/A29 — Fixed in code 2026-12-07 — Safety blocks, URL privacy and campaign cancellation
+
+- **A01:** Both safety-share recipient readers now check blocks in either direction. An accepted
+  contact loses list/update access after either runner blocks the other. A PostGIS regression
+  starts an accepted share, makes an update available, then tests both block directions.
+- **A02/A03:** The request serializer redacts location query values and invite path capabilities,
+  including repeated/encoded query names. Existing email/OAuth redaction stays in place. These
+  changes protect new log entries; previously written logs require normal retention/access review.
+- **A29:** Admin bodyless mutations no longer declare JSON content. Campaign cancellation can
+  reach Fastify's handler; requests with actual JSON bodies retain their header and serialization.
+- These IDs refer to the December repository audit, not the branch-local B-number sequences.
+  The other audit findings remain open. No product feature gates or staff roles change.
+
 ### B1 — ✅ FIXED 2026-11-20 (single-flight refresh, commit f3f0db3) — Users are logged out when several requests hit an expired access token (S1, Confirmed)
 
 - `apps/mobile/src/api-client.ts` `request()`: on 401 each in-flight request calls `this.refresh()`
@@ -484,117 +598,344 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   and refused (404), and a later one waits for the claim and then releases it. The PostGIS test
   holds an uncommitted delete while a claim runs; it fails on the old code.
 
-<!-- The iOS release audit below was first numbered B41-B62 on the iOS branch, and its commit
-     messages cite those numbers. They are B53-B74 here (+12) so every ID in this file is unique. -->
+### B53 — A public deletion link could delete whoever held the address later (S1 privacy, fixed 2026-12-06)
 
-### B53 — iOS builds closed at launch on iOS 27 (S1, fixed 2026-11-29)
+- The public form stored only the email, and confirmation deleted whichever account held that
+  address at confirmation time, so an address that moved to another account in between deleted
+  that account. Confirmation also spent the token before scheduling erasure, as separate writes.
+- Fix (migration 073): the request records its account, and confirmation runs as one
+  transaction that deletes only that account, only while it still holds the address the link went
+  to, and does what the signed-in path does (sessions revoked, safety shares stopped, audit row).
+  A mismatch cancels the request. Requests from before 073 have no account and are refused; they
+  expire within a day. PostGIS test: `public-deletion.integration.test.ts`.
+
+### B54 — Safety-share updates ignored privacy zones (S2 privacy, fixed 2026-12-06)
+
+- `POST /v1/safety-shares/:id/updates` coarsened and stored any location, including from inside
+  a saved zone, against ADR-0002. No app screen sends updates yet, but the route is live.
+- Fix: an update within 200 m of one of the sharer's zones (the claim rule's reach) is dropped
+  with 204; the share carries on. Test in `safety-shares-received.integration.test.ts`.
+
+### Safety-share tiles queued before a new privacy zone (S2 privacy, fixed 2026-12-06)
+
+- A location queued before a zone was created could become visible after the delay. Reads now
+  conservatively exclude tiles that could overlap a current zone or its 200 m safety margin.
+  Covered by `safety-shares-received.integration.test.ts`.
+
+### B55 — Challenges carried on across a block (S2 safety, fixed 2026-12-06)
+
+- Blocking ended friendships and friend requests but not challenges: a blocked runner could
+  still see one and accept a pending invite, which notified the runner who blocked.
+- Fix: a block cancels open challenges between the two (in the block's transaction), and the
+  challenge list, detail, result and answer ignore any challenge across a standing block.
+  PostGIS test: `challenge-blocks.integration.test.ts`.
+
+### B56 — A discarded run kept its GPS points on the phone (S2 privacy, fixed 2026-12-06, needs an app build)
+
+- Discarding set the run's state to `discarded` and hid it, but the row and every location
+  sample stayed in the encrypted database.
+- Fix: discarding erases the run and its points; startup erases runs older builds discarded.
+  Tests on real SQLite in `activity-recorder.sqlite.test.ts`.
+
+### B57 — Opening an invite link mid-run cut the run's route (S2, fixed 2026-12-06, needs an app build)
+
+- The invite sheet replaced the whole app, unmounting the run screen with its location stream
+  and heartbeat while the run stayed live.
+- Fix: an invite opened during a run waits until the run is finished or set aside
+  (`showInviteSheet` in `src/invite-link.ts`).
+
+### B58 — Deleting a run while it uploaded could leave it on the server (S2, fixed 2026-12-06, needs an app build)
+
+- Sync ignored whether its state changes succeeded and accepted a run already `syncing`, so two
+  uploads could overlap; and a delete while the server was still creating the run removed only
+  the phone's copy, and the upload carried on.
+- Fix: one upload per run at a time (shared in-process), an upload stops when it can't move the
+  run to `syncing`, and a delete waits for an upload in flight and then deletes the server run it
+  created.
+
+### B59 — Background sync couldn't open the encrypted run store from a cold start (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- The OS-run task called `syncPending` without the SQLCipher set-up the mounted app does, so it
+  failed whenever the app wasn't already open. It now opens the store first
+  (`src/background-sync.ts`). Still to confirm on a device: kill the app with a queued run and
+  let the background fetch run.
+
+### B60 — A staff token refresh could overwrite a newer session (S3, fixed 2026-12-06)
+
+- An admin refresh that finished after sign-out, or after signing in as someone else, wrote its
+  tokens over the current session. It now only applies to the session it started from.
+
+### B61 — Old password reset links stayed usable after a reset or email change (S1 security, fixed 2026-12-06)
+
+- A link sent to the old address could still set the account's password after the address
+  changed. A successful reset also left any other issued links usable.
+- Completing a reset or email change spends all the account's outstanding reset links in
+  the same transaction. The account row lock serializes concurrent completions.
+  `email-change.integration.test.ts` covers an old-address link and two competing reset links.
+
+### B62 — Profiles and run logs stayed visible while erasure was queued (S2 privacy, fixed 2026-12-06)
+
+- Requesting erasure updated the account's visibility, but profile search, friend requests
+  and run logs read the separate privacy settings.
+- Both deletion paths set those settings to hide the profile and run log, turn off search and
+  refuse new friend requests. Profile queries also exclude erasure-pending accounts when
+  another runner is looking. The public deletion and social identity PostGIS suites cover
+  the change before the erasure worker runs.
+
+### B63 — The global board week started at 05:30 in Kolkata (S3, fixed 2026-12-06)
+
+- The worker opened the board's week at midnight UTC, counting the first five and a half
+  hours of Kolkata Monday toward the previous week.
+- Scoring and prior-week history now use Monday midnight in Asia/Kolkata (ADR-0006).
+  `global-boards.test.ts` covers both ends of the scoring window.
+
+### B64 — A revoked opt-in could reappear on the global board (S2 privacy, fixed 2026-12-06)
+
+- A worker that had already read the opt-ins could restore a runner's entry after they left.
+- The worker rechecks and locks live opt-ins before writing entries. The API also requires a
+  live opt-in for each displayed runner, so a stale materialized row stays hidden.
+  The worker board and API standings suites cover revocation during scoring and stale rows.
+
+### B65 — A friend request accepted during a block could leave a friendship (S2 safety, fixed 2026-12-06)
+
+- Accepting a request and creating the friendship were separate writes. A simultaneous block
+  could delete the friendship rows before acceptance inserted them.
+- The acceptance and both friendship rows now commit together, and a standing block prevents
+  acceptance. Blocking revokes pending requests before deleting friendships, and the friend
+  list hides blocked accounts in either direction. The social identity PostGIS suite covers
+  the concurrent acceptance and existing rows from before the fix.
+
+### B66 — Weak GPS fixes could distort a Turf claim or make it fail (S2, fixed 2026-12-06)
+
+- Turf used fixes estimated to be more than 50 m off that run validation already ignored.
+- Claims use the same accuracy cutoff before checking the route and calculating the loop.
+  The Turf PostGIS suite claims a usable loop from a run that contains a weak fix off the route.
+
+### B67 — A late GPS fix could be written after pause or finish (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- Pause or finish could land between the recorder's state check and its writes.
+- The recorder checks state on both the point insert and the totals update. If the run stops
+  between those writes, it removes the uncounted point. `activity-recorder.sqlite.test.ts`
+  exercises the pause race. Verify pause and finish with a delayed location update on a device.
+
+### B68 — An old-season claim still offered a Ghost Race before the season sweep (S3, fixed 2026-12-06)
+
+- A claim from an ended season could still look held until the worker archived it.
+- Both the ghost trace endpoint and the race-start check require a held claim in the current
+  Kolkata month. The run modes PostGIS suite checks both paths with a prior-season claim that
+  still has a trace and no release timestamp.
+
+### B69 — Challenge dates could move back a day and shift scoring (S2, fixed 2026-12-06, needs an app build and a device check)
+
+- The API and worker converted PostgreSQL calendar dates through UTC, which could move a
+  challenge boundary to the previous day on a host in Asia/Kolkata. Play also used the UTC
+  date to display how long a challenge had left.
+- The API and worker read the challenge dates as calendar-date strings for friend and club
+  challenges. Scoring uses those dates for its Kolkata window, and Play uses the Kolkata date
+  for the countdown. Confirm the countdown on a device around Kolkata midnight.
+
+### B78 — Profile listed every counted run twice, and runs past 100 dropped off (S3, fixed 2026-12-06, needs an app build)
+
+- Under the paged Runs log (M9 9.15), Profile still showed the older "Your runs" list. It read
+  every run on the phone plus `GET /v1/activities`, which stops at 100. Each counted run
+  appeared in both lists, and a run older than the newest 100 that wasn't on this phone
+  appeared in neither.
+- "Your runs" is gone. Profile shows the Runs log, which opens on the latest 5
+  (`GET /v1/runs?limit=5`) and loads 20 more per "Show more". Opening Profile still retries
+  runs that haven't uploaded. A run that is unsent or not counted now shows only on its
+  result screen after the run, not on Profile.
+
+### B79 — Home and Map loaded up to 100 runs to find one to claim (S3 cost, fixed 2026-12-06, needs an app build)
+
+- Home and Map each read `GET /v1/activities` (the newest 100 runs, with a GPS read per recent
+  finished run) to find the run the Claim button offers. Home repeated it up to 8 times while a
+  run was checked.
+- Only a run uploaded in this Turf season can claim (B32). They now ask for
+  `GET /v1/activities?season=current`, which returns only runs uploaded since midnight on the
+  1st in Kolkata. A server without `season` drops it and returns the newest 100, as before.
+
+### B80 — A safety contact invitation never reached the invited runner (S2 safety, fixed 2026-12-07, needs an app build)
+
+- `GET /v1/safety-contacts` lists only the invitations you sent, and inviting sent nothing to
+  the invited runner. The app put "Accept invite" on the sender's own pending rows, which the
+  server always refused. The invited runner had no way to find or accept it, so sharing could
+  never start.
+- `GET /v1/safety-contacts/invitations` lists the invitations addressed to you, matched the way
+  accept matches, by inviter display name and handle, never email. Inviting and accepting each
+  add an inbox notice (`SAFETY_INVITE`, `SAFETY_ACCEPTED`, kind `account`, opens Safety), in the
+  same transaction. Nothing is listed or sent while either runner blocks the other, and the
+  invite answers the same either way. The sender's pending rows read "Waiting for them to
+  accept". Tests in `safety-shares-received.integration.test.ts` and `SafetyInvitations`.
+- Follow-up (2026-12-07): the invited runner can **decline** (`POST .../decline`, invitee only,
+  sender not told, the address can't be invited again). Inviting no longer refuses an address
+  with no confirmed runner, which told any confirmed runner which addresses had an account. It
+  is saved as pending and reaches that runner once they join and confirm. Refusals are now
+  only about the sender: unconfirmed (403), inviting yourself (400), or 50 contacts (409).
+
+### B81 — A safety share never sent a location, and leaving Safety lost its stop control (S2 safety, fixed 2026-12-07, needs an app build)
+
+- The server took share updates (`POST /v1/safety-shares/:id/updates`), but the app had no way
+  to send one, so a contact saw an active share that never showed where the runner was. The
+  share's id lived only on the Safety screen, so leaving it (or restarting) lost the stop
+  control while the share ran on until it expired.
+- `GET /v1/safety-shares/active` lists your own running shares. Safety loads it on open and
+  shows each with its own Stop. While a run records, `safety-share-sender.ts` sends to those
+  shares from the run's own location stream (no second GPS session): the first usable fix, then
+  one a minute or on entering a new 500 m tile, skipping fixes worse than 200 m. Offline, only
+  the newest waits. A 404 re-reads the list, because the server answers a repeated update the
+  same way.
+- Sharing sends only while a run records (decision 2026-12-07). Walking home after a run sends
+  nothing; sending outside a run would need background location permission.
+
+### B82 — Safety showed a "Shareable map preview" switch that did nothing (S3, fixed 2026-12-07, needs an app build)
+
+- The switch lived only in screen state: nothing saved it and nothing read it, so turning it
+  off changed no shared route, and it was back on the next time Safety opened.
+- `docs/safety-and-privacy.md` makes this a rule, not a choice ("If trimming leaves too little
+  route to safely share, the activity has no map preview"), so the switch is gone.
+- **Open:** the rule itself isn't enforced. The server keeps any trimmed route with two or more
+  points, and no threshold for "too little" is written down. Suggested default to decide: no
+  preview when under 300 m of route is left after trimming. Check every reader of
+  `shareable_route` (claims, metrics, run log) before nulling it.
+
+### B83 — Privacy zones reached about 400 m, not the 200 m the app states (S3 privacy, fixed 2026-12-07)
+
+- `privacy_zones.geometry` is already the 200 m circle, and trimming, claims and safety updates
+  each measured another 200 m out from it. Runs were trimmed, and claims refused, up to about
+  400 m from a zone's centre.
+- Trimming and claims now measure from `center` within `radius_meters`: the circle the app
+  describes. New runs record `algorithm_version` `m2-canonical-v2`; runs derived before stay
+  trimmed at the wider reach (more private, so not re-derived).
+- Safety updates (B54) were not narrowed. What a contact sees is the 500 m tile, so an update
+  is now dropped when its tile touches a zone, wherever in the tile the point was. The old
+  point check let the home tile through from its far side.
+  Tests in `integration.test.ts` and `safety-shares-received.integration.test.ts`.
+
+### B84 — A non-ASCII token signature made sign-in checks throw (S4, fixed 2026-12-07)
+
+- `verifyAccessClaims` checked the signature's length in characters, then `timingSafeEqual`
+  compared bytes. A signature with multi-byte characters of the right length threw a
+  `RangeError` instead of being refused. It now compares byte lengths first.
+  Test in `auth-token.test.ts`.
+- Reviewed with it: the concurrent-refresh fork was already closed by B51 (one transaction under
+  the session lock, tested with two refreshes at once).
+
+### Integration run (2026-12-06, isolated PostGIS database)
+
+The PostGIS run passed 222 API tests and 60 worker tests.
+
+<!-- The iOS release audit below was first numbered B41-B62 on the iOS branch, and its commit
+     messages cite those numbers. They are B121-B142 here (+80), past main's B53-B120, so every ID
+     in this file is unique. -->
+
+### B121 — iOS builds closed at launch on iOS 27 (S1, fixed 2026-11-29)
 
 - Reproduced: a Release build made with Xcode 27.2 exited within a second, "UIScene life cycle
   is required for apps built with this SDK". iOS 26.5 ran the same SDK build.
 - Fix: Expo 57.0.34 with `ios.enableSceneSupport`. `ios-release-config.test.ts` checks the
   committed `Info.plist`; the fixed build launches on the iOS 27.0 Simulator.
 
-### B54 — An invite link during a run stopped GPS (S2, fixed 2026-11-29)
+### B122 — An invite link during a run stopped GPS (S2, fixed 2026-11-29)
 
 - The invite and changed-terms sheets replaced the run screen, which owns the location stream.
   The clock kept going. Fix: they wait until the run is finished (`mayInterrupt`).
 
-### B55 — Runs were recorded at about 10 m accuracy on iOS (S2, fixed 2026-11-29)
+### B123 — Runs were recorded at about 10 m accuracy on iOS (S2, fixed 2026-11-29)
 
 - `Accuracy.High` is `NearestTenMeters` on iOS. Recording and warm-up now ask for `Highest`.
   Check distance and battery on an iPhone.
 
-### B56 — "Save Image" on a shared run had no photo permission text (S2, fixed 2026-11-29)
+### B124 — "Save Image" on a shared run had no photo permission text (S2, fixed 2026-11-29)
 
 - iOS closes an app that saves to Photos without `NSPhotoLibraryAddUsageDescription`. Found by
   reading the config, not reproduced.
 
-### B57 — Blocking was only possible for friends and didn't hide names on Turf (S2, fixed 2026-11-29)
+### B125 — Blocking was only possible for friends and didn't hide names on Turf (S2, fixed 2026-11-29)
 
 - Block is now on runner profiles and friend requests. A blocked runner, either way round, shows
   as "Runner" on the map, claim history, takeovers and territory boards (`runner-relations.ts`).
 
-### B58 — Display names and club names weren't filtered (S2, fixed 2026-11-29)
+### B126 — Display names and club names weren't filtered (S2, fixed 2026-11-29)
 
 - Only usernames were. `content-filter.ts` now checks all three, in the app and the API. Names
   saved before this are unchanged; Report covers them.
 
-### B59 — iOS push could never arrive (S3, held back 2026-11-29, open)
+### B127 — iOS push could never arrive (S3, held back 2026-11-29, open)
 
 - The app sent an APNs token labelled `android`, and the worker sends through FCM. iOS now asks
   for no permission and hides push settings (`IOS_PUSH_ENABLED`). Needs an APNs sender or the
   Firebase iOS SDK.
 
-### B60 — The iOS workflow failed on every run (S3, fixed 2026-11-29, unverified until pushed)
+### B128 — The iOS workflow failed on every run (S3, fixed 2026-11-29, unverified until pushed)
 
 - It compared `ios/` straight after prebuild, before `pod install` had rewritten the plist and
   privacy manifest, and CocoaPods ids never compare equal. It now installs first, compares the
   config-derived files and runs on macOS 26 (Xcode 26, as uploads require).
 
-### B61 — A Release build could ship pointing at this machine (S2, fixed 2026-11-29)
+### B129 — A Release build could ship pointing at this machine (S2, fixed 2026-11-29)
 
 - An Xcode Archive reads `apps/mobile/.env` (`http://localhost:3001`). A Release build now stops
   without a public HTTPS address.
 
-### B62 — A restored iPhone was stuck on "Secure storage unavailable" (S2, fixed 2026-11-29)
+### B130 — A restored iPhone was stuck on "Secure storage unavailable" (S2, fixed 2026-11-29)
 
 - A backup restores the encrypted database but not its Keychain key, and "Try again" could never
   work. Reproduced on the Simulator. The screen now offers to start fresh, after a second tap.
 
-### B63 — "Browse running routes" left the app stuck (S1, fixed 2026-11-29)
+### B131 — "Browse running routes" left the app stuck (S1, fixed 2026-11-29)
 
 - The mode picker was drawn ahead of the routes screen while the tab bar was hidden, so there
   was no way out. Found on the Simulator.
 
-### B64 — The live map stayed at city zoom (S2, fixed 2026-11-29)
+### B132 — The live map stayed at city zoom (S2, fixed 2026-11-29)
 
 - The map's opening view report overwrote the street-level zoom set when following started.
 
-### B65 — The OpenStreetMap credit was hidden or missing (S2, fixed 2026-11-29)
+### B133 — The OpenStreetMap credit was hidden or missing (S2, fixed 2026-11-29)
 
 - Under the live run panel, and absent from the Turf map, story, replay, quest and route maps.
   The map data licence requires it.
 
-### B66 — The result screen misled (S3, fixed 2026-11-29)
+### B134 — The result screen misled (S3, fixed 2026-11-29)
 
 - It never rechecked a run being verified, showed the route as a dot, and its on-device preview
   counted paused steps. The story's Back and Skip also sat under the status bar.
 
-### B67 — Friends screen misstated privacy; stale copy (S2, fixed 2026-11-29)
+### B135 — Friends screen misstated privacy; stale copy (S2, fixed 2026-11-29)
 
 - "Nobody sees your route" while friends see counted runs by default (ADR-0015). Also email-only
   friend instructions, a hardcoded "Season 1" and Android wording on iPhone.
 
-### B68 — Erasing anyone who signed a route or model promotion failed forever (S1, fixed 2026-11-29)
+### B136 — Erasing anyone who signed a route or model promotion failed forever (S1, fixed 2026-11-29)
 
 - The CHECKs on `curated_routes` and `ml_models` required the signer that erasure empties.
   Reproduced on the Simulator. Migration 065 keeps the signer mandatory at publish and promotion
   time only.
 
-### B69 — A dropped database connection killed the API or worker (S2, fixed 2026-11-29)
+### B137 — A dropped database connection killed the API or worker (S2, fixed 2026-11-29)
 
 - The pool had no `error` listener. Seen when the test database restarted under the worker.
 
-### B70 — A saved route could open off screen behind a map error (S2, fixed 2026-12-01)
+### B138 — A saved route could open off screen behind a map error (S2, fixed 2026-12-01)
 
 - A cached map style loads before the native map has a size, so the camera fit failed and the
   starting view stayed. Intermittent; reproduced on the Simulator on the result and replay screens.
   A fit now waits for the map's first drawn frame, and leaves room for the map credit.
 
-### B71 — Your own standings row was unreadable in dark theme (S3, fixed 2026-12-01)
+### B139 — Your own standings row was unreadable in dark theme (S3, fixed 2026-12-01)
 
 - A see-through lime replaced the row's paper, leaving ink text on a dark card. It now uses the
   opaque `zone.ownedOnPaper`.
 
-### B72 — "End run" was unreadable in light theme (S2, fixed 2026-12-01)
+### B140 — "End run" was unreadable in light theme (S2, fixed 2026-12-01)
 
 - The label used the primary text colour, which is near black on light, over deep red.
 
-### B73 — Settings said the maps stay dark (S4, fixed 2026-12-01)
+### B141 — Settings said the maps stay dark (S4, fixed 2026-12-01)
 
 - Maps and the live run have followed the theme since ADR-0017.
 
-### B74 — The location step's artwork was invisible in light theme (S4, fixed 2026-12-01)
+### B142 — The location step's artwork was invisible in light theme (S4, fixed 2026-12-01)
 
 - Near-black shapes on the dark map panel. They are lime in both themes now.
 
@@ -604,6 +945,313 @@ All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped*
 worker 195/195 (including the new account-deletion suite). A mobile test (`api-config`) was also
 made independent of an exported `EXPO_PUBLIC_API_BASE_URL`, which had made it fail in shells that
 load `.env`.
+
+### B70 — Erased runners' names remained in Turf records (S2 privacy, fixed 2026-12-06)
+
+The Hall of Fame copied a holder's display name and retained it when the account was erased.
+Account erasure now replaces that name in the same transaction as deletion. Migration 077
+anonymizes records whose account was already erased. The record's area and season remain.
+PostGIS coverage checks both the erasure path and the migration.
+
+### B71 — Finalizing a delayed upload extended raw GPS retention (S2 privacy, fixed 2026-12-06)
+
+Finalizing a run restarted the 30-day retention clock, so points uploaded earlier could be kept
+longer than promised. The deadline now starts when the submission is created. Migration 078
+shortens existing deadlines and updates their raw-trace references. PostGIS coverage checks the
+finalization and backfill paths.
+
+### B72 — An unfinished upload could leave raw points after cleanup (S2 privacy, fixed 2026-12-06)
+
+Cleanup selected the run and deleted its chunks in one statement. A chunk committed while that
+statement waited for a run lock could be missed by its snapshot. Cleanup now locks the selected
+runs before deleting chunks in a fresh statement within the same transaction. Migration 079
+removes remnants from runs previously marked purged. PostGIS tests cover an upload holding the
+run lock and the repair of an earlier remnant.
+
+### B73 — A Turf claim could arrive after its season closed (S2, fixed 2026-12-06)
+
+An in-flight claim could be inserted after the season's final snapshot and archive. The claim
+transaction now holds the season row while publishing, and refuses an already closed season or
+one whose month ended. It also opens the season record if the worker has not done so. PostGIS
+coverage checks that a closed season refuses a claim.
+
+### B74 — Logging out left the phone registered for the previous account (S2 privacy, fixed 2026-12-06)
+
+Settings logout did not revoke or clear the push registration. A second account on the same
+phone could then skip registration because the device token had not changed. Logout now revokes
+the registration before clearing the session. The registration test covers switching accounts;
+delivery still needs a phone check.
+
+### B75 — Profile session expiry left credentials on the phone (S2, fixed 2026-12-06)
+
+Several Profile screens reset the signed-in UI when a session expired without clearing secure
+storage. They now use the same session-expiry cleanup as the other tabs. Mobile lint, typecheck
+and logout-coordinator tests pass. A device check remains.
+
+### B76 — Weak first GPS fixes extended timed quests (S3, fixed 2026-12-06)
+
+The timed-quest clock started after inaccurate points were filtered, giving extra time when the
+first good fix arrived late. It now starts at the run's first recorded point while checkpoint
+matching still uses accurate points. PostGIS coverage exercises an inaccurate first fix.
+
+### B77 — An unpublished quest could still be started (S3, fixed 2026-12-06)
+
+Starting a quest run checked acceptance but not publication, while completion only checks
+published quests. New starts now require the quest to remain published and available. Existing
+idempotent retries retain their previous behavior. PostGIS coverage checks an unpublished quest.
+
+### B106 — A new privacy zone didn't hide older routes (S2 privacy, fixed 2026-12-07)
+
+The shareable route was trimmed once, at derivation, so a zone added later never touched runs
+already shown on a profile, and a held claim's ghost path ignored it too. Routes are now cut by the
+runner's current zones on every read (`privacy-zone-clip.ts`, used by the run log and run detail),
+and a ghost path near a current zone answers "no trace". Covered in `run-log.integration.test.ts`
+and `activity-processing.integration.test.ts`. Claim boundaries on the map are still checked only
+when claimed; hiding a held claim later is a product decision, left open.
+
+### B107 — A shared route could draw a line through a privacy zone (S2 privacy, fixed 2026-12-07)
+
+Trimming removed points near a zone, then joined every remaining neighbour into a line, across GPS
+gaps, pauses and rejected jumps. Two kept points either side of a zone drew straight through it.
+The route now joins only steps the run counted (`routeSegmentsFor`, sharing validation's rule),
+and the lines themselves are cut by the zones in SQL. Unit and PostGIS coverage.
+
+### B108 — A provider setup error suppressed real addresses (S2, fixed 2026-12-07)
+
+Every 4xx except 429 from the email provider marked the recipient bounced, so a bad key could
+suppress every address, password resets included, and fixing the key didn't undo it. Only a 422
+now gives up on one message, and no send error suppresses an address; the bounce webhook does
+that. Suppressions already made this way can't be told from real bounces: review any `bounce`
+rows created while the provider was misconfigured.
+
+### B109 — Campaign emails after the first had no unsubscribe link (S2 compliance, fixed 2026-12-07)
+
+The single per-account token was stored only as a hash, so only the first campaign (or first
+attempt) could carry the link. Each send now mints its own token (`080_email_unsubscribe_links`),
+older links keep working, and the link also goes at the foot of the body.
+
+### B110 — A failed webhook write could lose a bounce or complaint (S2, fixed 2026-12-07)
+
+The provider event id was recorded before the suppression, outside a transaction, so a failed
+suppression turned the provider's retry into a no-op. Both writes now commit together.
+
+### B111 — A synced run dated in the future passed the 72-hour claim window (S3, fixed 2026-12-07)
+
+The window checked only `receivedAt - endedAt > 72 h`, so an end later than arrival gave a
+negative gap and passed. A synced run that says it ended more than 10 minutes after it arrived is
+now refused (`synced_ends_later`), with a message that points at the watch's clock.
+
+### B112 — Heart rate was missing from the account export (S2 privacy, fixed 2026-12-07)
+
+The run detail shows average and maximum heart rate, but the export didn't. Each exported run now
+carries `heartRate` (null without readings), as ADR-0020 decision 6 requires.
+
+### B85 — A failed write could leave a mixed sign-in on the phone (S3, fixed 2026-12-07)
+
+The access token, refresh token and expiry were three SecureStore writes; one failing after
+another succeeded left a session whose parts didn't belong together. The session is now one value
+(`runsphere.auth.session`), so a write lands whole or not at all. Sessions saved in the older
+three-key layout are still read, and replaced on the next save.
+
+### B86 — Deleting a run kept its metrics and heart rate (S2 privacy, fixed 2026-12-07)
+
+Deleting is soft, and `activity_metrics` only cascades when the submission row goes, so splits,
+pace and heart rate stayed for every deleted run, source deletions included. `deleteRun` now
+removes them, and `081_delete_metrics_of_deleted_runs` clears the rows left from before.
+
+### B87 — Older Health Connect runs waiting for a route dropped out of sync (S3, fixed 2026-12-07)
+
+The quiet first sync reads 30 days but can't ask about routes, and recorded "synced now" anyway,
+so the next sync read only 3 days back and missed the runs it had just listed. With runs still
+waiting, the sync now records a time that keeps the oldest of them in the next window.
+
+### B88 — A changed Health Connect run was abandoned mid-upload (S3, fixed 2026-12-07)
+
+The app rebuilds a synced run on each try. If its readings changed after some chunks were stored,
+the server answered 409 and the app settled the run for good. Before finalize, a synced run's
+changed chunk now replaces it and every later one, and finalize drops chunks past the declared
+count. Phone runs keep the strict conflict check.
+
+### B89 — Live email-change and deletion tokens reached PostgreSQL in plaintext (S2, fixed 2026-12-07)
+
+Completing an email change, a deletion or an email verification hashed the token in SQL
+(`digest($1, 'sha256')`), so the live token was a bind parameter, and `log_min_duration_statement`
+logs the parameters of any slow statement. The API now hashes in Node (`sha256` from
+`@runsphere/db`, the same digest), as the worker already did; the stored hashes are unchanged, so
+links already sent still work. The placeholder tokens written when a request is made go the same
+way.
+
+### B90 — Any FCM 404 revoked the device for good (S2, fixed 2026-12-07)
+
+A 404 from a wrong project id or endpoint would revoke every device it was tried on, and the app
+never re-sends a token it already registered. Only a 404 or 400 whose body says the token is dead
+(`UNREGISTERED`, or not a valid registration token) revokes now; any other answer is a failure the
+outbox retries.
+
+### B91 — Pushes show nothing on the phone (S2, fixed in code, needs an app build and a device check)
+
+The worker sent data-only messages, the app's handler hid banners and list entries, and nothing
+posted a local notification, so every push arrived silently. The worker now sends a fixed visible
+notification ("You have a new TURFR update") beside the inbox id and deep link, so the provider
+still never sees the text, and the app's handler shows it. Confirm on a device with a staging push.
+
+### B92 — A device that failed isn't retried once another succeeded (S3, fixed, migration 084)
+
+Push recorded one dispatch per notification as soon as any device took it, and a retry stopped at
+that record, so a second phone that hit a transient error missed that push. Each device's outcome
+is now kept in `push_dispatch_device_outcomes`, and a retry goes only to the devices still missing.
+
+### B93 — A run upload could finish under another account (S2, fixed 2026-12-07)
+
+A run upload is several requests (create, chunks, finalize), and each read whichever sign-in was
+current. Signing out and into another account mid-upload sent the rest of the first account's run
+in under the second. Phone and Health Connect uploads now pass the run's account to every request,
+and the client refuses one whose current sign-in belongs to someone else (`session-changed`).
+
+### B94 — Password reset and email-change confirmation could deadlock (S3, fixed 2026-12-07)
+
+Reset locked the account and then the account's email-change rows; confirmation locked its
+request row and then the account. Run together, PostgreSQL aborted one. Confirmation now locks
+the account first, as reset does, then re-checks its request.
+
+### B95 — An interrupted upgrade from before local schema v5 broke the run store (S2, fixed 2026-12-07)
+
+The v5 step added two columns in one statement with no check, so an app stopped between them
+failed on a duplicate column at every later launch. It now checks each column first, like every
+later step.
+
+### B96 — A worker stopped mid-run left its event queued for good (S3, fixed 2026-12-07)
+
+The derivation commits before its `activity.finalized` event is marked processed, and the claim
+only took runs still `validating`, so nothing reclaimed that event. The claim now takes it anyway;
+`processActivity` is a no-op for a run already derived or deleted, and the event is closed.
+
+### B97 — Startup cleanup could stop a run's location service (S2, fixed 2026-12-07)
+
+The leftover-service check read the listener count, then awaited Android before stopping; a run
+starting in between lost its service while the shared stream still thought it ran. The check now
+runs on the stream's own start/stop queue (`stopLeftover`). Confirm on a device.
+
+### B98 — The live run reread the whole route on every fix (S3, partly fixed 2026-12-07)
+
+Each GPS point and each 5-second heartbeat reread every saved point of the run, so a refresh cost
+more the longer the run went. The screen now reads only the points after the last one it has
+(`liveSamplesAfter`), and the whole route on a state change, a tap, or once a minute. Still
+open: the map's route layers are rebuilt from the full list on each new point. Measure frame
+time, memory and battery on a long run on a device before deciding whether that needs work.
+
+Not changed: a client can label any upload `health_connect` (reported 2026-12-07). Origin can't
+be proven, but the label buys nothing: a phone run, also unproven, is allowed more than a synced
+one (claims at any time, XP in the upload week), so a file sent as either gains nothing it couldn't
+already have.
+
+### B99 — The claim button stayed after a loop that can never claim (S4, fixed 2026-12-07)
+
+After "That loop encloses too little ground to claim", "Claim ground from your last run" stayed
+up, and every tap got the same answer. Only a derived run is offered, so a refusal decided by its
+own loop (`not_closed`, `too_few_points`, `too_small`, `too_large`, `no_duration`,
+`run_integrity`) can't change. The map now settles the run (`settledClaimFor`), as it already did
+for `already_claimed` and `season_ended`, and the Home card stops offering it too. A faster
+holder (`slower_than_holder`) and a private area (`privacy_zone`) can change, so those keep the
+button. Still open: what the app remembers lasts one app session, so after a restart the button
+can show once more for that run.
+
+### B102 — Back from a Settings page went to Profile, skipping Settings (S4, fixed 2026-12-08)
+
+Privacy & visibility, Notifications, Display name, Weekly progress and Achievements all sent Back
+to the Profile overview, while the other Settings pages returned to Settings. Edit profile and
+Achievements also open from the overview, so `ProfileScreen` now remembers where each was opened
+from (`openFrom`) and Back returns there.
+
+### B101 — Two claims could deadlock on their locks (S4, fixed 2026-12-09)
+
+The tile locks (B5) were taken in the order of the sorted key strings, but the lock is on
+`hashtext(key)`, so two claims sharing tiles whose hashes sort the other way round could take them in
+opposite orders. Separately, the `FOR UPDATE` on held claims had no `ORDER BY`, so two loops sharing
+no tile but overlapping the same two claims could lock those rows in opposite orders. Postgres
+detected either case and failed one request (40P01), so no claim was ever decided wrongly, only
+refused once. Tiles are now locked in one statement ordered by the hashed value, and held claims
+`ORDER BY claim.id` (`territory-claim-routes.ts`). Found while reviewing the claim path, not seen in
+production.
+
+### B100 — A fake-GPS app went unnoticed (S3 integrity, partly fixed 2026-12-09)
+
+Android marks a fix that comes from a mock-location app, and the app threw that away, so a route
+played from a fake-GPS app at running pace passed every check. The app now keeps the mark
+(`location-adapter.ts`, a `mocked` sample column added like the strap's, no schema version) and
+uploads `mocked: true` on those points only, so no other run's chunks change. The claim check adds
+a `mock_location` finding (`run-integrity.ts`), which records the run in `run_integrity_flags` for
+review and still lets it claim: developers turn mock location on, and Android has marked real fixes.
+Still open: a modified app can simply not send the mark, and a run that never claims isn't checked.
+Closing that needs Play Integrity on run upload (before public launch). Needs a new app build to take
+effect.
+
+### B103 — Turf identity and sharing controls (fixed on release branch)
+
+Anonymous Turf holders use a shared placeholder ID and default avatar. Current visibility
+settings apply to boards, records, carves and notices. Hidden outlines stay out of recommendations.
+A block revokes active safety shares in either direction and prevents a restart while blocked.
+
+### B104 — Review runs that never claim (fixed on release branch)
+
+The worker records deterministic findings on upload. The existing staff queue shows flagged
+runs without exposing their route. This supersedes the missing upload check in B100.
+The phone's location signal remains advisory and cannot attest to the device.
+
+### B105 — Live Turf ranks and city tagging (fixed on release branch)
+
+The board now ranks numeric totals with a stable tie break. A runner below the first
+page sees their actual position. City tagging scans beyond a full batch of unknown cells.
+
+### B113 — Starting a friend challenge always answered 500 (S1, fixed 2026-12-22)
+
+`$6::date + $2` is SQL PostgreSQL refuses ("operator is not unique"), so no challenge could be
+created. Club challenges and drafting a competition had the same mistake, and the cell-season map
+compared a uuid with text. The unit tests' fake database accepts anything.
+`sql-statements.integration.test.ts` now has PostgreSQL read every statement the API and worker
+send, and `concurrent-requests.integration.test.ts` creates real challenges.
+
+### B114 — A dropped database connection stopped the API or worker (S2, fixed 2026-12-22)
+
+A connection lost between two statements of a transaction reported its error where nothing
+listened, which ends the process. PostgreSQL drops one itself after
+`idle_in_transaction_session_timeout`. The transaction now fails alone (`packages/db`, PostGIS test).
+A failed advisory unlock no longer returns a connection that may still hold the lock to the pool.
+
+### B115 — Two requests at once (S3, fixed 2026-12-22)
+
+Two runners adding each other left two pending friend requests, and a double tap could answer 500.
+A second moderator on one report or appeal was told "done", with an audit entry, though the first
+decision stood; it now answers 409. A challenge could be opened as the other runner blocked. Confirming an email could spend the link and not confirm.
+
+### B116 — Anyone could fill an inbox with account emails (S3, fixed 2026-12-22)
+
+Reset, verification and deletion links had only per-minute limits. Nothing more is sent once an
+account has about five unused links of that kind from the last hour (`MAX_LIVE_EMAIL_LINKS`), and
+the answer doesn't change.
+
+### B117 — People and events shown on Turf too long (S3 privacy, fixed 2026-12-22)
+
+A runner waiting to be erased kept their name, ground and ghost on Turf until the worker finished.
+Suspended runners stayed on weekly and finished-season boards, and named in the hall of fame. Both
+are now left out for everybody, friends included. Ended
+events stayed listed. Old runs imported from a file counted as this week's load for route suggestions.
+
+### B118 — Deleting runs or claims read whole tables (S3, fixed 2026-12-22, migration 085)
+
+Eight foreign keys had no index, so erasing an account slowed with everybody's data. Measured on
+20,000 claims and 50,000 runs, deleting 50 claims went from 6.3 s to 0.04 s.
+
+### B119 — The live-run map kept zooming out near a loop's start (S3, fixed 2026-12-22, needs a device check)
+
+While following, the map stored reports of its own moves, which moved it again, one zoom level
+further out each time. The same change stops constant re-easing on every run. The contested-ground
+and closing-loop pulses now redraw one layer instead of the whole screen.
+
+### B120 — A stalled answer never timed out in the app (S3, fixed 2026-12-22, needs an app build)
+
+The 25-second limit ended when the headers arrived, so a connection lost during the body waited
+for good. The limit now covers the body.
 
 ## 2. Security risks
 
@@ -632,15 +1280,15 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 
 ## 3. Architectural issues
 
-1. **One worker loop does everything** (B3). There's no job scheduler, no per-job cadence and no
-   isolation. Throughput is one activity per maintenance sweep.
-2. **The worker depends on the API package** (`@runsphere/api/activity`). Activity validation logic
-   lives in the API package and is imported by the worker, which couples their builds and releases.
-   It belongs in `packages/domain` or a shared `packages/pipeline`.
-3. **Side effects of a finished activity are scattered and client-triggered**: XP via a client sync
-   that never happens, achievements via a screen visit, claims via a button. There's no
-   `activity.derived` fan-out despite the outbox design in `docs/architecture.md`.
-4. **Very large route files** (`territory-claim-routes.ts` 1.9k lines, `club-routes.ts` 1.7k,
+1. **One worker process still handles all job types** (B3/A23). Per-job cadence and fair queue
+   draining exist in `services/worker/src/worker.ts`; maintenance is not tied to each activity.
+   Long individual handlers can still delay a sweep. The cadence is a soft target, not a deadline.
+2. ✅ Fixed 2026-12-07: the worker no longer depends on the API package. Shared operations live in
+   `packages/application`; the API is only a development dependency of the worker's tests.
+3. **Finished-activity processing remains coupled**: the worker now synchronizes progression and
+   achievements after derivation. Territory claims remain a deliberate user action. Do not treat
+   the historical lack of worker-triggered XP/achievement processing as an open bug.
+4. **Very large route files** (`territory-claim-routes.ts` 2.3k lines, `club-routes.ts` 1.7k,
    `territory-board-routes.ts` 1.1k) mix SQL, policy and HTTP. ✅ The staff-role lookup, once
    copy-pasted in 8 files, is now one `staffRoles` in `services/api/src/staff-roles.ts` (M7.2).
 5. **Two staff authorization models** (env allow-list vs DB roles).
@@ -648,8 +1296,9 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
    sweep pays for the dormant one's checks, and readers get confused.
 7. **Documentation drift**: Earlier backlog and handoff files have been retired. Architecture
    and README describe a much earlier state. Agents following the docs will do wrong work.
-8. **No deployment path**: no runtime manifest for the API, worker, Postgres or ML, and no secrets
-   management, backups or migration strategy beyond auto-migrate.
+8. **Deployment is documented, not proven by source review alone**: API/worker Dockerfiles and
+   Railway manifests exist; production boot checks pending migrations instead of auto-applying them.
+   Deployment credentials, hosted backups and restore drills still need operator verification.
 9. **Mobile render tests use the deprecated `react-test-renderer`**. There are no device or E2E
    tests (Detox or Maestro).
 
@@ -666,6 +1315,6 @@ reads; privacy-zone trimming on the server; safety-share reads gated on verified
 | Weekly-goal timezone boundary not tested                                                                                                  | B10                                                            |
 | `services/ml` (Python) has zero tests                                                                                                     | Anti-cheat scoring contract is untested                        |
 | No E2E or device test of record → upload → derive → claim                                                                                 | The core loop has never been verified automatically end to end |
-| Admin: 2 test files for a 1.2k-line shell                                                                                                 | Staff actions are largely untested                             |
+| Admin runtime/browser behavior beyond the existing component/helper suites                                                                | Render/unit tests do not prove real staff flows                |
 | No load or perf test of the claim pipeline (synchronous H3 + PostGIS)                                                                     | Cost and latency budget (₹3,000/month)                         |
 | ✅ Closed 2026-11-21: CI builds both images (`images` job)                                                                                | Deploy breakage is undetected                                  |

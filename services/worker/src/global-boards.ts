@@ -1,10 +1,12 @@
 import { withTransaction, type Database } from '@runsphere/db';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/application/progression';
 import {
   SHARING_SUSPENDED_KINDS,
   cappedWeeklyActiveMinutes,
   competitionRanking,
   divisionFor,
   kolkataDate,
+  kolkataDateStart,
   parseGlobalBoardRule,
   rankedOnGlobalBoard,
   weeklyPeriodStart,
@@ -30,7 +32,7 @@ import {
 interface ActivityRow {
   account_id: string;
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
 
 const WEEK_MILLIS = 7 * 86_400_000;
@@ -66,7 +68,7 @@ export const recomputeGlobalBoard = async (
   periodStart: string,
   published: { version: number; rule: GlobalBoardRule }
 ): Promise<number> => {
-  const weekStart = new Date(`${periodStart}T00:00:00.000Z`);
+  const weekStart = kolkataDateStart(periodStart);
   const weekEnd = new Date(weekStart.getTime() + WEEK_MILLIS);
 
   // A sharing suspension takes an account off the board it had already
@@ -92,14 +94,14 @@ export const recomputeGlobalBoard = async (
   }
 
   const activities = await db.query<ActivityRow>(
-    `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+    `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
      FROM activity_submissions submission
      JOIN activity_validation_outputs output ON output.activity_id = submission.id
      WHERE submission.account_id = ANY($1::uuid[])
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at >= $2
-       AND submission.processed_at < $3`,
+       AND ${ACTIVITY_SCORING_TIME} >= $2
+       AND ${ACTIVITY_SCORING_TIME} < $3`,
     [accountIds, weekStart, weekEnd]
   );
   const byAccount = new Map<string, ScoredActivity[]>();
@@ -107,7 +109,7 @@ export const recomputeGlobalBoard = async (
     const bucket = byAccount.get(row.account_id) ?? [];
     bucket.push({
       activeDurationSeconds: row.active_duration_seconds,
-      endedAt: row.processed_at
+      endedAt: row.scored_at
     });
     byAccount.set(row.account_id, bucket);
   }
@@ -117,13 +119,13 @@ export const recomputeGlobalBoard = async (
   // or a place.
   const history = await db.query<{ account_id: string; prior_weeks: string }>(
     `SELECT submission.account_id,
-       count(DISTINCT date_trunc('week', submission.processed_at AT TIME ZONE 'Asia/Kolkata'))::text
+       count(DISTINCT date_trunc('week', ${ACTIVITY_SCORING_TIME} AT TIME ZONE 'Asia/Kolkata'))::text
          AS prior_weeks
      FROM activity_submissions submission
      WHERE submission.account_id = ANY($1::uuid[])
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at < $2
+       AND ${ACTIVITY_SCORING_TIME} < $2
      GROUP BY submission.account_id`,
     [accountIds, weekStart]
   );
@@ -174,12 +176,39 @@ export const recomputeGlobalBoard = async (
     await client.query('DELETE FROM global_board_entries WHERE period_start = $1::date', [
       periodStart
     ]);
-    for (const entry of ranked) {
+    // The opt-ins were read before this transaction. One revoked since then
+    // is dropped here, and one being revoked now waits for this commit, after
+    // which the opt-out's own delete removes the row: either way, nobody who
+    // left is written back onto the board.
+    const stillIn = await client.query<{ account_id: string }>(
+      `SELECT account_id FROM leaderboard_opt_ins
+       WHERE scope = 'global' AND revoked_at IS NULL AND account_id = ANY($1::uuid[])
+       FOR SHARE`,
+      [ranked.map((entry) => entry.accountId)]
+    );
+    const live = new Set(stillIn.rows.map((row) => row.account_id));
+    // Bound each message while keeping the opt-in locks and the entire
+    // replacement in this transaction. Never renumber after the live recheck.
+    const batchSize = 1000;
+    for (let start = 0; start < ranked.length; start += batchSize) {
+      const rows = ranked
+        .slice(start, start + batchSize)
+        .filter((entry) => live.has(entry.accountId));
+      if (!rows.length) continue;
       await client.query(
         `INSERT INTO global_board_entries (period_start, account_id, division, score, rank,
            rule_version)
-         VALUES ($1::date, $2, $3, $4, $5, $6)`,
-        [periodStart, entry.accountId, entry.division, entry.score, entry.rank, published.version]
+         SELECT $1::date, account_id, division, score, position, $6
+         FROM unnest($2::uuid[], $3::text[], $4::int[], $5::int[])
+           AS entries(account_id, division, score, position)`,
+        [
+          periodStart,
+          rows.map((r) => r.accountId),
+          rows.map((r) => r.division),
+          rows.map((r) => r.score),
+          rows.map((r) => r.rank),
+          published.version
+        ]
       );
     }
   });

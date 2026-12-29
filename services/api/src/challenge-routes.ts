@@ -58,8 +58,8 @@ interface ChallengeRow {
   length_days: number;
   status: ChallengeSummary['status'];
   role: ChallengeRole;
-  period_start: Date | string;
-  period_end: Date | string;
+  period_start: string;
+  period_end: string;
   rule_version: string;
   created_at: Date;
   opponent_id: string;
@@ -82,10 +82,6 @@ const requireAccount = (
   if (!accountId) void reply.code(401).send({ message: 'Unauthorized' });
   return accountId;
 };
-
-/** `date` columns come back as a Date in UTC; only the calendar date is meaningful. */
-const asDateString = (value: Date | string): string =>
-  typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
 
 const loadActiveChallengeRule = async (
   database: Database
@@ -117,21 +113,34 @@ const summaryFrom = (row: ChallengeRow): ChallengeSummary =>
     lengthDays: row.length_days,
     status: row.status,
     role: row.role,
-    periodStart: asDateString(row.period_start),
-    periodEnd: asDateString(row.period_end),
+    periodStart: row.period_start,
+    periodEnd: row.period_end,
     opponent: opponentProfile(row),
     ruleVersion: row.rule_version,
     createdAt: row.created_at.toISOString()
   }) as ChallengeSummary;
 
 /**
+ * True while either of the two accounts blocks the other (B55). A block
+ * cancels what is open between them, but a finished challenge stays, and none
+ * of it should keep showing one runner to the other.
+ */
+const blockedBetween = (first: string, second: string) => `EXISTS (
+    SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+      AND ((block.blocker_account_id = ${first} AND block.blocked_account_id = ${second})
+        OR (block.blocker_account_id = ${second} AND block.blocked_account_id = ${first})))`;
+
+/**
  * Selects one challenge as seen by `$1`, projecting the *other* participant as
- * the opponent whichever side invited.
+ * the opponent whichever side invited. Nothing with a blocked runner shows.
+ * Format calendar dates in SQL so pg cannot interpret them as local midnight.
  */
 const CHALLENGE_SELECT = `
   SELECT challenge.id, challenge.mode, challenge.length_days, challenge.status,
          CASE WHEN challenge.challenger_account_id = $1 THEN 'challenger' ELSE 'opponent' END AS role,
-         challenge.period_start, challenge.period_end, challenge.rule_version, challenge.created_at,
+         to_char(challenge.period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+         to_char(challenge.period_end::timestamp, 'YYYY-MM-DD') AS period_end,
+         challenge.rule_version, challenge.created_at,
          opponent.id AS opponent_id, profile.display_name AS opponent_display_name,
          profile.cosmetic AS opponent_cosmetic, opponent.profile_visibility AS opponent_visibility
   FROM challenges challenge
@@ -140,7 +149,8 @@ const CHALLENGE_SELECT = `
     ELSE challenge.challenger_account_id END
   LEFT JOIN profiles profile ON profile.account_id = opponent.id
   WHERE (challenge.challenger_account_id = $1 OR challenge.opponent_account_id = $1)
-    AND opponent.deleted_at IS NULL`;
+    AND opponent.deleted_at IS NULL
+    AND NOT ${blockedBetween('$1', 'opponent.id')}`;
 
 export const registerChallengeRoutes = ({
   routes,
@@ -189,9 +199,15 @@ export const registerChallengeRoutes = ({
           .send({ message: `Challenge length ${request.body.lengthDays} days is not available` });
 
       // Mutual friendship is the authorization boundary; a block on either side
-      // removes it. Both are checked in one statement so neither can be raced.
-      const eligible = await database.query<{ friends: boolean; blocked: boolean }>(
-        `SELECT
+      // removes it. The pair is locked first, in the order a block takes it, so
+      // one committed meanwhile can't be followed by an open invite.
+      const opened = await withTransaction(database, async (client) => {
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          request.body.friendAccountId
+        ]);
+        const eligible = await client.query<{ friends: boolean; blocked: boolean }>(
+          `SELECT
            EXISTS (SELECT 1 FROM friendships forward
              WHERE forward.account_id = $1 AND forward.friend_account_id = $2)
            AND EXISTS (SELECT 1 FROM friendships back
@@ -200,22 +216,21 @@ export const registerChallengeRoutes = ({
              AND ((block.blocker_account_id = $1 AND block.blocked_account_id = $2)
                OR (block.blocker_account_id = $2 AND block.blocked_account_id = $1))) AS blocked
          FROM accounts friend WHERE friend.id = $2 AND friend.deleted_at IS NULL`,
-        [accountId, request.body.friendAccountId]
-      );
-      const row = eligible.rows[0];
-      if (!row || !row.friends || row.blocked)
-        return reply.code(404).send({ message: 'Friend not found' });
+          [accountId, request.body.friendAccountId]
+        );
+        const row = eligible.rows[0];
+        if (!row || !row.friends || row.blocked) return 'not_friends' as const;
 
-      const now = new Date();
-      const periodStart = kolkataDate(kolkataDayStart(now));
-      const inviteExpiresAt = new Date(now.getTime() + INVITE_TTL_DAYS * 86_400_000);
+        const now = new Date();
+        const periodStart = kolkataDate(kolkataDayStart(now));
+        const inviteExpiresAt = new Date(now.getTime() + INVITE_TTL_DAYS * 86_400_000);
 
-      const created = await database.query<{ id: string }>(
-        `INSERT INTO challenges (
+        const created = await client.query<{ id: string }>(
+          `INSERT INTO challenges (
            mode, length_days, challenger_account_id, opponent_account_id, rule_version,
            period_start, period_end, invite_expires_at
          )
-         SELECT $1, $2, $3, $4, $5, $6::date, $6::date + $2, $7
+         SELECT $1, $2::integer, $3, $4, $5, $6::date, $6::date + $2::integer, $7
          WHERE NOT EXISTS (
            SELECT 1 FROM challenges open
            WHERE open.status IN ('invited', 'accepted', 'active')
@@ -224,51 +239,58 @@ export const registerChallengeRoutes = ({
              AND greatest(open.challenger_account_id, open.opponent_account_id)
                = greatest($3::uuid, $4::uuid)
          )
+         -- The lock above already makes the second of two invites see the
+         -- first. The unique index backs it up, as a 409 rather than an error.
+         ON CONFLICT DO NOTHING
          RETURNING id`,
-        [
-          request.body.mode,
-          request.body.lengthDays,
-          accountId,
-          request.body.friendAccountId,
-          String(active.version),
-          periodStart,
-          inviteExpiresAt
-        ]
-      );
-      if (!created.rows[0])
-        return reply.code(409).send({ message: 'A challenge with this friend is already open' });
+          [
+            request.body.mode,
+            request.body.lengthDays,
+            accountId,
+            request.body.friendAccountId,
+            String(active.version),
+            periodStart,
+            inviteExpiresAt
+          ]
+        );
+        if (!created.rows[0]) return 'already_open' as const;
 
-      // `CHALLENGE_RECEIVED` (`screens.md`): names the challenger, the length,
-      // and what it is scored on, because those are the three things somebody
-      // needs before they answer. The block check above already ran, and the
-      // two are friends, so naming is not a disclosure.
-      const inviter = await database.query<{ display_name: string | null }>(
-        'SELECT display_name FROM profiles WHERE account_id = $1',
-        [accountId]
-      );
-      const invite = challengeReceived({
-        challengeId: created.rows[0].id,
-        runnerName: inviter.rows[0]?.display_name ?? undefined,
-        days: request.body.lengthDays,
-        modeLabel: CHALLENGE_MODE_LABEL[request.body.mode] ?? 'Active minutes'
-      });
-      await database.query(
-        `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
+        // `CHALLENGE_RECEIVED` (`screens.md`): names the challenger, the length,
+        // and what it is scored on, because those are the three things somebody
+        // needs before they answer. The block check above already ran, and the
+        // two are friends, so naming is not a disclosure.
+        const inviter = await client.query<{ display_name: string | null }>(
+          'SELECT display_name FROM profiles WHERE account_id = $1',
+          [accountId]
+        );
+        const invite = challengeReceived({
+          challengeId: created.rows[0].id,
+          runnerName: inviter.rows[0]?.display_name ?? undefined,
+          days: request.body.lengthDays,
+          modeLabel: CHALLENGE_MODE_LABEL[request.body.mode] ?? 'Active minutes'
+        });
+        await client.query(
+          `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-        [
-          request.body.friendAccountId,
-          invite.kind,
-          invite.title,
-          invite.body,
-          invite.deepLink,
-          `challenge-invite:${created.rows[0].id}`
-        ]
-      );
+          [
+            request.body.friendAccountId,
+            invite.kind,
+            invite.title,
+            invite.body,
+            invite.deepLink,
+            `challenge-invite:${created.rows[0].id}`
+          ]
+        );
+        return { id: created.rows[0].id };
+      });
+      if (opened === 'not_friends') return reply.code(404).send({ message: 'Friend not found' });
+      if (opened === 'already_open')
+        return reply.code(409).send({ message: 'A challenge with this friend is already open' });
 
       const summary = await database.query<ChallengeRow>(
         `${CHALLENGE_SELECT} AND challenge.id = $2`,
-        [accountId, created.rows[0].id]
+        [accountId, opened.id]
       );
       if (!summary.rows[0]) return reply.code(404).send({ message: 'Challenge not found' });
       return reply.code(201).send(summaryFrom(summary.rows[0]));
@@ -328,9 +350,12 @@ export const registerChallengeRoutes = ({
       // never costs the invitee scoring days.
       const responded = await withTransaction(database, async (client) => {
         const locked = await client.query<{ id: string; challenger_account_id: string }>(
+          // A block since the invite closes it: answering would tell the
+          // runner who blocked (or was blocked) that this one is here.
           `SELECT id, challenger_account_id FROM challenges
            WHERE id = $1 AND opponent_account_id = $2 AND status = 'invited'
              AND invite_expires_at > now()
+             AND NOT ${blockedBetween('$2', 'challenger_account_id')}
            FOR UPDATE`,
           [request.params.challengeId, accountId]
         );
@@ -400,12 +425,15 @@ export const registerChallengeRoutes = ({
       const challenge = await database.query<{
         id: string;
         mode: ChallengeMode;
-        period_start: Date | string;
-        period_end: Date | string;
+        period_start: string;
+        period_end: string;
         status: ChallengeSummary['status'];
       }>(
-        `SELECT id, mode, period_start, period_end, status FROM challenges
-         WHERE id = $1 AND (challenger_account_id = $2 OR opponent_account_id = $2)`,
+        `SELECT id, mode, to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, status
+         FROM challenges
+         WHERE id = $1 AND (challenger_account_id = $2 OR opponent_account_id = $2)
+           AND NOT ${blockedBetween('challenger_account_id', 'opponent_account_id')}`,
         [request.params.challengeId, accountId]
       );
       const row = challenge.rows[0];
@@ -433,8 +461,8 @@ export const registerChallengeRoutes = ({
       const response: ChallengeResult = {
         id: row.id,
         mode: row.mode,
-        periodStart: asDateString(row.period_start),
-        periodEnd: asDateString(row.period_end),
+        periodStart: row.period_start,
+        periodEnd: row.period_end,
         participants: participants.rows.map((participant) => ({
           accountId: participant.account_id,
           score: participant.score

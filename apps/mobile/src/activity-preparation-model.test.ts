@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  acquisitionStatusCopy,
+  acquisitionProgress,
   beginPreparationAcquisition,
   preparationFix,
+  preparationInterrupted,
   preparationTimeout
 } from './activity-preparation-model.js';
 
@@ -27,13 +28,30 @@ describe('preparation orchestration model', () => {
     });
   });
 
-  it('communicates that acquisition fixes are not retained as route data', () => {
-    expect(acquisitionStatusCopy(beginPreparationAcquisition(0))).toContain('not saved');
+  it('shows the warm-up as progress, starting empty and filling with each usable fix', () => {
+    let state = beginPreparationAcquisition(0);
+    expect(acquisitionProgress(state)).toEqual({
+      percent: 0,
+      label: 'GPS signal, 0 of 3 checks done'
+    });
+    state = preparationFix(state, fix(8), 1_000);
+    state = preparationFix(state, fix(8), 2_000);
+    expect(acquisitionProgress(state)).toMatchObject({ percent: 67 });
   });
 
   it('returns timeout recovery without producing a durable session', () => {
     expect(preparationTimeout(beginPreparationAcquisition(0), 30_000)).toMatchObject({
       status: 'timed-out'
     });
+  });
+});
+
+describe('preparationInterrupted', () => {
+  it('stops a start only when the app is really in the background', () => {
+    expect(preparationInterrupted('background')).toBe(true);
+    expect(preparationInterrupted('active')).toBe(false);
+    // iOS, during and just after the Face ID / passcode sheet.
+    expect(preparationInterrupted('inactive')).toBe(false);
+    expect(preparationInterrupted(undefined)).toBe(false);
   });
 });

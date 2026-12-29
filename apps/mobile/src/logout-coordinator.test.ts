@@ -50,6 +50,19 @@ describe('logout coordinator', () => {
     expect(queue.clear).toHaveBeenCalledOnce();
   });
 
+  it('retains the account-scoped recorder on automatic expiry', async () => {
+    const recorder = { clear: vi.fn().mockResolvedValue(undefined) };
+    await coordinateLogout({
+      api: { logout: vi.fn().mockResolvedValue(undefined) },
+      auth: { clear: vi.fn().mockResolvedValue(undefined) },
+      queue: { clear: vi.fn().mockResolvedValue(undefined) },
+      recorder,
+      clearRecorder: false
+    });
+
+    expect(recorder.clear).not.toHaveBeenCalled();
+  });
+
   it('does not finish until both auth and queue cleanup complete', async () => {
     const authCleanup = deferred<void>();
     const queueCleanup = deferred<void>();

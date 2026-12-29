@@ -1,0 +1,122 @@
+name: iOS device build (unsigned)
+
+# Builds an unsigned .ipa for a real iPhone without a Mac at hand. The owner
+# signs and installs it from Windows with a free Apple ID (Sideloadly), which
+# Apple limits to 7 days per install; see apps/mobile/DEVELOPMENT.md "iOS".
+# Manual only: macOS minutes cost ~10x Linux.
+#
+# The API address comes from the repo variable IOS_API_BASE_URL, not from git
+# (.env.example: never commit a deployment URL). Google sign-in uses the repo
+# variables GOOGLE_WEB_CLIENT_ID and GOOGLE_IOS_CLIENT_ID (not secrets: they
+# ship inside the app); unset, the button is hidden and testers use email.
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_lock:
+        description: Resolve native dependencies afresh and upload Podfile.lock (after adding one)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device-build:
+    name: Build unsigned .ipa
+    # Same runner as ios.yml: Podfile.lock checksums match Xcode 26, and
+    # ExpoModulesJSI requires Swift tools 6.2 or newer.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages the app imports
+        run: pnpm --filter @runsphere/ui --filter @runsphere/contracts --filter @runsphere/domain build
+
+      - name: Regenerate the native project
+        # Same as ios.yml: without prebuild the podspec checksums differ from
+        # Podfile.lock and `pod install --deployment` refuses to run. The iOS
+        # client id is read here too: app.config.ts adds Google's URL scheme.
+        env:
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+        run: |
+          pnpm --filter @runsphere/mobile prebuild:ios
+          git restore --worktree -- apps/mobile/ios/Podfile.lock
+
+      - name: App settings for the bundle
+        working-directory: apps/mobile
+        env:
+          API_BASE_URL: ${{ vars.IOS_API_BASE_URL }}
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "Set the repo variable IOS_API_BASE_URL first." >&2
+            exit 1
+          fi
+          {
+            echo "EXPO_PUBLIC_API_BASE_URL=$API_BASE_URL"
+            echo "EXPO_PUBLIC_APP_ENV=production"
+            echo "EXPO_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/positron"
+            echo "EXPO_PUBLIC_MAP_STYLE_ORIGINS=https://tiles.openfreemap.org"
+            echo 'EXPO_PUBLIC_MAP_ATTRIBUTION="© OpenFreeMap © OpenStreetMap contributors"'
+            echo "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID"
+            echo "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=$GOOGLE_IOS_CLIENT_ID"
+          } > .env
+
+      - uses: actions/cache@v4
+        with:
+          path: apps/mobile/ios/Pods
+          key: pods-${{ hashFiles('apps/mobile/ios/Podfile.lock') }}
+
+      - name: Install locked native dependencies
+        working-directory: apps/mobile/ios
+        if: ${{ !inputs.update_lock }}
+        run: pod install --deployment
+
+      - name: Resolve native dependencies afresh
+        # Podspec checksums need a Mac; commit the uploaded file to update the lock.
+        if: ${{ inputs.update_lock }}
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.update_lock }}
+        with:
+          name: Podfile.lock
+          path: apps/mobile/ios/Podfile.lock
+
+      - name: Build for iPhone (no signing)
+        working-directory: apps/mobile/ios
+        run: |
+          xcodebuild -workspace TURFR.xcworkspace -scheme TURFR -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: Package .ipa
+        working-directory: apps/mobile/ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/TURFR.app Payload/
+          zip -qry TURFR-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TURFR-unsigned-ipa
+          path: apps/mobile/ios/TURFR-unsigned.ipa
+          retention-days: 14

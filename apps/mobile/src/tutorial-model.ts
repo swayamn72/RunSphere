@@ -36,33 +36,32 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'tab-run',
     tab: 'Home',
     title: 'Start a run',
-    rhoLine: 'Tap Run whenever you head out. I’ll keep count of the distance.',
+    rhoLine: 'Open Run and tap Start a run on the map.',
     placement: 'above'
   },
   {
-    id: 'modes',
+    id: 'loops',
     targetId: 'home-start',
     tab: 'Home',
-    title: 'Three ways to run',
-    rhoLine: 'Free run, Turf or Quest. Pick one before you start.',
+    title: 'Just run',
+    rhoLine: 'Close a loop and claim it after you save.',
     placement: 'below'
   },
   {
     id: 'map',
-    targetId: 'tab-map',
-    // The Map button is in the tab bar on every tab. Opening the map itself
-    // mid-tour stalled the step while the map loaded, for nothing the step shows.
+    targetId: 'home-turf',
     tab: 'Home',
     title: 'Your ground',
-    rhoLine: 'Close a loop on a Turf run and the ground inside is yours on the map.',
-    placement: 'above'
+    rhoLine: 'See who holds each loop here, or open Turf from the run map.',
+    placement: 'below'
   },
   {
     id: 'quests',
     targetId: 'home-quests',
     tab: 'Home',
     title: 'Quests',
-    rhoLine: 'Quests are routes worth running. Take one on, then run it as a Quest run.',
+    // A quest run starts only from the quest; the Run button never starts one.
+    rhoLine: 'Open a quest to see the stops and start it from there.',
     placement: 'above'
   },
   {
@@ -70,7 +69,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targetId: 'tab-profile',
     tab: 'Profile',
     title: 'Your runs',
-    rhoLine: 'Every run that counts lands on your profile, with splits and the route.',
+    rhoLine: 'Open your run log for routes and splits.',
     placement: 'above'
   }
 ];

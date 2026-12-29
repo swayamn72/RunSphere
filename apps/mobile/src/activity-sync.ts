@@ -1,6 +1,12 @@
-import type { ActivityRecorder, ActivitySession, LocationSample } from './activity-recorder-core';
+import {
+  SYNC_CHUNK_SIZE,
+  type ActivityRecorder,
+  type ActivitySession,
+  type LocationSample
+} from './activity-recorder-core';
 import {
   ApiFailure,
+  prepareUploadChunk,
   type ActivityChunk,
   type ActivityDetail,
   type ActivityStatus,
@@ -9,7 +15,7 @@ import {
 import { runStartFallback } from './run-start';
 import { isKnownRemoteStatus, type SyncActivityStatus } from './screens/activity-results-model';
 
-export const SYNC_CHUNK_SIZE = 250;
+export { SYNC_CHUNK_SIZE };
 /**
  * `withAltitude` only for runs recorded from recorder schema 11 (see
  * `ActivitySession.uploadsAltitude`): the chunks of an older run must stay byte
@@ -17,24 +23,42 @@ export const SYNC_CHUNK_SIZE = 250;
  */
 export const samplesToChunks = (
   samples: readonly LocationSample[],
-  withAltitude = false
+  withAltitude = false,
+  chunkSize: NonNullable<ActivitySession['uploadChunkSize']> = SYNC_CHUNK_SIZE
 ): ActivityChunk[] => {
   const chunks: ActivityChunk[] = [];
-  for (let index = 0; index < samples.length; index += SYNC_CHUNK_SIZE)
+  for (let index = 0; index < samples.length; index += chunkSize)
     chunks.push({
       sequence: chunks.length,
       points: samples
-        .slice(index, index + SYNC_CHUNK_SIZE)
-        .map(({ latitude, longitude, recordedAt, accuracy, altitude, afterPause }) => ({
-          latitude,
-          longitude,
-          recordedAt,
-          ...(accuracy === null ? {} : { accuracyMeters: accuracy }),
-          ...(withAltitude && altitude !== null && altitude >= -1_000 && altitude <= 10_000
-            ? { altitudeMeters: altitude }
-            : {}),
-          ...(afterPause ? { afterPause: true } : {})
-        }))
+        .slice(index, index + chunkSize)
+        .map(
+          ({
+            latitude,
+            longitude,
+            recordedAt,
+            accuracy,
+            altitude,
+            afterPause,
+            heartRateBpm,
+            mocked
+          }) => ({
+            latitude,
+            longitude,
+            recordedAt,
+            ...(accuracy === null ? {} : { accuracyMeters: accuracy }),
+            ...(withAltitude && altitude !== null && altitude >= -1_000 && altitude <= 10_000
+              ? { altitudeMeters: altitude }
+              : {}),
+            ...(afterPause ? { afterPause: true } : {}),
+            // Only points recorded with a strap have it, so no older run's
+            // chunks change (ADR-0020 plan 6b).
+            ...(typeof heartRateBpm === 'number' ? { heartRateBpm } : {}),
+            // Only a fix Android marked as mock location has it, so no other
+            // run's chunks change (B100).
+            ...(mocked === true ? { mocked: true } : {})
+          })
+        )
     });
   return chunks;
 };
@@ -106,14 +130,15 @@ const createRemote = async (
   api: MobileApiClient,
   recorder: ActivityRecorder,
   session: ActivitySession
-): Promise<ActivityStatus> => {
+): ReturnType<MobileApiClient['createActivity']> => {
   const create = (start: ActivitySession['runStart']) =>
     api.createActivity(
       session.movementType,
       session.id,
       session.verification,
       session.startedAt,
-      ...(start ? [start] : [])
+      start,
+      session.accountId
     );
   try {
     return await create(session.runStart);
@@ -125,30 +150,61 @@ const createRemote = async (
   }
 };
 
+/**
+ * Uploads in flight in this process, by run. Module-wide rather than per
+ * coordinator, because the app, the history screen and the background task
+ * can each hold one, and two uploads of one run must never overlap.
+ */
+const uploadsInFlight = new Map<string, Promise<SyncResult>>();
+const uploadKey = (session: ActivitySession) => `${session.accountId}:${session.id}`;
+
 export const createActivitySyncCoordinator = (
   api: MobileApiClient,
   recorder: ActivityRecorder
 ) => ({
-  listRemote: () => api.listActivities(),
-  async sync(session: ActivitySession): Promise<SyncResult> {
+  /**
+   * Upload one run. A second call while it is uploading shares the first
+   * upload instead of starting another: `syncing` is also how a run killed
+   * mid-upload is found again, so the state alone can't tell the two apart.
+   */
+  sync(session: ActivitySession): Promise<SyncResult> {
+    const key = uploadKey(session);
+    const running = uploadsInFlight.get(key);
+    if (running) return running;
+    const upload = this.upload(session).finally(() => uploadsInFlight.delete(key));
+    uploadsInFlight.set(key, upload);
+    return upload;
+  },
+  async upload(session: ActivitySession): Promise<SyncResult> {
     if (!['queued', 'failed', 'syncing'].includes(session.state)) return { session };
     if (['rejected', 'deleted', 'derived'].includes(session.remoteStatus ?? '')) return { session };
     const now = new Date().toISOString();
+    const current = async () => (await recorder.get(session.id, session.accountId)) ?? session;
     // A failed run goes back in the queue first: the recorder allows
     // failed -> queued -> syncing, not failed -> syncing. Going straight there
     // threw, so a phone with one failed upload could never retry it, and the
     // whole history refresh reported itself offline (found on a phone, M9 9.29).
-    if (session.state === 'failed')
-      await recorder.transition(session.id, session.accountId, 'failed', 'queued', now);
-    if (session.state !== 'syncing')
-      await recorder.transition(session.id, session.accountId, 'queued', 'syncing', now);
+    // Each step must actually happen: if the run was deleted or discarded
+    // since this copy of it was read, nothing is uploaded.
+    if (
+      session.state === 'failed' &&
+      !(await recorder.transition(session.id, session.accountId, 'failed', 'queued', now))
+    )
+      return { session: await current() };
+    if (
+      session.state !== 'syncing' &&
+      !(await recorder.transition(session.id, session.accountId, 'queued', 'syncing', now))
+    )
+      return { session: await current() };
     try {
       const chunks = samplesToChunks(
         await recorder.samples(session.id, session.accountId),
-        session.uploadsAltitude === true
+        session.uploadsAltitude === true,
+        session.uploadChunkSize
       );
       if (!chunks.length) throw new Error('No recorded samples are available to upload.');
       let remoteId = session.remoteId;
+      let fresh: ActivityStatus | undefined;
       if (!remoteId) {
         // The verification was taken at the start of the run, which on an
         // offline-first client may have been days before this upload. It
@@ -157,8 +213,12 @@ export const createActivitySyncCoordinator = (
         const created = await createRemote(api, recorder, session);
         remoteId = created.id;
         await recorder.setRemote(session.id, session.accountId, remoteId, created.status);
+        if (created.created && created.status === 'received') fresh = created;
       }
-      const remote = await api.recoverActivitySync(remoteId, chunks.length);
+      // Only a confirmed insert has an empty upload. On replay or restart,
+      // ask what survived before sending anything again.
+      const remote =
+        fresh ?? (await api.recoverActivitySync(remoteId, chunks.length, session.accountId));
       if (!isKnownRemoteStatus(remote.status)) {
         await recorder.transition(
           session.id,
@@ -173,12 +233,26 @@ export const createActivitySyncCoordinator = (
         await settleRemoteStatus(recorder, session, remote.status, 'syncing');
         return { session: (await recorder.get(session.id, session.accountId))!, status: remote };
       }
-      await recorder.setRemoteStatus(session.id, session.accountId, remote.status);
-      const pending = (remote.missingSequences ?? []).filter(
-        (sequence) => Number.isInteger(sequence) && sequence >= 0 && sequence < chunks.length
-      );
-      for (const sequence of pending) await api.uploadActivityChunk(remoteId, chunks[sequence]!);
-      const finalized = await api.finalizeActivity(remoteId, chunks);
+      if (!fresh) await recorder.setRemoteStatus(session.id, session.accountId, remote.status);
+      const pending = fresh
+        ? chunks.map(({ sequence }) => sequence)
+        : (remote.missingSequences ?? []).filter(
+            (sequence) => Number.isInteger(sequence) && sequence >= 0 && sequence < chunks.length
+          );
+      // Every request is bound to this run's account, not to whoever is signed
+      // in when it goes out (see `ApiRequest.account`).
+      for (const sequence of pending)
+        await api.uploadActivityChunk(
+          remoteId,
+          prepareUploadChunk(chunks[sequence]!),
+          session.accountId
+        );
+      // On resume the server already has some chunks. Only now do we need
+      // their checksums. The chunks just sent already have a digest.
+      if (pending.length < chunks.length) {
+        for (const chunk of chunks) prepareUploadChunk(chunk);
+      }
+      const finalized = await api.finalizeActivity(remoteId, chunks, session.accountId);
       if (!isKnownRemoteStatus(finalized.status)) {
         await recorder.transition(
           session.id,
@@ -210,15 +284,34 @@ export const createActivitySyncCoordinator = (
     return synchronizeBounded(pending, (item) => this.sync(item));
   },
   async delete(session: ActivitySession): Promise<void> {
-    if (session.remoteId) {
+    // An upload still running may be creating this run on the server right
+    // now. Deleting only the phone's copy left that upload to finish and the
+    // run to live on there. So wait for it, then use the server id it saved.
+    const running = uploadsInFlight.get(uploadKey(session));
+    if (running) await running.catch(() => undefined);
+    const latest = session.serverOnly
+      ? session
+      : ((await recorder.get(session.id, session.accountId)) ?? session);
+    const remoteId = latest.remoteId ?? session.remoteId;
+    if (remoteId) {
       try {
-        await api.deleteActivity(session.remoteId);
+        await api.deleteActivity(remoteId, session.accountId);
       } catch (error) {
         // The run may already be gone if a previous delete lost its response.
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
       }
     }
     if (!session.serverOnly) await recorder.remove(session.id, session.accountId);
+  },
+  /** Deletes an account-scoped phone copy after its corresponding remote run. */
+  async deleteRemote(accountId: string, remoteId: string): Promise<void> {
+    const local = await recorder.findByRemoteId(accountId, remoteId);
+    if (local) return this.delete(local);
+    try {
+      await api.deleteActivity(remoteId, accountId);
+    } catch (error) {
+      if (!(error instanceof ApiFailure && error.status === 404)) throw error;
+    }
   },
   async refresh(session: ActivitySession): Promise<ActivityDetail | undefined> {
     if (!session.remoteId) return undefined;

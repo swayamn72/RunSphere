@@ -38,15 +38,21 @@ export const registerStaffRoutes = ({ routes, database, authSecret, config }: St
         return reply.code(403).send({ message: 'Staff access required' });
       const queue = await database.query<{
         id: string;
-        status: Exclude<ActivityState, 'deleted'>;
+        status: Exclude<ActivityState, 'deleted'> | 'flagged';
         created_at: Date;
         rejection_reason: string | null;
         validation_errors: unknown;
       }>(
-        `SELECT id, status, created_at, rejection_reason, validation_errors
-         FROM activity_submissions
-         WHERE deleted_at IS NULL AND status IN ('received', 'validating', 'rejected')
-         ORDER BY created_at ASC LIMIT 100`
+        `SELECT submission.id, submission.created_at, submission.rejection_reason,
+            CASE WHEN submission.status = 'derived' THEN 'flagged' ELSE submission.status::text END AS status,
+            CASE WHEN submission.status = 'derived' THEN to_jsonb(flag.findings)
+                 ELSE submission.validation_errors END AS validation_errors
+         FROM activity_submissions submission
+         LEFT JOIN run_integrity_flags flag ON flag.activity_id = submission.id AND flag.reviewed_at IS NULL
+         WHERE submission.deleted_at IS NULL AND (
+           submission.status IN ('received', 'validating', 'rejected')
+           OR (submission.status = 'derived' AND flag.id IS NOT NULL))
+         ORDER BY submission.created_at DESC, submission.id LIMIT 100`
       );
       await database.query(
         `INSERT INTO staff_audit_events (staff_account_id, action, target_type, target_count)

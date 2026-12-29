@@ -24,6 +24,12 @@ export interface RateRule {
 
 export const defaultRateRules: readonly RateRule[] = [
   {
+    name: 'login',
+    max: 30,
+    windowMs: 60_000,
+    matches: (method, path) => method === 'POST' && path === '/v1/auth/login'
+  },
+  {
     name: 'territory_claim',
     max: 12,
     windowMs: 60_000,
@@ -34,6 +40,26 @@ export const defaultRateRules: readonly RateRule[] = [
     max: 120,
     windowMs: 60_000,
     matches: (method, path) => method === 'GET' && path.startsWith('/v1/territory/')
+  },
+  {
+    // Each import parses a file of up to 10 MiB: plenty for adding a few old
+    // runs, not for a loop of them.
+    name: 'run_import',
+    max: 20,
+    windowMs: 10 * 60_000,
+    matches: (method, path) => method === 'POST' && path === '/v1/activities/import'
+  },
+  {
+    // Starting a watch-brand sign-in, the brand sending the runner back, and
+    // the app finishing it (ADR-0020). A runner connects a brand a handful of times, ever; the
+    // callback needs no login, so it is limited by address like the rest.
+    name: 'wearable_connect',
+    max: 20,
+    windowMs: 10 * 60_000,
+    matches: (method, path) =>
+      path.startsWith('/v1/wearables/') &&
+      ((method === 'POST' && (path.endsWith('/connect') || path.endsWith('/finish'))) ||
+        (method === 'GET' && path.endsWith('/callback')))
   },
   {
     name: 'general',
@@ -92,7 +118,10 @@ export const registerRateLimits = (
     if (exempt.has(path)) return;
     const rule = rules.find((candidate) => candidate.matches(request.method, path));
     if (!rule) return;
-    const subject = accountIdFrom(request, authSecret) ?? `ip:${request.ip}`;
+    const subject =
+      rule.name === 'login'
+        ? `ip:${request.ip}`
+        : (accountIdFrom(request, authSecret) ?? `ip:${request.ip}`);
     const { allowed, retryAfterSeconds } = limiter.hit(`${rule.name}:${subject}`, rule);
     if (!allowed)
       return reply

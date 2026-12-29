@@ -61,7 +61,7 @@ export const NOTIFICATION_KIND_LABEL: Readonly<Record<NotificationKind, string>>
  * but no screen takes one yet, and a button that opens the wrong claim would
  * be worse than a button that opens the map.
  */
-export type NotificationTarget = 'challenges' | 'friends' | 'map' | 'quests' | 'home';
+export type NotificationTarget = 'challenges' | 'friends' | 'map' | 'quests' | 'home' | 'safety';
 
 export const notificationTarget = (entry: InboxEntry): NotificationTarget | undefined => {
   const link = entry.deepLink ?? '';
@@ -69,6 +69,7 @@ export const notificationTarget = (entry: InboxEntry): NotificationTarget | unde
   if (link.startsWith('runsphere://turf')) return 'map';
   if (link.startsWith('runsphere://explore')) return 'quests';
   if (link.startsWith('runsphere://home')) return 'home';
+  if (link.startsWith('runsphere://safety')) return 'safety';
   if (entry.kind === 'friend_request') return 'friends';
   return undefined;
 };
@@ -82,9 +83,12 @@ export const notificationTarget = (entry: InboxEntry): NotificationTarget | unde
 export const NOTIFICATION_TARGET_TAB: Readonly<Record<NotificationTarget, Tab>> = {
   challenges: 'Home',
   friends: 'Social',
-  map: 'Map',
+  map: 'Run',
   quests: 'Home',
-  home: 'Home'
+  home: 'Home',
+  // Safety & privacy is a Profile sub-screen; the inbox is on Profile too and
+  // opens it directly (`ProductScreens.tsx`).
+  safety: 'Profile'
 };
 
 /**
@@ -99,15 +103,17 @@ export const NOTIFICATION_TARGET_FOCUS: Readonly<Record<NotificationTarget, Focu
   friends: 'none',
   map: 'none',
   quests: 'quests',
-  home: 'none'
+  home: 'none',
+  safety: 'none'
 };
 
 export const NOTIFICATION_TARGET_LABEL: Readonly<Record<NotificationTarget, string>> = {
   challenges: 'Open challenges',
   friends: 'Open friends',
-  map: 'Open the zone map',
+  map: 'Open Turf',
   quests: 'Open quests',
-  home: 'Open Home'
+  home: 'Open Home',
+  safety: 'Open Safety'
 };
 
 const MINUTE = 60_000;
@@ -158,17 +164,35 @@ export const inboxRows = (
   entries.map((entry) => {
     const ageLabel = notificationAgeLabel(entry.createdAt, now);
     const unread = entry.readAt === undefined;
+    const kind = NOTIFICATION_KIND_LABEL[entry.kind];
+    const kindLabel = entry.title.toLowerCase().includes(kind.toLowerCase()) ? '' : kind;
+    // Older inbox entries repeat the title. Preserve personal messages and
+    // custom text, including the place, rank and points in weekly summaries.
+    const body =
+      entry.kind === 'friend_request' &&
+      !kindLabel &&
+      entry.body === 'Someone sent you a friend request.'
+        ? ''
+        : entry.kind === 'territory_season' && entry.title === 'Your week in Turf'
+          ? entry.body.replace(/^Week summary: /, '')
+          : entry.body;
     return {
       id: entry.id,
-      kindLabel: NOTIFICATION_KIND_LABEL[entry.kind],
+      kindLabel,
       title: entry.title,
-      body: entry.body,
+      body,
       ageLabel,
       unread,
       target: notificationTarget(entry),
-      accessibilityLabel: `${unread ? 'Unread. ' : ''}${NOTIFICATION_KIND_LABEL[entry.kind]}. ${
-        entry.title
-      }. ${entry.body} ${ageLabel}.`
+      accessibilityLabel: [
+        unread && 'Unread.',
+        kindLabel && `${kindLabel}.`,
+        `${entry.title}.`,
+        body,
+        ageLabel && `${ageLabel}.`
+      ]
+        .filter(Boolean)
+        .join(' ')
     };
   });
 
@@ -211,13 +235,13 @@ export const NOTIFICATION_CATEGORY_LABEL: Readonly<Record<NotificationCategory, 
  * a toggle that governs nothing must not imply the feature exists.
  */
 export const NOTIFICATION_CATEGORY_HINT: Readonly<Partial<Record<NotificationCategory, string>>> = {
-  clubs: 'Nothing sends this yet. Clubs arrive in a later release.',
-  competitions: 'Nothing sends this yet. Competitions arrive in a later release.',
+  clubs: 'Club alerts aren’t available yet.',
+  competitions: 'Competition alerts aren’t available yet.',
   // Quests are a published catalogue nobody is assigned from, and nothing
   // counts consecutive runs yet, so this toggle currently governs nothing.
   // Saying so beats a switch that silently does nothing
   // (`NOTIFICATION_TYPES_WITHOUT_PRODUCERS`).
-  progress: 'Nothing sends this yet. Quest and streak notices arrive with those features.',
+  progress: 'Quest and streak alerts aren’t available yet.',
   territory: 'Carves, defences, weekly ranks, and the monthly season result.'
 };
 
@@ -304,7 +328,7 @@ export const setMarketingConsent = (
 
 /** Said where consent is given, so what it covers is not a guess. */
 export const MARKETING_CONSENT_HINT =
-  'Occasional product news by email. Off unless you turn it on, and you can turn it off here or from any email we send. Messages about your own account are not affected.';
+  'Off by default. Unsubscribe here or in any news email. Account emails still arrive.';
 
 /**
  * Only what changed is sent. The route merges a partial body, so sending the
@@ -341,7 +365,7 @@ export const hasPreferenceEdits = (
  * believe a push is coming.
  */
 export const PUSH_UNAVAILABLE_HINT =
-  'Push is not being delivered yet on this build. Your choice is saved and applies as soon as it is. Everything still arrives here.';
+  'Push alerts aren’t available yet. We’ll save your choice. Alerts still reach your inbox.';
 
 export const notificationsStatusMessage = (
   state: NotificationsRemoteState,
@@ -358,3 +382,7 @@ export const notificationsStatusMessage = (
   if (unread > 1) return `${unread} unread notifications.`;
   return '';
 };
+
+/** The inbox before anything has arrived: say what will show up, not just that nothing has. */
+export const NOTIFICATIONS_EMPTY =
+  'No notifications yet. Friend requests, Turf news and quest progress show up here.';

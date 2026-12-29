@@ -1,3 +1,5 @@
+import type { WearableProviderId } from '@runsphere/contracts';
+
 /**
  * Features built but held back from the v1 launch.
  *
@@ -18,3 +20,10 @@ export const IOS_PUSH_ENABLED = false;
 export const pushSupportedOn = (os: string): boolean => os !== 'ios' || IOS_PUSH_ENABLED;
 // Enable after reviewed routes are available (roadmap M6.1).
 export const ROUTE_BROWSING_ENABLED = false;
+
+// Runs and heart rate from watches (ADR-0020): Health Connect, "Watches and
+// devices" and the brands below. On from 0.2.1 (owner, 2026-12-07); the API's
+// own WEARABLES_ENABLED must be on too. File import has no entry point yet.
+export const WEARABLES_ENABLED = true;
+// Brands offered in "Watches and devices", whatever the server has keys for.
+export const WATCH_BRANDS: readonly WearableProviderId[] = ['polar'];

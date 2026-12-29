@@ -14,10 +14,10 @@ const rule = {
   maxTargetUnits: 20_000
 };
 
-const activity = (accountId: string, minutes: number, processedAt: string) => ({
+const activity = (accountId: string, minutes: number, scoredAt: string) => ({
   account_id: accountId,
   active_duration_seconds: minutes * 60,
-  processed_at: new Date(processedAt)
+  scored_at: new Date(scoredAt)
 });
 
 interface Stubs {
@@ -90,6 +90,9 @@ describe('recomputing one relay', () => {
     expect(select.sql).toContain("submission.status = 'derived'");
     expect(select.sql).toContain('submission.deleted_at IS NULL');
     expect(select.sql).toContain('membership.left_at IS NULL');
+    expect(select.sql).toContain(
+      "CASE WHEN submission.source = 'phone' THEN submission.processed_at"
+    );
 
     const inserts = database.statements.filter((statement) =>
       statement.sql.includes('INSERT INTO club_relay_contributions')
@@ -144,6 +147,22 @@ describe('recomputing one relay', () => {
     await expect(recomputeRelay(database.db(), relayRow, rule)).resolves.toBe(0);
     expect(database.sql()).toContain('DELETE FROM club_relay_contributions');
     expect(database.sql()).not.toContain('INSERT INTO club_relay_contributions');
+  });
+
+  it('uses the source-aware scoring instant for relay week selection', async () => {
+    const database = fakeDatabase({ activities: [] });
+
+    await recomputeRelay(database.db(), relayRow, rule);
+
+    const select = database.statements.find((statement) =>
+      statement.sql.includes('FROM club_memberships membership')
+    )!;
+    // Imported/watch activity belongs to the week it ran, while phone activity
+    // deliberately retains the established processing-time rule.
+    expect(select.sql).toContain(
+      "CASE WHEN submission.source = 'phone' THEN submission.processed_at ELSE submission.run_started_at END"
+    );
+    expect(select.sql).toContain('ORDER BY submission.account_id, scored_at');
   });
 });
 

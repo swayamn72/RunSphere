@@ -1,11 +1,38 @@
 # RunSphere — Implementation Roadmap
 
+## December release review
+
+- 2026-12-22 full review: B113–B120 in `BUGS_AND_RISKS.md` (challenges could not be started, a dropped
+  database connection stopped a service, and more). Needs migration `085` and an app build for B119 and B120.
+- TURFR 0.2.6 uses Android version code 10 for the next closed test (codes 8 and 9 were already used in Play Console). It adds the Profile's first-run empty states, steadier Social standings, the terms prompt fix (Community guidelines no longer signs you out), the GPS warm-up bar, hold feedback on Hold to unlock, a tidier Polar card and the iPhone fixes. Turf runs show held areas under the trail. The live privacy notice and signed bundle both use version `2026-12-16`. Before uploading, confirm Health Connect approval and Data safety answers and check the upgrade on a phone. See [Play submission](docs/play-store-submission.md).
+
+- Turf keeps the hidden map for 15 to 120 seconds depending on device memory.
+  Claim views reuse a 12.5% margin on each side. Cell grids load from zoom 15.5.
+  Physical Android memory and frame-time checks remain open.
+- New phone runs use 500-point chunks and skip recovery on a confirmed creation. Finalization
+  wakes the worker through PostgreSQL, with the existing poll as a fallback.
+- Combined the audited application and production changes, including ordered claim locks.
+- Applied Turf privacy settings across boards and recommendations and made blocking end safety shares.
+- Added deterministic upload checks and staff visibility for flagged runs. ML stays deferred.
+- Corrected live Turf ranks and city tagging. Added graceful shutdown and database timeouts.
+- Production cutover still needs a verified backup and migration 083's legacy-import drain.
+  Follow [the rollout notes](docs/audit-remediation.md) and [release gates](docs/release-plan.md).
+
 > Written 2026-11-20. It is ordered by risk: make the build trustworthy first, then make the core loop
 > (record → upload → derive → reward → claim) correct, then make it deployable, then finish features.
 > Each task is sized for one small PR, has a clear **done when** check, and can ship on its own.
 > IDs like B1 or R4 refer to `BUGS_AND_RISKS.md`.
 
 ## Milestone 0 — Green, trustworthy build ✅ DONE 2026-11-20
+
+December audit follow-up, second batch: A06/A08/A28/A31 account-bound session fixes are implemented
+with targeted regressions. Remaining privacy, offline-recovery, claim, worker and wearable audit
+work is in progress on `vorflux/audit-remediation`; feature gates remain unchanged.
+
+December audit follow-up: A01/A02/A03/A29 are fixed in code on the first remediation branch.
+Safety-share readers enforce symmetric blocks; request logs redact location queries and invite
+capabilities; admin bodyless cancellation omits the JSON content type. Regression tests accompany
+the changes. Other audit findings and unmerged branch integration remain separate work.
 
 Goal: CI is green on `main`, and the PostGIS integration suites run and pass. Every later task
 depends on this signal. Done on branch `fix/m0-green-ci-and-db-tests`: with `CI=true` and the
@@ -35,7 +62,7 @@ skipped**.
 | M1.7  | ✅ DONE (`achievement-core.ts`, called by `processNextActivity` after each run): Worker consumer: evaluate achievements on `activity.derived` (drop the screen-visit dependency)                         | Same pattern as M1.6                                                                                                                             |
 | M1.8  | ✅ DONE: Restructure the worker loop: drain queues (activity, challenge, delivery) independently of maintenance; run maintenance jobs on per-job intervals; isolate each job with try/catch and log (B3) | Unit test: a throwing maintenance job doesn't prevent activity processing; with 100 queued activities, all derive without 100 maintenance sweeps |
 | M1.9  | ✅ DONE: Weekly goal uses the Asia/Kolkata week (B10)                                                                                                                                                    | Unit test at the Sunday 18:30 UTC boundary                                                                                                       |
-| M1.10 | Move `processActivity` and `validateTrace` out of `services/api` into a shared package so the worker no longer depends on `@runsphere/api`                                                               | `services/worker/package.json` has no `@runsphere/api` dependency; tests pass                                                                    |
+| M1.10 | DONE (2026-12-07): shared `@runsphere/application` owns activity/validation, progression, achievements, quests and wearable operations; worker has no API runtime dependency                             | API remains dev-only for integration tests; worker production image builds/imports without API or Fastify; full completion verification follows  |
 
 ## Milestone 2 — Turf integrity
 
@@ -54,7 +81,7 @@ skipped**.
 The Astryx-inspired mobile refresh updates shared navigation, buttons and settings
 cards, along with the Home metrics and Map controls. See the
 [TURFR handoff](docs/plans/turfr-ui-rebrand.md) for the visual changes and device checks.
-✅ Follow-up fixes found on the iOS Simulator (2026-12-01): B70–B74.
+✅ Follow-up fixes found on the iOS Simulator (2026-12-01): B138–B142.
 
 Goal: before anyone outside the team runs with the app (M5 field validation), replace the flat
 dark-green look and the legal/technical copy with a high-contrast, game-like identity that is
@@ -102,7 +129,26 @@ Rules for every task:
 Order: UX.1 → UX.2 → (UX.3, UX.4); UX.5 → (UX.6, UX.7, UX.8); UX.9–UX.11 after UX.1; UX.12 last.
 The [TURFR mobile handoff](docs/plans/turfr-ui-rebrand.md) records the approved palette and remaining device checks.
 
-Ghost Race entry points are deferred until after the first launch. The launch picker offers Free run, Turf and Quest, and the mobile Map and guided tour omit Ghost Race actions.
+Ghost Race entry points are deferred until after the first launch. Quest runs start from a quest.
+
+- ✅ 2026-12-16 — Live Turf runs show nearby claims beneath the trail. Tap an area for pace or hide the layer. Claiming still requires review after saving.
+- ✅ 2026-12-16 — Run setup leaves device confirmation to the system prompt. GPS progress has one status line. A failed check still offers a retry.
+- ✅ 2026-12-16 — Turf opens at city scale with visible colour filters. Tap a zone to see it closer. City view returns to the overview. Map details includes the season and 3D building setting.
+- ✅ 2026-12-16 — Social and Turf. Friends and the map open the same runner sheet. Nearby pairs each Hall of Fame record with its holder and Turf score. Social and challenge tabs slide the selection unless reduced motion is on. View history opens the holder list and loop stats.
+- ✅ 2026-12-26 — Turf map, live run, results and Profile follow the 2026-12-26 designs: glass or Material map
+  buttons, lock beside Pause, the route on top of the results, and one achievements row. Shared switch, choice
+  list and selection tick per phone (ADR-0025). Not yet checked on a phone.
+- ✅ 2026-12-26 — Four welcome steps before sign-up: why you run, pick your runner, a practice loop, and the
+  claim. The picked runner becomes the new account's picture. Not yet checked on a phone.
+- ✅ 2026-12-26 — New Home layout, weekday dots, and a tab bar that follows the platform (ADR-0025). Not yet
+  checked on a phone.
+- ✅ 2026-12-26 — New crew mascots, and runners pick one (or their initials) as their picture. Not yet
+  checked on a phone.
+- ✅ 2026-12-26 — Capacity target: 250 runners at once on one API instance (owner decision). The Turf map
+  answer is about 90% smaller (gzip, six-decimal coordinates, no undrawn outlines). Measure with
+  `services/api/scripts/load-test.ts` against a local `turfr_load` database.
+- ✅ 2026-12-16 — Mobile copy review. Achievements opens with the earned count, boards show each rank once, and Devices explains imports before sign-in. Shortened run, club, inbox and setup messages. Social labels the monthly Turf reset separately from nearby seasons. The voice check also covers the tour, Rho, and sign-in and network errors.
+- ✅ 2026-12-15 — [Run map](docs/adr/0024-run-map.md). Run opens the street map. Start checks identity and GPS, then records immediately. Live stats expand over the map, with a pocket lock and pause before finish. Saving checks for a loop. Claiming still requires confirmation in Turf. Device checks remain open.
 
 UX.10 is better after M2.4 (atomic ghost limit), so "races left this hour" is exact.
 
@@ -184,12 +230,17 @@ From the compliance review of 2026-11-22. Legal text is drafted from what the co
 | C.4  | ✅ DONE 2026-11-22 (`docs/play-store-submission.md`): Play submission guide: Data safety answers, health, FGS and precise-location declarations, reviewer login                                                                                                                                                                                                                                                                          | `docs/play-store-submission.md` matches the code                                 |
 | C.5  | 🟡 Drafted 2026-11-22 (`docs/incident-response.md`); waits on owner and legal review: Personal-data breach response plan (DPDP: notify the Board and affected users)                                                                                                                                                                                                                                                                     | `docs/incident-response.md` reviewed by the owner                                |
 | C.6  | Owner: Play developer account, identity verification, package name, 12-tester closed test                                                                                                                                                                                                                                                                                                                                                | Production access granted                                                        |
-| C.7  | 🟡 Text published as live 2026-11-26 (`2026-11-26`, no draft banner) by owner decision for the closed test. Owner: lawyer review of all legal text; name the grievance officer; processor agreements (host, email, FCM)                                                                                                                                                                                                                  | Signed off                                                                       |
+| C.7  | 🟡 Text published as live 2026-11-26 (`2026-11-26`, no draft banner) by owner decision for the closed test; `2026-12-16` adds watch runs and heart rate (ADR-0020). Owner: lawyer review of all legal text; name the grievance officer; processor agreements (host, email, FCM)                                                                                                                                                          | Signed off                                                                       |
 | C.8  | ✅ Already existed (found 2026-11-22): run detail → Delete activity calls `DELETE /v1/activities/:id` via the sync coordinator. Follow-up done since: run detail → Delete run asks first and says when it fails (`run-detail-layout-model.ts`)                                                                                                                                                                                           | Run detail has Delete                                                            |
 | C.9  | ✅ DONE 2026-11-22 (shared `ReportPanel`): Report a club, and report a runner from their profile page and club member list, not only from Friends (Play UGC policy)                                                                                                                                                                                                                                                                      | Report reachable from every place user content appears                           |
 | C.10 | ✅ DONE 2026-11-26 (compliance re-check): Export your data returns everything the notice lists and opens the share sheet; sign-up has an agree checkbox; re-agreeing to later text is a plain "We updated our terms"; DOB required (old checkbox removed); server records its own policy version; notice names friend board and Ghost Races; processors and courts from `LEGAL_HOSTING_PROVIDER`, `LEGAL_EMAIL_PROVIDER`, `LEGAL_COURTS` | `account-export.integration.test.ts`; model and render tests                     |
 
 ## Milestone 9 — Independent run modes, metrics, run log and detail, guided tour
+
+- ✅ 2026-12-13 — Performance profile (design C). Training covers the current
+  Kolkata week and the preceding weeks in the chosen 4, 8 or 12 week window.
+  The overview includes the best recorded 5K, current Turf points and latest
+  run. Run log expands to the full paginated history.
 
 Detailed plan, decisions and task list (9.0–9.29): [`docs/plans/m9-run-modes-metrics-tutorial.md`](docs/plans/m9-run-modes-metrics-tutorial.md).
 Tick tasks there and here as they land.
@@ -221,9 +272,32 @@ Turf story, 3D map and replay, light map (2026-11-27, plan: [`docs/plans/turf-to
   with the map, and greener parks, woods and grounds in both themes. The Map's "explored" fog is
   gone. Checked on the emulator; phone check left (frame rate).
 
-Planned (2026-12-04, not started): tap-to-plan routes
-([`docs/plans/route-builder.md`](docs/plans/route-builder.md)) and wearables
-([`docs/plans/wearables.md`](docs/plans/wearables.md)).
+Planned (2026-12-04): tap-to-plan routes, not started
+([`docs/plans/route-builder.md`](docs/plans/route-builder.md)).
+
+Wearables (ADR-0020, on `main` since 2026-12-15, behind `WEARABLES_ENABLED`, plan:
+[`docs/plans/wearables.md`](docs/plans/wearables.md)):
+
+- ✅ Step 1: ADR-0020.
+- ✅ Step 2: import pipeline, server side (migration 070, source rules, GPX/TCX/FIT readers,
+  `POST /v1/activities/import`, duplicates, claim and XP rules).
+- 🟡 Step 3: app side of file import ("Add a run from a file", source badge, no claim offer for
+  file runs). Phone check left; needs a new dev build.
+- 🟡 Step 4: Health Connect. ✅ 4a server side (synced uploads, re-sync and deleted-run rules,
+  run log dated by the run itself). ✅ 4b native module (`react-native-health-connect` 4.1.3,
+  manifest, minSdk 26; checked on an emulator). ✅ 4c sync and "Watches and devices" screen
+  (checked on an emulator with no runs in Health Connect; a real watch run still to see on a
+  phone). 🟡 4d: ✅ keep-or-delete runs on disconnect (`DELETE /v1/activity-sources/:source/runs`,
+  2026-12-05), ✅ "why TURFR asks" screen for Health Connect, ✅ heart rate on the run page
+  (2026-12-06); background sync decided against (Android hides other apps' routes in the
+  background; plan); Bluetooth strap heart rate removed
+  2026-12-27, never switched on; left: Play declaration. ✅ Wahoo and token refresh (2026-12-06); Suunto, Garmin and COROS
+  wait on partner access.
+- 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
+  connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,
+  FIT import job, migration 072, `polar:webhook` script, 2026-12-05; needs an AccessLink client to try
+  for real). ✅ 5c app: "Watch accounts" in Watches and devices (2026-12-05).
+- Steps 6+: Garmin and other brands (partner access first).
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.
 - 🟡 Run replay from run detail: follow camera, pace legend, live stats, scrub, 1×/2×/4×. Phone check left.

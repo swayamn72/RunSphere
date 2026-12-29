@@ -67,7 +67,10 @@ export function PrimaryButton({
   disabled = false,
   accessibilityLabel,
   confirmed = false,
-  confirmedLabel = 'Saved'
+  confirmedLabel = 'Saved',
+  compact = false,
+  outlined = false,
+  displayLabel
 }: {
   label: string;
   onPress: () => void;
@@ -84,6 +87,9 @@ export function PrimaryButton({
    */
   confirmed?: boolean;
   confirmedLabel?: string;
+  compact?: boolean;
+  outlined?: boolean;
+  displayLabel?: string;
 }) {
   const styles = useAppStyles();
   const { tokens, reduceMotion } = useAppTheme();
@@ -104,28 +110,38 @@ export function PrimaryButton({
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityState={{ disabled }}
+        android_ripple={{ color: tokens.scrim.subtle }}
         disabled={disabled}
         onPress={onPress}
         style={({ pressed }) => [
           styles.primaryButton,
+          compact && styles.connectionButton,
+          compact && outlined && styles.connectionButtonOutlined,
           (pressed || disabled) && styles.buttonPressed,
           disabled && styles.buttonDisabled
         ]}
       >
-        <View style={styles.primaryArrow} />
+        {!compact && <View style={styles.primaryArrow} />}
         <Text
           accessibilityLiveRegion={confirmed ? 'polite' : 'none'}
-          style={[styles.primaryText, styles.primaryCenteredLabel]}
+          style={[
+            styles.primaryText,
+            styles.primaryCenteredLabel,
+            compact && styles.connectionButtonText,
+            compact && outlined && styles.connectionButtonOutlinedText
+          ]}
         >
-          {confirmed ? confirmedLabel : label}
+          {confirmed ? confirmedLabel : (displayLabel ?? label)}
         </Text>
-        <View style={styles.primaryArrow}>
-          <AnimatedIconSwap
-            name={confirmed ? 'check' : 'arrow-right'}
-            color={tokens.text.onAccent}
-            size={20}
-          />
-        </View>
+        {!compact && (
+          <View style={styles.primaryArrow}>
+            <AnimatedIconSwap
+              name={confirmed ? 'check' : 'arrow-right'}
+              color={tokens.text.onAccent}
+              size={20}
+            />
+          </View>
+        )}
       </Pressable>
     </Animated.View>
   );
@@ -162,7 +178,9 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
       <Text accessibilityRole="header" style={styles.settingsTitle}>
         {title}
       </Text>
-      {children}
+      {/* Pulled down a pixel so the last row's divider sits under the card's
+          own border instead of drawing a second line above it. */}
+      <View style={{ marginBottom: -1 }}>{children}</View>
     </View>
   );
 }
@@ -174,11 +192,13 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
 export function BackHeader({
   label,
   onBack,
-  prominent = false
+  prominent = false,
+  compactTitle = false
 }: {
   label: string;
   onBack: () => void;
   prominent?: boolean;
+  compactTitle?: boolean;
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
@@ -193,7 +213,16 @@ export function BackHeader({
       >
         <Chevron direction="back" color={tokens.text.primary} />
       </Pressable>
-      <Text accessibilityRole="header" style={prominent ? styles.screenTitle : styles.stepText}>
+      <Text
+        accessibilityRole="header"
+        style={
+          prominent
+            ? compactTitle
+              ? styles.safetyScreenTitle
+              : styles.screenTitle
+            : styles.stepText
+        }
+      >
         {label}
       </Text>
       {!prominent && <View style={styles.backSpacer} />}
@@ -223,6 +252,7 @@ export function Setting({
       disabled={disabled}
       accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
+      android_ripple={{ color: tokens.scrim.subtle }}
       style={[styles.setting, disabled && styles.settingDisabled]}
     >
       <Text style={[styles.rowTitle, destructive && styles.destructive]}>{label}</Text>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { TerritorySeasonView } from '@runsphere/contracts';
 import {
   CONCENTRATION_NOTE,
@@ -50,14 +50,32 @@ export function SeasonsView({
   const [weeks, setWeeks] = useState<readonly TerritoryWeekRow[]>([]);
   const [reason, setReason] = useState('');
 
+  const openId = useRef('');
+  const emptyWhen = (settled: string) => (loading ? 'Loading…' : settled);
+
   const openSeason = (id: string) => {
+    openId.current = id;
     setSeasonId(id);
+    // One season's weeks must never sit under another's name: a rollback is
+    // sent for the season chosen above. So the old rows go now, and an answer
+    // that arrives after another season was chosen is dropped.
+    setDivisions([]);
+    setConcentration([]);
+    setWeeks([]);
+    setReason('');
     if (!id) return;
-    void run(async () => {
-      setDivisions((await getTerritoryDivisions(accessToken, id)).data);
-      setConcentration((await getTerritoryConcentration(accessToken, id)).data);
-      setWeeks((await getTerritoryWeeks(accessToken, id)).data);
-    });
+    const ifOpen =
+      <T,>(set: (rows: readonly T[]) => void) =>
+      ({ data }: { data: readonly T[] }) => {
+        if (openId.current === id) set(data);
+      };
+    void run(() =>
+      Promise.all([
+        getTerritoryDivisions(accessToken, id).then(ifOpen(setDivisions)),
+        getTerritoryConcentration(accessToken, id).then(ifOpen(setConcentration)),
+        getTerritoryWeeks(accessToken, id).then(ifOpen(setWeeks))
+      ])
+    );
   };
 
   return (
@@ -106,7 +124,7 @@ export function SeasonsView({
               ]}
               rows={divisions}
               rowKey={(division) => String(division.division)}
-              emptyMessage="Nobody has enrolled in this season."
+              emptyMessage={emptyWhen('Nobody has enrolled in this season.')}
             />
           </Section>
 
@@ -143,7 +161,9 @@ export function SeasonsView({
               ]}
               rows={concentration}
               rowKey={(row) => `${row.observedOn}-${row.division}`}
-              emptyMessage="Nothing has been observed. Concentration is recorded daily once a season is scoring, and territory capture is off."
+              emptyMessage={emptyWhen(
+                'Nothing has been observed. Concentration is recorded daily once a season is scoring, and territory capture is off.'
+              )}
             />
           </Section>
 
@@ -176,7 +196,7 @@ export function SeasonsView({
                   render: (week) => (
                     <ConfirmButton
                       danger
-                      disabled={week.currentVersion <= 1 || reason.trim().length === 0}
+                      disabled={loading || week.currentVersion <= 1 || reason.trim().length === 0}
                       title="Roll this week back one version?"
                       description={`The week starting ${week.weekStartsOn} goes back to version ${week.currentVersion - 1}. Your reason is recorded against your staff account.`}
                       confirmLabel="Roll back"
@@ -186,7 +206,9 @@ export function SeasonsView({
                             toVersion: week.currentVersion - 1,
                             reason: reason.trim()
                           });
-                          setWeeks((await getTerritoryWeeks(accessToken, seasonId)).data);
+                          const next = (await getTerritoryWeeks(accessToken, seasonId)).data;
+                          if (openId.current !== seasonId) return;
+                          setWeeks(next);
                           setReason('');
                         }, 'The week now shows the earlier snapshot.')
                       }
@@ -198,7 +220,9 @@ export function SeasonsView({
               ]}
               rows={weeks}
               rowKey={(week) => week.weekStartsOn}
-              emptyMessage="No week has been finalized. A week is snapshotted after it ends, and territory capture is off."
+              emptyMessage={emptyWhen(
+                'No week has been finalized. A week is snapshotted after it ends, and territory capture is off.'
+              )}
             />
           </Section>
         </>

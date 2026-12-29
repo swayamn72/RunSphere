@@ -1,7 +1,6 @@
-import { turfPointsLabel, DEFAULT_CLAIM_RULE } from '@runsphere/domain';
+import { turfPointsLabel, DEFAULT_CLAIM_RULE, haversineMetres } from '@runsphere/domain';
 import type { ActivityDetailResponse, ActivityLifecycleStatus } from '@runsphere/contracts';
 import type { FeatureCollection, GeoJsonProperties, Geometry, Position } from 'geojson';
-import type { ActivitySession } from '../activity-recorder-core';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 
 export type SyncActivityStatus = ActivityLifecycleStatus;
@@ -28,15 +27,6 @@ export const activityResultPresentation = (
   if (detail?.status === 'deleted' || remoteStatus === 'deleted') return { state: 'deleted' };
   if (remoteStatus === 'rejected') return { state: 'rejected' };
   return { state: 'pending' };
-};
-
-export const activityHistoryMetric = (
-  session: Pick<ActivitySession, 'distanceMeters' | 'remoteStatus'>,
-  fetchedDetail: ActivityResultDetail | undefined
-): { readonly distanceMeters: number; readonly detail: string } => {
-  if (fetchedDetail?.status === 'derived' && fetchedDetail.summary)
-    return { distanceMeters: fetchedDetail.summary.distanceMeters, detail: 'Counted distance' };
-  return { distanceMeters: session.distanceMeters, detail: 'Distance on your phone' };
 };
 
 const validPosition = (position: unknown): position is Position =>
@@ -75,7 +65,58 @@ export const derivedResultRouteLayers = (
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry }]
   };
-  return [{ id: 'server-derived-result-route', kind: 'line', data }];
+  const route: LocalGeoJsonLayer = { id: 'server-derived-result-route', kind: 'line', data };
+  // A closed whole route can be shaded on the private result. Don't bridge
+  // missing stretches, privacy cuts or a tail beyond a mid-run loop.
+  const line =
+    geometry.type === 'LineString'
+      ? geometry.coordinates
+      : geometry.type === 'MultiLineString' && geometry.coordinates.length === 1
+        ? geometry.coordinates[0]
+        : undefined;
+  if (
+    !presentation.detail.summary?.loopDetected ||
+    presentation.detail.summary.privacyTrimmed ||
+    !line ||
+    line.length < 4
+  )
+    return [route];
+  const first = line[0]!;
+  const last = line.at(-1)!;
+  const point = (p: Position) => ({ longitude: p[0]!, latitude: p[1]! });
+  if (haversineMetres(point(first), point(last)) > DEFAULT_CLAIM_RULE.closeWithinMetres)
+    return [route];
+  return [
+    {
+      id: 'run-loop-preview',
+      kind: 'fill',
+      data: {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { isSelf: false },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[...line, first]]
+            }
+          }
+        ]
+      }
+    },
+    route,
+    {
+      id: 'run-loop-finish',
+      kind: 'route-finish',
+      visible: true,
+      data: {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: last } }
+        ]
+      }
+    }
+  ];
 };
 
 const RESULT_CENTER_SAMPLE_LIMIT = 1_024;
@@ -84,7 +125,9 @@ const RESULT_CENTER_SAMPLE_LIMIT = 1_024;
  * Reduces untrusted derived geometry before calculating a center so a malformed
  * large result cannot create an unbounded spread/allocation in the render path.
  */
-export const derivedRouteCenter = (geometry: Geometry): [number, number] | undefined => {
+export const resultRouteBounds = (
+  geometry: Geometry
+): [number, number, number, number] | undefined => {
   const lines =
     geometry.type === 'LineString'
       ? [geometry.coordinates]
@@ -119,7 +162,12 @@ export const derivedRouteCenter = (geometry: Geometry): [number, number] | undef
     if (sampled >= RESULT_CENTER_SAMPLE_LIMIT) break;
   }
   if (!sampled) return undefined;
-  return [(minimumLongitude + maximumLongitude) / 2, (minimumLatitude + maximumLatitude) / 2];
+  return [minimumLongitude, minimumLatitude, maximumLongitude, maximumLatitude];
+};
+
+export const derivedRouteCenter = (geometry: Geometry): [number, number] | undefined => {
+  const bounds = resultRouteBounds(geometry);
+  return bounds ? [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2] : undefined;
 };
 
 /**
@@ -137,22 +185,14 @@ export const calculatedPace = (
   return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
 };
 
-export const activityHistoryLabel = (remoteStatus: ActivityLifecycleStatus | undefined): string => {
-  if (remoteStatus === 'derived') return "Counted. Totals refresh when you're online";
-  if (remoteStatus === 'rejected') return 'Saved, but not counted';
-  if (remoteStatus === 'deleted') return 'Deleted on TURFR';
-  return 'Waiting for run check';
-};
-
 export const CLAIM_CHECKLIST = [
   `Close a loop worth at least ${turfPointsLabel(DEFAULT_CLAIM_RULE.minAreaSqm)}.`,
   "Beat a rival's pace to carve into their turf.",
   'Longer loops can earn up to 15% Effort Grace when challenging a rival.'
 ] as const;
 
-export const VERIFYING_RUN_TITLE = 'Verifying Your Run...';
-export const VERIFYING_RUN_COPY =
-  'Rho: Checking GPS and pace for fair play. Once your run is verified, head to Map to claim turf.';
+export const VERIFYING_RUN_TITLE = 'Checking run…';
+export const VERIFYING_RUN_COPY = 'We’re checking your totals and looking for a loop.';
 
 const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count toward your totals.";
 
@@ -163,9 +203,11 @@ const REJECTED_FALLBACK = "Your run is saved privately, but it doesn't count tow
  * looks like one, gets the general line rather than a raw identifier.
  */
 const REJECTION_COPY: Readonly<Record<string, string>> = {
-  no_points: 'This run had no location points to count, so it isn’t in your totals.',
-  processing_failed: 'We couldn’t check this run after several tries, so it isn’t in your totals.',
-  too_long: 'This run is longer than one run can be, so it isn’t in your totals.',
+  // ADR-0020: the same run arrived twice, from the phone and a watch or file.
+  duplicate: 'You already have this run from another device or file, so it counts once.',
+  no_points: 'No GPS data. This run won’t count toward your totals.',
+  processing_failed: 'We couldn’t verify this run. It won’t count toward your totals.',
+  too_long: 'This run exceeds the time limit and won’t count toward your totals.',
   upload_incomplete:
     'This run didn’t finish sending within 30 days, so its route was removed. It isn’t in your totals.'
 };

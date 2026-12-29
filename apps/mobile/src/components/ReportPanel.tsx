@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { Text } from './Text';
 import type { ReportReason, ReportSubjectType } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
@@ -12,7 +12,6 @@ import {
 } from '../screens/moderation-model';
 import { SettingsGroup } from './primitives';
 import { useAppStyles } from './styles';
-import { TEXT_TAP_SLOP } from './touch';
 
 export interface ReportSubject {
   type: ReportSubjectType;
@@ -30,11 +29,14 @@ export interface ReportSubject {
 export function ReportPanel({
   api,
   subject,
+  inSheet = false,
   onFinished,
   onCancel
 }: {
   api: Pick<MobileApiClient, 'fileReport'>;
   subject: ReportSubject;
+  /** The sheet already names the runner and supplies the outer surface. */
+  inSheet?: boolean;
   /** Called with the line to show once the report is sent or has failed. */
   onFinished: (notice: string, sent: boolean) => void;
   onCancel: () => void;
@@ -53,29 +55,48 @@ export function ReportPanel({
     setBusy(false);
   };
 
-  return (
-    <SettingsGroup title={`Report ${subject.nameLabel}`}>
-      <Text style={styles.settingsHint}>{REPORT_CONSEQUENCE_HINT}</Text>
+  /** One tap must never file a report: the reason is picked, then confirmed. */
+  const confirm = (reason: ReportReason) =>
+    Alert.alert(`Report ${subject.nameLabel}?`, `Reason: ${REPORT_REASON_LABEL[reason]}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Send report', style: 'destructive', onPress: () => void send(reason) }
+    ]);
+
+  const choices = (
+    <View>
+      <Text style={inSheet ? styles.runnerFeedback : styles.settingsHint}>
+        {REPORT_CONSEQUENCE_HINT}
+      </Text>
       {REPORT_REASONS_IN_ORDER.map((reason) => (
         <Pressable
-          hitSlop={TEXT_TAP_SLOP}
+          style={({ pressed }) => [
+            styles.reportReason,
+            inSheet && styles.reportInSheet,
+            pressed && styles.buttonPressed
+          ]}
           key={reason}
           accessibilityRole="button"
           accessibilityLabel={`Report for ${REPORT_REASON_LABEL[reason]}`}
           disabled={busy}
-          onPress={() => void send(reason)}
+          onPress={() => confirm(reason)}
         >
           <Text style={styles.rowTitle}>{REPORT_REASON_LABEL[reason]}</Text>
         </Pressable>
       ))}
       <Pressable
-        hitSlop={TEXT_TAP_SLOP}
+        disabled={busy}
+        style={styles.reportCancel}
         accessibilityRole="button"
         accessibilityLabel="Cancel the report"
         onPress={onCancel}
       >
-        <Text style={styles.textButton}>Cancel</Text>
+        <Text style={styles.secondaryText}>Cancel</Text>
       </Pressable>
-    </SettingsGroup>
+    </View>
+  );
+  return inSheet ? (
+    choices
+  ) : (
+    <SettingsGroup title={`Report ${subject.nameLabel}`}>{choices}</SettingsGroup>
   );
 }

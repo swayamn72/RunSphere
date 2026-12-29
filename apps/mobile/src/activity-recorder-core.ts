@@ -37,6 +37,18 @@ export interface LocationSample {
    * Only `samples()` sets it, and only for runs that upload it (schema 13).
    */
   afterPause?: boolean;
+  /**
+   * From a Bluetooth strap, when one was connected (ADR-0020 plan 6b). Only
+   * points recorded with a strap carry it, so an older run's chunks upload
+   * exactly as before.
+   */
+  heartRateBpm?: number | null;
+  /**
+   * Android said this fix came from a mock-location app (B100). Kept only
+   * when true, and uploaded only when true, so an older run's chunks upload
+   * exactly as before.
+   */
+  mocked?: boolean;
 }
 
 export type SampleDisposition =
@@ -95,6 +107,8 @@ export interface ActivitySession {
    * checksums, so the server would refuse to finalize it.
    */
   uploadsAltitude?: boolean | undefined;
+  /** Immutable for the life of the recording, including retries after an app upgrade. */
+  uploadChunkSize?: 250 | 500;
   /**
    * Mark the first point after each pause when uploading (schema 13). False on
    * rows recorded before it, for the same checksum reason as altitude.
@@ -120,9 +134,12 @@ export interface RecorderDatabase {
 }
 
 export const ACTIVITY_RECORDER_SCHEMA_VERSION = 13;
+export const SYNC_CHUNK_SIZE = 500;
 export const MAX_SAMPLE_ACCURACY_METERS = 50;
 export const MAX_SEGMENT_SPEED_METERS_PER_SECOND = 25_000 / 3_600;
 export const EXCLUDED_GAP_SECONDS = 60;
+/** A live projection owns small ordered pages; raw samples remain complete in SQLite. */
+export const LIVE_SAMPLE_PAGE_SIZE = 256;
 
 export const activityRecorderSchema = `
   PRAGMA journal_mode = WAL;
@@ -159,6 +176,7 @@ export const activityRecorderSchema = `
     quest_id TEXT,
     ghost_claim_id TEXT,
     refused_run_mode TEXT CHECK (refused_run_mode IN ('quest', 'ghost')),
+    upload_chunk_size INTEGER NOT NULL DEFAULT 250,
     -- 1 on runs recorded from schema 11, whose chunks carry altitude.
     upload_altitude INTEGER NOT NULL DEFAULT 0,
     -- The stopwatch (schema 12): see ActivitySession.activeSeconds.
@@ -176,7 +194,11 @@ export const activityRecorderSchema = `
     accuracy REAL,
     altitude REAL,
     disposition TEXT NOT NULL DEFAULT 'usable' CHECK (disposition IN ('usable', 'weak-accuracy', 'gap-anchor', 'resume-anchor', 'impossible-segment')),
-    segment_break INTEGER NOT NULL DEFAULT 0
+    segment_break INTEGER NOT NULL DEFAULT 0,
+    -- A strap's reading for this point (ADR-0020 plan 6b); see LocationSample.heartRateBpm.
+    heart_rate_bpm INTEGER,
+    -- 1 when Android marked the fix as mock location, else null (B100).
+    mocked INTEGER
   );
   CREATE INDEX IF NOT EXISTS activity_samples_by_activity ON activity_location_samples(activity_id, recorded_at);
   CREATE UNIQUE INDEX IF NOT EXISTS unique_activity_sample ON activity_location_samples(activity_id, recorded_at, latitude, longitude);
@@ -215,6 +237,7 @@ const rowToSession = (row: Record<string, unknown>): ActivitySession => ({
   refusedRunMode: (row.refusedRunMode as RunMode | null) ?? undefined,
   uploadsAltitude: Boolean(row.uploadAltitude),
   uploadsPauseMarks: Boolean(row.uploadPauseMarks),
+  uploadChunkSize: row.uploadChunkSize === 500 ? 500 : 250,
   activeSeconds: row.activeSeconds === undefined ? undefined : Number(row.activeSeconds),
   activeSince: (row.activeSince as string | null | undefined) ?? undefined
 });
@@ -303,7 +326,8 @@ const sessionSelect = `SELECT id, account_id AS accountId, movement_type AS move
   accepted_samples AS acceptedSamples, last_heartbeat_at AS lastHeartbeatAt, remote_id AS remoteId, remote_status AS remoteStatus, sync_error AS syncError,
   verification_method AS verificationMethod, verified_at AS verifiedAt, verification_device_id AS verificationDeviceId,
   run_mode AS runMode, quest_id AS questId, ghost_claim_id AS ghostClaimId, refused_run_mode AS refusedRunMode,
-  upload_altitude AS uploadAltitude, active_seconds AS activeSeconds, active_since AS activeSince,
+  upload_chunk_size AS uploadChunkSize, upload_altitude AS uploadAltitude,
+  active_seconds AS activeSeconds, active_since AS activeSince,
   upload_pause_marks AS uploadPauseMarks FROM recorded_activities`;
 
 const migrationChecksum = (
@@ -331,16 +355,51 @@ const withPauseMark = <T extends LocationSample>(
     ? { ...sample, afterPause: true }
     : sample;
 
+/** The contract's range for `heartRateBpm`; anything else is kept as none. */
+const storedHeartRate = (bpm: number | null | undefined): number | null =>
+  typeof bpm === 'number' && Number.isInteger(bpm) && bpm >= 25 && bpm <= 250 ? bpm : null;
+
 export const createActivityRecorder = (database: RecorderDatabase) => {
   let appendQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * A live reader joins the same queue as appends. A paused/finished transition
+   * can make a just-inserted point roll back, so exposing it before that repair
+   * completes would leave a private projection with a point SQLite no longer has.
+   */
+  const committedRead = <T>(read: () => Promise<T>): Promise<T> => {
+    const result = appendQueue.then(read);
+    appendQueue = result.catch(() => undefined);
+    return result;
+  };
+  /** The run's points first, so nothing depends on foreign keys being on. */
+  const eraseRun = async (id: string, accountId: string): Promise<void> => {
+    await database.runAsync(
+      `DELETE FROM activity_location_samples WHERE activity_id IN
+         (SELECT id FROM recorded_activities WHERE id = ? AND account_id = ?)`,
+      id,
+      accountId
+    );
+    await database.runAsync(
+      'DELETE FROM recorded_activities WHERE id = ? AND account_id = ?',
+      id,
+      accountId
+    );
+  };
   return {
     async initialize(): Promise<void> {
       const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
       const current = version?.user_version ?? 0;
-      if (current > 0 && current < 5)
-        await database.execAsync(
-          'ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT; ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;'
+      if (current > 0 && current < 5) {
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
         );
+        // A prior upgrade can stop after the first ADD COLUMN, before its
+        // version advances. Each addition therefore proves its own precondition.
+        if (!activityColumns.some((column) => column.name === 'remote_id'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN remote_id TEXT;');
+        if (!activityColumns.some((column) => column.name === 'sync_error'))
+          await database.execAsync('ALTER TABLE recorded_activities ADD COLUMN sync_error TEXT;');
+      }
       if (current > 0 && current < 7) {
         const sampleColumns = await database.getAllAsync<{ name: string }>(
           'PRAGMA table_info(activity_location_samples)'
@@ -450,12 +509,44 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
             'ALTER TABLE recorded_activities ADD COLUMN upload_pause_marks INTEGER NOT NULL DEFAULT 0;'
           );
       }
+      if (current > 0) {
+        // Existing rows may have chunks on the server. Their sequence numbers
+        // and checksums must still refer to the original groups of 250 points.
+        const activityColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(recorded_activities)'
+        );
+        if (!activityColumns.some((column) => column.name === 'upload_chunk_size'))
+          await database.execAsync(
+            'ALTER TABLE recorded_activities ADD COLUMN upload_chunk_size INTEGER NOT NULL DEFAULT 250;'
+          );
+        // No schema version of its own: version 13 is already taken by
+        // another branch (feat/ios-app), and a metadata check on every start
+        // is cheap and safe to repeat. Points saved before it have none.
+        const sampleColumns = await database.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(activity_location_samples)'
+        );
+        if (!sampleColumns.some((column) => column.name === 'heart_rate_bpm'))
+          await database.execAsync(
+            'ALTER TABLE activity_location_samples ADD COLUMN heart_rate_bpm INTEGER;'
+          );
+        // Same reason, same check (B100).
+        if (!sampleColumns.some((column) => column.name === 'mocked'))
+          await database.execAsync(
+            'ALTER TABLE activity_location_samples ADD COLUMN mocked INTEGER;'
+          );
+      }
       await database.execAsync(activityRecorderSchema);
       // Preparation is now in-memory. Safely discard pre-route rows left by older builds so they
       // cannot become orphaned recovery/history entries; recording never reached route retention.
       await database.runAsync(
         "DELETE FROM recorded_activities WHERE state IN ('prepare', 'acquiring')"
       );
+      // Runs discarded by older builds kept their points; erase them now.
+      await database.runAsync(
+        `DELETE FROM activity_location_samples WHERE activity_id IN
+           (SELECT id FROM recorded_activities WHERE state = 'discarded')`
+      );
+      await database.runAsync("DELETE FROM recorded_activities WHERE state = 'discarded'");
     },
     async discardLegacyPreparation(accountId: string): Promise<number> {
       const result = await database.runAsync(
@@ -470,8 +561,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       const mode = session.runStart ? runStartFields(session.runStart) : undefined;
       await database.runAsync(
         `INSERT INTO recorded_activities (id, account_id, movement_type, state, started_at, updated_at, paused_at, pause_reason, completed_at, duration_seconds, distance_meters, accepted_samples, last_heartbeat_at,
-         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_altitude, upload_pause_marks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
+         verification_method, verified_at, verification_device_id, run_mode, quest_id, ghost_claim_id, upload_chunk_size, upload_altitude, upload_pause_marks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ${SYNC_CHUNK_SIZE}, 1, 1)`,
         session.id,
         session.accountId,
         session.movementType,
@@ -508,7 +599,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     },
     async recover(accountId: string): Promise<ActivitySession | undefined> {
       const row = await database.getFirstAsync<Record<string, unknown>>(
-        `${sessionSelect} WHERE account_id = ? AND state IN ('active', 'paused', 'resumed', 'finishing') ORDER BY updated_at DESC LIMIT 1`,
+        `${sessionSelect} WHERE account_id = ? AND state IN ('active', 'paused', 'resumed', 'finishing', 'completed-local')
+         ORDER BY CASE WHEN state = 'completed-local' THEN 1 ELSE 0 END, updated_at DESC LIMIT 1`,
         accountId
       );
       return row ? rowToSession(row) : undefined;
@@ -548,6 +640,13 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         accountId,
         from
       );
+      // A discarded run is gone, points and all. It used to stay as a hidden
+      // row with every GPS point kept in the database; nothing reads a
+      // discarded run, so nothing is lost by erasing it here.
+      if (result.changes === 1 && to === 'discarded') {
+        await eraseRun(id, accountId);
+        return true;
+      }
       if (result.changes === 1 && before) {
         const stopwatch = nextStopwatch(before, to, at, pauseReason);
         await database.runAsync(
@@ -649,8 +748,14 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
               ? 'gap-anchor'
               : 'usable';
       const segmentBreak = disposition !== 'usable';
+      // The state was read before the awaits above, and a pause or finish can
+      // land in between (B67). Both writes check it again, so a late fix
+      // never joins a paused or finished run.
       const inserted = await database.runAsync(
-        'INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude, accuracy, altitude, disposition, segment_break) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        `INSERT OR IGNORE INTO activity_location_samples (activity_id, recorded_at, latitude, longitude,
+           accuracy, altitude, disposition, segment_break, heart_rate_bpm, mocked)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM recorded_activities
+           WHERE id = ? AND account_id = ? AND state IN ('active', 'resumed'))`,
         id,
         sample.recordedAt,
         sample.latitude,
@@ -658,12 +763,16 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         sample.accuracy,
         sample.altitude === null ? null : sample.altitude,
         disposition,
-        segmentBreak ? 1 : 0
+        segmentBreak ? 1 : 0,
+        storedHeartRate(sample.heartRateBpm),
+        sample.mocked === true ? 1 : null,
+        id,
+        accountId
       );
       if (inserted.changes !== 1) return false;
       const contributes = disposition === 'usable';
-      await database.runAsync(
-        "UPDATE recorded_activities SET state = CASE WHEN state = 'resumed' THEN 'active' ELSE state END, distance_meters = distance_meters + ?, duration_seconds = duration_seconds + ?, accepted_samples = accepted_samples + ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ?",
+      const counted = await database.runAsync(
+        "UPDATE recorded_activities SET state = CASE WHEN state = 'resumed' THEN 'active' ELSE state END, distance_meters = distance_meters + ?, duration_seconds = duration_seconds + ?, accepted_samples = accepted_samples + ?, updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END, last_heartbeat_at = CASE WHEN last_heartbeat_at > ? THEN last_heartbeat_at ELSE ? END WHERE id = ? AND account_id = ? AND state IN ('active', 'resumed')",
         contributes ? segment.distanceMeters : 0,
         contributes ? segment.durationSeconds : 0,
         contributes ? 1 : 0,
@@ -674,14 +783,103 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         id,
         accountId
       );
+      if (counted.changes !== 1) {
+        // Paused or finished between the two writes: take the point back out.
+        await database.runAsync(
+          'DELETE FROM activity_location_samples WHERE activity_id = ? AND recorded_at = ?',
+          id,
+          sample.recordedAt
+        );
+        return false;
+      }
       return true;
     },
+    /** Legacy unbounded read for non-live callers (upload/recovery keep every sample). */
     async liveSamples(id: string, accountId: string): Promise<RecordedLocationSample[]> {
       const session = await this.get(id, accountId);
       if (!session) return [];
-      const rows = await database.getAllAsync<RecordedLocationSample>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, segment_break AS segmentBreak FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
-        id
+      return committedRead(async () => {
+        const rows = await database.getAllAsync<RecordedLocationSample>(
+          `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+                  sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
+           FROM activity_location_samples sample
+           WHERE sample.activity_id = ? AND EXISTS (
+             SELECT 1 FROM recorded_activities activity
+             WHERE activity.id = sample.activity_id AND activity.account_id = ?
+           )
+           ORDER BY sample.recorded_at ASC`,
+          id,
+          accountId
+        );
+        return rows.map((row) =>
+          withPauseMark(
+            session,
+            { ...row, segmentBreak: Boolean(row.segmentBreak) },
+            row.disposition
+          )
+        );
+      });
+    },
+    /** A bounded, account-owned page for the live screen's incremental projection. */
+    async liveSamplePage(
+      id: string,
+      accountId: string,
+      after?: string
+    ): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
+      return committedRead(async () => {
+        // Avoid an OR around the cursor: it prevents SQLite from using the
+        // activity_id, recorded_at range index on every live append.
+        const cursor = after ?? '';
+        const rows = await database.getAllAsync<RecordedLocationSample>(
+          `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+                  sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
+           FROM activity_location_samples sample
+           WHERE sample.activity_id = ? AND sample.recorded_at > ?
+             AND EXISTS (
+               SELECT 1 FROM recorded_activities activity
+               WHERE activity.id = sample.activity_id AND activity.account_id = ?
+             )
+           ORDER BY sample.recorded_at ASC
+           LIMIT ?`,
+          id,
+          cursor,
+          accountId,
+          LIVE_SAMPLE_PAGE_SIZE
+        );
+        return rows.map((row) =>
+          withPauseMark(
+            session,
+            { ...row, segmentBreak: Boolean(row.segmentBreak) },
+            row.disposition
+          )
+        );
+      });
+    },
+    /** Incremental live route reads avoid reparsing the full route every GPS fix. */
+    async liveSamplesAfter(
+      id: string,
+      accountId: string,
+      after: string
+    ): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
+      const rows = await committedRead(() =>
+        database.getAllAsync<RecordedLocationSample>(
+          `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
+                sample.altitude, sample.disposition, sample.segment_break AS segmentBreak
+         FROM activity_location_samples sample
+         WHERE sample.activity_id = ? AND sample.recorded_at > ?
+           AND EXISTS (
+             SELECT 1 FROM recorded_activities activity
+             WHERE activity.id = sample.activity_id AND activity.account_id = ?
+           )
+         ORDER BY sample.recorded_at ASC`,
+          id,
+          after,
+          accountId
+        )
       );
       return rows.map((row) =>
         withPauseMark(session, { ...row, segmentBreak: Boolean(row.segmentBreak) }, row.disposition)
@@ -690,11 +888,16 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     async samples(id: string, accountId: string): Promise<LocationSample[]> {
       const session = await this.get(id, accountId);
       if (!session) return [];
-      const rows = await database.getAllAsync<LocationSample & { disposition?: SampleDisposition }>(
-        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
+      const rows = await database.getAllAsync<
+        Omit<LocationSample, 'mocked'> & { mocked: number | null; disposition?: SampleDisposition }
+      >(
+        'SELECT recorded_at AS recordedAt, latitude, longitude, accuracy, altitude, disposition, heart_rate_bpm AS heartRateBpm, mocked FROM activity_location_samples WHERE activity_id = ? ORDER BY recorded_at ASC',
         id
       );
-      return rows.map(({ disposition, ...sample }) => withPauseMark(session, sample, disposition));
+      // `mocked` only when set, so a sample reads exactly as it did before.
+      return rows.map(({ mocked, disposition, ...sample }) =>
+        withPauseMark(session, mocked === 1 ? { ...sample, mocked: true } : sample, disposition)
+      );
     },
     async list(accountId: string): Promise<ActivitySession[]> {
       const rows = await database.getAllAsync<Record<string, unknown>>(
@@ -702,6 +905,17 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
         accountId
       );
       return rows.map(rowToSession);
+    },
+    async findByRemoteId(
+      accountId: string,
+      remoteId: string
+    ): Promise<ActivitySession | undefined> {
+      const row = await database.getFirstAsync<Record<string, unknown>>(
+        `${sessionSelect} WHERE account_id = ? AND remote_id = ?`,
+        accountId,
+        remoteId
+      );
+      return row ? rowToSession(row) : undefined;
     },
     async rekeyLegacyScopes(accountId: string, legacyScopes: readonly string[]): Promise<number> {
       const scopes = [...new Set(legacyScopes.filter((scope) => scope !== accountId))];
@@ -824,11 +1038,7 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       );
     },
     async remove(id: string, accountId: string): Promise<void> {
-      await database.runAsync(
-        'DELETE FROM recorded_activities WHERE id = ? AND account_id = ?',
-        id,
-        accountId
-      );
+      await eraseRun(id, accountId);
     },
     async clearAccount(accountId: string): Promise<void> {
       await database.runAsync('DELETE FROM recorded_activities WHERE account_id = ?', accountId);

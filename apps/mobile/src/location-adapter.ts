@@ -25,7 +25,9 @@ const toLocationSample = (location: Location.LocationObject): LocationSample => 
   latitude: location.coords.latitude,
   longitude: location.coords.longitude,
   accuracy: location.coords.accuracy,
-  altitude: location.coords.altitude
+  altitude: location.coords.altitude,
+  // Android only. Kept only when true (B100): see LocationSample.mocked.
+  ...(location.mocked === true ? { mocked: true } : {})
 });
 
 /** On-screen updates only: Android throttles these once the screen locks. */
@@ -89,11 +91,10 @@ export const publishRunLocations = (locations: readonly Location.LocationObject[
  */
 export const markRunLocationTaskReady = (): void => {
   runLocationTaskReady = true;
-  void (async () => {
-    if (runLocationUpdates.listenerCount > 0) return;
-    if (await Location.hasStartedLocationUpdatesAsync(RUN_LOCATION_TASK))
-      await Location.stopLocationUpdatesAsync(RUN_LOCATION_TASK);
-  })().catch(() => undefined);
+  // Through the shared stream's queue: checking for listeners here and then
+  // stopping after the native calls returned could stop the service of a run
+  // that subscribed in between, while the stream still thought it was running.
+  void runLocationUpdates.stopLeftover().catch(() => undefined);
 };
 
 /**

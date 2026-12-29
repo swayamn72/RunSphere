@@ -119,8 +119,8 @@ const insertClaim = async (
  * Wholesale `DELETE FROM territory_claims` would take another suite's data with
  * it: CI runs the API and worker integration suites as separate turbo tasks
  * against one database, concurrently. The hall of fame and the season table are
- * not account-scoped, so those are still cleared whole — nothing else writes
- * them, and the Turf season tables exist for this mechanic alone.
+ * not account-scoped, so those are cleared by scope and whole: little else writes
+ * the season table, and the Turf season tables exist for this mechanic alone.
  */
 const clearSeasonData = async (): Promise<void> => {
   const mine = [[alice, bob, carol]];
@@ -128,7 +128,8 @@ const clearSeasonData = async (): Promise<void> => {
     'DELETE FROM territory_claim_season_snapshots WHERE account_id = ANY($1::uuid[])',
     mine
   );
-  await db.query('DELETE FROM territory_claim_hall_of_fame');
+  // `erase…` scopes belong to the account erasure suite, which runs alongside.
+  await db.query("DELETE FROM territory_claim_hall_of_fame WHERE scope_key NOT LIKE 'eras%'");
   await db.query(
     "DELETE FROM notification_inbox WHERE kind = 'territory_season' AND account_id = ANY($1::uuid[])",
     mine

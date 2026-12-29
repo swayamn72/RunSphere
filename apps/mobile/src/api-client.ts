@@ -10,6 +10,7 @@ import type {
   AchievementStatus,
   AchievementSyncResponse,
   ActivityDetailResponse,
+  ActivityImportResponse,
   ActivityStatusResponse,
   BlockCreateRequest,
   BlockedAccount,
@@ -38,6 +39,15 @@ import type {
   ClubRelayCreateRequest,
   ClubRelayListResponse,
   ClubRelaySummary,
+  ConnectedRunSource,
+  PhoneHealthSource,
+  SourceRunsDeleteResponse,
+  WearableConnectResponse,
+  WearableConnectionListResponse,
+  WearableDisconnectResponse,
+  WearableFinishRequest,
+  WearableFinishResponse,
+  WearableProviderId,
   CompetitionEnrollmentRequest,
   CompetitionListResponse,
   CompetitionStandingsResponse,
@@ -73,7 +83,10 @@ import type {
   ProfileRunsResponse,
   LegalConsentStatus,
   RunLogResponse,
+  ProfileTrainingResponse,
   QuestAcceptResponse,
+  SafetyInvitation,
+  SafetyInvitationListResponse,
   SafetyShareReceived,
   SafetyShareReceivedListResponse,
   UsernameAvailability,
@@ -98,8 +111,10 @@ import type {
   SafetyContactRequest,
   SafetyContactResponse,
   SafetyShareReadResponse,
+  SafetyShareListResponse,
   SafetyShareRequest,
   SafetyShareResponse,
+  SafetyShareUpdateRequest,
   TerritoryEnrollmentRequest,
   TerritoryClaimActivityResponse,
   TerritoryClaimBounds,
@@ -129,7 +144,8 @@ import type {
   WeeklyGoalRequest,
   WeeklyGoalResponse
 } from '@runsphere/contracts';
-import type { AuthSession, AuthStorage } from './auth-storage-core';
+import { accountScopeFor } from './account-scope';
+import type { AuthSession, AuthStorage, StoredAuthSession } from './auth-storage-core';
 import { getApiBaseUrl } from './api-config';
 import { ApiReadCache } from './api-read-cache';
 import { canonicalJson, sha256 } from './activity-checksum';
@@ -165,6 +181,10 @@ export interface ActivityPoint {
   recordedAt: string;
   accuracyMeters?: number;
   altitudeMeters?: number;
+  /** From a watch or a Bluetooth strap (ADR-0020); only for the runner, never scored. */
+  heartRateBpm?: number;
+  /** Android marked this fix as mock location (B100). Sent only when true. */
+  mocked?: boolean;
 }
 export interface ActivityChunk {
   sequence: number;
@@ -172,7 +192,36 @@ export interface ActivityChunk {
 }
 export type ActivityStatus = ActivityStatusResponse;
 export type ActivityDetail = ActivityDetailResponse;
-export const chunkChecksum = (chunk: ActivityChunk) => sha256(canonicalJson(chunk));
+
+// Only the sync coordinators' private copies can be reused at finalization.
+// A mutable chunk passed directly to the client must always be hashed afresh.
+const uploadDigests = new WeakMap<ActivityChunk, string>();
+export const chunkChecksum = (chunk: ActivityChunk) =>
+  uploadDigests.get(chunk) ?? sha256(canonicalJson(chunk));
+
+/** Prepare one PUT at a time, without retaining the serialized route. */
+export const prepareUploadChunk = (chunk: ActivityChunk): ActivityChunk => {
+  if (uploadDigests.has(chunk)) return chunk;
+  // A sorted replacer list serializes the flat records in canonical key order
+  // in one call. Include optional fields found anywhere in this chunk. Fall
+  // back to the general encoder for shapes we can't safely freeze or encode.
+  const keys = new Set(Object.keys(chunk));
+  if (keys.size !== 2 || !keys.has('points') || typeof chunk.sequence !== 'number') return chunk;
+  for (const point of chunk.points) {
+    if (!point || Object.getPrototypeOf(point) !== Object.prototype) return chunk;
+    for (const key of Object.keys(point) as (keyof ActivityPoint)[]) {
+      const type = typeof point[key];
+      if (type !== 'number' && type !== 'string' && type !== 'boolean') return chunk;
+      keys.add(key);
+    }
+  }
+  for (const point of chunk.points) Object.freeze(point);
+  Object.freeze(chunk.points);
+  Object.freeze(chunk);
+  uploadDigests.set(chunk, sha256(JSON.stringify(chunk, [...keys].sort())));
+  return chunk;
+};
+
 export const aggregateChecksum = (chunks: readonly ActivityChunk[]) =>
   sha256(
     chunks
@@ -193,6 +242,8 @@ const boundsQuery = (bounds: TerritoryClaimBounds): string =>
 
 /** How long any request may take to answer before the app treats it as offline. */
 export const REQUEST_TIMEOUT_MS = 25_000;
+/** A run file is up to 10 MiB, which on a slow mobile connection takes well past 25 s. */
+export const RUN_FILE_UPLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * A fetch that gives up after `timeoutMs`. React Native's fetch has no time
@@ -201,6 +252,10 @@ export const REQUEST_TIMEOUT_MS = 25_000;
  * the app was closed. The abort rejects like any dropped connection, which the
  * client already reports as `network`, so every screen shows its offline
  * state and a retry. A caller's own signal still cancels it.
+ *
+ * The limit covers the body too. Expo's fetch answers as soon as the headers
+ * are in, so a connection lost between them and the body would otherwise have
+ * no limit at all.
  */
 export const withRequestTimeout =
   (fetcher: typeof fetch, timeoutMs: number): typeof fetch =>
@@ -208,18 +263,46 @@ export const withRequestTimeout =
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const outer = init?.signal;
+    const cancel = () => controller.abort();
     if (outer?.aborted) controller.abort();
-    else outer?.addEventListener('abort', () => controller.abort(), { once: true });
-    try {
-      return await fetcher(input, { ...init, signal: controller.signal });
-    } finally {
+    else outer?.addEventListener('abort', cancel, { once: true });
+    const finish = () => {
       clearTimeout(timer);
+      outer?.removeEventListener('abort', cancel);
+    };
+    try {
+      const response = await fetcher(input, { ...init, signal: controller.signal });
+      // `json` is the only way this client reads a body. One it never reads
+      // runs into the limit, which then only drops what nobody wanted.
+      const read = response.json.bind(response);
+      response.json = () => read().finally(finish);
+      return response;
+    } catch (error) {
+      finish();
+      throw error;
     }
   };
+
+interface ApiRequest {
+  method: string;
+  headers?: Record<string, string>;
+  /** Sent as JSON. */
+  body?: unknown;
+  /** Sent as is, as `application/octet-stream`, with the longer upload time limit. */
+  file?: ArrayBuffer | Uint8Array;
+  empty?: boolean;
+  /**
+   * Only as this account. A run upload takes several requests, and each reads
+   * whichever sign-in is current: without this, signing out and into another
+   * account mid-upload sent the first account's run in under the second.
+   */
+  account?: string;
+}
 
 export class MobileApiClient {
   private readonly reads = new ApiReadCache();
   private readonly fetcher: typeof fetch;
+  private readonly uploadFetcher: typeof fetch;
 
   constructor(
     private readonly baseUrl = getApiBaseUrl(),
@@ -228,6 +311,10 @@ export class MobileApiClient {
     requestTimeoutMs = REQUEST_TIMEOUT_MS
   ) {
     this.fetcher = withRequestTimeout(fetcher, requestTimeoutMs);
+    this.uploadFetcher = withRequestTimeout(
+      fetcher,
+      Math.max(requestTimeoutMs, RUN_FILE_UPLOAD_TIMEOUT_MS)
+    );
   }
 
   /** Where a legal page lives (M8 C.2), or nothing when the app has no API address. */
@@ -310,27 +397,46 @@ export class MobileApiClient {
    * otherwise send the same refresh token several times, and the runner would
    * be signed out by their own app. One rotation, awaited by all, avoids that.
    */
-  private refreshInFlight: Promise<AuthSession> | undefined;
+  private refreshInFlight: { generation: number; result: Promise<StoredAuthSession> } | undefined;
 
-  refresh(): Promise<AuthSession> {
-    this.refreshInFlight ??= this.rotate().finally(() => {
-      this.refreshInFlight = undefined;
-    });
-    return this.refreshInFlight;
+  async refresh(): Promise<AuthSession> {
+    const session = await this.auth?.readCurrent();
+    if (!session) throw new AuthFailure('invalid-credentials');
+    const { accessToken, refreshToken, expiresInSeconds } = await this.refreshSession(session);
+    return { accessToken, refreshToken, expiresInSeconds };
   }
 
-  private async rotate(): Promise<AuthSession> {
-    const session = await this.auth?.read();
-    if (!session) throw new Error('No signed-in session is available.');
-    return this.saveSession(
-      (
-        await this.authRequest(
-          '/v1/auth/refresh',
-          { refreshToken: session.refreshToken },
-          'refresh'
-        )
-      ).session
-    );
+  private refreshSession(session: StoredAuthSession): Promise<StoredAuthSession> {
+    this.requireCurrentSession(session);
+    if (this.refreshInFlight?.generation === session.generation) return this.refreshInFlight.result;
+
+    const result = this.rotate(session).finally(() => {
+      if (this.refreshInFlight?.result === result) this.refreshInFlight = undefined;
+    });
+    this.refreshInFlight = { generation: session.generation, result };
+    return result;
+  }
+
+  private requireCurrentSession(session: StoredAuthSession): void {
+    if (!this.auth?.isCurrent(session)) throw new AuthFailure('session-changed');
+  }
+
+  private async rotate(session: StoredAuthSession): Promise<StoredAuthSession> {
+    let rotated: AuthSession;
+    try {
+      ({ session: rotated } = await this.authRequest(
+        '/v1/auth/refresh',
+        { refreshToken: session.refreshToken },
+        'refresh'
+      ));
+    } catch (error) {
+      this.requireCurrentSession(session);
+      throw error;
+    }
+    if (!(await this.auth?.rotate(session, rotated))) throw new AuthFailure('session-changed');
+    this.requireCurrentSession(session);
+    this.clearReadCache();
+    return { ...rotated, generation: session.generation };
   }
   async logout(): Promise<void> {
     this.clearReadCache();
@@ -413,6 +519,14 @@ export class MobileApiClient {
   async requestEmailVerification(): Promise<void> {
     await this.request('/v1/account/email-verification', { method: 'POST', body: {} });
   }
+  /** Invitations other runners sent you, waiting for your answer. */
+  async listSafetyInvitations(): Promise<readonly SafetyInvitation[]> {
+    return (
+      await this.request<SafetyInvitationListResponse>('/v1/safety-contacts/invitations', {
+        method: 'GET'
+      })
+    ).data;
+  }
   async listSafetyContacts(): Promise<readonly SafetyContactResponse[]> {
     return (
       await this.request<{ data: SafetyContactResponse[] }>('/v1/safety-contacts', {
@@ -423,6 +537,14 @@ export class MobileApiClient {
   async inviteSafetyContact(contact: SafetyContactRequest): Promise<SafetyContactResponse> {
     return this.request('/v1/safety-contacts', { method: 'POST', body: contact });
   }
+  /** Say no to an invitation sent to you. The sender isn't told. */
+  async declineSafetyContact(id: string): Promise<void> {
+    await this.request(`/v1/safety-contacts/${encodeURIComponent(id)}/decline`, {
+      method: 'POST',
+      body: {},
+      empty: true
+    });
+  }
   async acceptSafetyContact(id: string): Promise<void> {
     await this.request(`/v1/safety-contacts/${encodeURIComponent(id)}/accept`, {
       method: 'POST',
@@ -431,6 +553,20 @@ export class MobileApiClient {
   }
   async startSafetyShare(share: SafetyShareRequest): Promise<SafetyShareResponse> {
     return this.request('/v1/safety-shares', { method: 'POST', body: share });
+  }
+  /** Your own shares still running, so stopping one works after leaving Safety. */
+  async listActiveSafetyShares(): Promise<readonly SafetyShareResponse[]> {
+    return (
+      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', { method: 'GET' })
+    ).data;
+  }
+  /** One position for a share. The server coarsens it to a tile and holds it back 15 minutes. */
+  async sendSafetyShareUpdate(id: string, update: SafetyShareUpdateRequest): Promise<void> {
+    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}/updates`, {
+      method: 'POST',
+      body: update,
+      empty: true
+    });
   }
   async stopSafetyShare(id: string): Promise<void> {
     await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {
@@ -514,10 +650,12 @@ export class MobileApiClient {
     idempotencyKey: string,
     verification?: RunVerificationPayload,
     startedAt?: string,
-    start?: RunStart
-  ): Promise<ActivityStatus> {
-    return this.request('/v1/activities', {
+    start?: RunStart,
+    account?: string
+  ): Promise<ActivityStatus & { created: boolean }> {
+    const { body, status } = await this.requestWithStatus<ActivityStatus>('/v1/activities', {
       method: 'POST',
+      ...(account ? { account } : {}),
       headers: { 'idempotency-key': idempotencyKey },
       body: {
         movementType,
@@ -526,18 +664,55 @@ export class MobileApiClient {
         ...(start ? runStartFields(start) : {})
       }
     });
+    // A 200 can be a replay after a lost response, even when still 'received'.
+    return { ...body, created: status === 201 };
   }
-  async uploadActivityChunk(id: string, chunk: ActivityChunk): Promise<void> {
+  /**
+   * Start the server-side record of a run synced from Health Connect or Apple Health
+   * (ADR-0020 step 4c). No mode, quest, ghost race or phone check: the server
+   * refuses those on a synced run. The same source id again gives back
+   * the first copy, or `deleted` if the runner deleted it.
+   */
+  async createSyncedActivity(
+    run: {
+      source: PhoneHealthSource;
+      sourceActivityId: string;
+      startedAt: string;
+      sourceDevice?: string;
+    },
+    idempotencyKey: string,
+    account?: string
+  ): Promise<ActivityStatus> {
+    return this.request('/v1/activities', {
+      method: 'POST',
+      ...(account ? { account } : {}),
+      headers: { 'idempotency-key': idempotencyKey },
+      body: {
+        movementType: 'run',
+        source: run.source,
+        sourceActivityId: run.sourceActivityId,
+        startedAt: run.startedAt,
+        ...(run.sourceDevice ? { sourceDevice: run.sourceDevice } : {})
+      }
+    });
+  }
+  async uploadActivityChunk(id: string, chunk: ActivityChunk, account?: string): Promise<void> {
     await this.request(`/v1/activities/${id}/chunks`, {
       method: 'PUT',
+      ...(account ? { account } : {}),
       headers: { 'x-chunk-checksum': chunkChecksum(chunk), 'content-encoding': 'identity' },
       body: chunk,
       empty: true
     });
   }
-  async finalizeActivity(id: string, chunks: readonly ActivityChunk[]): Promise<ActivityStatus> {
+  async finalizeActivity(
+    id: string,
+    chunks: readonly ActivityChunk[],
+    account?: string
+  ): Promise<ActivityStatus> {
     return this.request(`/v1/activities/${id}/finalize`, {
       method: 'POST',
+      ...(account ? { account } : {}),
       body: { expectedChunkCount: chunks.length, checksum: aggregateChecksum(chunks) }
     });
   }
@@ -545,18 +720,68 @@ export class MobileApiClient {
   async activityStatus(id: string): Promise<ActivityDetail> {
     return this.request(`/v1/activities/${id}`, { method: 'GET' });
   }
-  async recoverActivitySync(id: string, expectedChunkCount: number): Promise<ActivityStatus> {
+  async recoverActivitySync(
+    id: string,
+    expectedChunkCount: number,
+    account?: string
+  ): Promise<ActivityStatus> {
     return this.request(
       `/v1/activities/${id}/sync?expectedChunkCount=${encodeURIComponent(expectedChunkCount)}`,
-      { method: 'GET' }
+      { method: 'GET', ...(account ? { account } : {}) }
     );
   }
-  async listActivities(): Promise<ActivityStatus[]> {
-    return (await this.request<{ data: ActivityStatus[] }>('/v1/activities', { method: 'GET' }))
-      .data;
+  /**
+   * Your newest runs, with their claim state. `'current'` asks only for this
+   * Turf season's: the only runs that can still claim.
+   */
+  async listActivities(season?: 'current'): Promise<ActivityStatus[]> {
+    const path = season ? `/v1/activities?season=${season}` : '/v1/activities';
+    return (await this.request<{ data: ActivityStatus[] }>(path, { method: 'GET' })).data;
   }
-  async deleteActivity(id: string): Promise<void> {
-    await this.request(`/v1/activities/${id}`, { method: 'DELETE', empty: true });
+  async deleteActivity(id: string, account?: string): Promise<void> {
+    await this.request(`/v1/activities/${id}`, {
+      method: 'DELETE',
+      empty: true,
+      ...(account ? { account } : {})
+    });
+  }
+  /**
+   * Adds a run from a GPX, TCX or FIT file (ADR-0020). The body is the file
+   * itself; the server reads it and checks the run like any other. A refusal
+   * is a 422 whose message is written for the runner.
+   */
+  async importActivityFile(file: ArrayBuffer | Uint8Array): Promise<ActivityImportResponse> {
+    return this.request('/v1/activities/import', { method: 'POST', file });
+  }
+  /**
+   * Deletes every run a connected source added, when the runner disconnects
+   * it and chooses to (ADR-0020 decision 7). The server never takes `phone`
+   * or `file` here, so runs recorded or added one by one can't go this way.
+   */
+  async deleteRunsFromSource(source: ConnectedRunSource): Promise<SourceRunsDeleteResponse> {
+    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE' });
+  }
+
+  /** Watch brands the runner can connect, or has (ADR-0020 step 5). */
+  async listWearables(): Promise<WearableConnectionListResponse> {
+    return this.request('/v1/wearables', { method: 'GET' });
+  }
+  /** Starts a brand sign-in: the address to open in the phone's browser. */
+  async connectWearable(provider: WearableProviderId): Promise<WearableConnectResponse> {
+    return this.request(`/v1/wearables/${provider}/connect`, { method: 'POST' });
+  }
+  /** Finishes a sign-in with what the brand sent back to the app. */
+  async finishWearable(
+    provider: WearableProviderId,
+    answer: WearableFinishRequest
+  ): Promise<WearableFinishResponse> {
+    return this.request(`/v1/wearables/${provider}/finish`, { method: 'POST', body: answer });
+  }
+  async disconnectWearable(
+    provider: WearableProviderId,
+    runs: 'keep' | 'delete'
+  ): Promise<WearableDisconnectResponse> {
+    return this.request(`/v1/wearables/${provider}?runs=${runs}`, { method: 'DELETE' });
   }
 
   /**
@@ -599,11 +824,16 @@ export class MobileApiClient {
   async acceptLegalPolicy(policyVersion: string): Promise<LegalConsentStatus> {
     return this.request('/v1/legal/consent', { method: 'POST', body: { policyVersion } });
   }
-  /** Your counted runs, newest first, 20 a page (M9 9.13). */
-  async getRunLog(cursor?: string): Promise<RunLogResponse> {
-    return this.request(`/v1/runs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, {
-      method: 'GET'
-    });
+  async getProfileTraining(): Promise<ProfileTrainingResponse> {
+    return this.request('/v1/runs/training', { method: 'GET' });
+  }
+  /** Your counted runs, newest first, 20 a page unless `limit` asks for fewer (M9 9.13). */
+  async getRunLog(cursor?: string, limit?: number): Promise<RunLogResponse> {
+    const query = new URLSearchParams();
+    if (cursor) query.set('cursor', cursor);
+    if (limit !== undefined) query.set('limit', String(limit));
+    const search = query.toString();
+    return this.request(`/v1/runs${search ? `?${search}` : ''}`, { method: 'GET' });
   }
   /** A runner's runs, as their settings let you see them (M9 9.14). */
   async getRunnerRuns(username: string, cursor?: string): Promise<ProfileRunsResponse> {
@@ -764,8 +994,14 @@ export class MobileApiClient {
    * this one names holders: it carries display name, avatar, and the loop time
    * to beat.
    */
-  async getTerritoryClaims(bounds: TerritoryClaimBounds): Promise<TerritoryClaimMapResponse> {
-    return this.request(`/v1/territory/claims?${boundsQuery(bounds)}`, { method: 'GET' });
+  async getTerritoryClaims(
+    bounds: TerritoryClaimBounds,
+    includeGrid = true
+  ): Promise<TerritoryClaimMapResponse> {
+    // `grid=0` asks for polygons only, without cell rings (zoomed-out map). The full
+    // query is the read-cache key, so the two shapes never answer for each other.
+    const grid = includeGrid ? '' : '&grid=0';
+    return this.request(`/v1/territory/claims?${boundsQuery(bounds)}${grid}`, { method: 'GET' });
   }
   /**
    * Claim the ground a run enclosed. A run that was not a loop, or was slower
@@ -1181,19 +1417,24 @@ export class MobileApiClient {
     return this.request(`/v1/clubs/${encodeURIComponent(clubId)}/archive`, { method: 'POST' });
   }
 
-  private async request<T>(
+  private async request<T>(path: string, request: ApiRequest, authenticated = true): Promise<T> {
+    return (await this.requestWithStatus<T>(path, request, authenticated)).body;
+  }
+
+  private async requestWithStatus<T>(
     path: string,
-    request: { method: string; headers?: Record<string, string>; body?: unknown; empty?: boolean },
-    authenticated = true,
-    retried = false
-  ): Promise<T> {
+    request: ApiRequest,
+    authenticated = true
+  ): Promise<{ body: T; status: number }> {
     if (!this.baseUrl) throw new AuthFailure('configuration');
-    const session = authenticated ? await this.auth?.read() : undefined;
+    const session = authenticated ? await this.auth?.readCurrent() : undefined;
     if (authenticated && !session) throw new AuthFailure('invalid-credentials');
-    const send = () => this.sendRequest<T>(path, request, session, retried);
-    return request.method === 'GET' && !retried
-      ? this.reads.read(path, session?.accessToken, send)
-      : send();
+    // Checked against the same session the request is about to send with, so
+    // no sign-in can change in between.
+    if (request.account && session && accountScopeFor(session) !== request.account)
+      throw new AuthFailure('session-changed');
+    const send = () => this.sendRequest<T>(path, request, session);
+    return request.method === 'GET' ? this.reads.read(path, session?.accessToken, send) : send();
   }
 
   clearReadCache() {
@@ -1202,33 +1443,46 @@ export class MobileApiClient {
 
   private async sendRequest<T>(
     path: string,
-    request: { method: string; headers?: Record<string, string>; body?: unknown; empty?: boolean },
-    session: AuthSession | undefined,
-    retried: boolean
-  ): Promise<T> {
+    request: ApiRequest,
+    session: StoredAuthSession | undefined,
+    retried = false
+  ): Promise<{ body: T; status: number }> {
+    if (session) this.requireCurrentSession(session);
     let response: Response;
+    const fetcher = request.file ? this.uploadFetcher : this.fetcher;
     try {
-      response = await this.fetcher(`${this.baseUrl}${path}`, {
+      response = await fetcher(`${this.baseUrl}${path}`, {
         method: request.method,
         headers: {
           ...(session ? { authorization: `Bearer ${session.accessToken}` } : {}),
           // Only with a body: Fastify answers 400 FST_ERR_CTP_EMPTY_JSON_BODY to
           // an empty body labelled JSON, which broke every body-less DELETE.
-          ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(request.file
+            ? { 'content-type': 'application/octet-stream' }
+            : request.body === undefined
+              ? {}
+              : { 'content-type': 'application/json' }),
           ...request.headers
         },
-        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) })
+        ...(request.file
+          ? { body: request.file }
+          : request.body === undefined
+            ? {}
+            : { body: JSON.stringify(request.body) })
       });
     } catch (error) {
       throw classifyTransportFailure(error);
     }
+    if (session) this.requireCurrentSession(session);
     if (response.status === 401 && session && !retried) {
       // Another request may already have rotated the session while this one
       // was on the wire. Its new access token is then in storage, and rotating
       // again would spend a refresh token for nothing; just retry with it.
-      const latest = await this.auth?.read();
-      if (!latest || latest.accessToken === session?.accessToken) await this.refresh();
-      return this.request(path, request, true, true);
+      const latest = await this.auth?.readCurrent();
+      if (latest?.generation !== session.generation) throw new AuthFailure('session-changed');
+      const retrySession =
+        latest.refreshToken === session.refreshToken ? await this.refreshSession(latest) : latest;
+      return this.sendRequest(path, request, retrySession, true);
     }
     // Only a 401 means the session is over. A 403 is the server knowing who
     // this is and refusing the action (your own ground, a Free run claiming, a
@@ -1238,7 +1492,9 @@ export class MobileApiClient {
     if (response.status === 401) throw new AuthFailure('invalid-credentials', response.status);
     if (!response.ok) throw new ApiFailure(response.status, await responseMessage(response, path));
     if (request.method !== 'GET') this.reads.afterWrite(path);
-    return (request.empty ? (undefined as T) : await jsonBody<T>(response, path)) as T;
+    const result = request.empty ? (undefined as T) : await jsonBody<T>(response, path);
+    if (session) this.requireCurrentSession(session);
+    return { body: result, status: response.status };
   }
 
   private async authRequest(
@@ -1316,7 +1572,9 @@ export class MobileApiClient {
 const jsonBody = async <T>(response: Response, path: string): Promise<T> => {
   try {
     return (await response.json()) as T;
-  } catch {
+  } catch (error) {
+    // The answer stopped partway: the connection went, not the server.
+    if (!(error instanceof SyntaxError)) throw classifyTransportFailure(error);
     throw new ApiFailure(response.status, `Request to ${path} returned an unreadable answer.`);
   }
 };

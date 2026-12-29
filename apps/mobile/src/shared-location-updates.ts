@@ -17,6 +17,8 @@ import type { LocationSample } from './activity-recorder-core';
 export interface SharedLocationUpdates {
   subscribe(listener: (sample: LocationSample) => void): Promise<{ remove(): void }>;
   publish(samples: readonly LocationSample[]): void;
+  /** Stops a service left by an earlier launch on the same serialized chain. */
+  stopLeftover(): Promise<void>;
   readonly listenerCount: number;
 }
 
@@ -63,6 +65,14 @@ export const createSharedLocationUpdates = (service: {
     },
     publish(samples) {
       for (const sample of samples) for (const listener of [...listeners]) listener(sample);
+    },
+    stopLeftover() {
+      const step = chain.then(async () => {
+        // A subscriber added before this queued step executes owns the service.
+        if (listeners.size === 0 && !running) await service.stop();
+      });
+      chain = step.catch(() => undefined);
+      return step;
     },
     get listenerCount() {
       return listeners.size;

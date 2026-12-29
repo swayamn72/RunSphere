@@ -55,6 +55,41 @@ describe('Pino redaction paths', () => {
 });
 
 describe('URL secret redaction', () => {
+  it('removes repeated and encoded location query values without changing other fields', () => {
+    expect(
+      redactUrlSecrets(
+        '/v1/routes/suggest?latitude=PRIVATE_LAT&longitude=PRIVATE_LON&latitude=OTHER&limit=5'
+      )
+    ).toBe(
+      '/v1/routes/suggest?latitude=[REDACTED]&longitude=[REDACTED]&latitude=[REDACTED]&limit=5'
+    );
+    expect(redactUrlSecrets('/v1/quests?%6Catitude=PRIVATE&LONGITUDE=PRIVATE&%74oken=SECRET')).toBe(
+      '/v1/quests?%6Catitude=[REDACTED]&LONGITUDE=[REDACTED]&%74oken=[REDACTED]'
+    );
+    expect(redactUrlSecrets('/v1/routes?latitudeHint=keep&bad%ZZ=keep')).toBe(
+      '/v1/routes?latitudeHint=keep&bad%ZZ=keep'
+    );
+  });
+
+  it('removes invite capabilities from read and acceptance paths', () => {
+    expect(redactUrlSecrets('/v1/invites/FAKE_CAPABILITY')).toBe('/v1/invites/[REDACTED]');
+    expect(redactUrlSecrets('/v1/invites/FAKE%2FCAPABILITY/accept?token=FAKE')).toBe(
+      '/v1/invites/[REDACTED]/accept?token=[REDACTED]'
+    );
+    expect(redactUrlSecrets('/v1/invites?limit=5')).toBe('/v1/invites?limit=5');
+    expect(redactUrlSecrets('/v1/%69nvites/FAKE_CAPABILITY')).toBe('/v1/%69nvites/[REDACTED]');
+    expect(redactUrlSecrets('/%761/inv%69tes/FAKE_CAPABILITY/accept')).toBe(
+      '/%761/inv%69tes/[REDACTED]/accept'
+    );
+    expect(redactUrlSecrets('/v1/bad%ZZ/keep')).toBe('/v1/bad%ZZ/keep');
+    expect(redactUrlSecrets('https://api.example/v1/invites/FAKE_CAPABILITY')).toBe(
+      'https://api.example/v1/invites/[REDACTED]'
+    );
+    expect(redactUrlSecrets('http://api.example/v1/%69nvites/FAKE_CAPABILITY/accept')).toBe(
+      'http://api.example/v1/%69nvites/[REDACTED]/accept'
+    );
+  });
+
   it('removes email-link tokens from logged URLs and keeps the rest', () => {
     expect(redactUrlSecrets('/reset-password?token=abc123')).toBe(
       '/reset-password?token=[REDACTED]'
@@ -63,6 +98,15 @@ describe('URL secret redaction', () => {
       '/unsubscribe?utm=x&Token=[REDACTED]#top'
     );
     expect(redactUrlSecrets('/v1/activities?tokenish=1')).toBe('/v1/activities?tokenish=1');
+  });
+
+  it('redacts the sign-in code and state a watch brand sends back (ADR-0020)', () => {
+    expect(redactUrlSecrets('/v1/wearables/polar/callback?code=abc&state=xyz&scope=a')).toBe(
+      '/v1/wearables/polar/callback?code=[REDACTED]&state=[REDACTED]&scope=a'
+    );
+    expect(redactUrlSecrets('/v1/runs?codename=1&statement=2')).toBe(
+      '/v1/runs?codename=1&statement=2'
+    );
   });
 
   it('logs the same request fields as Fastify, with the URL redacted', () => {

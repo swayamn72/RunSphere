@@ -171,7 +171,9 @@ const SNAPSHOT_UPSERT: Readonly<Record<'weekly' | 'final', string>> = {
   weekly: `INSERT INTO territory_claim_season_snapshots (account_id, season_month, kind, scope,
        scope_key, week_start, total_area_sqm, peak_area_sqm, claim_count, rank,
        longest_held_days)
-     VALUES ($1, $2, 'weekly', $3, $4, $5::date, $6, $7, $8, $9, $10)
+     SELECT account_id, $2, 'weekly', $3, $4, $5::date, area, peak, claims, place_rank, days
+     FROM unnest($1::uuid[], $6::float8[], $7::float8[], $8::int[], $9::int[], $10::int[])
+       AS batch(account_id, area, peak, claims, place_rank, days)
      ON CONFLICT (account_id, season_month, scope, scope_key, week_start)
        WHERE kind = 'weekly'
      DO UPDATE SET total_area_sqm = EXCLUDED.total_area_sqm,
@@ -182,7 +184,9 @@ const SNAPSHOT_UPSERT: Readonly<Record<'weekly' | 'final', string>> = {
   final: `INSERT INTO territory_claim_season_snapshots (account_id, season_month, kind, scope,
        scope_key, week_start, total_area_sqm, peak_area_sqm, claim_count, rank,
        longest_held_days)
-     VALUES ($1, $2, 'final', $3, $4, $5::date, $6, $7, $8, $9, $10)
+     SELECT account_id, $2, 'final', $3, $4, $5::date, area, peak, claims, place_rank, days
+     FROM unnest($1::uuid[], $6::float8[], $7::float8[], $8::int[], $9::int[], $10::int[])
+       AS batch(account_id, area, peak, claims, place_rank, days)
      ON CONFLICT (account_id, season_month, scope, scope_key)
        WHERE kind = 'final'
      DO UPDATE SET total_area_sqm = EXCLUDED.total_area_sqm,
@@ -273,29 +277,28 @@ export const writeSeasonSnapshots = async (
     if (place.scope === 'global') globalStandings = standings;
     const peaks = await peaksFor(db, request.seasonMonth, place);
 
-    for (const standing of standings) {
-      // A peak carries forward from earlier snapshots in the same season, so a
-      // runner who held 90,000 m² in week two and 20,000 m² at the end is
-      // remembered by the 90,000. Without the weekly job a peak equals the
-      // final total, which is correct and simply less interesting.
-      const peak = peakAreaSqm(standing.totalAreaSqm, [peaks.get(standing.accountId) ?? 0]);
+    // Keep all columns in the same standing order, with a bounded payload per
+    // query. Preserve the natural keys and peak carried over from earlier weeks.
+    const batchSize = 1000;
+    for (let start = 0; start < standings.length; start += batchSize) {
+      const batch = standings.slice(start, start + batchSize);
       await db.query(SNAPSHOT_UPSERT[request.kind], [
-        standing.accountId,
+        batch.map((s) => s.accountId),
         request.seasonMonth,
         place.scope,
         place.scopeKey,
         request.weekStart ?? null,
-        standing.totalAreaSqm,
-        peak,
-        standing.claimCount,
-        standing.rank,
-        standing.longestHeldDays
+        batch.map((s) => s.totalAreaSqm),
+        batch.map((s) => peakAreaSqm(s.totalAreaSqm, [peaks.get(s.accountId) ?? 0])),
+        batch.map((s) => s.claimCount),
+        batch.map((s) => s.rank),
+        batch.map((s) => s.longestHeldDays)
       ]);
-      rowsWritten += 1;
+      rowsWritten += batch.length;
+    }
 
-      // The city rank is the one worth telling somebody: a global rank in the
-      // thousands says nothing they can act on.
-      if (place.scope === 'city') {
+    if (place.scope === 'city') {
+      for (const standing of standings) {
         placeByAccount.set(standing.accountId, {
           cityTag: place.scopeKey,
           rank: standing.rank,

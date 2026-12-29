@@ -43,8 +43,7 @@ export const resetFailureMessage = (error: unknown): string => {
   return failureMessage(error, "Couldn't do that right now. Try again.");
 };
 
-export const EMAIL_CHANGE_GOOGLE_NOTE =
-  'You signed up with Google, so you’ll confirm with your Google account.';
+export const EMAIL_CHANGE_GOOGLE_NOTE = 'Confirm with the Google account you used to sign up.';
 
 export const emailChangeFailureMessage = (
   error: unknown,
@@ -54,7 +53,7 @@ export const emailChangeFailureMessage = (
     return "That address can't be used. Try another.";
   if (error instanceof ApiFailure && error.status === 403)
     return proof === 'google'
-      ? 'That Google account isn’t the one on your TURFR account.'
+      ? 'Choose the Google account you used to sign up.'
       : "That password isn't right. Try again.";
   if (error instanceof ApiFailure && error.status === 429)
     return "You've tried that a lot. Try again later.";

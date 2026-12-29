@@ -2,14 +2,30 @@
 
 The committed `android/` directory is the reproducible native path for Android development. It is generated from `app.config.ts` and should be refreshed deliberately with `pnpm prebuild:android` when Expo native settings change.
 
-**`prebuild` clears `android/` before it regenerates it, and it does not preserve hand-edits.** Four deliberate edits live in the committed project and have to be reapplied after every prebuild — `git diff apps/mobile/android` after running it, and put these back:
+**`prebuild` clears `android/` before it regenerates it, and it does not preserve hand-edits.** Seven deliberate edits live in the committed project and have to be reapplied after every prebuild — `git diff apps/mobile/android` after running it, and put these back:
 
-| File                                                         | Edit                                               | Why                                                                                                                                                                                                               |
-| ------------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `android/app/build.gradle`                                   | `debuggableVariants = []`                          | Embeds the JS bundle in debug APKs so emulator and device installs do not need a Metro server. Prebuild comments this out.                                                                                        |
-| `android/gradle.properties`                                  | `edgeToEdgeEnabled=false`                          | Keeps the app inset-aware until it adopts `react-native-safe-area-context`. Prebuild sets it to `true`.                                                                                                           |
-| `android/gradle.properties`                                  | `-Dfile.encoding=UTF-8` in `org.gradle.jvmargs`    | Required on Windows under Java 17; see the comment in that file. Prebuild drops it with the rest of the override.                                                                                                 |
-| `android/app/src/{debug,debugOptimized}/AndroidManifest.xml` | `SYSTEM_ALERT_WINDOW` marked `tools:node="remove"` | `blockedPermissions` in `app.config.ts` only reaches the main manifest, so the debug variants would otherwise re-grant it. `verify-android-permissions.mjs` reads the main manifest only and does not catch this. |
+| File                                                             | Edit                                                                         | Why                                                                                                                                                                                                                                |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `android/app/build.gradle`                                       | `debuggableVariants = []`                                                    | Embeds the JS bundle in debug APKs so emulator and device installs do not need a Metro server. Prebuild comments this out.                                                                                                         |
+| `android/gradle.properties`                                      | `edgeToEdgeEnabled=false`                                                    | Keeps the app inset-aware until it adopts `react-native-safe-area-context`. Prebuild sets it to `true`.                                                                                                                            |
+| `android/gradle.properties`                                      | `-Dfile.encoding=UTF-8` in `org.gradle.jvmargs`                              | Required on Windows under Java 17; see the comment in that file. Prebuild drops it with the rest of the override.                                                                                                                  |
+| `android/app/src/{debug,debugOptimized}/AndroidManifest.xml`     | `SYSTEM_ALERT_WINDOW` marked `tools:node="remove"`                           | `blockedPermissions` in `app.config.ts` only reaches the main manifest, so the debug variants would otherwise re-grant it. `verify-android-permissions.mjs` reads the main manifest only and does not catch this.                  |
+| `android/app/src/main/java/com/runsphere/app/MainActivity.kt`    | `asHealthPermissionsLink` in `onCreate` and `onNewIntent` (`feat/wearables`) | Turns Health Connect's "why this app asks" intents into `runsphere://health-permissions`, which the app shows as a screen (ADR-0020 4d). Play's Health Connect review needs it. Prebuild regenerates `MainActivity.kt` without it. |
+| `android/app/src/main/java/com/runsphere/app/MainApplication.kt` | Forward severe memory pressure to React Native's `memoryWarning` event       | Releases the hidden Turf map early when Android needs memory.                                                                                                                                                                      |
+
+Health Connect (ADR-0020, `feat/wearables` only) was added to `android/` by hand and is also
+described in `app.config.ts`, so a prebuild makes the same thing; check it did:
+
+- `android.minSdkVersion=26` in `android/gradle.properties` (the `withHealthConnectMinSdk` plugin).
+  Health Connect needs Android 8.0, so the app no longer installs on Android 7.
+- `android.permission.health.READ_EXERCISE` and `READ_HEART_RATE` in the main manifest
+  (`android.permissions`), which `verify-android-permissions.mjs` requires.
+- The `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` intent filter on `MainActivity` and the
+  `ViewPermissionUsageActivity` alias (the `react-native-health-connect` plugin). Health Connect
+  opens these when the runner asks why TURFR wants access.
+
+The library is pinned at exactly `4.1.3`: 4.1.4 to 5.0.0 came out within hours of each other on
+2026-12-03, after four quiet months. Read the changes before moving it.
 
 EAS builds take their API address from EAS, not from git: each profile in `eas.json` names an
 EAS environment (`development`, `preview`, `production`). Set the address once per environment,
@@ -76,7 +92,8 @@ pnpm --filter @runsphere/mobile ios:build:simulator   # CLI build, no signing (w
 - **Release builds** stop with an error unless `EXPO_PUBLIC_API_BASE_URL` is a public HTTPS address.
 - **Signing and release:** `eas build -p ios --profile production`, then `eas submit -p ios` (it asks for the App Store Connect app the first time). Free Apple IDs cannot use the location background mode on devices reliably; use a paid team.
 - **Simulator builds need signing** for the keychain: with `CODE_SIGNING_ALLOWED=NO` the app opens on "Secure storage unavailable". `ios:build:simulator` is a compile check only.
-- **Not yet verified on hardware:** run recording with the screen locked, GPS accuracy, SQLCipher and the biometric prompt. Check these on a physical iPhone (list in docs/ios-app-store.md).
+- **On your own iPhone from Windows (free Apple ID):** run the `iOS device build (unsigned)` workflow (needs the repo variable `IOS_API_BASE_URL`), download the `TURFR-unsigned-ipa` artifact, and install it with Sideloadly signed by your Apple ID. Then trust the developer in Settings → General → VPN & Device Management and turn on Developer Mode. Apple expires free installs after 7 days; reinstall to renew. Push notifications and Google sign-in are off in this build.
+- **Not yet verified on hardware:** run recording with the screen locked, GPS accuracy, SQLCipher, the biometric prompt and Apple Health with real watch runs. Check these on a physical iPhone (list in docs/ios-app-store.md).
 
 ## Prerequisites
 
@@ -139,7 +156,7 @@ The first closed-test bundle (versionCode 1, 2026-11-27) was built on Windows wi
 1. Upload key: `C:\Users\<you>\.turfr\turfr-upload.keystore`, with its passwords in
    `~/.gradle/gradle.properties` as `TURFR_UPLOAD_STORE_FILE`, `TURFR_UPLOAD_STORE_PASSWORD`,
    `TURFR_UPLOAD_KEY_ALIAS` and `TURFR_UPLOAD_KEY_PASSWORD`. Never commit them. Without them a release
-   build is signed with the debug key, which Play refuses. Every update must use the same upload key.
+   build fails before packaging. Every update must use the same upload key.
 2. Bump `versionCode` in `android/app/build.gradle` for every upload after the first.
 3. From `apps/mobile/android`, with the production values in the environment (they override
    `apps/mobile/.env`, which holds emulator settings):
@@ -172,6 +189,6 @@ virtual store path (`.npmrc`) or build on EAS to ship 32-bit too.
 Build a local release APK with `./gradlew :app:assembleRelease -PturfrAndroidAbi=x86_64 -PreactNativeArchitectures=x86_64`
 from `apps/mobile/android`. For this test, disable the app's synthetic location
 adapter and feed simulated GPS through Android Emulator's Location controls.
-Start a Free run and keep the simulated position stationary through the three
-warm-up fixes. Then send movement while the screen is off and confirm the
+Tap Run and keep the simulated position stationary through the three
+warm-up fixes and the countdown. Then send movement while the screen is off and confirm the
 distance increases on wake. Discard the test run from its finish screen.

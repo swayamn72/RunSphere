@@ -584,7 +584,7 @@ export const registerModerationRoutes = ({
           return reply.code(422).send({ message: 'A warning does not expire' });
       }
 
-      await withTransaction(database, async (client) => {
+      const resolved = await withTransaction(database, async (client) => {
         const claimed = await client.query<{ id: string }>(
           `UPDATE reports SET status = $2, resolved_at = now(), resolved_by_account_id = $3,
              resolution_note = $4
@@ -596,8 +596,8 @@ export const registerModerationRoutes = ({
             request.body.resolutionNote ?? ''
           ]
         );
-        if (!claimed.rows[0]) return;
-        if (request.body.action !== 'sanction') return;
+        if (!claimed.rows[0]) return false;
+        if (request.body.action !== 'sanction') return true;
 
         const expiresAt = request.body.durationHours
           ? new Date(Date.now() + request.body.durationHours * 3_600_000)
@@ -626,7 +626,12 @@ export const registerModerationRoutes = ({
              'runsphere://account/sanctions')`,
           [report.subject_id]
         );
+        return true;
       });
+      // Another moderator got there first. Saying "done" here would leave this
+      // one believing in a decision, and the audit log recording one, that was
+      // never made.
+      if (!resolved) return reply.code(409).send({ message: 'That report is already resolved' });
       await staffAudit(
         database,
         accountId,
@@ -736,7 +741,7 @@ export const registerModerationRoutes = ({
         return reply.code(409).send({ message: 'That appeal is already decided' });
 
       const revokes = appealRevokesSanction(request.body.decision);
-      await withTransaction(database, async (client) => {
+      const recorded = await withTransaction(database, async (client) => {
         const claimed = await client.query<{ account_id: string }>(
           `UPDATE sanction_appeals SET status = $2, decided_at = now(),
              decided_by_account_id = $3, decision_note = $4
@@ -744,7 +749,7 @@ export const registerModerationRoutes = ({
           [appeal.id, request.body.decision, accountId, request.body.decisionNote]
         );
         const decided = claimed.rows[0];
-        if (!decided) return;
+        if (!decided) return false;
         if (revokes) {
           await client.query(
             `UPDATE sanctions SET revoked_at = now(), revoked_reason = 'appeal_overturned'
@@ -758,7 +763,9 @@ export const registerModerationRoutes = ({
              'Open your account settings to read the decision.', 'runsphere://account/sanctions')`,
           [decided.account_id]
         );
+        return true;
       });
+      if (!recorded) return reply.code(409).send({ message: 'That appeal is already decided' });
       await staffAudit(
         database,
         accountId,

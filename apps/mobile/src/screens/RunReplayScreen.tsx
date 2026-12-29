@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapCredit } from '../maps/MapCredit';
+import { MapCreditLabel } from '../maps/MapCredit';
 import {
   Camera,
   GeoJSONSource,
@@ -312,7 +312,7 @@ export function RunReplayScreen({
         </View>
       </View>
 
-      <MapCredit
+      <MapCreditLabel
         style={{
           position: 'absolute',
           left: insets.left + space.sm,

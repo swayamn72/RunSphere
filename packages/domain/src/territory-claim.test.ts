@@ -182,6 +182,43 @@ describe('reading a claim off a run', () => {
     expect(padded.claim.perimeterMetres).toBeCloseTo(bare.claim.perimeterMetres, 0);
   });
 
+  it('samples valid fixes at the same fractional indices before thinning the boundary', () => {
+    const loop = squareLoop(400, 900, { perSide: 300 });
+    const result = detectLoopClaim([
+      ...loop.slice(0, 201),
+      { ...loop[200]!, at: new Date(NaN) },
+      ...loop.slice(201)
+    ]);
+    if (!('claim' in result)) throw new Error('expected a claim');
+    const scan = Array.from({ length: 400 }, (_, i) => loop[Math.floor(i * (loop.length / 400))]!);
+    expect(result.claim.finishedAt).toBe(scan[399]!.at);
+    expect(result.claim.boundary).toEqual(
+      ringOf(Array.from({ length: 128 }, (_, i) => scan[Math.floor(i * (400 / 128))]!))
+    );
+  });
+
+  it.each([
+    ['date line', 0, 179.9998, -179.9998],
+    ['near the pole', 89.9999, 0, 120],
+    ['opposite meridians', -89.9999, -90, 90],
+    ['equator', 0, 0, 0.0005]
+  ] as const)('keeps exact closure thresholds at the %s', (_label, latitude, west, east) => {
+    // Prepend a distant warm-up fix so only the inner span can close.
+    // Allow any area to isolate the distance check across the date line.
+    const trace = squareLoop(100, 60, { perSide: 1 }).slice(0, 4);
+    trace[0] = { ...trace[0]!, latitude, longitude: west };
+    trace[3] = { ...trace[3]!, latitude, longitude: east };
+    const threshold = haversineMetres(trace[0]!, trace[3]!);
+    trace.unshift({ ...trace[0]!, latitude: 40, longitude: 90 });
+    const rule = { ...DEFAULT_CLAIM_RULE, minAreaSqm: 0, maxAreaSqm: Infinity };
+    expect(detectLoopClaim(trace, { ...rule, closeWithinMetres: threshold })).toHaveProperty(
+      'claim'
+    );
+    expect(detectLoopClaim(trace, { ...rule, closeWithinMetres: threshold - 0.001 })).toEqual({
+      refusal: 'not_closed'
+    });
+  });
+
   it('refuses a run that never came back to its start', () => {
     const straightLine: ClaimPoint[] = Array.from({ length: 40 }, (_unused, index) => ({
       latitude: BASE_LAT + index * 0.001,

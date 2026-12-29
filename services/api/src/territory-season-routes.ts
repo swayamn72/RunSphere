@@ -240,7 +240,7 @@ export const registerTerritorySeasonRoutes = ({
            AND state.week_starts_on = control.week_starts_on
            AND state.current_version = control.version
          JOIN territory_season_standings holder ON holder.season_id = control.season_id
-           AND holder.account_id = control.controlling_participant_ref
+           AND holder.account_id::text = control.controlling_participant_ref
            AND holder.division = $4
          WHERE control.season_id = $1 AND control.week_starts_on = $2::date
          ORDER BY control.cell_index

@@ -7,6 +7,7 @@ import {
   TerritoryClaimActivityResponseSchema,
   TerritoryClaimBoundsSchema,
   TerritoryClaimHistoryResponseSchema,
+  TerritoryClaimMapQuerySchema,
   TerritoryClaimMapResponseSchema,
   TerritoryClaimRequestSchema,
   TerritoryClaimResultSchema,
@@ -20,6 +21,7 @@ import {
   type GhostTraceResponse,
   type GhostTraceUnavailable,
   type TerritoryClaimBounds,
+  type TerritoryClaimMapQuery,
   type TerritoryClaimMapResponse,
   type TerritoryClaimRequest,
   type TerritoryClaimResult,
@@ -65,6 +67,8 @@ import {
   runSpeed,
   seasonMonthFor,
   claimSeasonFor,
+  isRunSource,
+  sourceClaimRefusal,
   type CandidateTerritory,
   type ClaimPoint,
   type ClaimRing,
@@ -79,13 +83,16 @@ import {
   type RunIntegrityVerdict,
   turfPointsLabel
 } from '@runsphere/domain';
+import { maximumAcceptedAccuracyMeters, recordIntegrityFlag } from './activity.js';
 import { verifyAccessToken } from './auth.js';
 import { ghostRaceAccess } from './ghost-race-access.js';
+import { nearPrivacyZoneSql } from './privacy-zone-clip.js';
 import { settingFor, usernameFor } from './privacy-sql.js';
 import {
   ANONYMOUS_HOLDER,
   NO_RELATIONS,
-  blockedIdsOf,
+  ANONYMOUS_HOLDER_ID,
+  canNameHolder,
   relationsOf,
   type Relations
 } from './runner-relations.js';
@@ -162,31 +169,66 @@ export const MAP_MAX_SPAN_DEGREES = 2;
  * exact cell set, and a carve misses the cache on its own.
  */
 const HELD_POLYGON_CACHE_SIZE = 4_000;
-const heldPolygonCache = new Map<
-  string,
-  { cellsKey: string; polygons: ReturnType<typeof heldCellPolygons> }
->();
-export const cachedHeldPolygons = (
-  claimId: string,
-  cells: readonly string[]
-): ReturnType<typeof heldCellPolygons> => {
+interface HeldGeometry {
+  cellsKey: string;
+  polygons: ReturnType<typeof heldCellPolygons>;
+  /** One ring per cell, filled in the first time a zoomed-in map asks. */
+  rings?: ReturnType<typeof heldCellRing>[];
+}
+const heldPolygonCache = new Map<string, HeldGeometry>();
+
+/**
+ * Six decimals is about 11 cm, finer than any GPS fix. H3 returns up to 15,
+ * which made up much of the map's download.
+ */
+const roundRing = (ring: [number, number][]): [number, number][] =>
+  ring.map(([lng, lat]) => [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6]);
+
+const cachedHeldGeometry = (claimId: string, cells: readonly string[]): HeldGeometry => {
   const cellsKey = cells.join(',');
   const hit = heldPolygonCache.get(claimId);
   if (hit && hit.cellsKey === cellsKey) {
     // Most recently used goes to the back, so eviction takes the stalest.
     heldPolygonCache.delete(claimId);
     heldPolygonCache.set(claimId, hit);
-    return hit.polygons;
+    return hit;
   }
-  const polygons = heldCellPolygons(cells);
+  const held: HeldGeometry = {
+    cellsKey,
+    polygons: heldCellPolygons(cells).map((polygon) => polygon.map(roundRing))
+  };
   heldPolygonCache.delete(claimId);
-  heldPolygonCache.set(claimId, { cellsKey, polygons });
+  heldPolygonCache.set(claimId, held);
   if (heldPolygonCache.size > HELD_POLYGON_CACHE_SIZE) {
     const stalest = heldPolygonCache.keys().next();
     if (!stalest.done) heldPolygonCache.delete(stalest.value);
   }
-  return polygons;
+  return held;
 };
+
+export const cachedHeldPolygons = (
+  claimId: string,
+  cells: readonly string[]
+): ReturnType<typeof heldCellPolygons> => cachedHeldGeometry(claimId, cells).polygons;
+
+const cachedHeldRings = (claimId: string, cells: readonly string[]) => {
+  const held = cachedHeldGeometry(claimId, cells);
+  return (held.rings ??= cells.map((cell) => roundRing(heldCellRing(cell))));
+};
+
+/**
+ * Outline points sent on the map beside the held cells. The app draws the
+ * cells and only checks that an outline exists, so the full one was the
+ * largest part of the answer and never drawn.
+ */
+const MAP_OUTLINE_POINTS = 16;
+const thinOutline = (outline: Coordinate[]): Coordinate[] =>
+  outline.length <= MAP_OUTLINE_POINTS
+    ? outline
+    : Array.from(
+        { length: MAP_OUTLINE_POINTS },
+        (_, index) => outline[Math.floor((index * outline.length) / MAP_OUTLINE_POINTS)]!
+      );
 
 const TerritoryClaimParamsSchema = {
   type: 'object',
@@ -358,8 +400,33 @@ const avatarKeyFrom = (cosmetic: unknown): string => {
 
 /** Why a run in this mode can't claim ground, or nothing if it can (M9 9.4). */
 export const claimModeRefusal = (mode: RunMode | null): string | undefined => {
-  if (mode === 'free') return 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
-  if (mode === 'quest') return 'Quest runs don’t claim ground. Start a Turf run to claim a loop.';
+  if (mode === 'free')
+    return 'Free runs don’t claim ground. Start a run from Home to claim a loop.';
+  if (mode === 'quest')
+    return 'Quest runs don’t claim ground. Start a run from Home to claim a loop.';
+  return undefined;
+};
+
+/**
+ * Why a run can't claim because of where it came from (ADR-0020), or nothing.
+ * A run read from a file never claims; a run synced from a watch or Health
+ * Connect claims only if it reached us within 72 hours of ending.
+ */
+export const claimSourceRefusal = (row: {
+  source: string | null;
+  run_ended_at: Date | string | null;
+  created_at: Date | string;
+}): string | undefined => {
+  const source = isRunSource(row.source) ? row.source : 'phone';
+  const refusal = sourceClaimRefusal(source, {
+    endedAt: row.run_ended_at ? new Date(row.run_ended_at) : undefined,
+    receivedAt: new Date(row.created_at)
+  });
+  if (refusal === 'imported_file') return 'Runs added from a file don’t claim ground.';
+  if (refusal === 'synced_too_late')
+    return 'This run arrived more than 3 days after you finished, so it can’t claim ground.';
+  if (refusal === 'synced_ends_later')
+    return 'This run’s finish time is later than now. Check your watch’s clock, then sync again.';
   return undefined;
 };
 
@@ -383,11 +450,9 @@ export const holderView = (
   relations: Relations
 ) => {
   const isSelf = holder.id === readerId;
-  const shown =
-    isSelf ||
-    (!relations.blocked.has(holder.id) && (holder.named || relations.friends.has(holder.id)));
+  const shown = canNameHolder(holder.id, holder.named, readerId, relations);
   return {
-    id: holder.id,
+    id: shown ? holder.id : ANONYMOUS_HOLDER_ID,
     displayName: shown ? (holder.displayName ?? 'RunSphere member') : ANONYMOUS_HOLDER,
     avatarKey: shown ? avatarKeyFrom(holder.cosmetic) : 'default',
     isSelf,
@@ -432,18 +497,31 @@ const CLAIM_COLUMNS = `claim.id, claim.account_id, profile.display_name, profile
            claim.club_id, club.name AS club_name, claim.season_month,
            claim.city_tag, claim.country_tag, claim.claimed_at,
            EXISTS (SELECT 1 FROM territory_claim_ghost_traces ghost
-                   WHERE ghost.claim_id = claim.id)
+                   WHERE ghost.claim_id = claim.id
+                     AND NOT ${nearPrivacyZoneSql('ghost.path', 'claim.account_id')})
              AND ${settingFor('claim.account_id', 'ghost_races', true)} AS ghost_available,
            ${usernameFor('claim.account_id')} AS username,
            ${settingFor('claim.account_id', 'name_on_ground', false)} AS name_on_ground,
            ${settingFor('claim.account_id', 'draw_ground', true)} AS draw_ground`;
 
+/**
+ * The map's columns: no outline for a claim that has held cells, because the
+ * cells are what gets drawn. Reading every outline only to drop it was much of
+ * the cost of opening the map.
+ */
+const MAP_CLAIM_COLUMNS = CLAIM_COLUMNS.replace(
+  'ST_AsGeoJSON(claim.boundary) AS boundary',
+  `CASE WHEN coalesce(cardinality(claim.h3_cell_set), 0) = 0
+                THEN ST_AsGeoJSON(claim.boundary) END AS boundary`
+);
+
 const claimView = (
   row: ClaimRow,
   readerId: string,
-  relations: Relations = NO_RELATIONS
+  relations: Relations = NO_RELATIONS,
+  heldOutline?: Coordinate[]
 ): TerritoryClaim | undefined => {
-  const boundary = ringFromGeoJson(row.boundary);
+  const boundary = heldOutline ?? ringFromGeoJson(row.boundary);
   const centroid = pointFromGeoJson(row.centroid);
   if (boundary.length < 3 || !centroid) return undefined;
   return {
@@ -500,17 +578,41 @@ const pointsFrom = (payload: unknown): ClaimPoint[] => {
   const chunk = payload as { points?: unknown };
   if (!Array.isArray(chunk.points)) return [];
   return chunk.points.flatMap((value) => {
-    const raw = value as { latitude?: unknown; longitude?: unknown; recordedAt?: unknown };
+    const raw = value as {
+      latitude?: unknown;
+      longitude?: unknown;
+      recordedAt?: unknown;
+      accuracyMeters?: unknown;
+      mocked?: unknown;
+    };
     if (
       typeof raw.latitude !== 'number' ||
       typeof raw.longitude !== 'number' ||
       typeof raw.recordedAt !== 'string'
     )
       return [];
+    // A weak fix (the phone keeps them up to 100 m) is left out, as the run
+    // check leaves it out (B66): one point 80 m off could bend the boundary
+    // or trip the integrity checks into a false refusal. A mock-location app
+    // that also reports a weak fix is left out with it, so that one fix isn't
+    // flagged; such apps report a tight accuracy, so that is the rare case.
+    if (
+      typeof raw.accuracyMeters === 'number' &&
+      raw.accuracyMeters > maximumAcceptedAccuracyMeters
+    )
+      return [];
     const at = new Date(raw.recordedAt);
     return Number.isNaN(at.getTime())
       ? []
-      : [{ latitude: raw.latitude, longitude: raw.longitude, at }];
+      : [
+          {
+            latitude: raw.latitude,
+            longitude: raw.longitude,
+            at,
+            // Read by the integrity check only (B100): a review signal.
+            ...(raw.mocked === true ? { mocked: true } : {})
+          }
+        ];
   });
 };
 
@@ -686,13 +788,13 @@ export const registerTerritoryClaimRoutes = ({
    * every other social read in this product treats them: a suspension pauses
    * being visible to other people, and a name on a map is exactly that.
    */
-  routes.get<{ Querystring: TerritoryClaimBounds }>(
+  routes.get<{ Querystring: TerritoryClaimMapQuery }>(
     '/v1/territory/claims',
     {
       schema: {
         tags: ['territory'],
         headers: ActivityAuthorizationHeadersSchema,
-        querystring: TerritoryClaimBoundsSchema,
+        querystring: TerritoryClaimMapQuerySchema,
         response: {
           200: TerritoryClaimMapResponseSchema,
           401: ErrorResponseSchema,
@@ -706,6 +808,8 @@ export const registerTerritoryClaimRoutes = ({
       if (!accountId) return;
 
       const { west, south, east, north } = request.query;
+      // `grid=0`: a zoomed-out app draws polygons only, so skip the cell rings.
+      const wantsGrid = request.query.grid !== '0';
       if (east - west > MAP_MAX_SPAN_DEGREES || north - south > MAP_MAX_SPAN_DEGREES) {
         const tooWide: TerritoryClaimMapResponse = {
           claims: [],
@@ -718,7 +822,7 @@ export const registerTerritoryClaimRoutes = ({
       // live map is this season's ground. The reset job archives them; this
       // filter means the month boundary is correct even before it has run.
       const found = await database.query<ClaimRow>(
-        `SELECT ${CLAIM_COLUMNS}, claim.h3_cell_set,
+        `SELECT ${MAP_CLAIM_COLUMNS}, claim.h3_cell_set,
            (SELECT count(*) FROM territory_claim_attempts attempt
             WHERE attempt.lineage_id = claim.lineage_id AND attempt.defending_claim_id = claim.id
               AND attempt.outcome = 'slower') AS defended_count,
@@ -753,11 +857,18 @@ export const registerTerritoryClaimRoutes = ({
         claims: found.rows.slice(0, MAP_LIMIT).flatMap((row) => {
           // ADR-0014 "draw my ground": off hides it from everyone but its holder.
           if (row.draw_ground === false && row.account_id !== accountId) return [];
-          const view = claimView(row, accountId, relations);
-          if (!view) return [];
           const cells = row.h3_cell_set ?? [];
           const polygons = cachedHeldPolygons(row.id, cells);
-          const includeCells = polygons.length > 0 && cells.length <= Math.min(256, gridBudget);
+          const outline = polygons[0]?.[0];
+          const view = claimView(
+            row,
+            accountId,
+            relations,
+            outline ? thinOutline(outline.slice(0, -1)) : undefined
+          );
+          if (!view) return [];
+          const includeCells =
+            wantsGrid && polygons.length > 0 && cells.length <= Math.min(256, gridBudget);
           if (includeCells) gridBudget -= cells.length;
           const revenge = row.revenge_available && !view.owner.isSelf;
           const revengeCell = revenge && polygons.length > 0 && row.revenge_cell;
@@ -765,7 +876,7 @@ export const registerTerritoryClaimRoutes = ({
             {
               ...view,
               ...(polygons.length > 0 ? { heldPolygons: polygons } : {}),
-              ...(includeCells ? { heldCellRings: cells.map(heldCellRing) } : {}),
+              ...(includeCells ? { heldCellRings: cachedHeldRings(row.id, cells) } : {}),
               ...(row.defended_count ? { defendedCount: Number(row.defended_count) } : {}),
               ...(revenge ? { revengeAvailable: true } : {}),
               ...(revengeCell && cells.includes(revengeCell)
@@ -816,8 +927,14 @@ export const registerTerritoryClaimRoutes = ({
       // publishing act and a sharing suspension stops it.
       if (!(await requireSharingAllowed(database, reply, accountId))) return;
 
-      const owned = await database.query<{ id: string; run_mode: RunMode | null }>(
-        `SELECT id, run_mode FROM activity_submissions
+      const owned = await database.query<{
+        id: string;
+        run_mode: RunMode | null;
+        source: string | null;
+        run_ended_at: Date | null;
+        created_at: Date;
+      }>(
+        `SELECT id, run_mode, source, run_ended_at, created_at FROM activity_submissions
          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL
            AND status = 'derived' AND raw_trace_purged_at IS NULL`,
         [request.body.activityId, accountId]
@@ -826,7 +943,7 @@ export const registerTerritoryClaimRoutes = ({
         return reply.code(404).send({ message: 'That run is not available to claim from' });
       // Modes are independent (M9 9.4): only Turf and Ghost Race runs claim
       // ground. Runs from before modes existed (no mode) still can.
-      const refusal = claimModeRefusal(owned.rows[0].run_mode);
+      const refusal = claimSourceRefusal(owned.rows[0]) ?? claimModeRefusal(owned.rows[0].run_mode);
       if (refusal) return reply.code(403).send({ message: refusal });
 
       // A run claims at most once (B4, migration 048). Answered before any
@@ -863,28 +980,7 @@ export const registerTerritoryClaimRoutes = ({
       // off a real person. This is the only thing standing between the two.
       // It refuses a claim and records the run for review; it never punishes.
       const integrity = assessRunIntegrity(points);
-      if (integrity.verdict !== 'clean') {
-        await database.query(
-          `INSERT INTO run_integrity_flags (activity_id, account_id, verdict, findings,
-             peak_speed_mps, average_speed_mps, distance_metres, straightness)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (activity_id) DO UPDATE SET verdict = EXCLUDED.verdict,
-             findings = EXCLUDED.findings, peak_speed_mps = EXCLUDED.peak_speed_mps,
-             average_speed_mps = EXCLUDED.average_speed_mps,
-             distance_metres = EXCLUDED.distance_metres,
-             straightness = EXCLUDED.straightness, created_at = now()`,
-          [
-            request.body.activityId,
-            accountId,
-            integrity.verdict,
-            integrity.findings,
-            integrity.peakSpeedMps,
-            integrity.averageSpeedMps,
-            integrity.distanceMetres,
-            Math.min(1, Math.max(0, integrity.straightness))
-          ]
-        );
-      }
+      await recordIntegrityFlag(database, request.body.activityId, accountId, integrity);
       if (integrity.verdict === 'rejected') {
         const result: TerritoryClaimResult = {
           claimed: false,
@@ -987,15 +1083,16 @@ export const registerTerritoryClaimRoutes = ({
       // partly published — removing a segment would not leave a closed ring —
       // so a loop through a protected area is refused rather than trimmed.
       // Only the claimant's own zones apply: a zone protects its owner's route
-      // from publication, and this is their route.
+      // from publication, and this is their route. The zone is the 200 m
+      // circle round its centre, the same reach trimming uses (`activity.ts`).
       const intrudes = await database.query<{ zone_id: string }>(
         `SELECT zone.id AS zone_id
          FROM privacy_zones zone
          WHERE zone.account_id = $1
            AND ST_DWithin(
              ST_SetSRID(ST_GeomFromGeoJSON($2), 4326)::geography,
-             zone.geometry::geography,
-             200)
+             zone.center::geography,
+             zone.radius_meters)
          LIMIT 1`,
         [accountId, boundaryJson]
       );
@@ -1015,6 +1112,36 @@ export const registerTerritoryClaimRoutes = ({
       const { seasonMonth } = season;
 
       return withTransaction(database, async (client) => {
+        // The reset locks this row before taking the final snapshot. A claim
+        // either finishes before that snapshot or sees the closed season.
+        await client.query(
+          `INSERT INTO territory_claim_seasons (season_month, started_at)
+           VALUES ($1, now()) ON CONFLICT (season_month) DO NOTHING`,
+          [seasonMonth]
+        );
+        const seasonRow = await client.query<{ ended_at: Date | null }>(
+          'SELECT ended_at FROM territory_claim_seasons WHERE season_month = $1 FOR SHARE',
+          [seasonMonth]
+        );
+        if (seasonRow.rows[0]?.ended_at || seasonMonthFor(new Date()) !== seasonMonth) {
+          const result: TerritoryClaimResult = {
+            claimed: false,
+            refusal: 'season_ended',
+            message: CLAIM_REFUSAL_MESSAGE.season_ended,
+            carves: [],
+            takenOverCount: 0,
+            carvedAreaSqm: 0,
+            isFirstClaim: false
+          };
+          return result;
+        }
+        // Duplicate settlement holds this same account gate before it can
+        // reject a lower-trust derived copy. A claim holds it until its claim
+        // row is written, so settlement cannot observe this run unclaimed and
+        // then reject it after the claim commits (A10).
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `activity-derivation:${accountId}`
+        ]);
         // One decision per run at a time (B4). Two submissions of the same run
         // both pass the check above; without this the second would find the
         // first's fresh claim, contest its own ground, and answer with a
@@ -1028,14 +1155,66 @@ export const registerTerritoryClaimRoutes = ({
         );
         if (claimedMeanwhile.rows[0]) return alreadyClaimed();
 
+        // The ground itself (B5). The FOR UPDATE below only locks claims that
+        // already exist, so two runs on *empty* ground used to both see nothing
+        // and both claim the same cells. Locking the coarse tiles under this
+        // loop serialises any two claims that could overlap; the second then
+        // sees the first's claim and contests it like any other. Sorted tile hashes,
+        // so shared tiles are always taken in the same order (no deadlock).
+        const groundLocks = claimLockKeys(boundary);
+        if (groundLocks.length === 1 && groundLocks[0] === 'territory-tile:all') {
+          // Every ordinary claim joins this gate in shared mode below. Taking
+          // it exclusively makes the large fallback mutually exclusive with
+          // all tile-locked claims without making ordinary claims wait on one
+          // another (A09).
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['territory-tile:all']);
+        } else {
+          await client.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))', [
+            'territory-tile:all'
+          ]);
+
+          await client.query(
+            `SELECT pg_advisory_xact_lock(ordered.lock_key)
+           FROM (SELECT DISTINCT hashtext(key) AS lock_key
+                 FROM unnest($1::text[]) AS key ORDER BY lock_key) ordered`,
+            [groundLocks]
+          );
+        }
+
+        // Lock every account parent before any submission or rival claim row.
+        // The full set is sorted: other account mutations lock their parents
+        // in that order too, so a B->A social mutation cannot cycle with a
+        // challenger A that touches B.
+        //
+        // A holder's
+        // source deletion or physical erasure takes its account FOR UPDATE
+        // before it releases/deletes claims; taking a claim row first would
+        // make the FK write below wait on that account while the deletion waits
+        // on the claim. The tile gate keeps competing claims out while these
+        // candidates are found, and we re-read the rows FOR UPDATE below after
+        // the parents are locked.
+        const possibleHolders = await client.query<{ account_id: string }>(
+          `SELECT DISTINCT claim.account_id
+           FROM territory_claims claim
+           WHERE claim.released_at IS NULL
+             AND claim.season_month = $3
+             AND (claim.h3_cell_set && $1::text[]
+                  OR claim.boundary && ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))`,
+          [candidateCells, boundaryJson, seasonMonth]
+        );
+        const accountLocks = [
+          ...new Set([accountId, ...possibleHolders.rows.map((row) => row.account_id)])
+        ].sort();
+        for (const id of accountLocks)
+          await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [id]);
+
         // The run itself, read again and held. Everything above was read
         // outside this transaction, so a delete could commit in between and
         // leave a live claim and ghost for a run that no longer exists:
         // `deleteRun` releases claims that exist when it runs, and this one
         // did not yet. Deletion updates this row, so the lock orders the two:
         // a delete already done is seen here (and refused), and one that
-        // comes later waits for this claim and then releases it. Taken before
-        // the ground locks, so the order is run, then tiles, then claims.
+        // comes later waits for this claim and then releases it.
         const stillThere = await client.query<{ id: string }>(
           `SELECT id FROM activity_submissions
            WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL
@@ -1046,17 +1225,13 @@ export const registerTerritoryClaimRoutes = ({
         if (!stillThere.rows[0])
           return reply.code(404).send({ message: 'That run is not available to claim from' });
 
-        // The ground itself (B5). The FOR UPDATE below only locks claims that
-        // already exist, so two runs on *empty* ground used to both see nothing
-        // and both claim the same cells. Locking the coarse tiles under this
-        // loop serialises any two claims that could overlap; the second then
-        // sees the first's claim and contests it like any other. Sorted keys,
-        // so shared tiles are always taken in the same order (no deadlock).
-        for (const key of claimLockKeys(boundary))
-          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
-
         // Lock every claim this loop could contest before deciding anything, so
         // two runners finishing together cannot both be told they won.
+        //
+        // In id order. Two loops that share no tile can still overlap the same
+        // two held claims, and without an order they could lock them in
+        // opposite orders and deadlock. `carveOutcome` doesn't depend on row
+        // order, so this changes no result.
         //
         // Two overlap tests, deliberately. `h3_cell_set &&` is the real one and
         // uses the GIN index from `036`. `boundary &&` is there for claims
@@ -1085,6 +1260,7 @@ export const registerTerritoryClaimRoutes = ({
              AND claim.season_month = $3
              AND (claim.h3_cell_set && $1::text[]
                   OR claim.boundary && ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))
+           ORDER BY claim.id
            FOR UPDATE`,
           [candidateCells, boundaryJson, seasonMonth]
         );
@@ -1093,32 +1269,37 @@ export const registerTerritoryClaimRoutes = ({
         const holderIds = [...new Set(contested.rows.map((row) => row.account_id))];
         const holderProfiles = new Map<
           string,
-          { display_name: string | null; cosmetic: unknown }
+          { named: boolean; display_name: string | null; cosmetic: unknown }
         >();
         if (holderIds.length > 0) {
           const profiles = await client.query<{
             account_id: string;
             display_name: string | null;
             cosmetic: unknown;
-          }>('SELECT account_id, display_name, cosmetic FROM profiles WHERE account_id = ANY($1)', [
-            holderIds
-          ]);
+            named: boolean;
+          }>(
+            `SELECT account_id, display_name, cosmetic, ${settingFor('profiles.account_id', 'name_on_ground', false)} AS named FROM profiles WHERE account_id = ANY($1)`,
+            [holderIds]
+          );
           for (const profile of profiles.rows) holderProfiles.set(profile.account_id, profile);
         }
 
         // A holder the challenger has a block with is carved like any other,
         // but not named to them.
-        const blocked = await blockedIdsOf(client, accountId);
+        const relations = await relationsOf(client, accountId);
 
         // The challenger's own name, for the notices the holders get. Read
         // separately because the challenger is only in `holderProfiles` when
         // they are contesting their own earlier claim, which is a case that
         // sends nothing.
-        const challenger = await client.query<{ display_name: string | null }>(
-          'SELECT display_name FROM profiles WHERE account_id = $1',
+        const challenger = await client.query<{ display_name: string | null; named: boolean }>(
+          `SELECT display_name, ${settingFor('profiles.account_id', 'name_on_ground', false)} AS named FROM profiles WHERE account_id = $1`,
           [accountId]
         );
-        const challengerName = challenger.rows[0]?.display_name ?? undefined;
+        const challengerName = (recipient: string) =>
+          challenger.rows[0]?.named || relations.friends.has(recipient)
+            ? (challenger.rows[0]?.display_name ?? undefined)
+            : undefined;
 
         const held: HeldClaim[] = [];
         for (const row of contested.rows) {
@@ -1168,19 +1349,21 @@ export const registerTerritoryClaimRoutes = ({
         const carveView = (entry: ContestedHolder, carved: boolean): TerritoryCarve => {
           const row = contested.rows.find((candidateRow) => candidateRow.id === entry.id);
           const profile = holderProfiles.get(row?.account_id ?? '');
-          const hidden = blocked.has(row?.account_id ?? '');
           return {
             carved,
             ...(row
               ? {
-                  holder: {
-                    id: row.account_id,
-                    displayName: hidden
-                      ? ANONYMOUS_HOLDER
-                      : (profile?.display_name ?? 'RunSphere member'),
-                    avatarKey: hidden ? 'default' : avatarKeyFrom(profile?.cosmetic ?? null),
-                    isSelf: row.account_id === accountId
-                  }
+                  holder: holderView(
+                    {
+                      id: row.account_id,
+                      displayName: profile?.display_name ?? null,
+                      cosmetic: profile?.cosmetic,
+                      named: profile?.named ?? false,
+                      username: null
+                    },
+                    accountId,
+                    relations
+                  )
                 }
               : {}),
             areaSqm: carved ? cellSetAreaSqm(entry.carvedCells, h3Indexer) : 0,
@@ -1201,15 +1384,18 @@ export const registerTerritoryClaimRoutes = ({
           const tooSmall = entry.assessment.intersectionAreaSqm < entry.assessment.minCarveAreaSqm;
           await client.query(
             `INSERT INTO territory_claim_attempts (lineage_id, defending_claim_id,
-               defending_account_id, challenger_account_id, holder_duration_seconds,
+               defending_account_id, challenger_account_id, challenger_activity_id, holder_duration_seconds,
                challenger_duration_seconds, effort_ratio, grace_applied,
                effective_speed_mps, holder_speed_mps, outcome)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             ON CONFLICT (challenger_activity_id, defending_claim_id)
+               WHERE challenger_activity_id IS NOT NULL DO NOTHING`,
             [
               row.lineage_id ?? row.id,
               row.id,
               row.account_id,
               accountId,
+              request.body.activityId,
               Number(row.duration_seconds),
               candidate.durationSeconds,
               entry.assessment.effortRatio,
@@ -1238,7 +1424,7 @@ export const registerTerritoryClaimRoutes = ({
               challengerAccountId: accountId,
               copy: carveDefended({
                 claimId: entry.id,
-                runnerName: challengerName,
+                runnerName: challengerName(previous.account_id),
                 ...(previous.city_tag ? { areaName: previous.city_tag } : {})
               }),
               dedupeKey: `defended:${request.body.activityId}:${entry.id}`
@@ -1265,7 +1451,7 @@ export const registerTerritoryClaimRoutes = ({
             challengerAccountId: accountId,
             copy: carveDefended({
               claimId: entry.id,
-              runnerName: challengerName,
+              runnerName: challengerName(previous.account_id),
               ...(previous.city_tag ? { areaName: previous.city_tag } : {})
             }),
             dedupeKey: `defended:${request.body.activityId}:${entry.id}`
@@ -1442,7 +1628,7 @@ export const registerTerritoryClaimRoutes = ({
             challengerAccountId: accountId,
             copy: carveSuccess({
               claimId: entry.id,
-              runnerName: challengerName,
+              runnerName: challengerName(previous.account_id),
               ...(previous.city_tag ? { areaName: previous.city_tag } : {}),
               takenSqm: carvedArea,
               // A wipe-out leaves nothing, and the copy says so rather than
@@ -2054,6 +2240,7 @@ export const registerTerritoryClaimRoutes = ({
            AND claim.season_month = $6
            AND account.deleted_at IS NULL
            AND claim.account_id <> $5
+           AND ${settingFor('claim.account_id', 'draw_ground', true)}
            AND ${notSharingSuspended('claim.account_id')}
            AND claim.boundary && ST_MakeEnvelope($1, $2, $3, $4, 4326)
          ORDER BY claim.area_sqm DESC
@@ -2065,6 +2252,7 @@ export const registerTerritoryClaimRoutes = ({
       const views = new Map<string, TerritoryClaim>();
       const candidates: CandidateTerritory[] = [];
       for (const row of nearby.rows) {
+        if (row.draw_ground === false) continue;
         const view = claimView(row, accountId, relations);
         if (!view) continue;
         views.set(view.id, view);

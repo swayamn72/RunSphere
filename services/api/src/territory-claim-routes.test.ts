@@ -148,12 +148,15 @@ const respond = (sql: string) => {
   if (sql.includes('SELECT friend_account_id FROM friendships'))
     return { rows: (stubs.friends ?? []).map((id) => ({ friend_account_id: id })) };
   if (sql.includes('SELECT kind, statement')) return { rows: stubs.sanctions ?? [] };
+  // The map projection now also has a privacy-zone subquery for ghost
+  // availability. Match its viewport predicate before the standalone zone
+  // check, or this fake would return zone rows in place of claim rows.
+  if (sql.includes('ST_MakeEnvelope')) return { rows: stubs.mapClaims ?? [] };
   if (sql.includes('FROM activity_submissions')) return { rows: stubs.activityOwned ?? [] };
   if (sql.includes('FROM activity_chunks')) return { rows: stubs.chunks ?? [] };
-  if (sql.includes('FROM privacy_zones')) return { rows: stubs.privacyZones ?? [] };
+  if (sql.includes('SELECT zone.id AS zone_id')) return { rows: stubs.privacyZones ?? [] };
   if (sql.includes('count(*)::text AS count FROM territory_claims'))
     return { rows: [{ count: stubs.priorClaims ?? '0' }] };
-  if (sql.includes('ST_MakeEnvelope')) return { rows: stubs.mapClaims ?? [] };
   if (sql.includes('FOR UPDATE')) return { rows: stubs.contested ?? [] };
   if (sql.includes('INSERT INTO territory_claims'))
     return { rows: stubs.inserted ?? [claimRow({ account_id: ME, display_name: null })] };
@@ -163,11 +166,20 @@ const respond = (sql: string) => {
   if (sql.includes('account_id = ANY($1)'))
     return {
       rows: stubs.holderProfiles ?? [
-        { account_id: RIVAL, display_name: 'Ravi', cosmetic: { avatarKey: 'orbit-04' } }
+        {
+          account_id: RIVAL,
+          named: true,
+          display_name: 'Ravi',
+          cosmetic: { avatarKey: 'orbit-04' }
+        }
       ]
     };
   if (sql.includes('FROM profiles WHERE account_id'))
-    return { rows: stubs.profile ?? [{ display_name: 'Me', cosmetic: { avatarKey: 'orbit-01' } }] };
+    return {
+      rows: stubs.profile ?? [
+        { named: true, display_name: 'Me', cosmetic: { avatarKey: 'orbit-01' } }
+      ]
+    };
   if (sql.includes('FROM territory_claim_takeovers')) return { rows: stubs.takeovers ?? [] };
   if (sql.includes('count(*) FILTER')) return { rows: stubs.summary ?? [] };
   return { rows: [] };
@@ -222,6 +234,24 @@ describe('GET /v1/territory/claims', () => {
     ).toBe(401);
   });
 
+  it('excludes hidden outlines from recommendations before the page limit', async () => {
+    stubs = {
+      activityOwned: Array.from({ length: 5 }, () => ({
+        distance_metres: 5000,
+        duration_seconds: 1500
+      })),
+      mapClaims: [claimRow({ draw_ground: false })]
+    };
+    const response = await app.inject({
+      method: 'GET',
+      url: MAP_URL.replace('claims?', 'claims/recommendations?'),
+      headers: auth
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([]);
+    expect(sql()).toContain('AND COALESCE((SELECT s.draw_ground');
+  });
+
   it('names the holder and shows the time to beat', async () => {
     stubs = { mapClaims: [claimRow()] };
     const body = (await read()).json();
@@ -243,7 +273,7 @@ describe('GET /v1/territory/claims', () => {
     it('shows an anonymous Runner to a stranger when the holder hides their name', async () => {
       stubs = { mapClaims: [claimRow({ name_on_ground: false })] };
       expect((await read()).json().claims[0].owner).toEqual({
-        id: RIVAL,
+        id: expect.not.stringMatching(RIVAL),
         displayName: 'Runner',
         avatarKey: 'default',
         isSelf: false
@@ -318,11 +348,65 @@ describe('GET /v1/territory/claims', () => {
     expect(cell).toHaveLength(7);
     expect(cell[0]).toEqual(cell.at(-1));
     expect(claim.heldPolygons[0][0]).toHaveLength(7);
+    // Outline from the held cells, open and short: the stored one isn't read.
+    expect(claim.boundary).toEqual(claim.heldPolygons[0][0].slice(0, -1));
+    // 11 cm is plenty for a map, and longer numbers were most of its size.
+    for (const value of [...claim.heldPolygons.flat(3), ...claim.heldCellRings.flat(2)])
+      expect(value).toBe(Math.round(value * 1e6) / 1e6);
     expect(claim.defendedCount).toBe(3);
     expect(claim.revengeAvailable).toBe(true);
     expect(claim.revengeLocation[0]).toBeCloseTo(72.8777, 3);
     expect(claim.revengeLocation[1]).toBeCloseTo(19.076, 3);
     expect(calls.find((call) => call.sql.includes('ST_MakeEnvelope'))?.values?.[6]).toBe(ME);
+  });
+
+  describe('grid=0 for a zoomed-out map', () => {
+    const gridClaim = () => claimRow({ h3_cell_set: ['8b608b0b619dfff'], revenge_available: true });
+
+    it('still sends the cell grid when grid is omitted or 1', async () => {
+      for (const url of [MAP_URL, `${MAP_URL}&grid=1`]) {
+        stubs = { mapClaims: [gridClaim()] };
+        const response = await app.inject({ method: 'GET', url, headers: auth });
+        expect(response.statusCode).toBe(200);
+        const [claim] = response.json().claims;
+        expect(claim.heldCellRings).toHaveLength(1);
+        expect(claim.heldPolygons).toHaveLength(1);
+      }
+    });
+
+    it('leaves out the cell grid but keeps polygons, owner and badges', async () => {
+      stubs = { mapClaims: [gridClaim()] };
+      const response = await app.inject({
+        method: 'GET',
+        url: `${MAP_URL}&grid=0`,
+        headers: auth
+      });
+      expect(response.statusCode).toBe(200);
+      const [claim] = response.json().claims;
+      expect(claim).not.toHaveProperty('heldCellRings');
+      expect(claim.heldPolygons[0][0]).toHaveLength(7);
+      expect(claim.owner).toMatchObject({ id: RIVAL, displayName: 'Ravi' });
+      expect(claim.revengeAvailable).toBe(true);
+    });
+
+    it('still hides ground the holder chose not to draw', async () => {
+      stubs = { mapClaims: [claimRow({ draw_ground: false })] };
+      const response = await app.inject({
+        method: 'GET',
+        url: `${MAP_URL}&grid=0`,
+        headers: auth
+      });
+      expect(response.json().claims).toEqual([]);
+    });
+
+    it('rejects any other grid value', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `${MAP_URL}&grid=no`,
+        headers: auth
+      });
+      expect(response.statusCode).toBe(400);
+    });
   });
 
   it('leaves out anybody under a sharing suspension', async () => {
@@ -467,6 +551,25 @@ describe('POST /v1/territory/claims', () => {
     expect(response.json().message).not.toMatch(/cheat|ban|suspend/i);
   });
 
+  it('claims a loop with a mock-location fix in it, and records the run for review (B100)', async () => {
+    const points: Record<string, unknown>[] = loopPoints(600);
+    points[5] = { ...points[5], mocked: true };
+    runnable(600, { chunks: [{ payload: { points } }] });
+    const body = (await claim()).json();
+
+    // A flag a modified client can leave off is a reason to look, not to refuse.
+    expect(body).toMatchObject({ claimed: true });
+    const flag = calls.find((call) => call.sql.includes('INSERT INTO run_integrity_flags'));
+    expect(flag?.values).toEqual(expect.arrayContaining(['review', ['mock_location']]));
+  });
+
+  it('records nothing for review when no fix was marked', async () => {
+    runnable(600);
+    await claim();
+
+    expect(sql()).not.toContain('INSERT INTO run_integrity_flags');
+  });
+
   it('refuses a loop that passes through the runner own private area', async () => {
     runnable(600, { privacyZones: [{ zone_id: 'zone-1' }] });
     const response = await claim();
@@ -485,7 +588,7 @@ describe('POST /v1/territory/claims', () => {
 
     // A zone protects its owner's route from publication. Somebody else's zone
     // is not a reason this runner cannot hold ground they ran through.
-    const zoneQuery = calls.find((call) => call.sql.includes('FROM privacy_zones'));
+    const zoneQuery = calls.find((call) => call.sql.includes('SELECT zone.id AS zone_id'));
     expect(zoneQuery?.values?.[0]).toBe(ME);
     expect(zoneQuery?.sql).toContain('zone.account_id = $1');
   });
@@ -631,6 +734,9 @@ describe('POST /v1/territory/claims', () => {
     // only how often it changed hands.
     const attempt = calls.find((call) => call.sql.includes('INSERT INTO territory_claim_attempts'));
     expect(attempt?.sql).toContain('effective_speed_mps');
+    expect(attempt?.sql).toContain('challenger_activity_id');
+    expect(attempt?.sql).toContain('ON CONFLICT (challenger_activity_id, defending_claim_id)');
+    expect(attempt?.values).toContain(ACTIVITY);
     expect(attempt?.values).toContain('slower');
     expect(body.carves[0]).toMatchObject({ carved: false, overlapTooSmall: false });
   });
@@ -677,6 +783,51 @@ describe('POST /v1/territory/claims', () => {
     expect(contest).toBeDefined();
     expect(sql()).toContain('BEGIN');
     expect(sql()).toContain('COMMIT');
+    const accountLock = calls.findIndex((call) =>
+      call.sql.includes('FROM accounts WHERE id = $1 FOR KEY SHARE')
+    );
+    const runLock = calls.findIndex(
+      (call, index) => index > accountLock && call.sql.includes('raw_trace_purged_at IS NULL')
+    );
+    expect(accountLock).toBeGreaterThanOrEqual(0);
+    expect(accountLock).toBeLessThan(runLock);
+    // The shared global gate lets unrelated normal claims continue together;
+    // an oversized fallback takes the same key exclusively (A09).
+    expect(sql()).toContain('pg_advisory_xact_lock_shared');
+    expect(calls.some((call) => call.values?.includes('territory-tile:all'))).toBe(true);
+    // Duplicate settlement holds this account gate too, so it cannot reject a
+    // run after a claim for it commits (A10).
+    expect(calls.some((call) => call.values?.includes(`activity-derivation:${ME}`))).toBe(true);
+  });
+
+  it('uses anonymous identities in both the carve and the notice', async () => {
+    runnable(300, {
+      contested: [heldRow()],
+      holderProfiles: [{ account_id: RIVAL, named: false, display_name: 'Private rival' }],
+      profile: [{ display_name: 'Private challenger', named: false }]
+    });
+    const result = (await claim()).json();
+    expect(result.carves[0].holder).toMatchObject({ displayName: 'Runner', avatarKey: 'default' });
+    expect(result.carves[0].holder.id).not.toBe(RIVAL);
+    const notice = calls.find((call) => call.sql.includes('INSERT INTO notification_inbox'));
+    expect(notice).toBeDefined();
+    expect(JSON.stringify(notice?.values)).not.toContain('Private challenger');
+  });
+
+  it('takes its locks in a fixed order, so two claims cannot deadlock', async () => {
+    runnable(300, { contested: [heldRow()] });
+    await claim();
+
+    // Held claims in id order, and tiles in order of the hashed value that is
+    // actually locked (sorting the key strings did not order the hashes).
+    const contest = calls.find((call) => call.sql.includes('FOR UPDATE'));
+    expect(contest?.sql).toMatch(/ORDER BY claim\.id\s+FOR UPDATE/);
+    const tileLocks = calls.filter((call) => call.sql.includes('unnest($1::text[]) AS key'));
+    expect(tileLocks).toHaveLength(1);
+    expect(tileLocks[0]?.sql).toContain('ORDER BY lock_key');
+    expect(tileLocks[0]?.values?.[0]).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^territory-tile:/)])
+    );
   });
 
   it('records the two times on the takeover, not just the winner', async () => {

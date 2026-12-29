@@ -21,6 +21,7 @@ vi.mock('react-native', async () => {
     AccessibilityInfo: { setAccessibilityFocus: a11y.focus },
     findNodeHandle: () => 42,
     Platform: { OS: 'android', Version: 30 },
+    Image: host('Image'),
     StyleSheet: { absoluteFill: {} },
     Pressable: host('Pressable'),
     Text: host('Text'),

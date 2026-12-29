@@ -12,6 +12,8 @@ export interface LogoutDependencies {
   recorder?: { clear(): Promise<void> };
   /** Revokes this installation's push address; absent until push is registered. */
   push?: { revoke(): Promise<void> };
+  /** Automatic expiry drops credentials but retains account-partitioned runs. */
+  clearRecorder?: boolean;
 }
 
 /**
@@ -23,7 +25,8 @@ export const coordinateLogout = async ({
   auth,
   queue,
   recorder,
-  push
+  push,
+  clearRecorder = true
 }: LogoutDependencies): Promise<void> => {
   // Revoke the push address while the session can still authenticate the call;
   // after `auth.clear()` there is no credential left to revoke it with.
@@ -34,5 +37,5 @@ export const coordinateLogout = async ({
     // Remote logout is best-effort. Local credentials still need to be removed.
   }
 
-  await Promise.all([auth.clear(), queue.clear(), recorder?.clear()]);
+  await Promise.all([auth.clear(), queue.clear(), ...(clearRecorder ? [recorder?.clear()] : [])]);
 };

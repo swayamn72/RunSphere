@@ -3,18 +3,23 @@ name: iOS
 # Separate from ci.yml: macOS minutes cost ~10x Linux, so this only runs when
 # the mobile app or the native iOS project changes.
 on:
+  # By hand, for a branch with no pull request yet.
+  workflow_dispatch:
   pull_request:
     paths:
+      - 'scripts/verify-ios-project.mjs'
       - 'apps/mobile/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/ios.yml'
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     paths:
       - 'apps/mobile/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
+      - '.github/workflows/ios.yml'
+      - 'scripts/verify-ios-project.mjs'
 
 permissions:
   contents: read
@@ -27,6 +32,7 @@ jobs:
   simulator-build:
     name: Build for iOS Simulator
     # App Store uploads need Xcode 26 or later.
+    # ExpoModulesJSI requires Swift tools 6.2 or newer.
     runs-on: macos-26
     timeout-minutes: 45
     steps:

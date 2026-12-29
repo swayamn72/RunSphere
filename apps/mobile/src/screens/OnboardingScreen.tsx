@@ -3,7 +3,7 @@ import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, Platform, Pressable, ScrollView, Switch, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/Text';
@@ -32,12 +32,15 @@ import {
 } from '../google-sign-in-model';
 import { OnboardingSocialStep } from './OnboardingSocialStep';
 import { WelcomeScreen } from './WelcomeScreen';
+import { initialWelcomeState } from './welcome-model';
+import { avatarKeyFor } from '../crew';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
 import { SIGN_UP_AGREEMENT, legalLinks } from './legal-model';
 import { LEGAL_POLICY_VERSION, normalizeUsername } from '@runsphere/domain';
 import type { AccountMode, initialOnboardingState, onboardingReducer } from '../onboarding';
 import { PermissionCard, PrimaryButton, StepHeader } from '../components/primitives';
 import { KeyboardSafe } from '../components/ScreenShell';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppStyles } from '../components/styles';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
@@ -70,6 +73,9 @@ export function Onboarding({
   const [submitted, setSubmitted] = useState(false);
   /** Forgot password replaces the sign-in form until it's done or backed out of. */
   const [recovering, setRecovering] = useState(false);
+  /** The welcome steps' practice loop is being dragged. */
+  const [dragging, setDragging] = useState(false);
+  const [welcome, setWelcome] = useState(initialWelcomeState);
   /**
    * A Google sign-in that still needs sign-up details (ADR-0018): the server
    * answered `needs-details`, and this token is sent again with them. Kept
@@ -119,6 +125,21 @@ export function Onboarding({
     setAuthError(undefined);
     return Object.keys(problems).length === 0;
   };
+  /**
+   * What the runner chose before the account existed: the name typed at sign-up
+   * and the picked mascot. Best effort: the username and initials stand in
+   * until it's saved, and both can be changed in Profile.
+   */
+  const saveNewProfile = async () => {
+    const displayName = state.name.trim();
+    if (!displayName && !welcome.crew) return;
+    await api
+      .updateProfile({
+        ...(displayName ? { displayName } : {}),
+        ...(welcome.crew ? { cosmetic: { avatarKey: avatarKeyFor(welcome.crew) } } : {})
+      })
+      .catch(() => undefined);
+  };
   const authenticate = async () => {
     if (loading || !validateSubmission()) return;
     const identity = signInIdentifier(state.email);
@@ -136,10 +157,10 @@ export function Onboarding({
               policyVersion: LEGAL_POLICY_VERSION
             });
       onAuthenticated(session);
-      // The name typed at sign-up becomes the display name. Best effort: the
-      // username already stands in until it's saved.
-      if (state.accountMode === 'register' && state.name.trim())
-        await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+      if (state.accountMode === 'register') await saveNewProfile();
+      // A sign-in skips the run-map step when location is already allowed, so
+      // read it now rather than trust a check from when the screen opened.
+      if (state.accountMode === 'login') await reconcileLocationPermission().catch(() => undefined);
       dispatch({ type: 'authenticationSucceeded' });
     } catch (error) {
       if (error instanceof AuthFailure) {
@@ -184,8 +205,8 @@ export function Onboarding({
     created: boolean
   ) => {
     onAuthenticated(session);
-    if (created && state.name.trim())
-      await api.updateProfile({ displayName: state.name.trim() }).catch(() => undefined);
+    if (created) await saveNewProfile();
+    if (!created) await reconcileLocationPermission().catch(() => undefined);
     // Clear the token and move on in the same render. Clearing it first put
     // the email sign-up form on screen while the name saved.
     setGoogleToken(undefined);
@@ -409,13 +430,17 @@ export function Onboarding({
             state.step === 'welcome' && styles.welcomeContent
           ]}
           keyboardShouldPersistTaps="handled"
+          scrollEnabled={!dragging}
         >
           {state.step === 'welcome' && (
             <WelcomeScreen
+              state={welcome}
+              onChange={setWelcome}
               legal={legal}
               onOpenLegal={(url) => void Linking.openURL(url)}
               onGetStarted={() => openAccount('register')}
               onSignIn={() => openAccount('login')}
+              onDragging={setDragging}
             />
           )}
           {state.step === 'account' && recovering && (
@@ -597,9 +622,8 @@ export function Onboarding({
               />
               <FormHeading branded title="Set up your run map" />
               <Text style={styles.lead}>
-                Precise location records your run. GPS points are encrypted on your phone, then sent
-                to TURFR to check the run. The GPS points you send are kept for up to 30 days, and
-                route maps are trimmed around your saved privacy zones.
+                TURFR encrypts GPS data on your phone. When you save a run, TURFR checks the route
+                and keeps the GPS data for up to 30 days.
               </Text>
               <PermissionCard
                 icon="⌖"
@@ -621,20 +645,17 @@ export function Onboarding({
                 <View style={styles.flexCopy}>
                   <Text style={styles.rowTitle}>Hide start and finish</Text>
                   <Text style={styles.rowDetail}>
-                    Others see your routes without the first and last 200 m. Your privacy zones are
-                    always trimmed too.
+                    Hide the first and last 200 m of shared routes. Privacy zones are always hidden.
                   </Text>
                 </View>
-                <Switch
+                <ToggleSwitch
                   accessibilityLabel="Hide start and finish"
                   value={state.hideStartFinish}
                   onValueChange={(value) => dispatch({ type: 'setHideStartFinish', value })}
-                  trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
                 />
               </View>
               <Text style={styles.privateNote}>
-                Change who sees your runs any time in Privacy & visibility. Declining location still
-                lets you browse TURFR, but mapping runs and nearby quests won’t work.
+                You can browse without location. Run maps and nearby quests need location access.
               </Text>
               {/* App Review 5.1.1(iv): the button before the system's own
                   prompt says Continue, not Allow, and leads to it. Declining

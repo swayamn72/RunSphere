@@ -1,5 +1,7 @@
 package com.runsphere.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 
 import com.facebook.react.ReactActivity
@@ -15,7 +17,26 @@ class MainActivity : ReactActivity() {
     // coloring the background, status bar, and navigation bar.
     // This is required for expo-splash-screen.
     setTheme(R.style.AppTheme);
+    intent?.let(::asHealthPermissionsLink)
     super.onCreate(null)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    asHealthPermissionsLink(intent)
+    super.onNewIntent(intent)
+  }
+
+  // Health Connect opens the app to ask why it wants access (ADR-0020 4d):
+  // ACTION_SHOW_PERMISSIONS_RATIONALE on Android 13 and older, and
+  // VIEW_PERMISSION_USAGE through the ViewPermissionUsageActivity alias on 14
+  // and newer. Rewritten as an ordinary link, JavaScript reads it through
+  // Linking and shows the screen; no other native code is needed.
+  private fun asHealthPermissionsLink(intent: Intent) {
+    if (intent.action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" ||
+        intent.action == "android.intent.action.VIEW_PERMISSION_USAGE") {
+      intent.action = Intent.ACTION_VIEW
+      intent.data = Uri.parse("runsphere://health-permissions")
+    }
   }
 
   /**

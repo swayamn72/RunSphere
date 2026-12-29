@@ -1,14 +1,18 @@
 import {
+  kolkataDate,
+  runSourceRules,
   seasonMonthFor,
   turfPointsLabel,
   formatTurfPoints as domainTurfPoints
 } from '@runsphere/domain';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
+  ActivitySource,
   TerritoryClaim,
   TerritoryClaimActivityItem,
   TerritoryClaimBounds,
   TerritoryClaimHistoryEntry,
+  TerritoryClaimResult,
   TerritoryClaimSummary,
   TerritoryCluster,
   TerritoryEvent,
@@ -17,10 +21,10 @@ import type {
   TerritoryRecommendation
 } from '@runsphere/contracts';
 import { darkTokens, ownerPalette } from '@runsphere/ui';
-import { crewCharacters, type CrewCharacter } from '../crew';
 import { ApiFailure } from '../api-client';
 import { failureMessage } from '../failure-copy';
 import { CLUBS_ENABLED } from '../launch-features';
+import { dayLabel } from './run-log-model';
 
 /**
  * The turf map as the app draws it (Phase 5, milestone 5.1; ADR-0011).
@@ -272,6 +276,101 @@ export const detailTierFor = (zoom: number): MapDetailTier => {
 export const showsClusters = (tier: MapDetailTier): boolean =>
   tier === 'world' || tier === 'region';
 
+/** From here in the map draws each held cell, so it asks for the cell rings. */
+export const CLAIM_GRID_ZOOM = 15.5;
+
+/**
+ * Where the Turf map opens: street level, close enough that the 3D buildings
+ * stand at full height (owner's call, 2026-12-27).
+ */
+export const TURF_STREET_ZOOM = 16.8;
+
+/** "City view": just inside the polygon tier, with room to see nearby loops. */
+export const TURF_OVERVIEW_ZOOM = 11.6;
+
+/**
+ * Which data the map asks for: cluster blobs, claim polygons, or polygons
+ * with their cell rings. Crossing any of these lines, by however little, has
+ * to fetch again: the rings are only worth their weight where they are drawn.
+ */
+export type MapDataTier = 'clusters' | 'claims' | 'grid';
+
+export const mapDataTier = (zoom: number): MapDataTier => {
+  if (showsClusters(detailTierFor(zoom))) return 'clusters';
+  return zoom >= CLAIM_GRID_ZOOM ? 'grid' : 'claims';
+};
+
+/**
+ * The server answers a viewport wider than this with nothing (`MAP_MAX_SPAN_DEGREES`
+ * in territory-claim-routes.ts, a strict `>`). A padded request stays a little
+ * under it so rounding can't tip it over.
+ */
+const MAX_PADDED_SPAN_DEGREES = 1.99;
+const CLAIM_PREFETCH_FRACTION = 0.125;
+
+/**
+ * The visible bounds plus 12.5% on each side, so a short pan is already
+ * loaded. Padding comes from the view's own span, so a zoomed-in view asks
+ * for a little extra rather than for the last, wider coverage. When the
+ * padding would break the server's span limit, or the bounds are not a plain
+ * west-to-east box, the visible bounds go as they are.
+ */
+export const paddedClaimBounds = (bounds: TerritoryClaimBounds): TerritoryClaimBounds => {
+  const width = bounds.east - bounds.west;
+  const height = bounds.north - bounds.south;
+  if (!(width > 0) || !(height > 0)) return bounds;
+  if (bounds.west < -180 || bounds.east > 180 || bounds.south < -90 || bounds.north > 90)
+    return bounds;
+  if (
+    width * (1 + 2 * CLAIM_PREFETCH_FRACTION) > MAX_PADDED_SPAN_DEGREES ||
+    height * (1 + 2 * CLAIM_PREFETCH_FRACTION) > MAX_PADDED_SPAN_DEGREES
+  )
+    return bounds;
+  const padX = width * CLAIM_PREFETCH_FRACTION;
+  const padY = height * CLAIM_PREFETCH_FRACTION;
+  return {
+    west: Math.max(-180, bounds.west - padX),
+    south: Math.max(-90, bounds.south - padY),
+    east: Math.min(180, bounds.east + padX),
+    north: Math.min(90, bounds.north + padY)
+  };
+};
+
+/** Whether `inner` lies wholly inside `outer`, edges included. */
+export const boundsContain = (outer: TerritoryClaimBounds, inner: TerritoryClaimBounds): boolean =>
+  inner.west >= outer.west &&
+  inner.east <= outer.east &&
+  inner.south >= outer.south &&
+  inner.north <= outer.north;
+
+/**
+ * The claims the server would send for `bounds`, picked out of a complete
+ * answer for a larger box. Matches the server's test (`claim.boundary &&
+ * envelope`): the bounding box of the loop as run, not the held polygons or
+ * the centroid, and touching counts. Order is kept, because the server sorts
+ * by area and the avatar spacing depends on it.
+ */
+export const claimsInBounds = (
+  claims: readonly TerritoryClaim[],
+  bounds: TerritoryClaimBounds
+): TerritoryClaim[] =>
+  claims.filter(({ boundary }) => {
+    if (boundary.length === 0) return false;
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const [lng, lat] of boundary) {
+      west = Math.min(west, lng);
+      east = Math.max(east, lng);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+    return (
+      west <= bounds.east && east >= bounds.west && south <= bounds.north && north >= bounds.south
+    );
+  });
+
 /** Reserve room around each street-level avatar in map pixels. */
 export function spacedClaimAvatars(markers: readonly ClaimMarker[], zoom: number): Set<string> {
   const accepted: ClaimMarker[] = [];
@@ -299,6 +398,7 @@ export interface ClusterMarker {
   key: string;
   lngLat: [number, number];
   label: string;
+  claimCount: number;
   includesSelf: boolean;
   accessibilityLabel: string;
   /** Grows with how much is held here, bounded so a hotspot cannot fill the map. */
@@ -314,6 +414,7 @@ export const clusterMarkers = (clusters: readonly TerritoryCluster[]): ClusterMa
     key: `${cluster.centroid[0].toFixed(3)}:${cluster.centroid[1].toFixed(3)}:${index}`,
     lngLat: [cluster.centroid[0], cluster.centroid[1]],
     label: String(cluster.holderCount),
+    claimCount: cluster.claimCount,
     includesSelf: cluster.includesSelf,
     size: Math.min(64, 34 + Math.round(Math.log10(cluster.claimCount + 1) * 18)),
     accessibilityLabel: cluster.includesSelf
@@ -329,22 +430,6 @@ export const TIER_HINT: Readonly<Record<MapDetailTier, string>> = {
   street: ''
 };
 
-/**
- * Which crew mascot stands in for an avatar.
- *
- * RunSphere has no uploaded profile photos — identity is a cosmetic key — so a
- * pin shows the crew character that key maps to. Deterministic, so a person
- * looks the same on the map every time.
- */
-export const crewForAvatar = (avatarKey: string): CrewCharacter => {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < avatarKey.length; index += 1) {
-    hash ^= avatarKey.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return crewCharacters[hash % crewCharacters.length]!;
-};
-
 /** How a territory's state is worded on the card. */
 export const statusLabel = (claim: TerritoryClaim): string => {
   if (claim.status === 'club_controlled' && CLUBS_ENABLED)
@@ -357,7 +442,7 @@ export const statusLabel = (claim: TerritoryClaim): string => {
  * has been fought over.
  */
 export const targetPaceLabel = (speedMps: number): string | undefined =>
-  speedMps > 0 ? `Target pace: ${formatLoopTime(Math.round(1_000 / speedMps))}/km` : undefined;
+  speedMps > 0 ? `${formatLoopTime(Math.round(1_000 / speedMps))}/km` : undefined;
 
 export const territoryFacts = (claim: TerritoryClaim): string => {
   const parts = [formatArea(claim.areaSqm), `record ${formatLoopTime(claim.durationSeconds)}`];
@@ -369,14 +454,18 @@ export const territoryFacts = (claim: TerritoryClaim): string => {
   return parts.join(' · ');
 };
 
-/** One line of a territory's story. */
-export const historyLine = (entry: TerritoryClaimHistoryEntry): string => {
-  const who = entry.owner?.isSelf ? 'You' : (entry.owner?.displayName ?? 'A runner');
-  const when = entry.claimedAt.slice(0, 10);
-  return entry.releasedAt
-    ? `${who} — ${formatLoopTime(entry.durationSeconds)}, held from ${when}`
-    : `${who} — ${formatLoopTime(entry.durationSeconds)}, holding since ${when}`;
+const historyDate = (instant: string) => {
+  const date = kolkataDate(new Date(instant));
+  return `${dayLabel(date).slice(4)} ${date.slice(0, 4)}`;
 };
+
+export const historyRow = (entry: TerritoryClaimHistoryEntry) => ({
+  who: entry.owner?.isSelf ? 'You' : (entry.owner?.displayName ?? 'A runner'),
+  time: formatLoopTime(entry.durationSeconds),
+  when: entry.releasedAt
+    ? `${historyDate(entry.claimedAt)} – ${historyDate(entry.releasedAt)}`
+    : `Since ${historyDate(entry.claimedAt)}`
+});
 
 /**
  * A recommendation, worded as an estimate somebody can disagree with.
@@ -514,12 +603,23 @@ export const efficiencyLabel = (efficiency: number): string =>
  */
 export type ZoneFilter = 'all' | 'mine' | 'rivals' | 'contested';
 
-export const ZONE_FILTERS: readonly { readonly key: ZoneFilter; readonly label: string }[] = [
-  { key: 'all', label: 'All Turf' },
-  { key: 'mine', label: 'My Turf' },
-  { key: 'rivals', label: 'Rivals' },
-  { key: 'contested', label: 'Contested' }
+export const ZONE_FILTERS: readonly {
+  readonly key: ZoneFilter;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly colour?: string;
+}[] = [
+  { key: 'all', label: 'All Turf', shortLabel: 'All' },
+  { key: 'mine', label: 'My Turf', shortLabel: 'Mine', colour: SELF_COLOUR },
+  { key: 'rivals', label: 'Rivals', shortLabel: 'Rivals', colour: darkTokens.zone.rival },
+  { key: 'contested', label: 'Contested', shortLabel: 'Contested', colour: CONTESTED_COLOUR }
 ];
+
+/** Cluster bubbles count runners. The heading always counts areas, even when zoomed out. */
+export function turfCount(shown: number, total: number, truncated: boolean): string {
+  const count = shown === total ? String(total) : `${shown} of ${total}`;
+  return `${count}${truncated ? '+' : ''} ${total === 1 && !truncated ? 'zone' : 'zones'}`;
+}
 
 /** Case- and accent-insensitive enough for a name typed in a hurry. */
 const normalize = (value: string): string => value.trim().toLowerCase();
@@ -574,16 +674,47 @@ export const zoneFilterSummary = (
  */
 const alreadyClaimed = new Set<string>();
 const seasonEnded = new Set<string>();
-export const rememberSettledClaim = (
-  runId: string,
-  refusal: 'already_claimed' | 'season_ended'
-): void => {
-  (refusal === 'season_ended' ? seasonEnded : alreadyClaimed).add(runId);
+const cannotClaim = new Set<string>();
+export type SettledClaim = 'already_claimed' | 'season_ended' | 'cannot_claim';
+export const rememberSettledClaim = (runId: string, settled: SettledClaim): void => {
+  (settled === 'season_ended'
+    ? seasonEnded
+    : settled === 'cannot_claim'
+      ? cannotClaim
+      : alreadyClaimed
+  ).add(runId);
 };
 /** Tests only: a fresh session. */
 export const forgetSettledClaims = (): void => {
   alreadyClaimed.clear();
   seasonEnded.clear();
+  cannotClaim.clear();
+};
+
+/**
+ * Refusals decided by the run's own loop alone. Only a derived run is offered,
+ * so its trace is final and asking again can only get the same answer: the
+ * button stayed up after "too little ground" and every tap repeated it.
+ * Being out-run by a holder or crossing a private area can change, so those
+ * (and any code this list doesn't know) keep the button.
+ */
+const SHAPE_REFUSALS: ReadonlySet<string> = new Set([
+  'not_closed',
+  'too_few_points',
+  'too_small',
+  'too_large',
+  'no_duration',
+  'run_integrity'
+]);
+
+/** Whether a claim answer settles the run for good, and how. */
+export const settledClaimFor = (
+  result: Pick<TerritoryClaimResult, 'claimed' | 'refusal'>
+): SettledClaim | undefined => {
+  if (result.refusal === 'season_ended') return 'season_ended';
+  if (result.claimed || result.refusal === 'already_claimed') return 'already_claimed';
+  if (result.refusal && SHAPE_REFUSALS.has(result.refusal)) return 'cannot_claim';
+  return undefined;
 };
 
 /**
@@ -605,18 +736,21 @@ const fromEndedSeason = (createdAt: string | undefined, now: Date): boolean => {
  * migration 048 it produced a duplicate claim. A run from last month's season
  * was offered too, and the server could only say no (B32).
  *
- * The list is newest first, so once a run's season has ended every run after
- * it has too: tapping Claim used to peel off one old run at a time.
+ * An offline run can arrive later than a newer run. Skip it without hiding
+ * other valid loops uploaded earlier in the same season.
  */
 export const claimableRunId = (
   runs: ReadonlyArray<{
     readonly id: string;
     readonly status: string;
     readonly territoryClaimed?: boolean;
+    readonly summary?: { readonly loopDetected?: boolean };
     readonly runMode?: 'free' | 'turf' | 'quest' | 'ghost';
     readonly createdAt?: string;
     /** The server's word on it (B32); the upload date is only a fallback. */
     readonly claimSeasonEnded?: boolean;
+    /** Absent for runs recorded by the app. */
+    readonly source?: ActivitySource;
   }>,
   requestedRunId?: string,
   now: Date = new Date()
@@ -627,15 +761,20 @@ export const claimableRunId = (
       seasonEnded.has(run.id) ||
       fromEndedSeason(run.createdAt, now)
     )
-      return undefined;
+      continue;
     if (
       (requestedRunId === undefined || run.id === requestedRunId) &&
       run.status === 'derived' &&
       run.territoryClaimed !== true &&
+      run.summary?.loopDetected !== false &&
       !alreadyClaimed.has(run.id) &&
+      !cannotClaim.has(run.id) &&
       // M9 9.4: the server refuses claims from Free and Quest runs.
       run.runMode !== 'free' &&
-      run.runMode !== 'quest'
+      run.runMode !== 'quest' &&
+      // ADR-0020: a run from a file can't claim, but an older recorded run
+      // behind it still can, so step past it rather than stop.
+      (run.source === undefined || runSourceRules(run.source).canClaim)
     )
       return run.id;
   }
@@ -697,4 +836,12 @@ export const boundsAround = (
     south: clampLat(toLat(centreY + size.height / 2)),
     north: clampLat(toLat(centreY - (size.height / 2) * northReach))
   };
+};
+
+/** "held 4 days", for the line under a holder's name. */
+export const heldFor = (claimedAt: string, now = Date.now()): string | undefined => {
+  const days = Math.floor((now - Date.parse(claimedAt)) / 86_400_000);
+  if (!Number.isFinite(days) || days < 0) return undefined;
+  if (days === 0) return 'claimed today';
+  return `held ${days} ${days === 1 ? 'day' : 'days'}`;
 };

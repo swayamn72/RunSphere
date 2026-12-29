@@ -1,5 +1,8 @@
 import { ProgressionBadge } from '../components/ProgressionBadge';
 import { radius, space } from '@runsphere/ui';
+import { FloatingButton } from '../components/FloatingButton';
+import { FloatingSurface } from '../components/FloatingSurface';
+import { GoButton } from '../components/GoButton';
 import { NavigationIcon } from '../components/NavigationIcon';
 import Svg, { Path } from 'react-native-svg';
 import { linesFromGeometry } from './run-detail-layout-model';
@@ -41,6 +44,8 @@ import type {
   TerritoryRecommendation
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dockClearance } from '../navigation/dock';
 import { useAppTheme } from '../theme/theme';
 import { resolveMapRenderPlan } from '../maps/map-config';
 import {
@@ -48,11 +53,14 @@ import {
   hasTurfWorldStyle,
   loadTurfWorldStyle
 } from '../maps/turf-world-style-cache';
+import { PulsingLineLayer } from '../maps/PulsingLineLayer';
 import { useTurfPosition } from '../maps/use-turf-position';
-import { CrewMascot } from '../components/CrewMascot';
+import { CrewAvatar } from '../components/CrewMascot';
+import { crewForAvatar, INITIALS_AVATAR } from '../crew';
+import { TurfHolder, TurfStats } from './TurfSummary';
 import { TerritoryDetailScreen } from './TerritoryDetailScreen';
 import { GhostRaceSheet } from './GhostRaceSheet';
-import { RunnerProfileSheet } from './RunnerProfileSheet';
+import type { RunnerSelection } from './RunnerProfileSheet';
 import { MapCredit } from '../maps/MapCredit';
 import { seasonDaysLeft } from './home-progression-model';
 import {
@@ -67,7 +75,7 @@ import { ghostRaceHint } from './run-mode-model';
 import { CLAIM_PUBLISHES_NOTICE, FIRST_CLAIM_PRIVACY_PROMPT } from '@runsphere/domain';
 import {
   TIER_HINT,
-  formatArea,
+  formatTurfPoints,
   isContested,
   activeEvents,
   efficiencyLabel,
@@ -77,22 +85,30 @@ import {
   TRUNCATED_NOTE,
   boundsAround,
   boundsFrom,
+  boundsContain,
+  CLAIM_GRID_ZOOM,
+  claimsInBounds,
+  mapDataTier,
+  TURF_OVERVIEW_ZOOM,
+  TURF_STREET_ZOOM,
+  turfCount,
+  paddedClaimBounds,
+  type MapDataTier,
   TURF_LEGEND,
   captureCelebration,
   claimableRunId as pickClaimableRun,
   rememberSettledClaim,
+  settledClaimFor,
   claimFeatures,
   claimGridFeatures,
   CONTESTED_COLOUR,
   claimMarkers,
   clusterMarkers,
-  crewForAvatar,
   detailTierFor,
   recommendationLine,
   showsClusters,
   mapPixelDistance,
   spacedClaimAvatars,
-  statusLabel,
   summaryLine,
   takeoverLine,
   targetPaceLabel,
@@ -129,9 +145,11 @@ export interface TurfScreenProps {
   requestedRunId?: string;
   readonly api: MobileApiClient;
   readonly accountId?: string;
+  readonly onBackToRun?: () => void;
   readonly onOpenRun?: () => void;
   readonly onClaimed?: () => void;
   readonly onOpenProfile?: () => void;
+  readonly onOpenRunner?: (runner: RunnerSelection) => void;
   /**
    * Leaves the tab to start a run with a ghost on the map. Optional, so a
    * caller that has nowhere to send the runner simply never shows the button.
@@ -144,9 +162,8 @@ export interface TurfScreenProps {
   readonly ghostHint?: boolean;
   readonly onSessionExpired?: () => void;
   /**
-   * False while another tab is open. The app keeps this screen mounted and
-   * hidden after the first visit so coming back is instant; hidden, it stops
-   * GPS, the pulse timer and the back button, and it refreshes when shown.
+   * While briefly retained behind another tab, pause GPS, pulses and the
+   * back handler. Refresh on return even if this screen stayed mounted.
    */
   readonly visible?: boolean;
   /** Plays the How Turf works story (TurfStoryScreen). */
@@ -159,20 +176,19 @@ export interface TurfScreenProps {
 }
 
 /** Mumbai, so an empty first launch opens somewhere rather than at null island. */
-const INITIAL_CENTRE: [number, number] = [72.8777, 19.076];
-const INITIAL_ZOOM = 14.5;
+/** Shivaji Park: where the map opens until it knows where you are. */
+const INITIAL_CENTRE: [number, number] = [72.8384, 19.027];
 /** How long the Map tab waits for the dark style before drawing the plain one. */
 const STYLE_WAIT_MS = 2500;
 
 /**
- * The last ground drawn, kept in memory for the session. The tab unmounts when
- * you leave it, so without this every return opened on an empty map until the
- * requests came back. Keyed by account so a sign-out never shows the next
- * person someone else's view; it is never written to disk.
+ * Keep the last view in memory for this account so releasing the hidden native
+ * map doesn't leave a blank overlay on return while fresh data loads.
  */
 interface TurfVisit {
   accountId: string;
   claims: readonly TerritoryClaim[];
+  clusters: readonly TerritoryCluster[];
   truncated: boolean;
   mapNote: string;
   summary: TerritoryClaimSummary | undefined;
@@ -192,16 +208,18 @@ interface TurfCamera {
   bearing: number;
   /** The tilt the runner left it at: 0 when they switched to 2D. */
   pitch?: number;
+  bounds?: TerritoryClaimBounds;
+  locationHandled?: boolean;
 }
 let lastCamera: (TurfCamera & { accountId: string }) | undefined;
 
 /**
- * How far past the top of the screen a camera at INITIAL_PITCH sees, as a
+ * How far past the top of the screen a camera at TILT_PITCH sees, as a
  * multiple of half the screen height. Only sizes the first request; the map's
  * own bounds take over once it has drawn.
  */
 const PITCH_NORTH_REACH = 1.8;
-const INITIAL_PITCH = 52;
+const TILT_PITCH = 52;
 /** How long the switch between 2D and 3D takes: long enough to see the street rise. */
 const TILT_MS = 650;
 /** The ring around a cluster that contains any of the reader's own ground. */
@@ -211,9 +229,11 @@ export function TurfScreen({
   api,
   requestedRunId,
   accountId,
+  onBackToRun,
   onOpenRun,
   onClaimed,
   onOpenProfile,
+  onOpenRunner,
   onGhostRace,
   ghostHint = false,
   onSessionExpired,
@@ -224,8 +244,7 @@ export function TurfScreen({
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
   const world = useGameWorld();
   const styles = useMemo(() => createStyles(tokens, world), [tokens, world]);
-  /** An active tool sits on a lime fill, and lime always carries ink. */
-  const toolColor = (active: boolean) => (active ? tokens.text.onSelected : world.hud.tool);
+  const dockOffset = dockClearance(useSafeAreaInsets().bottom);
   const buildings = useMapBuildings();
   const day = colorScheme === 'light';
   const renderPlan = useMemo(() => resolveMapRenderPlan(), []);
@@ -256,15 +275,13 @@ export function TurfScreen({
     : 'provider';
   const turfCover = useMapLoadingCover(turfMapKey);
   const [following, setFollowing] = useState(false);
-  const initialLocationHandled = useRef(false);
-  const [bearing, setBearing] = useState(0);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [mapInfoOpen, setMapInfoOpen] = useState(false);
+  /** The bottom card's height, so the map buttons can sit just above it. */
+  const [sheetHeight, setSheetHeight] = useState(0);
   const [intelRevision, setIntelRevision] = useState(0);
   const [viewport, setViewport] = useState<TerritoryClaimBounds>();
   const [profile, setProfile] = useState<Profile>();
   const [progression, setProgression] = useState<ProgressionSummary>();
-  const [pulseBright, setPulseBright] = useState(true);
 
   // What this runner saw on their last visit, drawn at once while fresh data loads.
   const [restored] = useState(() =>
@@ -275,13 +292,24 @@ export function TurfScreen({
   const [startCamera] = useState<TurfCamera>(() =>
     !dashboardPreviewEnabled && accountId && lastCamera?.accountId === accountId
       ? lastCamera
-      : { center: INITIAL_CENTRE, zoom: INITIAL_ZOOM, bearing: 0 }
+      : {
+          center: INITIAL_CENTRE,
+          zoom: TURF_STREET_ZOOM,
+          bearing: 0,
+          // Tilted only with 3D buildings on, as the run map does.
+          pitch: buildings ? TILT_PITCH : 0
+        }
   );
-  const [pitch, setPitch] = useState(startCamera.pitch ?? INITIAL_PITCH);
+  // A location fix after remount must respect a view the runner already chose.
+  const initialLocationHandled = useRef(startCamera.locationHandled ?? false);
+  const [bearing, setBearing] = useState(startCamera.bearing);
+  // History and map style changes remount the native view. Keep its last settled
+  // position here so the selected zone is still on screen when it comes back.
+  const [center, setCenter] = useState(startCamera.center);
+  const [pitch, setPitch] = useState(startCamera.pitch ?? 0);
   const tilted = pitch > 0;
-  // 2D lays the map flat; 3D tilts it back up to where the Turf map opens.
   const toggleTilt = () => {
-    const next = tilted ? 0 : INITIAL_PITCH;
+    const next = tilted ? 0 : TILT_PITCH;
     setPitch(next);
     cameraRef.current?.setStop({ pitch: next, duration: reduceMotion ? 0 : TILT_MS });
   };
@@ -289,6 +317,9 @@ export function TurfScreen({
     dashboardPreviewEnabled ? previewClaims : (restored?.claims ?? [])
   );
   const [truncated, setTruncated] = useState(restored?.truncated ?? false);
+  const [mapRead, setMapRead] = useState<'loading' | 'ready' | 'failed'>(
+    dashboardPreviewEnabled ? 'ready' : 'loading'
+  );
   const [summary, setSummary] = useState<TerritoryClaimSummary | undefined>(
     dashboardPreviewEnabled
       ? { claimCount: 7, totalAreaSqm: 84_000, lostCount: 1 }
@@ -303,9 +334,6 @@ export function TurfScreen({
   const [zoom, setZoom] = useState(startCamera.zoom);
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<string>();
-  /** A holder's profile opened from the claim card (SI.6). */
-  const [holderProfile, setHolderProfile] = useState<string>();
-  useEffect(() => setHolderProfile(undefined), [selected]);
   /** The zone bar: which ground is drawn, and the name being looked for. */
   const [zoneFilter, setZoneFilter] = useState<ZoneFilter>('all');
   const [claimableRunId, setClaimableRunId] = useState<string>();
@@ -332,8 +360,9 @@ export function TurfScreen({
     };
   }, [api, claimableRunId, requestedRunId]);
   const [claiming, setClaiming] = useState(false);
-  const [clusters, setClusters] = useState<readonly TerritoryCluster[]>([]);
-  const [history, setHistory] = useState<TerritoryClaimHistoryResponse>();
+  const [clusters, setClusters] = useState<readonly TerritoryCluster[]>(restored?.clusters ?? []);
+  const [history, setHistory] = useState<TerritoryClaimHistoryResponse | null>();
+  const [historyRetry, setHistoryRetry] = useState(0);
   /**
    * The claim whose ghost is being confirmed.
    *
@@ -352,14 +381,20 @@ export function TurfScreen({
   const [board, setBoard] = useState<TerritoryLeaderboardResponse | undefined>(restored?.board);
   useEffect(() => {
     if (dashboardPreviewEnabled || !accountId) return;
-    lastVisit = { accountId, claims, truncated, mapNote, summary, feed, events, board };
-  }, [accountId, board, claims, events, feed, mapNote, summary, truncated]);
+    lastVisit = { accountId, claims, clusters, truncated, mapNote, summary, feed, events, board };
+  }, [accountId, board, claims, clusters, events, feed, mapNote, summary, truncated]);
   const { position, requestPosition } = useTurfPosition(
     visible && Boolean(providerUrl) && !showDetail && !ghostClaimId,
     dashboardPreviewEnabled
   );
   const lastBounds = useRef<TerritoryClaimBounds | undefined>(undefined);
-  const viewportTier = useRef<boolean | undefined>(undefined);
+  const viewportTier = useRef<MapDataTier | undefined>(undefined);
+  // Reuse the same query for nearby views. ApiReadCache owns the data, its
+  // 20-second expiry, in-flight deduplication and invalidation on writes.
+  const claimCoverage = useRef<TerritoryClaimBounds | undefined>(undefined);
+  // A dense area should pay for a truncated padded read at most once while
+  // the runner stays nearby. Try the margin again after a substantial move.
+  const denseBounds = useRef<TerritoryClaimBounds | undefined>(undefined);
   const viewportRequest = useRef(0);
   const viewportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -395,11 +430,14 @@ export function TurfScreen({
     cameraRef.current.setStop({
       center: position.center,
       ...(following ? { bearing: position.bearing } : {}),
-      ...(restoreLocationZoom.current ? { zoom: INITIAL_ZOOM } : {}),
+      ...(restoreLocationZoom.current
+        ? { zoom: TURF_STREET_ZOOM, pitch: buildings ? TILT_PITCH : 0, bearing: 0 }
+        : {}),
       duration: reduceMotion ? 0 : 450
     });
     restoreLocationZoom.current = false;
   }, [
+    buildings,
     following,
     ghostClaimId,
     position,
@@ -412,10 +450,9 @@ export function TurfScreen({
 
   useEffect(() => {
     // Hidden behind another tab, the back button belongs to that tab.
-    if (!visible || (!mapInfoOpen && !selected && !filtersOpen)) return;
+    if (!visible || (!mapInfoOpen && !selected)) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       if (mapInfoOpen) setMapInfoOpen(false);
-      else if (filtersOpen) setFiltersOpen(false);
       else if (ghostClaimId) setGhostClaimId(undefined);
       else if (showDetail) setShowDetail(false);
       else if (selected) setSelected(undefined);
@@ -423,7 +460,7 @@ export function TurfScreen({
       return true;
     });
     return () => listener.remove();
-  }, [filtersOpen, ghostClaimId, mapInfoOpen, selected, showDetail, visible]);
+  }, [ghostClaimId, mapInfoOpen, selected, showDetail, visible]);
 
   useEffect(() => {
     if (dashboardPreviewEnabled) return;
@@ -453,20 +490,45 @@ export function TurfScreen({
   }, []);
 
   const loadClaims = useCallback(
-    async (bounds: TerritoryClaimBounds) => {
+    async (bounds: TerritoryClaimBounds, grid: boolean) => {
       const request = ++viewportRequest.current;
+      const latest = () => mounted.current && request === viewportRequest.current;
       try {
-        const response = await api.getTerritoryClaims(bounds);
-        if (!mounted.current || request !== viewportRequest.current) return;
-        setClaims(response.claims);
+        // Keep the grid's entire ring budget for visible claims.
+        const coverage = claimCoverage.current;
+        let asked = bounds;
+        if (!grid && worthRefetching(denseBounds.current, bounds, 0.5)) {
+          denseBounds.current = undefined;
+          asked =
+            coverage && boundsContain(coverage, bounds) && !worthRefetching(coverage, bounds, 0.5)
+              ? coverage
+              : paddedClaimBounds(bounds);
+          claimCoverage.current = asked;
+        }
+        let response = await api.getTerritoryClaims(asked, grid);
+        if (!latest()) return;
+        // Large offscreen claims can crowd out smaller visible ones at the cap.
+        if (asked !== bounds && response.truncated) {
+          claimCoverage.current = undefined;
+          denseBounds.current = bounds;
+          asked = bounds;
+          response = await api.getTerritoryClaims(asked, grid);
+          if (!latest()) return;
+        }
+        const inView = asked === bounds ? response.claims : claimsInBounds(response.claims, bounds);
+        setClaims((shown) =>
+          shown.length === inView.length && shown.every((claim, index) => claim === inView[index])
+            ? shown
+            : inView
+        );
         setTruncated(response.truncated);
         setMapNote(response.mapNote);
+        setMapRead('ready');
       } catch {
         // A failed viewport fetch leaves the ground already drawn in place
         // rather than blanking the map: a map that empties on a dropped
         // request reads as "nobody holds anything here".
-        if (mounted.current && request === viewportRequest.current)
-          setNotice('Could not refresh the map. Showing what was last loaded.');
+        if (latest()) setMapRead('failed');
       }
     },
     [api]
@@ -478,7 +540,7 @@ export function TurfScreen({
         api.getTerritoryClaimSummary(),
         // Claiming is something a person does, not something that happens to
         // them: a run only reaches the map when they say so (ADR-0011).
-        api.listActivities().catch(() => []),
+        api.listActivities('current').catch(() => []),
         api.getTerritoryEvents().catch(() => ({ data: [] }))
       ]);
       if (!mounted.current) return;
@@ -510,26 +572,23 @@ export function TurfScreen({
       const request = ++viewportRequest.current;
       try {
         const response = await api.getTerritoryClusters(bounds);
-        if (mounted.current && request === viewportRequest.current) setClusters(response.clusters);
+        if (mounted.current && request === viewportRequest.current) {
+          setClusters(response.clusters);
+          setMapRead('ready');
+        }
       } catch {
-        // Same rule as the claim layer: keep what is drawn rather than
-        // blanking the world on a dropped request.
+        if (mounted.current && request === viewportRequest.current) setMapRead('failed');
       }
     },
     [api]
   );
 
   const loadViewport = useCallback(
-    (next: TerritoryClaimBounds, atZoom: number) => {
-      // Zoomed out, the map asks for activity blobs; zoomed in, for territories.
-      // Asking for both at every zoom would ship a continent of polygons to draw
-      // a dozen dots.
-      viewportTier.current = showsClusters(detailTierFor(atZoom));
-      if (viewportTier.current) {
-        void loadClusters(next);
-        return;
-      }
-      void loadClaims(next);
+    (next: TerritoryClaimBounds, tier: MapDataTier) => {
+      setMapRead('loading');
+      viewportTier.current = tier;
+      if (tier === 'clusters') return loadClusters(next);
+      return loadClaims(next, tier === 'grid');
     },
     [loadClaims, loadClusters]
   );
@@ -545,30 +604,38 @@ export function TurfScreen({
   const onRegionChanged = (event: { nativeEvent: ViewStateChangeEvent }) => {
     if (!visible) return;
     const { bounds, center, zoom: nextZoom } = event.nativeEvent;
+    setCenter([center[0], center[1]]);
     setZoom(nextZoom);
     setBearing(event.nativeEvent.bearing ?? 0);
     // A two-finger tilt counts too, so the button always offers the other view.
     const nextPitch = event.nativeEvent.pitch ?? pitch;
     setPitch(nextPitch);
     if (dashboardPreviewEnabled) return;
+    const next = boundsFrom(bounds);
     if (accountId)
       lastCamera = {
         accountId,
+        bounds: next,
+        locationHandled: initialLocationHandled.current,
         center: [center[0], center[1]],
         zoom: nextZoom,
         bearing: event.nativeEvent.bearing ?? 0,
         pitch: nextPitch
       };
-    const next = boundsFrom(bounds);
-    const clusterTier = showsClusters(detailTierFor(nextZoom));
-    if (viewportTier.current === clusterTier && !worthRefetching(lastBounds.current, next)) return;
+    const dataTier = mapDataTier(nextZoom);
+    // Re-filter buffered claims on every settled move. Other tiers retain the
+    // original movement threshold because they use exact viewport requests.
+    const threshold = dataTier === 'claims' && !denseBounds.current ? 0 : 0.25;
+    if (viewportTier.current === dataTier && !worthRefetching(lastBounds.current, next, threshold))
+      return;
     clearTimeout(viewportTimer.current);
+    setMapRead('loading');
     lastBounds.current = next;
-    viewportTier.current = clusterTier;
+    viewportTier.current = dataTier;
     viewportRequest.current += 1;
     viewportTimer.current = setTimeout(() => {
       setViewport(next);
-      loadViewport(next, nextZoom);
+      void loadViewport(next, dataTier);
     }, 180);
   };
 
@@ -578,15 +645,17 @@ export function TurfScreen({
   const firstViewport = useRef({ width: screenWidth, height: screenHeight });
   useEffect(() => {
     if (dashboardPreviewEnabled || !providerUrl) return;
-    const next = boundsAround(
-      startCamera.center,
-      startCamera.zoom,
-      firstViewport.current,
-      PITCH_NORTH_REACH
-    );
+    const next =
+      startCamera.bounds ??
+      boundsAround(
+        startCamera.center,
+        startCamera.zoom,
+        firstViewport.current,
+        startCamera.pitch ? PITCH_NORTH_REACH : 1
+      );
     lastBounds.current = next;
     setViewport(next);
-    loadViewport(next, startCamera.zoom);
+    void loadViewport(next, mapDataTier(startCamera.zoom));
   }, [loadViewport, providerUrl, startCamera]);
 
   // The first time this runner opens the map, the story plays once (plan, Feature A).
@@ -611,7 +680,7 @@ export function TurfScreen({
     wasVisible.current = visible;
     if (returning && !dashboardPreviewEnabled && lastBounds.current) {
       setViewport(lastBounds.current);
-      loadViewport(lastBounds.current, zoom);
+      void loadViewport(lastBounds.current, mapDataTier(zoom));
     }
   }, [loadViewport, visible, zoom]);
 
@@ -668,18 +737,13 @@ export function TurfScreen({
     () => claimFeatures(clustered ? [] : visibleClaims),
     [visibleClaims, clustered]
   );
-  const showGrid = zoom >= 15.5;
+  const showGrid = zoom >= CLAIM_GRID_ZOOM;
   const gridFeatures = useMemo(
     () => claimGridFeatures(showGrid ? visibleClaims : []),
     [showGrid, visibleClaims]
   );
   const hasPulse =
     !clustered && visibleClaims.some((claim) => isContested(claim) || claim.revengeAvailable);
-  useEffect(() => {
-    if (!visible || !hasPulse || reduceMotion || showDetail || ghostClaimId) return;
-    const timer = setInterval(() => setPulseBright((bright) => !bright), 1050);
-    return () => clearInterval(timer);
-  }, [ghostClaimId, hasPulse, reduceMotion, showDetail, visible]);
   const markers = useMemo(
     () => (clustered ? [] : claimMarkers(visibleClaims)),
     [visibleClaims, clustered]
@@ -707,6 +771,19 @@ export function TurfScreen({
       (bubble) => mapPixelDistance(bubble.lngLat, position.center, zoom) < bubble.size / 2 + 8
     );
   const onlyBubble = bubbles.length === 1 ? bubbles[0] : undefined;
+  const zoneCount = clustered
+    ? bubbles.reduce((total, bubble) => total + bubble.claimCount, 0)
+    : claims.length;
+  const shownCount = clustered ? zoneCount : visibleClaims.length;
+  const countLabel = turfCount(shownCount, zoneCount, !clustered && truncated);
+  const status =
+    mapRead === 'failed'
+      ? 'Could not refresh the map.'
+      : mapRead === 'loading'
+        ? 'Loading turf…'
+        : clustered
+          ? countLabel
+          : zoneFilterSummary(zoneFilter, shownCount, zoneCount);
   const chosen = useMemo(() => claims.find((claim) => claim.id === selected), [claims, selected]);
   const chosenMarker = chosen ? claimMarkers([chosen])[0] : undefined;
   const live = useMemo(() => activeEvents(events, new Date()), [events]);
@@ -725,6 +802,7 @@ export function TurfScreen({
       setHistory(claim ? previewClaimHistory(claim) : undefined);
       return;
     }
+    setHistory(undefined);
     let current = true;
     void api
       .getTerritoryClaimHistory(selected)
@@ -732,12 +810,12 @@ export function TurfScreen({
         if (current && mounted.current) setHistory(next);
       })
       .catch(() => {
-        if (current && mounted.current) setHistory(undefined);
+        if (current && mounted.current) setHistory(null);
       });
     return () => {
       current = false;
     };
-  }, [api, selected]);
+  }, [api, selected, historyRetry]);
 
   const recenter = async () => {
     restoreLocationZoom.current = true;
@@ -754,11 +832,17 @@ export function TurfScreen({
     setNotice('Turn on location access to see yourself on the map.');
   };
 
-  const zoomIntoCluster = (center: [number, number]) => {
+  const moveToArea = (center: [number, number], zoom = TURF_OVERVIEW_ZOOM) => {
     initialLocationHandled.current = true;
     setFollowing(false);
     restoreLocationZoom.current = false;
-    cameraRef.current?.setStop({ center, zoom: INITIAL_ZOOM, duration: reduceMotion ? 0 : 450 });
+    cameraRef.current?.setStop({
+      center,
+      zoom,
+      pitch: 0,
+      bearing: 0,
+      duration: reduceMotion ? 0 : 450
+    });
   };
 
   const hudProgression = dashboardPreviewEnabled ? previewProgression : progression;
@@ -770,7 +854,7 @@ export function TurfScreen({
   // that is a decision, and a decision should not look like a tooltip.
   if (ghostClaimId && chosen && onGhostRace)
     return (
-      <View style={[styles.root, styles.detailFrame]}>
+      <View style={[styles.root, styles.detailFrame, { paddingBottom: dockOffset }]}>
         <GhostRaceSheet
           api={api}
           claimId={ghostClaimId}
@@ -790,13 +874,10 @@ export function TurfScreen({
 
   if (showDetail && chosen)
     return (
-      <View style={[styles.root, styles.detailFrame]}>
-        {hudProgression && (
-          <View style={styles.detailStatus}>
-            <ProgressionBadge summary={hudProgression} turf hud={world.hud} />
-          </View>
-        )}
+      <View style={[styles.root, { paddingBottom: dockOffset }]}>
         <TerritoryDetailScreen
+          headerAction={<ProgressionBadge summary={hudProgression} turf hud={world.hud} />}
+          onRetry={() => setHistoryRetry((count) => count + 1)}
           claim={chosen}
           history={history}
           onBack={() => setShowDetail(false)}
@@ -810,10 +891,14 @@ export function TurfScreen({
 
   const playerName = dashboardPreviewEnabled ? 'Maya Chen' : (profile?.displayName ?? 'Runner');
   const avatarKey = dashboardPreviewEnabled ? 'loop-1' : profile?.cosmetic?.avatarKey;
+  const targetPace = chosen && targetPaceLabel(chosen.speedMps);
+  const sheetOpen = Boolean(chosen || claimableRunId || notice || celebration);
   const ghost = chosen && onGhostRace ? ghostOffer(chosen, summary?.ghostRacesLeft) : undefined;
   const selectClaim = (id: string) => {
     setMapInfoOpen(false);
     setSelected(id);
+    const claim = claims.find((item) => item.id === id);
+    if (claim && zoom < 13.5) moveToArea(claim.centroid, 14);
   };
 
   return (
@@ -872,10 +957,9 @@ export function TurfScreen({
               <Camera
                 ref={cameraRef}
                 initialViewState={{
-                  center: startCamera.center,
-                  zoom: startCamera.zoom,
-                  bearing: startCamera.bearing,
-                  // The current tilt, so a remount keeps the runner's 2D or 3D.
+                  center,
+                  zoom,
+                  bearing,
                   pitch
                 }}
               />
@@ -916,7 +1000,14 @@ export function TurfScreen({
                   type="fill"
                   paint={{
                     'fill-color': ['get', 'colour'],
-                    'fill-opacity': ['case', ['get', 'isSelf'], 0.23, 0.17]
+                    'fill-opacity': [
+                      'case',
+                      ['==', ['get', 'claimId'], selected ?? ''],
+                      0.5,
+                      ['get', 'isSelf'],
+                      0.36,
+                      0.26
+                    ]
                   }}
                 />
                 {day && (
@@ -940,16 +1031,18 @@ export function TurfScreen({
                     'line-opacity': 0.9
                   }}
                 />
-                <Layer
+                <PulsingLineLayer
                   id="turf-contested-pulse"
-                  type="line"
+                  active={visible && hasPulse && !reduceMotion}
+                  everyMs={1050}
+                  fadeMs={900}
+                  bright={0.95}
+                  dim={0.25}
                   filter={['==', ['get', 'colour'], CONTESTED_COLOUR]}
                   paint={{
                     'line-color': CONTESTED_COLOUR,
                     'line-width': 5,
-                    'line-blur': 2,
-                    'line-opacity': reduceMotion || pulseBright ? 0.95 : 0.25,
-                    'line-opacity-transition': { duration: 900, delay: 0 }
+                    'line-blur': 2
                   }}
                 />
               </GeoJSONSource>
@@ -972,13 +1065,13 @@ export function TurfScreen({
                   key={bubble.key}
                   id={bubble.key}
                   lngLat={bubble.lngLat}
-                  onPress={() => zoomIntoCluster(bubble.lngLat)}
+                  onPress={() => moveToArea(bubble.lngLat)}
                 >
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={bubble.accessibilityLabel}
                     accessibilityHint="Zooms into this area"
-                    onPress={() => zoomIntoCluster(bubble.lngLat)}
+                    onPress={() => moveToArea(bubble.lngLat)}
                     style={[
                       styles.bubble,
                       {
@@ -1022,21 +1115,23 @@ export function TurfScreen({
                   */}
                     {avatarIds?.has(marker.claimId) ? (
                       <View style={[styles.pin, { borderColor: marker.colour }]}>
-                        <CrewMascot
-                          character={crewForAvatar(marker.avatarKey)}
-                          size={28}
-                          accessibility={{ mode: 'decorative' }}
-                        />
+                        <CrewAvatar character={crewForAvatar(marker.avatarKey)} size={34} />
                       </View>
                     ) : (
-                      <View style={[styles.ownerDot, { backgroundColor: marker.colour }]} />
+                      <View
+                        style={[
+                          styles.ownerDot,
+                          zoom < 13 && styles.cityDot,
+                          { backgroundColor: marker.colour }
+                        ]}
+                      />
                     )}
                   </Pressable>
                 </Marker>
               ))}
               {position && showPosition && (
                 <Marker id="turf-player" lngLat={position.center}>
-                  {clustered ? (
+                  {zoom < 13 ? (
                     <View
                       accessible
                       accessibilityLabel="Your position"
@@ -1057,193 +1152,238 @@ export function TurfScreen({
         ) : (
           <View style={styles.fallback}>
             <Text style={styles.fallbackTitle}>The map isn't available</Text>
-            <Text style={styles.body}>
-              Your ground still counts, and the list below shows all of it. The map will be back
-              soon.
-            </Text>
+            <Text style={styles.body}>Your turf is still listed below.</Text>
           </View>
         )}
 
-        {/*
-          The zone bar sits over the map rather than above it: the map is the
-          screen, and a bar in the layout would push the ground off it.
-        */}
         <View style={styles.zoneBar} pointerEvents="box-none">
           <View style={styles.hudHeader} pointerEvents="box-none">
-            <Pressable
-              style={styles.playerPill}
-              disabled={!onOpenProfile}
-              accessibilityRole={onOpenProfile ? 'button' : 'text'}
-              accessibilityLabel={playerName}
-              onPress={onOpenProfile}
-            >
-              <View style={styles.avatarRing}>
-                <CrewMascot
-                  character={crewForAvatar(avatarKey ?? 'default')}
-                  size={26}
-                  accessibility={{ mode: 'decorative' }}
-                />
-              </View>
-              <View style={styles.playerCopy}>
-                <Text numberOfLines={1} style={styles.hudLabel}>
-                  {playerName}
+            <FloatingSurface corner={radius.pill} style={[styles.toolbar, styles.heading]}>
+              {onBackToRun && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to run map"
+                  style={styles.control}
+                  onPress={onBackToRun}
+                >
+                  <View style={{ transform: [{ rotate: '180deg' }] }}>
+                    <NavigationIcon name="chevron" color={world.hud.tool} />
+                  </View>
+                </Pressable>
+              )}
+              <View
+                style={[styles.mapTitle, onBackToRun && styles.controlDivider]}
+                accessible
+                accessibilityRole="header"
+                accessibilityLabel={`Turf. ${status}`}
+              >
+                <Text style={styles.title}>Turf</Text>
+                <Text style={styles.zoneCount} numberOfLines={1}>
+                  {mapRead === 'failed'
+                    ? 'Offline'
+                    : mapRead === 'loading' && !zoneCount
+                      ? 'Loading…'
+                      : countLabel}
                 </Text>
               </View>
-            </Pressable>
-            <ProgressionBadge summary={hudProgression} turf hud={world.hud} />
+            </FloatingSurface>
+            <FloatingButton
+              label="Open map details"
+              state={{ expanded: mapInfoOpen }}
+              onPress={() => setMapInfoOpen((open) => !open)}
+            >
+              <NavigationIcon name="info" color={world.hud.tool} />
+            </FloatingButton>
           </View>
-          <View style={styles.tools} pointerEvents="box-none">
-            <View style={styles.toolbar} accessibilityRole="toolbar">
-              <Pressable
-                accessibilityRole="button"
+          {!clustered && providerUrl && !providerMapFailed && (
+            <FloatingSurface corner={radius.pill}>
+              <ScrollView
+                horizontal
                 accessibilityLabel="Territory filters"
-                accessibilityState={{ expanded: filtersOpen }}
-                onPress={() => setFiltersOpen((open) => !open)}
-                style={[
-                  styles.control,
-                  (filtersOpen || zoneFilter !== 'all') && styles.controlActive
-                ]}
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterBar}
+                contentContainerStyle={styles.filterRow}
               >
-                <NavigationIcon
-                  name="layers"
-                  color={toolColor(filtersOpen || zoneFilter !== 'all')}
-                />
-              </Pressable>
-              {providerUrl && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Center on my location"
-                  accessibilityState={{ selected: following }}
-                  onPress={() => void recenter()}
-                  style={[styles.control, styles.controlDivider, following && styles.controlActive]}
-                >
-                  <NavigationIcon name="locate" color={toolColor(following)} />
-                </Pressable>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open map intel"
-                accessibilityState={{ expanded: mapInfoOpen }}
-                onPress={() => setMapInfoOpen((open) => !open)}
-                style={[styles.control, styles.controlDivider, mapInfoOpen && styles.controlActive]}
-              >
-                <NavigationIcon name="info" color={toolColor(mapInfoOpen)} />
-              </Pressable>
-              {providerUrl && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={tilted ? 'Show the map flat' : 'Show the map in 3D'}
-                  onPress={toggleTilt}
-                  style={[styles.control, styles.controlDivider]}
-                >
-                  <Text allowFontScaling={false} style={styles.tiltLabel}>
-                    {tilted ? '2D' : '3D'}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-            <View
-              style={styles.seasonPill}
-              accessible
-              accessibilityLabel={`Season resets in ${seasonDaysLeft(new Date())} days`}
-            >
-              <Text style={styles.hudDetail}>SEASON</Text>
-              <Text style={styles.hudLabel}>{seasonDaysLeft(new Date())}d left</Text>
-            </View>
-          </View>
-          <MapCredit />
-          {filtersOpen && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}
-            >
-              {ZONE_FILTERS.map((entry) => {
-                const active = zoneFilter === entry.key;
-                return (
-                  <Pressable
-                    key={entry.key}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={entry.label}
-                    onPress={() => setZoneFilter(entry.key)}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
-                  >
-                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                      {entry.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-              {/* A view setting, not a filter: kept on this device for every map. */}
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityState={{ checked: buildings }}
-                accessibilityLabel="3D buildings"
-                onPress={() => setMapBuildings(!buildings)}
-                style={[styles.filterChip, buildings && styles.filterChipActive]}
-              >
-                <Text style={[styles.filterChipText, buildings && styles.filterChipTextActive]}>
-                  3D buildings
-                </Text>
-              </Pressable>
-            </ScrollView>
-          )}
-          {(filtersOpen || zoneFilter !== 'all') && (
-            <Text style={styles.filterStatus}>
-              {zoneFilterSummary(zoneFilter, visibleClaims.length, claims.length)}
-            </Text>
+                {ZONE_FILTERS.map((entry) => {
+                  const active = zoneFilter === entry.key;
+                  return (
+                    <Pressable
+                      key={entry.key}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={entry.label}
+                      onPress={() => {
+                        setSelected(undefined);
+                        setZoneFilter(entry.key);
+                      }}
+                      style={[styles.filterChip, active && styles.filterChipActive]}
+                    >
+                      {entry.colour ? (
+                        <View style={[styles.filterDot, { backgroundColor: entry.colour }]} />
+                      ) : null}
+                      <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                        {entry.shortLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </FloatingSurface>
           )}
         </View>
 
-        {ghostHint && onGhostRace && !chosen ? (
-          <View style={styles.banner} accessibilityLiveRegion="polite">
-            <Text style={styles.bannerText}>{ghostRaceHint(claims, summary?.ghostRacesLeft)}</Text>
-          </View>
-        ) : null}
-        {onlyBubble ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${onlyBubble.accessibilityLabel} Zoom into this area.`}
-            onPress={() => zoomIntoCluster(onlyBubble.lngLat)}
-            style={styles.banner}
+        {renderPlan.kind === 'provider' && !mapInfoOpen && (
+          // The native credit is off on this map; OpenStreetMap's licence still
+          // needs one on screen (B133).
+          <MapCredit
+            credit={renderPlan.provider.attribution}
+            bottom={dockOffset + (sheetOpen ? sheetHeight + space.md : 0) + space.sm}
+          />
+        )}
+        {providerUrl && !mapInfoOpen && (
+          // Thumb zone, just above whatever is open at the bottom.
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.mapButtons,
+              { bottom: dockOffset + (sheetOpen ? sheetHeight + space.md : 0) }
+            ]}
           >
-            <Text style={styles.bannerText}>Zoom in to see territories</Text>
-          </Pressable>
-        ) : TIER_HINT[tier] ? (
-          <View style={styles.banner}>
-            <Text style={styles.bannerText}>{TIER_HINT[tier]}</Text>
+            <FloatingButton
+              label={tilted ? 'Show the map flat' : 'Show the map in 3D'}
+              onPress={toggleTilt}
+            >
+              <Text allowFontScaling={false} style={styles.tiltLabel}>
+                {tilted ? '2D' : '3D'}
+              </Text>
+            </FloatingButton>
+            <FloatingButton
+              label="Center on my location"
+              state={{ selected: following }}
+              onPress={() => void recenter()}
+            >
+              <NavigationIcon
+                name="locate"
+                color={following ? tokens.text.accent : world.hud.tool}
+              />
+            </FloatingButton>
           </View>
-        ) : null}
-        {truncated && !clustered && (
-          <View style={styles.banner}>
-            <Text style={styles.bannerText}>{TRUNCATED_NOTE}</Text>
+        )}
+
+        {!mapInfoOpen && !sheetOpen && providerUrl && !providerMapFailed && (
+          <View pointerEvents="box-none" style={[styles.mapActions, { bottom: dockOffset }]}>
+            {mapRead === 'failed' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading turf"
+                style={styles.mapAction}
+                onPress={() => {
+                  if (lastBounds.current) void loadViewport(lastBounds.current, mapDataTier(zoom));
+                }}
+              >
+                <Text style={styles.helper}>
+                  {zoneCount ? 'Showing what was last loaded.' : 'Couldn’t load turf.'}
+                </Text>
+                <Text style={styles.hudLabel}>Retry</Text>
+              </Pressable>
+            ) : mapRead === 'ready' && !zoneCount ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.mapAction}
+                onPress={() =>
+                  moveToArea(
+                    center,
+                    zoom > TURF_OVERVIEW_ZOOM + 0.5 ? TURF_OVERVIEW_ZOOM : Math.max(2, zoom - 3)
+                  )
+                }
+              >
+                <Text style={styles.helper}>No turf here yet.</Text>
+                <Text style={styles.hudLabel}>Zoom out</Text>
+              </Pressable>
+            ) : clustered && onlyBubble ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${onlyBubble.accessibilityLabel} Zoom into this area.`}
+                onPress={() => moveToArea(onlyBubble.lngLat)}
+                style={styles.mapAction}
+              >
+                <NavigationIcon name="map" size={18} color={world.hud.tool} />
+                <Text style={styles.hudLabel}>Show turf here</Text>
+              </Pressable>
+            ) : clustered ? (
+              <View style={styles.mapAction}>
+                <Text style={styles.helper}>
+                  {bubbles.length ? 'Tap a runner count to see the turf.' : TIER_HINT[tier]}
+                </Text>
+              </View>
+            ) : mapRead === 'ready' && !shownCount ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.mapAction}
+                onPress={() => setZoneFilter('all')}
+              >
+                <Text style={styles.helper}>{status}</Text>
+                <Text style={styles.hudLabel}>Show all</Text>
+              </Pressable>
+            ) : truncated || (ghostHint && onGhostRace) ? (
+              <View style={styles.mapAction} accessibilityLiveRegion="polite">
+                <Text style={styles.helper}>
+                  {truncated ? TRUNCATED_NOTE : ghostRaceHint(claims, summary?.ghostRacesLeft)}
+                </Text>
+              </View>
+            ) : zoom > TURF_OVERVIEW_ZOOM + 0.5 || tilted ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.mapAction}
+                onPress={() => moveToArea(center)}
+              >
+                <NavigationIcon name="map" size={18} color={world.hud.tool} />
+                <Text style={styles.hudLabel}>City view</Text>
+              </Pressable>
+            ) : null}
           </View>
         )}
       </View>
 
       {mapInfoOpen ? (
-        <View style={[styles.sheet, styles.infoSheet]}>
+        <View style={[styles.sheet, styles.infoSheet, { bottom: dockOffset }]}>
           <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
             <View style={styles.cardHeader}>
               <Text accessibilityRole="header" style={styles.title}>
-                Map intel
+                Map details
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Close map intel"
+                accessibilityLabel="Close map details"
                 onPress={() => setMapInfoOpen(false)}
                 style={styles.smallButton}
               >
-                <Text style={styles.toolText}>×</Text>
+                <NavigationIcon name="close" color={world.hud.tool} size={20} />
               </Pressable>
             </View>
-            {/* What the bar is showing, above what this account holds overall, so a
-            narrowed map is never mistaken for unclaimed ground. */}
-            <Text style={styles.body}>
-              {zoneFilterSummary(zoneFilter, visibleClaims.length, claims.length)}
-            </Text>
+            <View style={styles.cardHeader}>
+              <Pressable
+                style={styles.playerPill}
+                disabled={!onOpenProfile}
+                accessibilityRole={onOpenProfile ? 'button' : 'text'}
+                accessibilityLabel={playerName}
+                onPress={onOpenProfile}
+              >
+                <View style={styles.avatarRing}>
+                  <CrewAvatar character={crewForAvatar(avatarKey ?? INITIALS_AVATAR)} size={35} />
+                </View>
+                <Text numberOfLines={1} style={[styles.hudLabel, styles.playerCopy]}>
+                  {playerName}
+                </Text>
+              </Pressable>
+              <ProgressionBadge summary={hudProgression} turf hud={world.hud} />
+            </View>
+            <Text style={styles.body}>{status}</Text>
             <Text style={styles.helper}>{summaryLine(summary)}</Text>
+            <Text style={styles.helper}>Season resets in {seasonDaysLeft(new Date())} days.</Text>
+            {renderPlan.kind === 'provider' && (
+              <Text style={styles.helper}>Map: {renderPlan.provider.attribution}</Text>
+            )}
             {onOpenStory ? (
               <Pressable
                 hitSlop={TEXT_TAP_SLOP}
@@ -1268,20 +1408,28 @@ export function TurfScreen({
                 </View>
               ))}
             </View>
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: buildings }}
+              accessibilityLabel="3D buildings"
+              onPress={() => setMapBuildings(!buildings)}
+              style={[styles.cardHeader, styles.buildingSetting]}
+            >
+              <Text style={styles.body}>3D buildings</Text>
+              <Text style={styles.hudLabel}>{buildings ? 'On' : 'Off'}</Text>
+            </Pressable>
             {!clustered ? (
               <>
                 <Text accessibilityRole="header" style={styles.subtitle}>
                   Within reach
                 </Text>
                 {notEnoughRuns ? (
-                  <Text style={styles.helper}>
-                    Run a few more times and TURFR can estimate which territories are within reach.
-                  </Text>
+                  <Text style={styles.helper}>More runs needed for local suggestions.</Text>
                 ) : !recommendations && viewport && !dashboardPreviewEnabled ? (
                   <Text style={styles.helper}>Finding nearby territories…</Text>
                 ) : !recommendations?.length ? (
                   <Text style={styles.helper}>
-                    Nothing nearby looks within reach right now. Pan the map to look elsewhere.
+                    No suggestions nearby. Move the map to try another area.
                   </Text>
                 ) : (
                   <>
@@ -1354,9 +1502,7 @@ export function TurfScreen({
               Recent takeovers
             </Text>
             {feed.length === 0 ? (
-              <Text style={styles.helper}>
-                Nothing has changed hands yet. Ground you claim shows here when somebody takes it.
-              </Text>
+              <Text style={styles.helper}>No turf lost yet.</Text>
             ) : (
               feed.map((item) => (
                 <Text key={item.id} style={styles.feedLine}>
@@ -1372,8 +1518,11 @@ export function TurfScreen({
             {mapNote ? <Text style={styles.helper}>{mapNote}</Text> : null}
           </ScrollView>
         </View>
-      ) : chosen || claimableRunId || notice || celebration ? (
-        <View style={styles.sheet}>
+      ) : sheetOpen ? (
+        <View
+          onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
+          style={[styles.sheet, { bottom: dockOffset }]}
+        >
           <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
             {notice && !celebration ? (
               <View style={styles.cardHeader}>
@@ -1423,30 +1572,47 @@ export function TurfScreen({
 
             {chosen ? (
               <View style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.playerCopy}>
-                    <Text style={styles.hudDetail}>{statusLabel(chosen)}</Text>
-                    <Text accessibilityRole="header" style={styles.title}>
-                      {chosen.cityTag ??
-                        (chosen.owner.isSelf ? 'Your turf' : `${chosen.owner.displayName}’s turf`)}
-                    </Text>
-                  </View>
+                <TurfHolder
+                  claim={chosen}
+                  onOpenRunner={
+                    onOpenRunner &&
+                    ((runner) =>
+                      onOpenRunner({
+                        ...runner,
+                        // The map stops naming them once it's read again.
+                        onBlocked: () => {
+                          if (lastBounds.current)
+                            void loadClaims(lastBounds.current, viewportTier.current === 'grid');
+                        }
+                      }))
+                  }
+                >
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Close claim details"
                     onPress={() => setSelected(undefined)}
                     style={styles.smallButton}
                   >
-                    <Text style={styles.toolText}>×</Text>
+                    <NavigationIcon name="close" color={world.hud.tool} size={20} />
                   </Pressable>
-                </View>
-                <Text style={styles.body}>
-                  {formatArea(chosen.areaSqm)} · {chosen.captureCount}{' '}
-                  {chosen.captureCount === 1 ? 'capture' : 'captures'}
-                </Text>
-                <Text style={styles.helper}>
-                  Held by {chosen.owner.isSelf ? 'you' : chosen.owner.displayName}
-                </Text>
+                </TurfHolder>
+                <TurfStats
+                  items={[
+                    { label: 'Turf points', value: formatTurfPoints(chosen.areaSqm) },
+                    ...(targetPace
+                      ? [
+                          {
+                            label: chosen.owner.isSelf ? 'Your pace' : 'Target pace',
+                            value: targetPace
+                          }
+                        ]
+                      : []),
+                    {
+                      label: chosen.captureCount === 1 ? 'Capture' : 'Captures',
+                      value: String(chosen.captureCount)
+                    }
+                  ]}
+                />
                 {chosenMarker?.crowned && (
                   <Text style={styles.helper}>Held for at least seven days.</Text>
                 )}
@@ -1459,33 +1625,8 @@ export function TurfScreen({
                 {chosenMarker?.revenge && (
                   <Text style={styles.helper}>Revenge available. This rival took your turf.</Text>
                 )}
-                {!chosen.owner.isSelf && chosen.owner.username ? (
-                  <Pressable
-                    hitSlop={TEXT_TAP_SLOP}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open @${chosen.owner.username}'s profile`}
-                    onPress={() => setHolderProfile(chosen.owner.username)}
-                  >
-                    <Text style={styles.link}>{`View @${chosen.owner.username}`}</Text>
-                  </Pressable>
-                ) : null}
-                {holderProfile ? (
-                  <RunnerProfileSheet
-                    api={api}
-                    username={holderProfile}
-                    onClose={() => setHolderProfile(undefined)}
-                    onBlocked={() => {
-                      // The map stops naming them once it's read again.
-                      if (lastBounds.current) void loadClaims(lastBounds.current);
-                    }}
-                  />
-                ) : null}
-                {chosen.owner.isSelf ? (
-                  <Text style={styles.helper}>
-                    Somebody who runs this loop faster than you takes it.
-                  </Text>
-                ) : (
-                  <Text style={styles.helper}>{targetPaceLabel(chosen.speedMps)}</Text>
+                {chosen.owner.isSelf && (
+                  <Text style={styles.helper}>A faster loop can take your turf.</Text>
                 )}
                 {ghost?.kind === 'rate_limited' && <Text style={styles.helper}>{ghost.note}</Text>}
                 <View style={styles.cardActions}>
@@ -1501,14 +1642,19 @@ export function TurfScreen({
                   )}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Open the full history of this territory"
+                    accessibilityLabel="View history"
                     onPress={() => {
                       setMapInfoOpen(false);
                       setShowDetail(true);
                     }}
-                    style={[styles.primary, styles.lineageAction]}
+                    style={({ pressed }) => [
+                      styles.primary,
+                      styles.historyButton,
+                      pressed && styles.historyPressed
+                    ]}
                   >
-                    <Text style={styles.hudLabel}>Lineage</Text>
+                    <Text style={styles.primaryText}>View history</Text>
+                    <NavigationIcon name="chevron" size={18} color={tokens.text.onAccent} />
                   </Pressable>
                 </View>
               </View>
@@ -1534,7 +1680,7 @@ export function TurfScreen({
                     {claimRoute?.id !== claimableRunId
                       ? 'Loading your route…'
                       : claimRoute.path
-                        ? 'This is the route visible after your privacy settings are applied.'
+                        ? 'Preview with privacy settings applied.'
                         : 'A route preview is unavailable.'}
                   </Text>
                 </View>
@@ -1544,8 +1690,15 @@ export function TurfScreen({
               <Text style={styles.helper}>{CLAIM_PUBLISHES_NOTICE}</Text>
             ) : null}
             {claimableRunId ? (
-              <Pressable
-                accessibilityRole="button"
+              <GoButton
+                icon="flag"
+                label={
+                  claiming
+                    ? 'Claiming…'
+                    : requestedRunId
+                      ? 'Claim ground from this run'
+                      : 'Claim ground from your last run'
+                }
                 accessibilityLabel={
                   requestedRunId ? 'Claim ground from this run' : 'Claim ground from your last run'
                 }
@@ -1557,20 +1710,18 @@ export function TurfScreen({
                       const result = await api.claimTerritory(claimableRunId);
                       if (!mounted.current) return;
                       setNotice(result.message);
-                      // A run claims once (B4), and not at all once its season
-                      // has ended (B32): either way there is nothing more to offer.
-                      if (
-                        result.claimed ||
-                        result.refusal === 'already_claimed' ||
-                        result.refusal === 'season_ended'
-                      ) {
-                        rememberSettledClaim(
-                          claimableRunId,
-                          result.refusal === 'season_ended' ? 'season_ended' : 'already_claimed'
-                        );
+                      // A run claims once (B4), not at all once its season has
+                      // ended (B32), and never if its loop can't (too small, not
+                      // closed…): then there is nothing more to offer.
+                      const settled = settledClaimFor(result);
+                      if (settled) {
+                        rememberSettledClaim(claimableRunId, settled);
                         setClaimableRunId(undefined);
                       }
                       if (result.claimed) {
+                        // Ignore pre-claim reads that finish while the summary refreshes.
+                        viewportRequest.current += 1;
+                        claimCoverage.current = undefined;
                         haptic('confirm');
                         onClaimed?.();
                         setIntelRevision((revision) => revision + 1);
@@ -1579,7 +1730,10 @@ export function TurfScreen({
                         // inferred from where somebody lives.
                         if (result.isFirstClaim) setPrivacyPrompt(true);
                         await loadMine();
-                        if (lastBounds.current) await loadClaims(lastBounds.current);
+                        // The tier of the view now on screen, which may have
+                        // crossed the grid line while the claim was in flight.
+                        if (mounted.current && lastBounds.current && viewportTier.current)
+                          await loadViewport(lastBounds.current, viewportTier.current);
                       }
                     } catch (error) {
                       if (mounted.current) setNotice(claimFailureNotice(error));
@@ -1588,16 +1742,7 @@ export function TurfScreen({
                     }
                   })()
                 }
-                style={styles.primary}
-              >
-                <Text style={styles.primaryText}>
-                  {claiming
-                    ? 'Claiming…'
-                    : requestedRunId
-                      ? 'Claim ground from this run'
-                      : 'Claim ground from your last run'}
-                </Text>
-              </Pressable>
+              />
             ) : null}
           </ScrollView>
         </View>
@@ -1654,7 +1799,7 @@ function PlayerBeacon({
 const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: GameWorldPalette) =>
   StyleSheet.create({
     root: { backgroundColor: tokens.background.canvas, flex: 1 },
-    detailFrame: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 82 },
+    detailFrame: { paddingHorizontal: space.lg, paddingTop: space.md },
     legend: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginTop: 6 },
     legendItem: { alignItems: 'center', flexDirection: 'row', gap: 6 },
     legendSwatch: { borderRadius: 3, height: 12, width: 12 },
@@ -1686,13 +1831,14 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       height: 14,
       width: 14
     },
+    cityDot: { width: 9, height: 9, borderWidth: 1.5 },
     positionDot: {
       backgroundColor: world.player.arrow,
       borderColor: world.player.core,
-      borderRadius: radius.sm,
-      borderWidth: 2,
-      height: 12,
-      width: 12
+      borderRadius: 9,
+      borderWidth: 3,
+      height: 18,
+      width: 18
     },
     bubble: {
       alignItems: 'center',
@@ -1721,21 +1867,15 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     rank: { color: tokens.text.primary, fontSize: 14, fontWeight: '700', minWidth: 34 },
     celebrationHeadline: { color: tokens.text.primary, fontSize: 17, fontWeight: '700' },
     celebrationDetail: { color: tokens.text.primary, fontSize: 14, lineHeight: 20 },
-    tools: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: space.xs
+    heading: { flexShrink: 1, paddingVertical: space.xxs },
+    mapTitle: { flexShrink: 1, paddingHorizontal: space.md, minWidth: 90 },
+    zoneCount: {
+      color: world.hud.detail,
+      fontSize: 12,
+      fontWeight: '500',
+      fontVariant: ['tabular-nums']
     },
-    toolbar: {
-      alignItems: 'center',
-      backgroundColor: world.hud.sheet,
-      borderColor: world.hud.edgeSoft,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      flexDirection: 'row',
-      overflow: 'hidden'
-    },
+    toolbar: { alignItems: 'center', flexDirection: 'row' },
     hudHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1765,36 +1905,17 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       borderColor: world.hud.progress,
       backgroundColor: world.hud.avatar
     },
-    detailStatus: { paddingHorizontal: space.lg, paddingVertical: space.xs },
-    seasonPill: {
-      alignItems: 'center',
-      backgroundColor: world.hud.glass,
-      borderWidth: 1,
-      borderColor: world.hud.edgeSoft,
-      borderRadius: 18,
-      marginLeft: 'auto',
-      minHeight: 44,
-      justifyContent: 'center',
-      paddingHorizontal: space.md,
-      paddingVertical: space.xs
+    buildingSetting: {
+      minHeight: 48,
+      borderTopColor: world.hud.edge,
+      borderTopWidth: 1,
+      borderBottomColor: world.hud.edge,
+      borderBottomWidth: 1
     },
     claimPreview: { flexDirection: 'row', alignItems: 'center', gap: space.md },
     claimPreviewCopy: { flex: 1 },
     hudLabel: { color: world.hud.text, fontSize: 14, fontWeight: '700' },
-    hudDetail: { color: world.hud.detail, fontSize: 11, fontWeight: '700' },
     toolText: { color: world.hud.tool, fontSize: 20, fontWeight: '700' },
-    filterStatus: {
-      alignSelf: 'flex-start',
-      borderRadius: radius.control,
-      backgroundColor: world.hud.glass,
-      color: world.hud.status,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      fontSize: 12
-    },
-    // A fill, not a tint: the toolbar is near white on light and near black on
-    // dark, so a raised-surface background cannot be told apart from it.
-    controlActive: { backgroundColor: tokens.action.selected },
     controlDivider: { borderLeftColor: world.hud.edgeSoft, borderLeftWidth: 1 },
     tiltLabel: { color: world.hud.tool, fontSize: 15, fontWeight: '700' },
     playerBeacon: { alignItems: 'center', height: 72, justifyContent: 'center', width: 72 },
@@ -1818,21 +1939,28 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     playerArrow: { color: world.player.arrow, fontSize: 17, fontWeight: '700' },
     /** Map controls and zone chips, floated over the top of the map. */
     zoneBar: { gap: 10, left: 12, position: 'absolute', right: 12, top: 12 },
-    filterRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.sm },
+    filterBar: { borderRadius: radius.pill },
+    mapButtons: { gap: space.sm, position: 'absolute', right: 12 },
+    filterRow: { flexGrow: 1, gap: space.xxs, padding: space.xs },
     filterChip: {
-      backgroundColor: tokens.background.surface,
-      borderColor: tokens.border.subtle,
+      flexGrow: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.xs,
       borderRadius: radius.pill,
-      borderWidth: 1,
       justifyContent: 'center',
-      minHeight: 34,
-      paddingHorizontal: 14
+      minHeight: 40,
+      paddingHorizontal: space.sm
     },
-    filterChipActive: {
-      backgroundColor: tokens.action.primary,
-      borderColor: tokens.action.primary
+    filterChipActive: { backgroundColor: tokens.action.primary },
+    filterDot: {
+      borderRadius: 5,
+      height: 10,
+      width: 10,
+      borderWidth: 1,
+      borderColor: world.map.casing
     },
-    filterChipText: { color: tokens.text.secondary, fontSize: 12, fontWeight: '700' },
+    filterChipText: { color: world.hud.text, fontSize: 13, fontWeight: '600' },
     filterChipTextActive: { color: tokens.text.onAccent },
     control: {
       alignItems: 'center',
@@ -1840,26 +1968,33 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       justifyContent: 'center',
       width: 44
     },
-    controlText: { color: tokens.map.controlText, fontSize: 20, fontWeight: '700' },
-    banner: {
-      backgroundColor: tokens.map.scrim,
-      borderRadius: radius.control,
-      bottom: 96,
-      left: 12,
-      padding: 10,
+    mapActions: {
       position: 'absolute',
-      right: 12
+      left: 12,
+      // Clear of the buttons at the right edge.
+      right: 12 + 48 + space.sm,
+      alignItems: 'center'
     },
-    bannerText: { color: tokens.map.controlText, fontSize: 13, fontWeight: '700' },
-    sheet: {
+    mapAction: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
       backgroundColor: world.hud.sheet,
-      borderColor: world.hud.edge,
+      borderColor: world.hud.edgeSoft,
       borderWidth: 1,
+      borderRadius: radius.sheet,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      gap: space.sm,
+      minHeight: 48
+    },
+    // Solid on both phones: glass is for controls, not for words (ADR-0025).
+    sheet: {
+      backgroundColor: tokens.background.surfaceRaised,
       borderRadius: 22,
       position: 'absolute',
       left: 12,
       right: 12,
-      bottom: 96,
       maxHeight: '44%'
     },
     infoSheet: { maxHeight: '56%' },
@@ -1888,12 +2023,14 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     smallButton: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
     ghostAction: { flex: 1, backgroundColor: world.action.ghost },
     ghostActionText: { color: world.action.ghostText, fontSize: 15, fontWeight: '700' },
-    lineageAction: {
+    historyButton: {
       flex: 1,
-      backgroundColor: world.action.lineage,
-      borderColor: world.action.lineageRim,
-      borderWidth: 1
+      flexDirection: 'row',
+      gap: space.xs,
+      borderRadius: radius.control,
+      paddingHorizontal: space.sm
     },
+    historyPressed: { backgroundColor: tokens.action.primaryPressed },
     primary: {
       alignItems: 'center',
       backgroundColor: tokens.action.primary,

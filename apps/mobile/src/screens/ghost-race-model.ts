@@ -280,15 +280,15 @@ export const homeGhostCard = (
   if (racesLeft === 0)
     return {
       title: 'Ghost races resting',
-      detail: 'You’ve used this hour’s 3 races. Scout rival loops on Map meanwhile.'
+      detail: 'You’ve used this hour’s 3 races. Scout rival loops in Turf meanwhile.'
     };
   if (racesLeft === undefined)
     return {
       title: 'Race a rival’s ghost',
-      detail: 'Open Map, tap a rival loop, and race the pace it was run at.'
+      detail: 'Open Turf, tap a rival loop, and race the pace it was run at.'
     };
   return {
     title: 'Race a rival’s ghost',
-    detail: `${racesLeft} ${racesLeft === 1 ? 'race' : 'races'} left this hour. Open Map and tap a rival loop.`
+    detail: `${racesLeft} ${racesLeft === 1 ? 'race' : 'races'} left this hour. Open Turf and tap a rival loop.`
   };
 };

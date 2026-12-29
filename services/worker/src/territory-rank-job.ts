@@ -1,3 +1,4 @@
+import { queueTerritoryNotices } from './territory-notices.js';
 import { withTransaction, type Database } from '@runsphere/db';
 import { rankWeekStart, seasonMonthFor, weeklyRank } from '@runsphere/domain';
 import { writeSeasonSnapshots } from './territory-claim-snapshots.js';
@@ -86,34 +87,22 @@ export const takeWeeklyRanks = async (db: Database, now: Date): Promise<WeeklyRa
       now
     });
 
-    let notificationsQueued = 0;
-    for (const standing of snapshot.globalStandings) {
-      const place = snapshot.placeByAccount.get(standing.accountId);
-      const copy = weeklyRank({
-        weekStart,
-        rank: place?.rank ?? standing.rank,
-        totalAreaSqm: standing.totalAreaSqm,
-        ...(place ? { cityTag: place.cityTag } : {})
-      });
-      // One entry per account per week. Was a read-back of the deep link,
-      // which is a race between two sweeps five seconds apart; `042` gives the
-      // inbox a `dedupe_key` and a unique index, so the database decides.
-      await client.query(
-        `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-        [
-          standing.accountId,
-          copy.kind,
-          copy.title,
-          copy.body,
-          copy.deepLink,
-          `weekly-rank:${weekStart}`
-        ]
-      );
-      notificationsQueued += 1;
-    }
-
+    await queueTerritoryNotices(
+      client,
+      snapshot.globalStandings,
+      `weekly-rank:${weekStart}`,
+      (standing) => {
+        const place = snapshot.placeByAccount.get(standing.accountId);
+        return weeklyRank({
+          weekStart,
+          rank: place?.rank ?? standing.rank,
+          totalAreaSqm: standing.totalAreaSqm,
+          ...(place ? { cityTag: place.cityTag } : {})
+        });
+      }
+    );
+    // The weekly job has always reported recipients, including on a retry.
+    const notificationsQueued = snapshot.globalStandings.length;
     return { seasonMonth, weekStart, rowsWritten: snapshot.rowsWritten, notificationsQueued };
   });
 };

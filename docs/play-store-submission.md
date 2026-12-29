@@ -30,7 +30,7 @@
 
 Take TURFR on your next run. Track your distance, moving time and pace, and see how your runs add up each week.
 
-Want to play for ground? Run a closed loop, review your route, and claim the area inside it from the Turf map. Explore reviewed loops or run a quest. Choose a Free run any time to focus on your own progress.
+Want to play for ground? Run a closed loop, review your route, and claim the area inside it from the Turf map. You can also skip the claim or start a quest from its details.
 
 See your past runs and splits in your run log. Choose who can see your runs in Privacy & visibility.
 
@@ -38,7 +38,7 @@ See your past runs and splits in your run log. Choose who can see your runs in P
 
 Capture these on the TURFR Android build using a demo account and reviewed or synthetic routes.
 
-1. Home with weekly progress and a reviewed loop.
+1. Home with weekly progress and the centre Run button.
 2. Turf map with a selected territory and its available action.
 3. A confirmed claim and the territory it added.
 4. Run detail with a visible route, distance, moving time and pace.
@@ -78,24 +78,66 @@ for deletion in the app and at `/account/delete`. **Nothing is shared** with thi
 sense: the host, email provider and Firebase Cloud Messaging are service providers processing on our
 behalf.
 
-| Data type (Play category)                                     | Collected                      | Optional?                                           | Purposes                                                                          | Notes                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------- | ------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Location → Precise location                                   | Yes                            | Required to record a run; browsing works without it | App functionality; Fraud prevention, security and compliance                      | Only while a run is recording. Raw points deleted after 30 days; the privacy-trimmed route stays until the user deletes their account. Shown to other users per the runner's settings, which Play counts as app functionality, not sharing with third parties. |
-| Location → Approximate location                               | Yes                            | Same as above                                       | App functionality                                                                 | Coarse cells for safety shares and Turf.                                                                                                                                                                                                                       |
-| Personal info → Email address                                 | Yes                            | Required                                            | Account management; App functionality (safety contacts); Developer communications | Campaign email only with consent.                                                                                                                                                                                                                              |
-| Personal info → Name                                          | Yes                            | Required (username), optional (display name)        | App functionality; Account management                                             |                                                                                                                                                                                                                                                                |
-| Personal info → Other info                                    | Yes, **processed ephemerally** | Required                                            | Account management (age check)                                                    | Date of birth: checked at sign-up, never stored (migration 052).                                                                                                                                                                                               |
-| Health and fitness → Fitness info                             | Yes                            | Required for runs                                   | App functionality                                                                 | Distance, duration and pace of runs. No heart rate or body data.                                                                                                                                                                                               |
-| App activity → Other actions                                  | Yes                            | Required                                            | App functionality                                                                 | Claims, XP, achievements, challenges, clubs.                                                                                                                                                                                                                   |
-| App activity → Other user-generated content                   | Yes                            | Optional                                            | App functionality                                                                 | Club names and descriptions.                                                                                                                                                                                                                                   |
-| Device or other IDs                                           | Yes                            | Optional (only if notifications are allowed)        | App functionality                                                                 | FCM push token.                                                                                                                                                                                                                                                |
-| App info and performance                                      | No                             | —                                                   | —                                                                                 | No crash reporting or analytics SDK is included.                                                                                                                                                                                                               |
-| Photos, audio, contacts, messages, files, calendar, financial | No                             | —                                                   | —                                                                                 |                                                                                                                                                                                                                                                                |
+| Data type (Play category)                                     | Collected                      | Optional?                                           | Purposes                                                                          | Notes                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------- | ------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Location → Precise location                                   | Yes                            | Required to record a run; browsing works without it | App functionality; Fraud prevention, security and compliance                      | Only while a run is recording. Raw points deleted after 30 days; the privacy-trimmed route stays until the user deletes their account. Shown to other users per the runner's settings, which Play counts as app functionality, not sharing with third parties.                                          |
+| Location → Approximate location                               | Yes                            | Same as above                                       | App functionality                                                                 | Coarse cells for safety shares and Turf.                                                                                                                                                                                                                                                                |
+| Personal info → Email address                                 | Yes                            | Required                                            | Account management; App functionality (safety contacts); Developer communications | Campaign email only with consent.                                                                                                                                                                                                                                                                       |
+| Personal info → Name                                          | Yes                            | Required (username), optional (display name)        | App functionality; Account management                                             |                                                                                                                                                                                                                                                                                                         |
+| Personal info → Other info                                    | Yes, **processed ephemerally** | Required                                            | Account management (age check)                                                    | Date of birth: checked at sign-up, never stored (migration 052).                                                                                                                                                                                                                                        |
+| Health and fitness → Fitness info                             | Yes                            | Required for runs                                   | App functionality                                                                 | Distance, duration and pace of runs; runs imported from Health Connect or Polar; heart rate from a watch (optional, shown only to the runner). Raw samples 30 days, run average and max kept with the run. No body or medical data. Check whether the live form wants heart rate under Health info too. |
+| App activity → Other actions                                  | Yes                            | Required                                            | App functionality                                                                 | Claims, XP, achievements, challenges, clubs.                                                                                                                                                                                                                                                            |
+| App activity → Other user-generated content                   | Yes                            | Optional                                            | App functionality                                                                 | Club names and descriptions.                                                                                                                                                                                                                                                                            |
+| Device or other IDs                                           | Yes                            | Optional (only if notifications are allowed)        | App functionality                                                                 | FCM push token.                                                                                                                                                                                                                                                                                         |
+| App info and performance                                      | No                             | —                                                   | —                                                                                 | No crash reporting or analytics SDK is included.                                                                                                                                                                                                                                                        |
+| Photos, audio, contacts, messages, files, calendar, financial | No                             | —                                                   | —                                                                                 |                                                                                                                                                                                                                                                                                                         |
 
 ### Health apps declaration
 
-Answer: the app offers **Activity and fitness** features (records runs: distance, time, route). It
-does not use Health Connect and doesn't read heart rate, body measurements or medical data.
+Answer: the app offers **Activity and fitness** features (records runs: distance, time, route) and
+reads running sessions and heart rate from Health Connect (ADR-0020). It doesn't read body
+measurements or medical data, and writes nothing to Health Connect.
+
+Since 0.2.1 (`WEARABLES_ENABLED` on) the manifest declares `android.permission.health.READ_EXERCISE`
+and `READ_HEART_RATE`. The 0.2.0 bundle (code 3) had neither. For 0.3.1 (code 12), check the
+latest uploaded code and the approval status of both permissions in Play Console. **Before uploading:**
+
+- Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
+  short video of the connect flow (answers and shot list below).
+- The privacy notice covering watch data and heart rate (version `2026-12-16` or later) is live at
+  `/privacy`, and the bundle was built with the same `LEGAL_POLICY_VERSION`.
+- The Data safety row above (heart rate under Health and fitness) is entered in the form.
+
+#### Draft answers for the Health Connect declaration (2026-12-06, still current)
+
+Check each against the form's current wording before pasting; Play changes it.
+
+- **What the app does with health data:** fitness tracking. TURFR is a running app; it imports
+  runs the user recorded with a watch or another app so they count like runs recorded in TURFR.
+- **`READ_EXERCISE`:** "TURFR reads the user's running sessions (start, end, distance and, with the
+  user's approval for each run, its route) so runs recorded on a watch or in another app appear in
+  TURFR and count toward the user's progress. Only running sessions are imported; other exercise
+  types are ignored."
+- **`READ_HEART_RATE`:** "TURFR shows the user their own heart rate during imported runs. It is
+  shown only to that user and never affects scores, rankings or rewards, and is never shared with
+  other users."
+  Shown as "Avg heart rate" and "Max heart rate" on the runner's own run page (2026-12-06,
+  run metrics version 3; `run-detail-layout-model.ts`). Play rejects a declared health
+  permission with no visible use, so keep it there.
+- **Writes:** none. TURFR doesn't write to Health Connect.
+- **When access is asked:** only after the user taps Connect Health Connect in Profile → Settings →
+  Watches and devices; never at first launch.
+- **Sharing:** health data is not sold, not used for advertising, not shared with third parties
+  (stored on TURFR's own server host only), and is deleted with the run or the account. The user
+  can disconnect and choose to delete the runs Health Connect added.
+- **Privacy policy:** the policy URL Play has on file. Versions from `2026-12-16` cover Health Connect,
+  Polar and heart rate.
+- **Video (about a minute), shot list:** Settings → Watches and devices → the screen's text on
+  what is read → Connect Health Connect → Android's sheet listing Exercise and Heart rate → Allow
+  → Get new runs → a run arrives with "From Health Connect" → open it (Avg and Max heart rate
+  on the run page) → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
+  Permissions → Health Connect → the "why" link opens "Why TURFR asks for Health Connect" with
+  the privacy notice link.
 
 ### Foreground service declaration (Android 14+)
 
@@ -130,6 +172,10 @@ Checked on every `pnpm test` by `apps/mobile/src/verify-android-permissions.mjs`
 location, network state, foreground service (+ location), internet, notifications, biometric and
 fingerprint (the OS screen-lock prompt for run verification; the app only receives yes/no), and
 vibrate. Blocked: background location, activity recognition, Wi-Fi state, overlay, external storage.
+Since 0.2.1, also Health Connect's exercise and heart rate reads (see the Health apps
+declaration above). No Bluetooth: the heart rate strap was removed in 0.3.1.
+
+In the Location permissions declaration, tick **Live tracking** only.
 
 Libraries add a few normal, non-prompting permissions to the merged manifest (wake lock, boot
 completed for notifications, Wi-Fi multicast, launcher badges, Play install referrer). They need no

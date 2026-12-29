@@ -28,13 +28,21 @@ export function HoldToConfirmButton({
   label,
   hint,
   onConfirm,
-  holdMs = HOLD_TO_CONFIRM_MS
+  holdMs = HOLD_TO_CONFIRM_MS,
+  tone = 'danger',
+  minHeight
 }: {
   label: string;
   /** Shown after a tap that was too short, e.g. "Hold to end your run". */
   hint: string;
   onConfirm: () => void;
   holdMs?: number;
+  /**
+   * `neutral` for a hold that isn't destructive, such as unlocking the live
+   * run's controls: the plain button look, with an accent fill.
+   */
+  tone?: 'danger' | 'neutral';
+  minHeight?: number;
 }) {
   const styles = useAppStyles();
   const { reduceMotion } = useAppTheme();
@@ -83,13 +91,17 @@ export function HoldToConfirmButton({
           hintTimer.current = setTimeout(() => setShowHint(false), HINT_MS);
         }}
         style={({ pressed }) => [
-          styles.dangerButton,
+          tone === 'danger' ? styles.dangerButton : styles.secondaryButton,
           styles.holdButton,
-          pressed && styles.buttonPressed
+          minHeight !== undefined && { minHeight },
+          pressed && tone === 'danger' && styles.buttonPressed
         ]}
       >
-        <Animated.View pointerEvents="none" style={[styles.holdFill, fillStyle]} />
-        <Text style={styles.dangerText}>{label}</Text>
+        <Animated.View
+          pointerEvents="none"
+          style={[tone === 'danger' ? styles.holdFill : styles.holdFillNeutral, fillStyle]}
+        />
+        <Text style={tone === 'danger' ? styles.dangerText : styles.secondaryText}>{label}</Text>
       </Pressable>
       {showHint ? (
         <Text accessibilityLiveRegion="polite" style={styles.holdHint}>

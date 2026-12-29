@@ -1,4 +1,5 @@
 import { withTransaction, type Database } from '@runsphere/db';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/application/progression';
 import {
   challengeModeScore,
   challengeWindow,
@@ -30,18 +31,15 @@ interface DueChallengeRow {
   club_id: string;
   mode: ChallengeMode;
   length_days: number;
-  period_start: Date | string;
+  period_start: string;
   rule_version: number;
 }
 
 interface ActivityRow {
   account_id: string;
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
-
-const asDateString = (value: Date | string): string =>
-  typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
 
 /**
  * The rule version recorded on the challenge, not the newest one. A contest is
@@ -75,7 +73,7 @@ export const finishClubChallenge = async (
   if (!rule) return false;
   if (!rule.modes.includes(challenge.mode)) return false;
 
-  const window = challengeWindow(asDateString(challenge.period_start), challenge.length_days);
+  const window = challengeWindow(challenge.period_start, challenge.length_days);
   const participants = await db.query<{ account_id: string }>(
     `SELECT participant.account_id
      FROM club_challenge_participants participant
@@ -90,15 +88,15 @@ export const finishClubChallenge = async (
   const accountIds = participants.rows.map((row) => row.account_id);
   const activities = accountIds.length
     ? await db.query<ActivityRow>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3
-         ORDER BY submission.account_id, submission.processed_at`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3
+         ORDER BY submission.account_id, scored_at`,
         [accountIds, window.periodStart, window.periodEnd]
       )
     : { rows: [] as ActivityRow[] };
@@ -108,7 +106,7 @@ export const finishClubChallenge = async (
     const bucket = byAccount.get(row.account_id) ?? [];
     bucket.push({
       activeDurationSeconds: row.active_duration_seconds,
-      endedAt: row.processed_at
+      endedAt: row.scored_at
     });
     byAccount.set(row.account_id, bucket);
   }
@@ -176,7 +174,8 @@ export const finishClubChallenge = async (
 export const processClubChallenges = async (db: Database): Promise<number> => {
   const due = await db.query<DueChallengeRow>(
     `SELECT challenge.id, challenge.club_id, challenge.mode, challenge.length_days,
-       challenge.period_start, challenge.rule_version
+       to_char(challenge.period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+       challenge.rule_version
      FROM club_challenges challenge
      JOIN clubs club ON club.id = challenge.club_id
      WHERE challenge.status = 'active'

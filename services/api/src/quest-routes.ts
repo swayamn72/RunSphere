@@ -21,6 +21,7 @@ import {
 import { canOperateCompetitions } from '@runsphere/domain';
 import type { Database } from '@runsphere/db';
 import { requireAccount } from './auth-routes.js';
+import { ACTIVITY_SCORING_TIME } from './progression-core.js';
 import { abandonQuest, acceptQuest, myQuests } from './quest-core.js';
 import { staffRoles } from './staff-roles.js';
 
@@ -49,14 +50,15 @@ export const weeklyGoalResponse = async (
        FROM (SELECT date_trunc('week', $2::timestamptz AT TIME ZONE 'Asia/Kolkata') AS local_start) monday
      )
      SELECT goal.active_minutes_goal, goal.distance_meters_goal,
-       coalesce(sum(output.active_duration_seconds) FILTER (WHERE submission.processed_at >= week.starts_at AND submission.processed_at < week.ends_at), 0)::text AS active_minutes,
-       coalesce(sum(output.distance_meters) FILTER (WHERE submission.processed_at >= week.starts_at AND submission.processed_at < week.ends_at), 0)::text AS distance_meters,
+       coalesce(sum(output.active_duration_seconds), 0)::text AS active_minutes,
+       coalesce(sum(output.distance_meters), 0)::text AS distance_meters,
        to_char(week.local_start::date, 'YYYY-MM-DD') AS week_starts_on
      FROM (SELECT $1::uuid AS account_id) account
      CROSS JOIN week
      LEFT JOIN weekly_activity_goals goal ON goal.account_id = account.account_id
      LEFT JOIN activity_submissions submission ON submission.account_id = account.account_id
        AND submission.status = 'derived' AND submission.deleted_at IS NULL
+       AND ${ACTIVITY_SCORING_TIME} >= week.starts_at AND ${ACTIVITY_SCORING_TIME} < week.ends_at
      LEFT JOIN activity_validation_outputs output ON output.activity_id = submission.id
      GROUP BY goal.active_minutes_goal, goal.distance_meters_goal, week.local_start`,
     [accountId, now]

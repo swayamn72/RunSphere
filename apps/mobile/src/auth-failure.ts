@@ -10,6 +10,7 @@ export type AuthFailureKind =
   | 'google-other-account'
   | 'username-taken'
   | 'invalid-credentials'
+  | 'session-changed'
   | 'invalid-request'
   | 'rate-limited'
   | 'service-unavailable'
@@ -25,12 +26,13 @@ const messages: Record<AuthFailureKind, string> = {
   'google-use-password': 'You already have an account with this email. Sign in with your password.',
   'google-other-account': 'This account uses a different Google account. Sign in with that one.',
   'invalid-credentials': 'Check your sign-in details and try again.',
+  'session-changed': 'Your sign-in changed. Try again.',
   'invalid-request': 'Check your account details and try again.',
   'rate-limited': 'Too many attempts. Wait a moment and try again.',
   'service-unavailable': 'TURFR is temporarily unavailable. Try again shortly.',
   tls: "TURFR couldn't establish a secure connection. Check your device date and network, then try again.",
   network: "TURFR couldn't reach the service. Check your internet connection and try again.",
-  configuration: 'A TURFR API URL is required to sign in.',
+  configuration: 'Sign-in is unavailable. Try again later.',
   unknown: 'Unable to complete account authentication. Try again.'
 };
 

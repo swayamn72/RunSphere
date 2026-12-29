@@ -3,12 +3,15 @@ import { Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import type { AchievementStatus } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
-import { BackHeader, SettingsGroup } from '../components/primitives';
+import { Icon } from '../components/Icon';
+import { BackHeader } from '../components/primitives';
 import { AchievementArt } from '../components/ProgressionArtwork';
 import { useAppStyles } from '../components/styles';
+import { useAppTheme } from '../theme/theme';
 import {
   achievementRows,
   achievementsErrorState,
+  achievementsPercent,
   achievementsState,
   achievementsStatusMessage,
   achievementsSummary,
@@ -20,9 +23,7 @@ import { TEXT_TAP_SLOP } from '../components/touch';
 
 /**
  * Achievements (milestone 2.9). The list and its earned state are read from
- * the server; nothing here decides that something was earned. Achievements are
- * cosmetic (ADR-0005) and the copy says so, so an achievement is never
- * mistaken for eligibility, validation, or a ranking.
+ * the server. Rewards never affect the rankings (ADR-0005).
  */
 export function AchievementsScreen({
   api,
@@ -34,6 +35,7 @@ export function AchievementsScreen({
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [achievements, setAchievements] = useState<readonly AchievementStatus[]>([]);
   const [state, setState] = useState<AchievementsRemoteState>('loading');
   const [notice, setNotice] = useState('');
@@ -85,20 +87,14 @@ export function AchievementsScreen({
   };
 
   const rows = achievementRows(achievements);
+  const percent = achievementsPercent(achievements);
 
   return (
     <>
-      <BackHeader label="ACHIEVEMENTS" onBack={onBack} />
+      <BackHeader label="Achievements" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {achievementsStatusMessage(state, notice, achievements)}
       </Text>
-      <Text style={styles.eyebrow}>COSMETIC ONLY</Text>
-      <Text style={styles.homeTitle}>Achievements</Text>
-      <Text style={styles.lead}>
-        Earned from runs that count. They never change how anyone is ranked, and none of them depend
-        on pace.
-      </Text>
-
       {notice !== '' && (
         <View style={styles.notice}>
           <Text style={styles.noticeIcon}>i</Text>
@@ -111,45 +107,48 @@ export function AchievementsScreen({
       {state === 'loading' && <Text style={styles.rowDetail}>Loading achievements.</Text>}
 
       {state === 'ready' && (
-        <SettingsGroup title={achievementsSummary(achievements)}>
+        <View style={styles.achievementList}>
+          <View style={styles.achievementSummary}>
+            <Text accessibilityRole="header" style={styles.rowTitle}>
+              {achievementsSummary(achievements)}
+            </Text>
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Achievements earned"
+              accessibilityValue={{ min: 0, max: 100, now: percent }}
+              style={styles.progressTrack}
+            >
+              <View style={[styles.progressFill, { width: `${percent}%` }]} />
+            </View>
+          </View>
           {rows.map((row) => (
             <View
               key={row.key}
               accessible
               accessibilityLabel={row.accessibilityLabel}
-              style={[
-                styles.settingStack,
-                styles.achievementRow,
-                !row.earned && styles.settingDisabled
-              ]}
+              style={styles.achievementCard}
             >
-              <View style={styles.tierBadge}>
+              <View style={[styles.tierBadge, !row.earned && styles.settingDisabled]}>
                 <AchievementArt achievementKey={row.key} />
               </View>
               <View style={styles.flexCopy}>
-                <Text style={styles.eyebrow}>
-                  {row.earned ? `EARNED ${row.earnedOn ?? ''}`.trim() : 'NOT EARNED YET'}
-                </Text>
                 <Text style={styles.rowTitle}>{row.title}</Text>
-                <Text style={styles.rowDetail}>{row.description}</Text>
-                <Text style={styles.rowDetail}>{row.rewardLabel}</Text>
+                {row.description ? <Text style={styles.rowDetail}>{row.description}</Text> : null}
+                <Text style={row.earned ? styles.eyebrow : styles.rowDetail}>
+                  {row.statusLabel}
+                </Text>
               </View>
+              {row.earned && (
+                <View style={styles.achievementCheck}>
+                  <Icon name="check" color={tokens.text.onSelected} size={16} />
+                </View>
+              )}
             </View>
           ))}
-        </SettingsGroup>
-      )}
-
-      {state === 'empty' && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>No achievements yet</Text>
-            <Text style={styles.noticeCopy}>
-              Achievements are coming soon. Nothing is missing from your account.
-            </Text>
-          </View>
         </View>
       )}
+
+      {state === 'empty' && <Text style={styles.rowDetail}>No achievements available.</Text>}
 
       {(state === 'ready' || state === 'empty') && (
         <Pressable
@@ -169,14 +168,7 @@ export function AchievementsScreen({
           <Text style={styles.noticeIcon}>i</Text>
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
-              {state === 'configuration'
-                ? 'Achievements need setup'
-                : 'Achievements are unavailable'}
-            </Text>
-            <Text style={styles.noticeCopy}>
-              {state === 'configuration'
-                ? 'TURFR needs an API URL before achievements can load.'
-                : 'Your achievements could not load. Nothing was changed.'}
+              {achievementsStatusMessage(state, '', achievements)}
             </Text>
             {state !== 'configuration' && (
               <Pressable

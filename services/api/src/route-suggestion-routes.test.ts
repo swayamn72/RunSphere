@@ -183,7 +183,7 @@ describe('GET /v1/routes/suggest', () => {
     // The action is a literal in the statement, not a bind parameter: the
     // server decides what an impression is called.
     expect(shown?.sql).toContain("'shown'");
-    expect(shown?.values).toContain(ROUTE);
+    expect(shown?.values).toContainEqual([ROUTE]);
     expect(shown?.values).toContain(ME);
   });
 

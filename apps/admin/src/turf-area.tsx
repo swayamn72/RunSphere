@@ -4,26 +4,38 @@ import { canModerate, canOperateCompetitions } from '@runsphere/domain';
 import { getTradeFlags, getTurfConcentration, reviewTradeFlag } from './api.js';
 import type { AreaContext } from './area-types.js';
 import { useAreaLoad } from './use-area-load.js';
-import { Button, DataTable, Field, Notice, Section, StatusTag } from './ui/index.js';
+import { Button, DataTable, EmptyState, Field, Notice, Section, StatusTag } from './ui/index.js';
 
 /**
  * Turf claims for staff (the claim-era model, not the cell seasons that are
  * still off). Two parts with two gates: the trade-flag queue needs a moderator
  * and concentration needs a season operator, so each arrives as `undefined`
  * when the account's role doesn't admit it, and the part says why instead of
- * showing an empty table that reads as "nothing to do".
+ * showing an empty table that reads as "nothing to do". A part the role does
+ * admit is `pending` until it arrives, so nobody is told they lack a role they
+ * have.
  *
  * A trade flag is a question, never a verdict: two runners swapping the same
  * ground back and forth can be a real rivalry. A review therefore always
  * carries the moderator's note, and nothing here changes who holds what.
  */
 export interface TurfAreaProps {
-  concentration: TerritoryConcentrationReport | undefined;
-  flags: readonly TerritoryTradeFlag[] | undefined;
+  concentration: TerritoryConcentrationReport | 'pending' | undefined;
+  flags: readonly TerritoryTradeFlag[] | 'pending' | undefined;
   flagNote: string | undefined;
   loading: boolean;
   onReview: (flagId: string, outcome: 'upheld' | 'dismissed', note: string) => void;
 }
+
+/**
+ * The queue with one flag decided. A review answers with that flag alone, so
+ * using the answer as the queue would drop every flag still waiting.
+ */
+export const withReviewed = (
+  flags: readonly TerritoryTradeFlag[] | undefined,
+  reviewed: readonly TerritoryTradeFlag[]
+): readonly TerritoryTradeFlag[] | undefined =>
+  flags?.map((flag) => reviewed.find((candidate) => candidate.id === flag.id) ?? flag);
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
@@ -43,12 +55,18 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 
 export function TurfArea({ concentration, flags, flagNote, loading, onReview }: TurfAreaProps) {
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const pending = <EmptyState title={loading ? 'Loading…' : 'This did not load.'} />;
   const noteFor = (id: string) => notes[id]?.trim() ?? '';
 
   return (
     <>
-      <Section title="Concentration" description={concentration?.scopeNote}>
-        {concentration ? (
+      <Section
+        title="Concentration"
+        description={concentration === 'pending' ? undefined : concentration?.scopeNote}
+      >
+        {concentration === 'pending' ? (
+          pending
+        ) : concentration ? (
           <>
             <Notice tone={concentration.breached ? 'warning' : 'info'}>
               {concentrationSummary(concentration)}
@@ -71,6 +89,8 @@ export function TurfArea({ concentration, flags, flagNote, loading, onReview }: 
       <Section title="Flagged trades" description={flags === undefined ? undefined : flagNote}>
         {flags === undefined ? (
           <Notice tone="readonly">Trade flags need a moderator or admin role.</Notice>
+        ) : flags === 'pending' ? (
+          pending
         ) : (
           <DataTable
             caption="Flagged trades"
@@ -101,6 +121,7 @@ export function TurfArea({ concentration, flags, flagNote, loading, onReview }: 
                       <Field label="Note">
                         <input
                           value={notes[flag.id] ?? ''}
+                          maxLength={500}
                           onChange={(event) =>
                             setNotes((current) => ({ ...current, [flag.id]: event.target.value }))
                           }
@@ -140,31 +161,34 @@ export function TurfAreaLoader({ accessToken, roles, loading, run }: AreaContext
   const [concentration, setConcentration] = useState<TerritoryConcentrationReport>();
   const [flags, setFlags] = useState<readonly TerritoryTradeFlag[]>();
   const [flagNote, setFlagNote] = useState<string>();
+  const operates = canOperateCompetitions(roles);
+  const moderates = canModerate(roles);
 
   useAreaLoad(() =>
-    run(async () => {
-      // Each part loads only for the role its route admits.
-      setConcentration(
-        canOperateCompetitions(roles) ? await getTurfConcentration(accessToken) : undefined
-      );
-      if (canModerate(roles)) {
-        const queue = await getTradeFlags(accessToken);
-        setFlags(queue.data);
-        setFlagNote(queue.note);
-      } else setFlags(undefined);
-    })
+    // Each part loads only for the role its route admits.
+    run(() =>
+      Promise.all([
+        operates ? getTurfConcentration(accessToken).then(setConcentration) : undefined,
+        moderates
+          ? getTradeFlags(accessToken).then((queue) => {
+              setFlags(queue.data);
+              setFlagNote(queue.note);
+            })
+          : undefined
+      ])
+    )
   );
 
   return (
     <TurfArea
-      concentration={concentration}
-      flags={flags}
+      concentration={operates ? (concentration ?? 'pending') : undefined}
+      flags={moderates ? (flags ?? 'pending') : undefined}
       flagNote={flagNote}
       loading={loading}
       onReview={(flagId, outcome, note) =>
         void run(async () => {
           const queue = await reviewTradeFlag(accessToken, flagId, { outcome, note });
-          setFlags(queue.data);
+          setFlags((current) => withReviewed(current, queue.data));
         }, 'Review recorded.')
       }
     />

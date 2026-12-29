@@ -10,7 +10,7 @@ import {
   type Database
 } from '@runsphere/db';
 import type { RunMetrics } from '@runsphere/domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.js';
 import { chunkHash, MAX_RUN_POINTS, MAX_RUN_UPLOAD_BYTES, processActivity } from './activity.js';
 import { weeklyGoalResponse } from './quest-routes.js';
@@ -73,27 +73,38 @@ const finalizedActivity = async (
   token: string,
   withAltitude = false,
   /** Index of the first point saved after a pause. */
-  resumedAt?: number
+  resumedAt?: number,
+  /** In place of the default six points. */
+  trace?: {
+    latitude: number;
+    longitude: number;
+    recordedAt: string;
+    accuracyMeters: number;
+    mocked?: boolean;
+  }[],
+  runMode?: 'turf' | 'free'
 ) => {
   const headers = { authorization: `Bearer ${token}` };
   const created = await app.inject({
     method: 'POST',
     url: '/v1/activities',
     headers: { ...headers, 'idempotency-key': randomUUID() },
-    payload: { movementType: 'run' }
+    payload: { movementType: 'run', ...(runMode ? { runMode } : {}) }
   });
   expect(created.statusCode).toBe(201);
   const id = (created.json() as { id: string }).id;
   const chunk = {
     sequence: 0,
-    points: Array.from({ length: 6 }, (_, index) => ({
-      latitude: 1.0 + index * 0.0001,
-      longitude: 1.0,
-      recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, index * 5)).toISOString(),
-      accuracyMeters: 5,
-      ...(withAltitude ? { altitudeMeters: 10 + index * 4 } : {}),
-      ...(index === resumedAt ? { afterPause: true } : {})
-    }))
+    points:
+      trace ??
+      Array.from({ length: 6 }, (_, index) => ({
+        latitude: 1.0 + index * 0.0001,
+        longitude: 1.0,
+        recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, index * 5)).toISOString(),
+        accuracyMeters: 5,
+        ...(withAltitude ? { altitudeMeters: 10 + index * 4 } : {}),
+        ...(index === resumedAt ? { afterPause: true } : {})
+      }))
   };
   const put = await app.inject({
     method: 'PUT',
@@ -158,6 +169,104 @@ const failingOn = (fragment: string): Database => ({
 });
 
 describePostgis('activity processing (B8, B9)', () => {
+  it('accepts a full 500-point chunk and signals the committed outbox without a payload', async () => {
+    const token = await register();
+    const listener = await db.connect();
+    try {
+      const notifications: string[] = [];
+      listener.on('notification', ({ channel, payload }) => {
+        if (channel === 'runsphere_activity_finalized') notifications.push(payload ?? '');
+      });
+      await listener.query('LISTEN runsphere_activity_finalized');
+      const trace = Array.from({ length: 500 }, (_, index) => ({
+        latitude: 1 + index * 0.0001,
+        longitude: 1,
+        recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, index * 5)).toISOString(),
+        accuracyMeters: 5
+      }));
+      const id = await finalizedActivity(token, false, undefined, trace);
+      await vi.waitFor(() => expect(notifications).toContain(''));
+      const queued = await listener.query(
+        "SELECT aggregate_id FROM outbox_events WHERE topic = 'activity.finalized' AND aggregate_id = $1",
+        [id]
+      );
+      expect(queued.rows).toEqual([{ aggregate_id: id }]);
+    } finally {
+      listener.release(true);
+    }
+  });
+
+  it('offers only a qualifying loop, even when the run continues past the start', async () => {
+    const token = await register();
+    const headers = { authorization: `Bearer ${token}` };
+    // A synthetic 110 m square, then a long straight tail.
+    const start = Date.now() - 600_000;
+    const trace = Array.from({ length: 61 }, (_, i) => ({
+      latitude: (i < 10 ? i : i < 20 ? 10 : i < 30 ? 30 - i : 0) * 0.0001,
+      longitude: (i < 10 ? 0 : i < 20 ? i - 10 : i < 30 ? 10 : 40 - i) * 0.0001,
+      recordedAt: new Date(start + i * 5000).toISOString(),
+      accuracyMeters: 5
+    }));
+    for (const [mode, points, detected] of [
+      ['turf', trace, true],
+      ['turf', trace.slice(40), false],
+      ['free', trace, undefined]
+    ] as const) {
+      const id = await finalizedActivity(token, false, undefined, points, mode);
+      await processActivity(db, id);
+      const detail = await app.inject({ method: 'GET', url: `/v1/activities/${id}`, headers });
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().summary.loopDetected).toBe(detected);
+      expect(detail.json().territoryClaimed).toBe(false);
+      const list = await app.inject({ method: 'GET', url: '/v1/activities', headers });
+      expect(
+        list.json().data.find((row: { id: string }) => row.id === id).summary.loopDetected
+      ).toBe(detected);
+      expect(await countRows('territory_claims', id)).toBe(0);
+    }
+  });
+  it('flags mock GPS at upload without a claim and gives staff only the reasons', async () => {
+    const token = await register();
+    const id = await finalizedActivity(
+      token,
+      false,
+      undefined,
+      Array.from({ length: 6 }, (_, i) => ({
+        latitude: 1 + i * 0.0001,
+        longitude: 1,
+        accuracyMeters: 5,
+        mocked: i === 3,
+        recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, i * 5)).toISOString()
+      }))
+    );
+    await processActivity(db, id);
+    expect((await statusOf(id))?.status).toBe('derived');
+    expect(await countRows('run_integrity_flags', id)).toBe(1);
+    const request = {
+      method: 'GET' as const,
+      url: '/v1/staff/activity-review-queue',
+      headers: { authorization: `Bearer ${token}` }
+    };
+    expect((await app.inject(request)).statusCode).toBe(403);
+    const staff = buildApp({
+      db,
+      authSecret: 'activity-processing-integration-secret',
+      config: { staffReviewAccountIds: [accountIdOf(token)] }
+    });
+    try {
+      const result = await staff.inject(request);
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data.find((item: { id: string }) => item.id === id)).toEqual({
+        id,
+        submittedAt: expect.any(String),
+        status: 'flagged',
+        validationErrors: ['mock_location']
+      });
+    } finally {
+      await staff.close();
+    }
+  });
+
   it('rolls back every write when processing fails halfway, then succeeds on retry', async () => {
     const id = await finalizedActivity(await register());
 
@@ -343,6 +452,133 @@ describePostgis('a pause shorter than the gap limit (B38)', () => {
     // Six points 5 s and about 11 m apart: five steps, one of them paused.
     expect(Number(output.rows[0]!.active_duration_seconds)).toBe(20);
     expect(Number(output.rows[0]!.distance_meters)).toBeCloseTo(4 * 11.12, 0);
+  });
+});
+
+describePostgis('privacy zones cut the route line, not only its points', () => {
+  it('never draws a line across a zone between two points outside it', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    // A zone at 2°, 2° (synthetic). Points 2 km south and 2 km north of it,
+    // with a 5-minute GPS gap in between: no point falls inside it.
+    const zone = await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'Home', center: { latitude: 2, longitude: 2 } }
+    });
+    expect(zone.statusCode).toBe(201);
+    const leg = (fromLatitude: number, startSeconds: number) =>
+      Array.from({ length: 4 }, (_, index) => ({
+        latitude: fromLatitude + index * 0.0001,
+        longitude: 2,
+        recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, startSeconds + index * 5)).toISOString(),
+        accuracyMeters: 5
+      }));
+    const trace = [...leg(1.982, 0), ...leg(2.018, 300)];
+    const id = await finalizedActivity(token, false, undefined, trace);
+    await processActivity(db, id);
+
+    const stored = await db.query<{ crosses: boolean; lines: number; outcome: string }>(
+      `SELECT ST_DWithin(derivation.shareable_route::geography, zone.center::geography,
+           zone.radius_meters + 5)
+           AS crosses,
+         ST_NumGeometries(derivation.shareable_route) AS lines, derivation.outcome
+       FROM activity_derivations derivation, privacy_zones zone
+       WHERE derivation.activity_id = $1 AND zone.account_id = $2`,
+      [id, accountId]
+    );
+    expect(stored.rows[0]).toEqual({ crosses: false, lines: 2, outcome: 'trimmed' });
+  });
+
+  it('cuts a counted step whose line passes near a zone though both ends are clear', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'Home', center: { latitude: 3, longitude: 3 } }
+    });
+    // The step crosses the centre, while both endpoints are just outside the
+    // 200 m zone plus its explicit 5 m geometry margin. At roughly 414 m in
+    // 60 s it remains a counted running step.
+    const point = (latitude: number, seconds: number) => ({
+      latitude,
+      longitude: 3,
+      recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, seconds)).toISOString(),
+      accuracyMeters: 5
+    });
+    const trace = [point(2.998, 0), point(2.99814, 5), point(3.00186, 65), point(3.002, 70)];
+    const id = await finalizedActivity(token, false, undefined, trace);
+    await processActivity(db, id);
+
+    const stored = await db.query<{ crosses: boolean; lines: number; zones: number }>(
+      `SELECT ST_DWithin(derivation.shareable_route::geography, zone.center::geography,
+           zone.radius_meters + 5)
+           AS crosses,
+         ST_NumGeometries(derivation.shareable_route) AS lines,
+         cardinality(derivation.applied_zone_ids) AS zones
+       FROM activity_derivations derivation, privacy_zones zone
+       WHERE derivation.activity_id = $1 AND zone.account_id = $2`,
+      [id, accountId]
+    );
+    expect(stored.rows[0]).toEqual({ crosses: false, lines: 2, zones: 1 });
+  });
+
+  it('keeps a route clear of the promised 200 m zone instead of clipping it at 405 m', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'Home', center: { latitude: 4, longitude: 4 } }
+    });
+    // This counted 200 m segment stays about 300 m east of the centre: well
+    // outside the 200 m circle and 5 m numerical clipping margin, but inside
+    // the accidental ~405 m double-buffered reach.
+    const point = (latitude: number, seconds: number) => ({
+      latitude,
+      longitude: 4.0027,
+      recordedAt: new Date(Date.UTC(2026, 10, 1, 6, 0, seconds)).toISOString(),
+      accuracyMeters: 5
+    });
+    const id = await finalizedActivity(token, false, undefined, [
+      point(3.9991, 0),
+      point(4.0009, 30)
+    ]);
+    await processActivity(db, id);
+
+    const stored = await db.query<{ retained: boolean; distance: number }>(
+      `SELECT derivation.shareable_route IS NOT NULL AS retained,
+         ST_Distance(derivation.shareable_route::geography, zone.center::geography) AS distance
+       FROM activity_derivations derivation, privacy_zones zone
+       WHERE derivation.activity_id = $1 AND zone.account_id = $2`,
+      [id, accountId]
+    );
+    expect(stored.rows[0]!.retained).toBe(true);
+    expect(Number(stored.rows[0]!.distance)).toBeGreaterThan(250);
+  });
+
+  it('hides the part of an older route that a zone added later covers', async () => {
+    const token = await register();
+    const headers = { authorization: `Bearer ${token}` };
+    const id = await finalizedActivity(token);
+    await processActivity(db, id);
+    const before = await app.inject({ method: 'GET', url: `/v1/activities/${id}`, headers });
+    expect(before.json().geometry).not.toBeNull();
+
+    // A zone on the run's start, added after the run was derived.
+    await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers,
+      payload: { name: 'Home', center: { latitude: 1.0, longitude: 1.0 } }
+    });
+    const after = await app.inject({ method: 'GET', url: `/v1/activities/${id}`, headers });
+    // The whole short run lies within the zone's reach, so nothing is left.
+    expect(after.json().geometry).toBeNull();
   });
 });
 

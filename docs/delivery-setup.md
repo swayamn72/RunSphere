@@ -38,13 +38,21 @@ arriving is a different problem from `push: false`.
 1. **`google-services.json`** — Firebase console → Project settings → your
    Android app (`com.runsphere.app`) → download. Put it at
    `apps/mobile/google-services.json`, or point `GOOGLE_SERVICES_JSON` at it.
+   The checked-in Android Gradle project reads it directly. Relative paths
+   start at `apps/mobile`. Do not run Android prebuild. To check the file,
+   run `gradlew.bat :app:processReleaseGoogleServices` from
+   `apps/mobile/android` on Windows. Without a file, the task is absent and
+   Android builds without push registration.
 
    It is **gitignored on purpose**. It is not a secret — it ships inside every
    APK — but it names one specific Firebase project, and a checkout building
    against somebody else's would silently register devices into it.
 
-2. **A service account for the worker** — Firebase console → Project settings →
-   Service accounts → Generate new private key. From that JSON:
+2. **A service account for the worker** — Enable the Firebase Cloud Messaging
+   API for the same project. Create a dedicated service account with the
+   [Firebase Cloud Messaging API Admin role](https://firebase.google.com/docs/projects/iam/roles-predefined-product#cloud-messaging).
+   Keep its private JSON key outside the checkout and cloud-synced folders.
+   Set these three worker variables from the key:
 
    ```
    FCM_PROJECT_ID=<project_id>

@@ -146,7 +146,7 @@ export const consistencyPresentation = (
   if (!consistency) return undefined;
   const activeDays = Math.min(DAYS_IN_WEEK, Math.max(0, Math.trunc(consistency.activeDays)));
   const activeDaysLabel = `${activeDays} of ${DAYS_IN_WEEK} active days`;
-  const cappedMinutesLabel = `${grouped(consistency.cappedActiveMinutes)} counted active minutes`;
+  const cappedMinutesLabel = `${grouped(consistency.cappedActiveMinutes)} active minutes`;
   return {
     weekLabel: consistency.current ? 'This week' : `Week of ${consistency.periodStart}`,
     pips: Array.from({ length: DAYS_IN_WEEK }, (_, index) => ({
@@ -191,5 +191,5 @@ export const seasonDaysLeft = (now: Date): number => {
 
 export const seasonCountdown = (now: Date): string => {
   const days = seasonDaysLeft(now);
-  return `Season resets in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return `Turf resets in ${days} ${days === 1 ? 'day' : 'days'}`;
 };

@@ -194,15 +194,16 @@ describe('run detail layout (M9 9.19)', () => {
     expect(texts(renderer).some((line) => line.includes('·') && line.startsWith('Tue'))).toBe(
       false
     );
-    expect(texts(renderer)).toContain('This runner keeps their route maps to themselves.');
-    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Svg')).toHaveLength(0);
+    expect(texts(renderer)).toContain('Route maps are private.');
+    // The only drawing left is the close button's cross: no map, no route.
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'Svg')).toHaveLength(1);
 
     // Times shown and the route trimmed on the server: both appear as given.
     await act(async () => {
       renderer.update(<RunDetailScreen run={{ item, owner: false }} {...props} />);
     });
     expect(texts(renderer)).toContain('Tue 17 Nov · 6:15');
-    expect(texts(renderer)).not.toContain('This runner keeps their route maps to themselves.');
+    expect(texts(renderer)).not.toContain('Route maps are private.');
   });
 
   it('shows someone else’s run without loading splits or offering Delete', async () => {

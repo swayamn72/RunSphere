@@ -8,6 +8,16 @@ import { failureMessage } from '../failure-copy';
  */
 export const MIN_QUERY_LENGTH = 2;
 
+/** Use code points so an emoji at the start of a name stays intact. */
+export const initialsOf = (name: string): string =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => [...word][0])
+    .join('')
+    .toUpperCase() || '?';
+
 /** What the user typed, as the server reads it: no leading @, lowercase. */
 export const searchQuery = (typed: string): string => typed.trim().replace(/^@/, '').toLowerCase();
 

@@ -88,7 +88,10 @@ export function QuestsArea({ quests, loading, onSetLimit }: QuestsAreaProps) {
               return (
                 <Button
                   variant="secondary"
-                  disabled={loading || parsed === undefined}
+                  disabled={
+                    // Nothing to save when it is already the limit, blank included.
+                    loading || parsed === undefined || parsed === quest.timeLimitMinutes
+                  }
                   onClick={() => onSetLimit(quest.id, parsed ?? null)}
                 >
                   {parsed === null ? 'Clear limit' : 'Save'}

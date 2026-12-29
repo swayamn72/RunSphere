@@ -9,7 +9,7 @@ export interface TurfPosition {
 
 const previewPosition: TurfPosition = { center: [72.8777, 19.076], bearing: 35 };
 
-export function useTurfPosition(enabled: boolean, preview: boolean) {
+export function useTurfPosition(enabled: boolean, preview: boolean, askOnOpen = true) {
   const [position, setPosition] = useState<TurfPosition>();
   const [active, setActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive'
@@ -46,7 +46,11 @@ export function useTurfPosition(enabled: boolean, preview: boolean) {
         setPermission(result.granted);
         if (!result.granted) {
           setPosition(undefined);
-          if (result.status === Location.PermissionStatus.UNDETERMINED && !askedOnOpen.current) {
+          if (
+            askOnOpen &&
+            result.status === Location.PermissionStatus.UNDETERMINED &&
+            !askedOnOpen.current
+          ) {
             askedOnOpen.current = true;
             return requestPosition();
           }
@@ -56,7 +60,7 @@ export function useTurfPosition(enabled: boolean, preview: boolean) {
     return () => {
       current = false;
     };
-  }, [active, enabled, preview, requestPosition]);
+  }, [active, askOnOpen, enabled, preview, requestPosition]);
 
   useEffect(() => {
     if (!enabled || !active || preview || !permission) return;

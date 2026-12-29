@@ -1,61 +1,77 @@
 import type { ProgressionSummary } from '@runsphere/contracts';
 import { Pressable, View } from 'react-native';
-import { AchievementArt, TurfPointsMark } from '../components/ProgressionArtwork';
+import { Chevron } from '../components/Chevron';
+import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { SettingsButton } from '../components/SettingsButton';
 import { Skeleton } from '../components/Skeleton';
 import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
 import { progressionPresentation } from './home-progression-model';
-import { type AchievementMedallion, type ProfileStatCell } from './profile-overview-model';
-import { TEXT_TAP_SLOP } from '../components/touch';
+import { CrewAvatar } from '../components/CrewMascot';
+import { pickedCrew } from '../crew';
+import { achievementCount } from './profile-overview-model';
+import { useAppTheme } from '../theme/theme';
 
-/**
- * The profile overview: identity, weekly figures, and the
- * achievements the server has awarded.
- *
- * These are renderers over presentation objects. Nothing here derives a
- * number, which is what keeps the "no lifetime totals, no ranking" rule in
- * `profile-overview-model` from having to be restated per view.
- */
+/** Compact runner identity shared with the Turf map. */
 export function ProfileIdentityHead({
   name,
   initials,
+  avatarKey,
+  progression,
   handle,
   tier,
-  onEdit,
+  flush = false,
+  onPickAvatar,
+  onEditName,
   onOpenSettings
 }: {
   name: string;
   initials: string;
+  avatarKey: string | undefined;
+  progression: ProgressionSummary | undefined;
   /** The @username, once loaded (ADR-0014). */
   handle?: string;
   tier?: string;
-  onEdit: () => void;
+  /** Inside the Profile stack, which spaces sections itself. */
+  flush?: boolean;
+  onPickAvatar: () => void;
+  onEditName: () => void;
   onOpenSettings: () => void;
 }) {
   const styles = useAppStyles();
+  const character = pickedCrew(avatarKey);
+  const level = progression && progressionPresentation(progression, undefined).level?.levelLabel;
+  const subtitle = [handle && `@${handle}`, level, tier].filter(Boolean).join(' · ');
   return (
-    <View style={styles.profileHeader}>
+    <View style={[styles.profileHeader, flush && styles.profileHeaderFlush]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Edit your display name"
-        onPress={onEdit}
+        accessibilityLabel="Change your picture"
+        onPress={onPickAvatar}
         style={({ pressed }) => [
           styles.bigAvatar,
           styles.profileIdentityAvatar,
           pressed && styles.buttonPressed
         ]}
       >
-        <Text style={styles.bigAvatarText}>{initials}</Text>
+        {character ? (
+          <CrewAvatar character={character} size={64} />
+        ) : (
+          <Text style={styles.bigAvatarText}>{initials}</Text>
+        )}
       </Pressable>
-      <View style={styles.profileIdentityCopy}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${name}. Edit your display name`}
+        onPress={onEditName}
+        style={styles.profileIdentityCopy}
+      >
         <Text accessibilityRole="header" style={[styles.profileName, styles.profileIdentityName]}>
           {name}
         </Text>
-        {handle ? <Text style={styles.profileHandle}>{`@${handle}`}</Text> : null}
-        {tier && <Text style={styles.profileHandle}>{tier}</Text>}
-      </View>
+        {subtitle ? <Text style={styles.profileHandle}>{subtitle}</Text> : null}
+      </Pressable>
       <SettingsButton onPress={onOpenSettings} />
     </View>
   );
@@ -99,7 +115,7 @@ export function ProfileOverviewSkeleton({ section }: { section: 'identity' | 'ca
       accessibilityLabel="Loading profile"
       accessibilityState={{ busy: true }}
       accessible
-      style={styles.profileHeader}
+      style={[styles.profileHeader, styles.profileHeaderFlush]}
     >
       <Skeleton width={64} height={64} round />
       <View style={[styles.profileIdentityCopy, { gap: space.sm }]}>
@@ -115,73 +131,48 @@ export function ProfileOverviewSkeleton({ section }: { section: 'identity' | 'ca
   );
 }
 
-export function ProfileStats({ cells }: { cells: readonly ProfileStatCell[] }) {
-  const styles = useAppStyles();
-  if (!cells.length) return null;
-  return (
-    <>
-      {cells.map((cell) => (
-        <View key={cell.key} style={styles.profileTurfCard}>
-          <TurfPointsMark size={48} />
-          <View style={styles.flexCopy}>
-            <Text style={styles.statTileSuffix}>{cell.label}</Text>
-            <Text style={styles.profileStatValue}>{cell.value}</Text>
-          </View>
-        </View>
-      ))}
-    </>
-  );
-}
-
-export function AchievementStrip({
-  medallions,
-  earnedCount,
-  onViewAll
+/** One row: how many are earned, and the way in to the list. */
+export function AchievementRow({
+  earned,
+  total,
+  onOpen
 }: {
-  medallions: readonly AchievementMedallion[];
-  earnedCount: number;
-  onViewAll: () => void;
+  /** Missing when it couldn't load. */
+  earned: number | undefined;
+  /** Missing until the list loads; the row then leaves out the bar. */
+  total?: number | undefined;
+  onOpen: () => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
+  const count = achievementCount(earned, total);
   return (
-    <>
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Achievements
-        </Text>
-        <Pressable
-          hitSlop={TEXT_TAP_SLOP}
-          accessibilityRole="button"
-          accessibilityLabel="View all achievements"
-          onPress={onViewAll}
-        >
-          <Text style={styles.link}>View all</Text>
-        </Pressable>
-      </View>
-      {medallions.length ? (
-        <View style={styles.tierRow}>
-          {medallions.map((medallion) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Achievements. ${count}`}
+      android_ripple={{ color: tokens.scrim.subtle }}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.achievementRow, pressed && styles.buttonPressed]}
+    >
+      <NavigationIcon name="medal" color={tokens.text.accent} size={32} />
+      <View style={styles.achievementCopy}>
+        <Text style={styles.achievementTitle}>Achievements</Text>
+        <Text style={styles.achievementCount}>{count}</Text>
+        {total && earned !== undefined ? (
+          <View style={styles.progressTrack}>
             <View
-              key={medallion.key}
-              accessible
-              accessibilityLabel={medallion.accessibilityLabel}
-              style={styles.tierCell}
-            >
-              <View style={styles.tierBadge}>
-                <AchievementArt achievementKey={medallion.achievementKey} />
-              </View>
-              <Text numberOfLines={2} style={styles.tierBadgeLabel}>
-                {medallion.label}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : (
-        <Text style={styles.muted}>No achievements yet. They arrive as you run.</Text>
-      )}
-      {earnedCount > medallions.length && (
-        <Text style={styles.settingsHint}>{`${earnedCount - medallions.length} more earned.`}</Text>
-      )}
-    </>
+              style={[
+                styles.progressFill,
+                {
+                  backgroundColor: tokens.text.accent,
+                  width: `${Math.min(100, (earned / total) * 100)}%`
+                }
+              ]}
+            />
+          </View>
+        ) : null}
+      </View>
+      <Chevron direction="forward" size={20} color={tokens.text.secondary} />
+    </Pressable>
   );
 }

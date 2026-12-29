@@ -1,19 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Profile, ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
-import {
-  activeDaysPresentation,
-  dashboardTiles,
-  greetingPresentation,
-  timeOfDay
-} from './home-dashboard-model.js';
-
-const profile = (displayName: string): Profile =>
-  ({
-    id: '7f0d1b9c-3a4e-4b0a-8f2d-1e5c6a7b8c9d',
-    displayName,
-    cosmetic: { avatarKey: 'loop-home' },
-    activityVisibility: 'private'
-  }) as Profile;
+import type { ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
+import { activeDaysPresentation, dashboardTiles } from './home-dashboard-model.js';
 
 const goal: WeeklyGoalResponse = {
   weekStartsOn: '2026-09-07',
@@ -28,91 +15,48 @@ const progression = (overrides: Partial<ProgressionSummary> = {}): ProgressionSu
   ...overrides
 });
 
-describe('home dashboard greeting', () => {
-  it('reads the greeting from the hour rather than a fixed string', () => {
-    expect(timeOfDay(6)).toBe('morning');
-    expect(timeOfDay(11)).toBe('morning');
-    expect(timeOfDay(12)).toBe('afternoon');
-    expect(timeOfDay(16)).toBe('afternoon');
-    expect(timeOfDay(17)).toBe('evening');
-    expect(timeOfDay(23)).toBe('evening');
-  });
-
-  it('keeps an out-of-range or unusable hour on a safe greeting', () => {
-    expect(timeOfDay(-1)).toBe('evening');
-    expect(timeOfDay(25)).toBe('morning');
-    expect(timeOfDay(Number.NaN)).toBe('morning');
-  });
-
-  it('greets by name and builds a monogram from at most two words', () => {
-    expect(greetingPresentation(profile('Swayam Nakte'), 9)).toEqual({
-      salutation: 'Good morning,',
-      name: 'Swayam Nakte!',
-      initials: 'SN'
+describe('active days', () => {
+  const week = (days: number, activeDates?: string[]) =>
+    progression({
+      weeklyConsistency: {
+        periodStart: '2026-09-07',
+        activeDays: days,
+        ...(activeDates ? { activeDates } : {}),
+        cappedActiveMinutes: 90,
+        current: true
+      }
     });
-    expect(greetingPresentation(profile('Tanmay'), 19).initials).toBe('T');
-    expect(greetingPresentation(profile('ada lovelace king'), 13).initials).toBe('AL');
+  // 01:00 on Friday 11 September in Kolkata, still Thursday in UTC.
+  const friday = new Date('2026-09-10T19:30:00.000Z');
+
+  it('marks the days that were active, and today, by their letter', () => {
+    const card = activeDaysPresentation(week(2, ['2026-09-07', '2026-09-10']), friday)!;
+    expect(card.label).toBe('2 active days');
+    expect(card.days.map((day) => day.letter).join('')).toBe('MTWTFSS');
+    expect(card.days.filter((day) => day.active).map((day) => day.index)).toEqual([0, 3]);
+    expect(card.days.filter((day) => day.today).map((day) => day.index)).toEqual([4]);
+    expect(card.accessibilityLabel).toBe('2 of 7 days active this week: Monday, Thursday.');
   });
 
-  it('never invents a name or an initial from an absent profile', () => {
-    const absent = greetingPresentation(undefined, 9);
-    expect(absent.name).toBe('Runner!');
-    expect(absent.initials).toBe('·');
-    expect(greetingPresentation(profile('   '), 9).name).toBe('Runner!');
-  });
-});
-
-describe('active days meter', () => {
-  it('fills one pip per active day and speaks a count, never a weekday', () => {
-    const card = activeDaysPresentation(
-      progression({
-        weeklyConsistency: {
-          periodStart: '2026-09-07',
-          activeDays: 3,
-          cappedActiveMinutes: 90,
-          current: true
-        }
-      })
-    );
-    expect(card?.value).toBe('3');
-    expect(card?.caption).toBe('active days');
-    expect(card?.pips).toHaveLength(7);
-    expect(card?.pips.filter((pip) => pip.active)).toHaveLength(3);
-    expect(card?.pips.slice(0, 3).every((pip) => pip.active)).toBe(true);
-    expect(card?.accessibilityLabel).toBe('3 of 7 days active this week.');
-    // No weekday name appears anywhere: the server reports the count only.
-    for (const day of ['Mon', 'Monday', 'Tue', 'Sunday'])
-      expect(card?.accessibilityLabel).not.toContain(day);
+  it('names no day when an older server sends only a count', () => {
+    const card = activeDaysPresentation(week(3), friday)!;
+    expect(card.days.filter((day) => day.active)).toHaveLength(3);
+    expect(card.days.every((day) => day.letter === undefined && !day.today)).toBe(true);
+    expect(card.accessibilityLabel).toBe('3 of 7 days active this week.');
   });
 
-  it('singularises one active day and clamps a count outside the week', () => {
-    const one = activeDaysPresentation(
-      progression({
-        weeklyConsistency: {
-          periodStart: '2026-09-07',
-          activeDays: 1,
-          cappedActiveMinutes: 30,
-          current: true
-        }
-      })
-    );
-    expect(one?.caption).toBe('active day');
-    const over = activeDaysPresentation(
-      progression({
-        weeklyConsistency: {
-          periodStart: '2026-09-07',
-          activeDays: 99,
-          cappedActiveMinutes: 30,
-          current: true
-        }
-      })
-    );
-    expect(over?.pips.filter((pip) => pip.active)).toHaveLength(7);
+  it('reads well for no days and for one, and clamps a count outside the week', () => {
+    expect(activeDaysPresentation(week(0, []), friday)).toMatchObject({
+      label: '0 active days',
+      accessibilityLabel: '0 of 7 days active this week.'
+    });
+    expect(activeDaysPresentation(week(1), friday)?.label).toBe('1 active day');
+    expect(activeDaysPresentation(week(99), friday)?.label).toBe('7 active days');
   });
 
-  it('shows no meter at all when the server sent no consistency card', () => {
-    expect(activeDaysPresentation(progression())).toBeUndefined();
-    expect(activeDaysPresentation(undefined)).toBeUndefined();
+  it('shows nothing when the server sent no weekly card', () => {
+    expect(activeDaysPresentation(progression(), friday)).toBeUndefined();
+    expect(activeDaysPresentation(undefined, friday)).toBeUndefined();
   });
 });
 

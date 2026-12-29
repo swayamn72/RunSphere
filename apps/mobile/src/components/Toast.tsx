@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { radius, space, type SemanticTokens } from '@runsphere/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dockClearance } from '../navigation/dock';
 import { useAppTheme } from '../theme/theme';
 import { Text } from './Text';
 
@@ -18,6 +20,7 @@ export function Toast({
   onDone: () => void;
   durationMs?: number;
 }) {
+  const insets = useSafeAreaInsets();
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   useEffect(() => {
@@ -27,7 +30,7 @@ export function Toast({
   }, [message, onDone, durationMs]);
   if (!message) return null;
   return (
-    <View pointerEvents="none" style={styles.wrap}>
+    <View pointerEvents="none" style={[styles.wrap, { bottom: dockClearance(insets.bottom) }]}>
       <View accessibilityLiveRegion="polite" style={styles.toast}>
         <Text style={styles.text}>{message}</Text>
       </View>
@@ -37,7 +40,7 @@ export function Toast({
 
 const createStyles = (t: SemanticTokens) =>
   StyleSheet.create({
-    wrap: { alignItems: 'center', bottom: 96, left: 0, position: 'absolute', right: 0 },
+    wrap: { alignItems: 'center', left: 0, position: 'absolute', right: 0 },
     toast: {
       backgroundColor: t.action.primary,
       borderRadius: radius.control,

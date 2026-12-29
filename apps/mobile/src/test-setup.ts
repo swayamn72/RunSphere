@@ -15,6 +15,10 @@ if (typeof require !== 'undefined' && require.extensions) {
 // a route line render it as plain host elements here; a test that inspects the
 // drawing mocks it itself (see RunLogSection.render.test.tsx).
 import { vi } from 'vitest';
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 24, bottom: 24, left: 0, right: 0 })
+}));
+
 vi.mock('react-native-svg', async () => {
   const React = await import('react');
   const host =
@@ -42,7 +46,8 @@ vi.mock('expo-haptics', () => ({
   performAndroidHapticsAsync: vi.fn(async () => undefined),
   notificationAsync: vi.fn(async () => undefined),
   impactAsync: vi.fn(async () => undefined),
-  AndroidHaptics: { Confirm: 'confirm', Long_Press: 'long-press' },
+  selectionAsync: vi.fn(async () => undefined),
+  AndroidHaptics: { Confirm: 'confirm', Long_Press: 'long-press', Clock_Tick: 'tick' },
   NotificationFeedbackType: { Success: 'success' },
   ImpactFeedbackStyle: { Heavy: 'Heavy' }
 }));
@@ -62,7 +67,13 @@ vi.mock('react-native-reanimated', async () => {
   const React = await import('react');
   const host =
     (name: string) =>
-    ({ children, entering: _entering, exiting: _exiting, ...props }: Record<string, unknown>) =>
+    ({
+      children,
+      entering: _entering,
+      exiting: _exiting,
+      layout: _layout,
+      ...props
+    }: Record<string, unknown>) =>
       React.createElement(name, props, children as never);
   const finish = (value: unknown, _config?: unknown, done?: (finished: boolean) => void) => {
     done?.(true);
@@ -105,6 +116,7 @@ vi.mock('react-native-reanimated', async () => {
     },
     FadeInDown: chain,
     FadeIn: chain,
+    LinearTransition: chain,
     LayoutAnimationConfig: ({ children }: { children?: unknown }) =>
       React.createElement(React.Fragment, null, children as never),
     ReduceMotion: { System: 'system', Always: 'always', Never: 'never' }

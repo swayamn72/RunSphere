@@ -3,12 +3,13 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
+import { acceptsAccountRecovery, accountRecoveryPending } from './src/account-recovery-model';
 import { activityRecorder } from './src/activity-recorder.native';
 import { LocalDataLockedError } from './src/encrypted-sqlite.native';
 import { StorageRecovery } from './src/components/StorageRecovery';
 import type { ActivitySession } from './src/activity-recorder-core';
 import type { QuestDetail, QuestSummary } from '@runsphere/contracts';
-import type { AuthSession } from './src/auth-storage-core';
+import type { AuthSession, StoredAuthSession } from './src/auth-storage-core';
 import { createActivitySyncCoordinator } from './src/activity-sync';
 import { MobileApiClient } from './src/api-client';
 import { authStorage } from './src/auth-storage.native';
@@ -47,10 +48,15 @@ import {
   markRunLocationTaskReady,
   publishRunLocations
 } from './src/location-adapter';
-import { inviteTokenFromUrl } from './src/invite-link';
+import { inviteTokenFromUrl, showInviteSheet } from './src/invite-link';
+import { runBackgroundSync } from './src/background-sync';
+import { brandReturnFromUrl, brandReturns } from './src/brand-sign-in-return';
+import { HealthPermissionsInfo } from './src/screens/HealthPermissionsInfo';
+import { isHealthPermissionsLink } from './src/screens/health-permissions-model';
 import { InviteAcceptSheet } from './src/screens/InviteAcceptSheet';
 import { RunsSharingPrompt } from './src/screens/RunsSharingPrompt';
 import { RunDetailProvider } from './src/screens/RunDetailHost';
+import { RunnerProfileSheet, type RunnerSelection } from './src/screens/RunnerProfileSheet';
 import { RunDetailScreen } from './src/screens/RunDetailScreen';
 import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-prompt-model';
 import { useAppStyles } from './src/components/styles';
@@ -72,6 +78,7 @@ import { TurfStoryScreen } from './src/screens/TurfStoryScreen';
 import { markTurfStorySeen, setTurfStoryStore } from './src/screens/turf-story-model';
 import { registerForPush, revokePushRegistration } from './src/push-registration';
 import { nativePushTokenSource, pushRegistrationStore } from './src/push-registration.native';
+import { RunMapScreen } from './src/screens/RunMapScreen';
 import { TabBar } from './src/navigation/TabBar';
 import { isTabBarVisible, selectAppShell } from './src/navigation/app-shell';
 import {
@@ -80,24 +87,17 @@ import {
   initialActivityRoute,
   mayInterrupt,
   routeOrigin,
-  showsModePicker,
   type FocusedSurface
 } from './src/activity-flow';
-import { FREE_RUN, TURF_RUN, type RunStart } from './src/run-start';
-import { RunModePicker } from './src/screens/RunModePicker';
-import { pickRunMode } from './src/screens/run-mode-model';
+import { TURF_RUN, type RunStart } from './src/run-start';
 import { landingTab, type Tab } from './src/navigation/types';
 import { initialOnboardingState, onboardingReducer } from './src/onboarding';
-import {
-  ActivityHistory,
-  ActivityPreparation,
-  ActivityRecording,
-  loadActivityHistory
-} from './src/screens/ActivityScreens';
+import { ActivityRecording } from './src/screens/ActivityScreens';
 import { Onboarding } from './src/screens/OnboardingScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { createSafetyShareSender } from './src/safety-share-sender';
 import { ProfileScreen } from './src/screens/ProductScreens';
-import { createProfileCache, profileResource } from './src/screens/profile-cache';
+import { createProfileCache } from './src/screens/profile-cache';
 import { PlayScreen } from './src/screens/PlayScreen';
 import { ExploreScreen } from './src/screens/ExploreScreen';
 import { RoutePreviewScreen } from './src/screens/RoutePreviewScreen';
@@ -108,10 +108,14 @@ import {
 } from './src/screens/notifications-model';
 import { TurfScreen } from './src/screens/TurfScreen';
 import { prefetchTurfWorldStyle } from './src/maps/turf-world-style-cache';
+import { TurfTabRetention } from './src/maps/TurfTabRetention';
 import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
 import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
 import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
+import { WEARABLES_ENABLED } from './src/launch-features';
+import { clearAccountOnPhone } from './src/account-on-phone';
+import { useHealthConnectAutoSync } from './src/health-connect-auto';
 import { configureHaptics } from './src/haptics';
 import { persistentHapticsPreferenceStore } from './src/haptics-preference.native';
 
@@ -122,6 +126,7 @@ setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
+const safetyShareSender = createSafetyShareSender(apiClient);
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -131,19 +136,20 @@ const LEGAL_CHECK_WAIT_MS = 2000;
 if (TaskManager && BackgroundFetch) {
   try {
     TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
-      try {
-        const session = await authStorage.read();
-        if (!session) return BackgroundFetch!.BackgroundFetchResult.NoData;
-        const accountId = accountIdFromSession(session);
-        const pending = await activitySync.syncPending(accountId);
-        if (pending.length > 0) {
-          return BackgroundFetch!.BackgroundFetchResult.NewData;
-        }
-        return BackgroundFetch!.BackgroundFetchResult.NoData;
-      } catch (error) {
-        console.error('Background sync failed:', error);
-        return BackgroundFetch!.BackgroundFetchResult.Failed;
-      }
+      const outcome = await runBackgroundSync({
+        readAccountId: async () => {
+          const session = await authStorage.read();
+          return session ? accountIdFromSession(session) : undefined;
+        },
+        openStore: () => activityRecorder.initialize(),
+        syncPending: (accountId) => activitySync.syncPending(accountId),
+        onError: (error) => console.error('Background sync failed:', error)
+      });
+      return outcome === 'new-data'
+        ? BackgroundFetch!.BackgroundFetchResult.NewData
+        : outcome === 'no-data'
+          ? BackgroundFetch!.BackgroundFetchResult.NoData
+          : BackgroundFetch!.BackgroundFetchResult.Failed;
     });
   } catch (error) {
     console.warn('Could not register background sync task:', error);
@@ -169,7 +175,7 @@ if (TaskManager) {
 }
 
 /**
- * What the screen switch below returns for the Map tab. The Turf screen itself
+ * What the screen switch below returns for Turf on the Run tab. The Turf screen itself
  * is drawn outside the switch so it can stay mounted while hidden; this marker
  * tells the shell that the map is the screen being shown.
  */
@@ -202,9 +208,19 @@ function RunSphereApp() {
   const styles = useAppStyles();
   const [onboarding, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
   const [activeTab, setActiveTab] = useState<Tab>(landingTab);
-  const [claimRunId, setClaimRunId] = useState<string>();
+  const [turf, setTurf] = useState<{ runId?: string }>();
+  const openTurf = (runId?: string) => {
+    setTurf(runId ? { runId } : {});
+    setFocus('none');
+    setSelectedQuest(undefined);
+    setActiveTab('Run');
+  };
+  const openRunMap = () => {
+    setTurf(undefined);
+    setActiveTab('Run');
+  };
   useEffect(() => {
-    if (activeTab !== 'Map') setClaimRunId(undefined);
+    if (activeTab !== 'Run') setTurf(undefined);
   }, [activeTab]);
   const [activityRoute, dispatchActivityRoute] = useReducer(
     activityFlowReducer,
@@ -212,28 +228,36 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  const [runner, setRunner] = useState<RunnerSelection>();
+  // Only the newest authenticated recovery may restore a local route.
+  const recoveryAttempt = useRef(0);
   const profileCache = useMemo(
     () => (accountId ? createProfileCache(apiClient) : undefined),
     [accountId]
   );
-  const historyCache = useMemo(
-    () =>
-      accountId
-        ? profileResource<Awaited<ReturnType<typeof loadActivityHistory>>>(() =>
-            loadActivityHistory(accountId, activitySync)
-          )
-        : undefined,
-    [accountId]
-  );
-  /**
-   * The Map tab stays mounted, hidden, once it has been opened, so coming back
-   * doesn't rebuild the map and refetch everything. Released on sign-out and
-   * during a recorded run, when the live map and GPS need the phone more.
-   */
-  const [mapOpened, setMapOpened] = useState(false);
+  // Opening Profile retries any run that hasn't uploaded yet, as the old
+  // "Your runs" list did, so a run that failed offline doesn't wait for the
+  // next background sync. One upload per run is kept by `activitySync` (B58).
+  useEffect(() => {
+    if (activeTab !== 'Profile' || !accountId) return;
+    void activitySync
+      .syncPending(accountId)
+      .then((results) => {
+        if (results.length) profileCache?.runs.invalidate();
+      })
+      .catch(() => undefined);
+  }, [activeTab, accountId, profileCache]);
+  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(), [profileCache]);
+  // New watch runs on app open, for an account that connected Health Connect (ADR-0020 4c).
+  useHealthConnectAutoSync({
+    enabled: WEARABLES_ENABLED && onboarding.step === 'complete',
+    accountId,
+    api: apiClient,
+    onAdded: refreshRuns
+  });
   /** The How Turf works story, over everything while it plays. */
   const [storyOpen, setStoryOpen] = useState(false);
-  // Fetch the Map tab's dark style once signed in, so the first visit opens on it.
+  // Fetch the run map's dark style once signed in, so the first visit opens on it.
   useEffect(() => {
     if (accountId) prefetchTurfWorldStyle();
   }, [accountId]);
@@ -293,10 +317,16 @@ function RunSphereApp() {
    * is signed in, so a link opened before sign-up still works afterwards.
    */
   const [pendingInvite, setPendingInvite] = useState<string>();
+  const [healthPermissionsShown, setHealthPermissionsShown] = useState(false);
   useEffect(() => {
     const take = (url: string | null) => {
       const token = inviteTokenFromUrl(url);
       if (token) setPendingInvite(token);
+      // A watch-brand sign-in coming back (ADR-0020 5c): "Watches and devices" finishes it.
+      const brand = WEARABLES_ENABLED ? brandReturnFromUrl(url) : undefined;
+      if (brand) brandReturns.put(brand);
+      // Health Connect asking why TURFR wants access (ADR-0020 4d; MainActivity).
+      if (WEARABLES_ENABLED && isHealthPermissionsLink(url)) setHealthPermissionsShown(true);
     };
     void Linking.getInitialURL()
       .then(take)
@@ -323,6 +353,33 @@ function RunSphereApp() {
       store: pushRegistrationStore
     });
   }, []);
+  const restoreAccountRecording = useCallback(
+    async (scope: string, session: StoredAuthSession): Promise<boolean> => {
+      // A late initial launch must not supersede a newer sign-in.
+      if (!authStorage.isCurrent(session)) return false;
+      const attempt = ++recoveryAttempt.current;
+      const recovered = await activityRecorder.recoverPaused(scope, new Date().toISOString());
+      const current = await authStorage.readCurrent();
+      if (
+        !authStorage.isCurrent(session) ||
+        !current ||
+        !acceptsAccountRecovery({
+          attempt,
+          newestAttempt: recoveryAttempt.current,
+          capturedGeneration: session.generation,
+          currentGeneration: current.generation,
+          capturedAccountId: scope,
+          currentAccountId: accountIdFromSession(current)
+        })
+      )
+        return false;
+      setAccountId(scope);
+      setRecording(recovered);
+      if (recovered) dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
+      return true;
+    },
+    []
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -349,22 +406,17 @@ function RunSphereApp() {
           }
         }
 
-        const session = await authStorage.read();
+        const session = await authStorage.readCurrent();
         if (!session) return;
         const scope = accountIdFromSession(session);
         await activityRecorder.rekeyLegacyScopes(scope, legacyAccountScopesFor(session));
         // M1 keeps acquisition in memory; discard only legacy pre-route rows after account scope is known.
         await activityRecorder.discardLegacyPreparation(scope);
-        const recovered = await activityRecorder.recoverPaused(scope, new Date().toISOString());
-        if (!mounted) return;
-        setAccountId(scope);
+        if (!mounted || !(await restoreAccountRecording(scope, session))) return;
         // A restored session re-registers: a provider token can be rotated by
         // the OS while the app is closed, and a stale address is a silent hole
         // in delivery rather than an error anybody sees.
         claimPushAddress();
-        setRecording(recovered);
-        if (recovered)
-          dispatchActivityRoute({ type: 'restore-recording', origin: { kind: 'home' } });
         dispatch({ type: 'restoreSession' });
       } catch (error) {
         console.error('Unable to initialize encrypted activity storage', error);
@@ -380,10 +432,11 @@ function RunSphereApp() {
     return () => {
       mounted = false;
     };
-  }, [claimPushAddress, storageAttempt]);
+  }, [claimPushAddress, restoreAccountRecording, storageAttempt]);
 
   const finishSession = useCallback(() => {
     apiClient.clearReadCache();
+    safetyShareSender.clear();
     setActiveTab(landingTab);
     setProfileEntry('profile');
     setSelectedQuest(undefined);
@@ -392,9 +445,9 @@ function RunSphereApp() {
     setRouteGuide(undefined);
     setHomeLoop(undefined);
     setRecording(undefined);
-    setMapOpened(false);
     setStoryOpen(false);
     setAccountId(undefined);
+    setRunner(undefined);
     dispatch({ type: 'logoutComplete' });
   }, []);
   const expireSession = useCallback(() => {
@@ -405,7 +458,8 @@ function RunSphereApp() {
       push: {
         revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
       },
-      ...(accountId ? { recorder: { clear: () => activityRecorder.clearAccount(accountId) } } : {})
+      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {}),
+      clearRecorder: false
     }).then(finishSession);
   }, [accountId, finishSession]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
@@ -487,7 +541,38 @@ function RunSphereApp() {
   // An invite or changed terms waits while a run is being set up or recorded:
   // taking over the screen would stop the run's GPS.
   const interruptible = mayInterrupt(activityRoute, recording?.state);
-  if (onboarding.step === 'complete' && pendingInvite && accountId && interruptible)
+  // Before sign-in matters: Health Connect may open this for someone signed out.
+  if (healthPermissionsShown)
+    return (
+      <SafeAreaView style={styles.screen}>
+        <FocusedScrollShell>
+          <HealthPermissionsInfo
+            privacyUrl={apiClient.legalPageUrl('privacy')}
+            onClose={() => setHealthPermissionsShown(false)}
+          />
+        </FocusedScrollShell>
+      </SafeAreaView>
+    );
+  // `Onboarding` advances to complete immediately after authentication; wait
+  // for its account-scoped recorder recovery rather than exposing a new run.
+  if (accountRecoveryPending(onboarding.step === 'complete', accountId))
+    return (
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
+      />
+    );
+  if (
+    showInviteSheet({
+      pendingInvite,
+      signedIn: Boolean(accountId),
+      onboardingComplete: onboarding.step === 'complete',
+      recordingRun: Boolean(recording)
+    }) &&
+    accountId &&
+    pendingInvite &&
+    interruptible
+  )
     return (
       <SafeAreaView style={styles.screen}>
         <FocusedScrollShell>
@@ -532,35 +617,28 @@ function RunSphereApp() {
         dispatch={dispatch}
         api={apiClient}
         onAuthenticated={(session) => {
-          setAccountId(accountIdFromSession(session));
-          claimPushAddress();
+          const scope = accountIdFromSession(session);
+          void (async () => {
+            const current = await authStorage.readCurrent();
+            if (!current || accountIdFromSession(current) !== scope) return;
+            if (await restoreAccountRecording(scope, current)) claimPushAddress();
+          })().catch(() => setInitializationState('storage-failure'));
         }}
       />
     );
 
-  /**
-   * Open the prepare screen for a run in the given mode (M9 9.5). Most starts
-   * go through the picker (`chooseRun`); the ones that skip it already say
-   * what the run is for. "Run here" on the map and a suggested loop are Turf
-   * runs, and a quest's Start is a quest run.
-   */
+  // The recorder still writes an explicit mode for compatibility. A normal
+  // run can contain a loop, but only starting from a quest can earn its stops.
   const openActivity = (
-    origin: 'home' | 'quests' | 'map' | 'quest-detail',
+    origin: 'home' | 'quests' | 'map' | 'social' | 'profile' | 'quest-detail',
     start: RunStart = TURF_RUN
   ) => {
     const capturedOrigin =
       origin === 'quest-detail' && selectedQuest
         ? { kind: 'quest-detail' as const, quest: selectedQuest }
-        : { kind: origin as 'home' | 'quests' | 'map' };
+        : { kind: origin as 'home' | 'quests' | 'map' | 'social' | 'profile' };
     dispatchActivityRoute({ type: 'start-run', origin: capturedOrigin, start });
     setSelectedQuest(undefined);
-    setActiveTab('Run');
-  };
-  /** The Run tab's mode picker (M9 9.6), opened by Home's Start and the Run tab. */
-  const chooseRun = (origin: 'home' | 'map') => {
-    dispatchActivityRoute({ type: 'choose-mode', origin: { kind: origin } });
-    setSelectedQuest(undefined);
-    setActiveTab('Run');
   };
   const openStory = () => setStoryOpen(true);
   // Finishing or skipping both count as seen: it never plays itself twice.
@@ -570,7 +648,6 @@ function RunSphereApp() {
   };
   const exitActivity = () => {
     const origin = routeOrigin(activityRoute);
-    if (recording && !recording.serverOnly) historyCache?.invalidate();
     dispatchActivityRoute({ type: 'exit' });
     setRecording(undefined);
     setRouteGuide(undefined);
@@ -589,11 +666,9 @@ function RunSphereApp() {
       ? origin.quest.title
       : origin?.kind === 'quests'
         ? 'Quests'
-        : origin?.kind === 'map'
-          ? 'Map'
-          : origin?.kind === 'home'
-            ? 'Home'
-            : undefined;
+        : origin
+          ? activityOriginReturn(origin).activeTab
+          : undefined;
   const shell = selectAppShell({
     activityRoute: activityRoute.screen,
     hasRecording: Boolean(recording),
@@ -603,7 +678,7 @@ function RunSphereApp() {
     ),
     focus,
     mapInteractive:
-      activeTab === 'Map' &&
+      activeTab === 'Run' &&
       !selectedQuest &&
       focus === 'none' &&
       activityRoute.screen === 'idle' &&
@@ -612,15 +687,15 @@ function RunSphereApp() {
   const content =
     recording && accountId ? (
       <ActivityRecording
+        api={apiClient}
         session={recording}
         accountId={accountId}
+        safetyShares={safetyShareSender}
         {...(routeGuide ? { guide: routeGuide } : {})}
         {...(questRun ? { quest: questRun } : {})}
         onOpenMap={(runId) => {
           exitActivity();
-          setClaimRunId(runId);
-          setActiveTab('Map');
-          setFocus('none');
+          openTurf(runId);
         }}
         onChange={(session) => {
           if (session?.state === 'completed-local') {
@@ -638,55 +713,25 @@ function RunSphereApp() {
           setRecording(session);
         }}
         onExit={exitActivity}
-        onDeleted={(deleted) => {
-          const cached = historyCache?.peek();
-          if (cached) {
-            historyCache?.write({
-              items: cached.items.filter((item) => item.id !== deleted.id),
-              details: Object.fromEntries(
-                Object.entries(cached.details).filter(([id]) => id !== deleted.remoteId)
-              )
-            });
-          }
-          historyCache?.invalidate();
-          profileCache?.runs.invalidate();
-        }}
+        onDeleted={() => profileCache?.runs.invalidate()}
         sync={activitySync}
       />
-    ) : showsModePicker(activityRoute, activeTab, focus) && accountId ? (
-      <RunModePicker
-        onBrowseRoutes={() => {
-          dispatchActivityRoute({ type: 'exit' });
-          setRouteGuide(undefined);
-          setFocus('route-preview');
-        }}
-        onPick={(mode) => {
-          const pick = pickRunMode(mode);
-          const from = routeOrigin(activityRoute) ?? { kind: 'home' as const };
-          if (pick.kind === 'start') {
-            dispatchActivityRoute({ type: 'start-run', origin: from, start: pick.start });
-            return;
-          }
-          dispatchActivityRoute({ type: 'exit' });
-          // A quest's own Start begins the quest run once it's taken on.
-          setActiveTab('Home');
-          setFocus('quests');
-        }}
-      />
     ) : activityRoute.screen === 'prepare' && accountId ? (
-      <ActivityPreparation
-        accountId={accountId}
-        start={activityRoute.start}
-        {...(activityRoute.origin.kind === 'quest-detail'
-          ? { questTitle: activityRoute.origin.quest.title }
-          : {})}
-        {...(originLabel ? { originLabel } : {})}
-        {...(routeGuide ? { guide: routeGuide } : {})}
-        onChange={(session) => {
-          dispatchActivityRoute({ type: 'recording-active' });
-          setRecording(session);
+      <RunMapScreen
+        preparation={{
+          accountId,
+          start: activityRoute.start,
+          ...(activityRoute.origin.kind === 'quest-detail'
+            ? { questTitle: activityRoute.origin.quest.title }
+            : {}),
+          ...(originLabel ? { originLabel } : {}),
+          ...(routeGuide ? { guide: routeGuide } : {}),
+          onChange: (session) => {
+            dispatchActivityRoute({ type: 'recording-active' });
+            setRecording(session);
+          },
+          onExit: exitActivity
         }}
-        onExit={exitActivity}
       />
     ) : focus === 'route-preview' ? (
       <RoutePreviewScreen
@@ -702,7 +747,7 @@ function RunSphereApp() {
           // Not a decline: passing on a route today is not rejecting one.
           setRouteGuide(undefined);
           setFocus('none');
-          chooseRun('home');
+          openActivity('home');
         }}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
@@ -718,7 +763,7 @@ function RunSphereApp() {
       <ExploreScreen
         api={apiClient}
         onSelectQuest={setSelectedQuest}
-        onStart={() => openActivity('quests', FREE_RUN)}
+        onStart={() => openActivity('quests')}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
       />
@@ -727,21 +772,19 @@ function RunSphereApp() {
         api={apiClient}
         accountId={accountId}
         initialScreen="play"
+        onOpenRunner={setRunner}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
       />
     ) : activeTab === 'Home' ? (
       <HomeScreen
-        onOpenClaim={(runId) => {
-          setClaimRunId(runId);
-          setActiveTab('Map');
-        }}
+        onOpenClaim={openTurf}
         api={apiClient}
-        onStart={() => chooseRun('home')}
+        onStart={openRunMap}
         onOpenChallenges={() => setFocus('challenges')}
         onOpenQuests={() => setFocus('quests')}
         onSelectQuest={setSelectedQuest}
-        onOpenMap={() => setActiveTab('Map')}
+        onOpenMap={() => openTurf()}
         onOpenNotifications={() => {
           setProfileEntry('notifications');
           setActiveTab('Profile');
@@ -756,14 +799,19 @@ function RunSphereApp() {
         }}
         onSessionExpired={expireSession}
       />
-    ) : activeTab === 'Map' ? (
-      MAP_SLOT
+    ) : activeTab === 'Run' ? (
+      turf ? (
+        MAP_SLOT
+      ) : (
+        <RunMapScreen onStart={() => openActivity('map')} onOpenTurf={() => openTurf()} />
+      )
     ) : activeTab === 'Social' ? (
       <PlayScreen
         key={socialEntry}
         api={apiClient}
         accountId={accountId}
         initialScreen={socialEntry === 'friends' ? 'friends' : 'social'}
+        onOpenRunner={setRunner}
         onSessionExpired={expireSession}
       />
     ) : (
@@ -775,36 +823,37 @@ function RunSphereApp() {
           accountId={accountId}
           initialScreen={profileEntry}
           onLogoutComplete={finishSession}
-          history={
-            accountId &&
-            historyCache && (
-              <ActivityHistory accountId={accountId} cache={historyCache} onOpen={setRecording} />
-            )
-          }
+          onSessionExpired={expireSession}
           onReplayTour={() => setTour({ index: 0 })}
+          onStartRun={openRunMap}
           onNavigate={(target) => {
             // Friend requests open the friends list inside Social; challenges
             // and quests open over Home (`NOTIFICATION_TARGET_FOCUS`).
             setSocialEntry(target === 'friends' ? 'friends' : 'feed');
             setFocus(NOTIFICATION_TARGET_FOCUS[target]);
-            setActiveTab(NOTIFICATION_TARGET_TAB[target]);
+            if (target === 'map') openTurf();
+            else setActiveTab(NOTIFICATION_TARGET_TAB[target]);
           }}
         />
       </>
     );
 
   const mapShown = content === MAP_SLOT;
-  // Adjusting state while rendering (React's "previous render" pattern): hooks
-  // can't run here, below the early returns.
-  if (mapShown && !mapOpened && !recording) setMapOpened(true);
-  if (recording && mapOpened) setMapOpened(false);
-  const keepMap = Boolean(accountId) && !recording && (mapShown || mapOpened);
 
   return (
     <ForceTheme>
-      <SafeAreaView edges={['top']} style={styles.screen}>
+      <SafeAreaView
+        edges={isTabBarVisible(shell) ? ['top'] : ['top', 'bottom']}
+        style={styles.screen}
+      >
         <RunDetailProvider
-          renderDetail={(props) => <RunDetailScreen {...props} api={apiClient} />}
+          renderDetail={(props) => (
+            <RunDetailScreen
+              {...props}
+              api={apiClient}
+              onDelete={() => activitySync.deleteRemote(accountId!, props.run.item.id)}
+            />
+          )}
           onOpenChange={setRunOpen}
         >
           {/* What the tour's panels blur on Android (M9 9.23). */}
@@ -813,42 +862,48 @@ function RunSphereApp() {
             style={styles.screen}
             // Android has no accessibilityViewIsModal: hide the app from
             // TalkBack while the tour is over it (found on a phone, M9 9.29).
-            importantForAccessibility={tour || runOpen ? 'no-hide-descendants' : 'auto'}
+            importantForAccessibility={tour || runOpen || runner ? 'no-hide-descendants' : 'auto'}
+            accessibilityElementsHidden={Boolean(runner)}
           >
-            {keepMap ? (
-              <View
-                key={accountId}
-                style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
-                importantForAccessibility={mapShown ? 'auto' : 'no-hide-descendants'}
-              >
-                <FocusedFlexShell fullBleed>
-                  <TurfScreen
-                    api={apiClient}
-                    visible={mapShown}
-                    {...(claimRunId ? { requestedRunId: claimRunId } : {})}
-                    {...(accountId ? { accountId } : {})}
-                    onOpenRun={() => openActivity('map')}
-                    onClaimed={() => {
-                      profileCache?.turf.invalidate();
-                      profileCache?.progression.invalidate();
-                      profileCache?.runs.invalidate();
-                    }}
-                    onOpenProfile={() => {
-                      setProfileEntry('profile');
-                      setActiveTab('Profile');
-                    }}
-                    onSessionExpired={expireSession}
-                    onOpenStory={openStory}
-                    storyBlocked={Boolean(tour)}
-                  />
-                </FocusedFlexShell>
-              </View>
+            {/* Recording needs its own map. Release Turf as soon as a run starts. */}
+            {accountId &&
+            !recording &&
+            activityRoute.screen !== 'prepare' &&
+            (activeTab !== 'Run' || mapShown) ? (
+              <TurfTabRetention key={accountId} visible={mapShown}>
+                <View
+                  style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
+                  importantForAccessibility={mapShown ? 'auto' : 'no-hide-descendants'}
+                >
+                  <FocusedFlexShell fullBleed>
+                    <TurfScreen
+                      api={apiClient}
+                      visible={mapShown}
+                      onOpenRunner={setRunner}
+                      {...(turf?.runId ? { requestedRunId: turf.runId } : {})}
+                      onBackToRun={openRunMap}
+                      accountId={accountId}
+                      onOpenRun={() => openActivity('map')}
+                      onClaimed={() => {
+                        profileCache?.turf.invalidate();
+                        profileCache?.progression.invalidate();
+                        profileCache?.runs.invalidate();
+                      }}
+                      onOpenProfile={() => {
+                        setProfileEntry('profile');
+                        setActiveTab('Profile');
+                      }}
+                      onSessionExpired={expireSession}
+                      onOpenStory={openStory}
+                      storyBlocked={Boolean(tour)}
+                    />
+                  </FocusedFlexShell>
+                </View>
+              </TurfTabRetention>
             ) : null}
             {mapShown ? null : shell === 'tab-scroll' ? (
               <TabScrollShell>{content}</TabScrollShell>
-            ) : shell === 'tab-map' ? (
-              <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
-            ) : shell === 'focused-map' ? (
+            ) : shell === 'tab-map' || shell === 'focused-map' ? (
               <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
             ) : shell === 'focused-scroll' ? (
               <FocusedScrollShell>{content}</FocusedScrollShell>
@@ -858,23 +913,32 @@ function RunSphereApp() {
             {isTabBarVisible(shell) && (
               <TabBar
                 activeTab={activeTab}
-                turf={shell === 'tab-map'}
                 onChange={(tab) => {
                   setSelectedQuest(undefined);
                   setFocus('none');
                   setRouteGuide(undefined);
                   if (tab !== 'Social') setSocialEntry('feed');
                   if (tab !== 'Profile') setProfileEntry('profile');
-                  if (tab === 'Run') {
-                    if (activeTab !== 'Run') chooseRun(activeTab === 'Map' ? 'map' : 'home');
-                    return;
-                  }
                   dispatchActivityRoute({ type: 'select-tab' });
-                  setActiveTab(tab);
+                  if (tab === 'Run') openRunMap();
+                  else setActiveTab(tab);
                 }}
               />
             )}
           </BlurTargetView>
+          {runner && (
+            <View
+              style={StyleSheet.absoluteFill}
+              importantForAccessibility={runOpen ? 'no-hide-descendants' : 'auto'}
+            >
+              <RunnerProfileSheet
+                key={runner.username}
+                api={apiClient}
+                {...runner}
+                onClose={() => setRunner(undefined)}
+              />
+            </View>
+          )}
           {tour ? (
             <TutorialOverlay
               blurTarget={tourBlurTarget}
@@ -893,7 +957,7 @@ function RunSphereApp() {
                 onDone={closeStory}
                 onStartRun={() => {
                   closeStory();
-                  chooseRun('map');
+                  openActivity('map');
                 }}
               />
             </View>

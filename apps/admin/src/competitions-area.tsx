@@ -33,6 +33,7 @@ export function CompetitionsView({
   const [rewards, setRewards] = useState('');
   const [drafting, setDrafting] = useState(false);
   const [cancelling, setCancelling] = useState<CompetitionSummary>();
+  const [announcing, setAnnouncing] = useState<CompetitionSummary>();
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
   const shown = needle
@@ -82,16 +83,7 @@ export function CompetitionsView({
                 competition.status === 'finalized' || competition.status === 'cancelled' ? null : (
                   <RowMenu label={`Actions for ${competition.title}`}>
                     {competition.status === 'draft' ? (
-                      <MenuItem
-                        onSelect={() =>
-                          void run(
-                            () => setCompetitionStatus(accessToken, competition.id, true),
-                            'Announced. Members can enter it now.'
-                          ).then(onChanged)
-                        }
-                      >
-                        Announce
-                      </MenuItem>
+                      <MenuItem onSelect={() => setAnnouncing(competition)}>Announce</MenuItem>
                     ) : null}
                     <MenuItem danger onSelect={() => setCancelling(competition)}>
                       Cancel competition
@@ -105,6 +97,21 @@ export function CompetitionsView({
           emptyMessage={loading ? 'Loading…' : 'No competitions yet.'}
         />
       </Section>
+
+      <ConfirmDialog
+        open={announcing !== undefined}
+        title={`Announce ${announcing?.title ?? 'this competition'}?`}
+        description="Members can see and enter it straight away. It can be cancelled, but not un-announced."
+        confirmLabel="Announce it"
+        onClose={() => setAnnouncing(undefined)}
+        onConfirm={() => {
+          if (!announcing) return;
+          void run(
+            () => setCompetitionStatus(accessToken, announcing.id, true),
+            'Announced. Members can enter it now.'
+          ).then(onChanged);
+        }}
+      />
 
       <ConfirmDialog
         open={cancelling !== undefined}

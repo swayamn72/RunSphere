@@ -50,7 +50,8 @@ export default tseslint.config(
       '**/*.cjs',
       // Expo/Metro/Babel load these config files with `require` in Node.
       '**/metro.config.js',
-      '**/babel.config.js'
+      '**/babel.config.js',
+      '**/react-native.config.js'
     ],
     languageOptions: {
       sourceType: 'commonjs',

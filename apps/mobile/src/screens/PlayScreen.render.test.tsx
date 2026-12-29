@@ -52,7 +52,6 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
-vi.mock('../components/Mascot', () => ({ LoopMascot: () => null }));
 vi.mock('../components/primitives', () => ({
   // Rendered as a real pressable so a test can press it the way a person
   // would, by the name a screen reader announces.
@@ -313,6 +312,18 @@ const hostsMatching = (
   );
 
 describe('challenge list render', () => {
+  it('switches selected tabs immediately with reduced motion, including after layout', async () => {
+    const renderer = await renderNearby(stubApi({}));
+    const track = renderer.root.find((node) => node.props.accessibilityRole === 'tablist');
+    const row = track.find((node) => typeof node.props.onLayout === 'function');
+    await act(async () => row.props.onLayout({ nativeEvent: { layout: { width: 330 } } }));
+    expect(byLabelText(renderer, 'Nearby')[0]!.props.accessibilityState.selected).toBe(true);
+    expect(track.findAll((node) => (node.type as unknown) === 'Animated.View')).toHaveLength(0);
+    await act(async () => byLabelText(renderer, 'Friends')[0]!.props.onPress());
+    expect(byLabelText(renderer, 'Friends')[0]!.props.accessibilityState.selected).toBe(true);
+    expect(byLabelText(renderer, 'Nearby')[0]!.props.accessibilityState.selected).toBe(false);
+  });
+
   it('loads only the visible Social panel, then fetches Global on selection', async () => {
     const api = stubApi({});
     const friends = vi.spyOn(api, 'getFriendStandings');
@@ -324,6 +335,16 @@ describe('challenge list render', () => {
     expect(global).toHaveBeenCalledTimes(1);
     expect(nearby).not.toHaveBeenCalled();
     expect(challenges).not.toHaveBeenCalled();
+  });
+  it('keeps the last friend standings on screen while coming back to Friends reloads them', async () => {
+    const api = stubApi({});
+    const renderer = await renderGlobalBoard(api);
+    // The reload after coming back never answers within this test.
+    vi.spyOn(api, 'getFriendStandings').mockImplementation(() => new Promise(() => undefined));
+    await act(async () => byLabelText(renderer, 'Friends')[0]!.props.onPress());
+    await act(async () => undefined);
+    expect(renderedText(renderer)).toContain('Active minutes');
+    expect(renderedText(renderer)).not.toContain('Loading standings.');
   });
   // Guidance caps are per installation, so each case starts from a clean slate
   // rather than inheriting the cue budget the previous case spent.
@@ -388,9 +409,25 @@ describe('challenge list render', () => {
 
     const text = renderedText(renderer);
     expect(text).toContain('IN PROGRESS');
-    expect(text).toContain('Scores are counted once the challenge');
+    expect(text).toContain('Scores appear when the challenge ends');
     // Nothing that reads as a score or a lead may appear mid-window.
     expect(text).not.toMatch(/finished ahead|Tied|\d+ to \d+/);
+  });
+
+  it.each([
+    ['2026-09-02T18:29:59.999Z', '1 day left'],
+    ['2026-09-02T18:30:00.000Z', 'Counting the final results']
+  ])('uses the Kolkata date for the countdown at %s', async (instant, expected) => {
+    vi.setSystemTime(new Date(instant));
+    try {
+      const renderer = await renderPlay(
+        stubApi({ challenges: [challenge({ status: 'active', periodEnd: '2026-09-03' })] })
+      );
+      expect(renderedText(renderer)).toContain(expected);
+      await act(() => renderer.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports a finished-but-unscored challenge as counting, not as a zero', async () => {
@@ -508,7 +545,7 @@ describe('challenge list render', () => {
 
   it('guides an account with no challenges toward inviting a friend', async () => {
     const renderer = await renderPlay(stubApi({}));
-    expect(renderedText(renderer)).toContain('Invite a friend');
+    expect(renderedText(renderer)).toContain('Challenge a friend');
   });
 });
 
@@ -542,9 +579,8 @@ describe('the global board', () => {
     expect(rendered).toContain('Ravi');
     expect(rendered).toContain('200 min');
     expect(rendered).toContain('Maya (you)');
-    expect(rendered).toContain('You are #2 with 120 min');
-    // A division is a length of time on TURFR, never a pace or a place.
-    expect(rendered).toContain('how many weeks you have been active');
+    expect(rendered).not.toContain('Your rank');
+    expect(rendered).not.toContain('how many weeks you have been active');
     // An entry is a rank, a name, and one number of minutes — nothing else.
     const labels = renderer.root
       .findAll(
@@ -556,8 +592,8 @@ describe('the global board', () => {
       )
       .map((node) => String((node.props as Record<string, unknown>)['accessibilityLabel']));
     expect(labels).toEqual([
-      'Rank 1, Ravi, 200 counted active minutes',
-      'Rank 2, Maya (you), 120 counted active minutes'
+      'Rank 1, Ravi, 200 active minutes',
+      'Rank 2, Maya (you), 120 active minutes'
     ]);
   });
 
@@ -573,7 +609,9 @@ describe('the global board', () => {
       })
     );
 
-    expect(renderedText(renderer)).toContain('Your first counted minutes this week put you on it');
+    expect(renderedText(renderer)).toContain('No rankings yet this week.');
+    expect(renderedText(renderer)).not.toContain('You are on the board');
+    expect(renderedText(renderer)).toContain('Leave the global board');
   });
 
   it('offers a way off the board that reaches the server', async () => {
@@ -604,9 +642,9 @@ describe('the global board', () => {
 
 describe('scheduled competitions', () => {
   it('says nothing is scheduled rather than showing an empty list', async () => {
-    const renderer = await renderNearby(stubApi({}));
+    const renderer = await renderNearby(stubApi({ territory: season() }));
 
-    expect(renderedText(renderer)).toContain('No competition is scheduled');
+    expect(renderedText(renderer)).toContain('No upcoming competitions.');
   });
 
   it('announces the window, entrants, and rewards before anybody enters', async () => {
@@ -618,7 +656,7 @@ describe('scheduled competitions', () => {
     expect(rendered).toContain('2026-09-07 to 2026-09-14');
     expect(rendered).toContain('12 entrants');
     expect(rendered).toContain('Rewards: A cosmetic badge');
-    expect(rendered).toContain('The whole window is scored however late you enter');
+    expect(rendered).toContain('full competition, even if you join late');
   });
 
   it('states an eligibility band whether or not the reader clears it', async () => {
@@ -627,8 +665,8 @@ describe('scheduled competitions', () => {
     );
     const rendered = renderedText(renderer);
 
-    expect(rendered).toContain('8 or more earlier active weeks');
-    expect(rendered).toContain('not you yet');
+    expect(rendered).toContain('8 active weeks required');
+    expect(rendered).toContain('Entry locked');
     // An account that cannot enter is not offered a control that would fail.
     expect(byLabelText(renderer, 'Enter the competition')).toHaveLength(0);
   });
@@ -686,12 +724,13 @@ describe('scheduled competitions', () => {
 });
 
 describe('the territory season', () => {
-  it('says no season is running, and points at what to do instead', async () => {
+  it('shows a short empty state when there is no season', async () => {
     const renderer = await renderNearby(stubApi({}));
     const rendered = renderedText(renderer);
 
-    expect(rendered).toContain('No season is running');
-    expect(rendered).toContain('Quests and your weekly goal');
+    expect(rendered).toContain('No events to join right now.');
+    expect(rendered).not.toContain('No active season.');
+    expect(rendered).not.toContain('Territory capture');
     // A season is not a permanent fixture, so nothing promises one is coming.
     expect(rendered).not.toMatch(/coming soon|next season starts/i);
   });
@@ -700,10 +739,10 @@ describe('the territory season', () => {
     const withSeason = await renderNearby(stubApi({ territory: season() }));
     const without = await renderNearby(stubApi({}));
 
-    // The word "season" promises a map, and there is no map yet — so the note
-    // appears in both states rather than only where a season exists.
-    expect(renderedText(withSeason)).toContain('no cell is claimed');
-    expect(renderedText(without)).toContain('no cell is claimed');
+    expect(renderedText(withSeason)).toContain(
+      'No location tracking, claims or rankings this season.'
+    );
+    expect(renderedText(without)).not.toContain('no cell is claimed');
   });
 
   it('never displays a rank, because none is calculated', async () => {
@@ -740,7 +779,7 @@ describe('the territory season', () => {
       })
     );
 
-    expect(renderedText(renderer)).toContain('No areas are held this week yet');
+    expect(renderedText(renderer)).toContain('No areas claimed since the weekly reset');
   });
 
   it('offers an explicit join and says what taking part records', async () => {
@@ -749,7 +788,7 @@ describe('the territory season', () => {
 
     expect(rendered).toContain('Spring season');
     expect(rendered).toContain('12 taking part');
-    expect(rendered).toContain('Nothing about where you go is read');
+    expect(rendered).toContain('No location tracking');
     expect(byLabelText(renderer, 'Take part')).toHaveLength(1);
   });
 
@@ -770,8 +809,8 @@ describe('the territory season', () => {
     expect(rendered).toContain('Your group: Returning');
     // The explanation is the point: a label somebody cannot question is worse
     // than no label.
-    expect(rendered).toContain('active in 9 earlier weeks');
-    expect(rendered).toContain('nothing you do later moves you');
+    expect(rendered).toContain('9 active weeks before joining');
+    expect(rendered).not.toContain('Joining saves your entry and group');
     expect(byLabelText(renderer, 'Leave the season')).toHaveLength(1);
   });
 
@@ -804,7 +843,7 @@ describe('the territory season', () => {
     expect(cardText).toContain('Running');
     // The card *says* there is no rank, which is the point — what it must not
     // do is show one: no position, no held-cell count, no standing.
-    expect(cardText).toContain('no rank is calculated');
+    expect(cardText).toContain('No location tracking, claims or rankings this season.');
     expect(cardText).not.toMatch(/#\d|Rank \d|\d+(st|nd|rd|th) place|cells held/i);
   });
 

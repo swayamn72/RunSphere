@@ -30,7 +30,7 @@ const challengeRow = (overrides: Record<string, unknown> = {}) => ({
 
 const activity = (minutes: number, processedAt: string) => ({
   active_duration_seconds: minutes * 60,
-  processed_at: new Date(processedAt)
+  scored_at: new Date(processedAt)
 });
 
 /**
@@ -219,14 +219,18 @@ describe('scoreChallenge', () => {
   it('reads only server-derived, non-deleted activity inside the window', async () => {
     const db = scoringDatabase();
     await scoreChallenge(db.database(), 'challenge-1');
+    const challengeCall = db.query.mock.calls.find(([sql]) =>
+      sql.includes('FROM challenges WHERE id')
+    );
+    expect(challengeCall?.[0]).toContain("to_char(period_start::timestamp, 'YYYY-MM-DD')");
     const activityCall = db.query.mock.calls.find(([sql]) =>
       String(sql).includes('FROM activity_submissions')
     );
     const sql = String(activityCall?.[0]);
     expect(sql).toContain("submission.status = 'derived'");
     expect(sql).toContain('submission.deleted_at IS NULL');
-    expect(sql).toContain('submission.processed_at >= $2');
-    expect(sql).toContain('submission.processed_at < $3');
+    expect(sql).toContain('ELSE submission.run_started_at END) >= $2');
+    expect(sql).toContain('ELSE submission.run_started_at END) < $3');
     // 2026-08-31 00:00 Asia/Kolkata through the 3-day window.
     expect((activityCall?.[1] as Date[])[1]?.toISOString()).toBe('2026-08-30T18:30:00.000Z');
     expect((activityCall?.[1] as Date[])[2]?.toISOString()).toBe('2026-09-02T18:30:00.000Z');

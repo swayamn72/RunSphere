@@ -205,14 +205,14 @@ describe('when there is nothing to show', () => {
   it('distinguishes an empty dataset from a runner who keeps declining', () => {
     expect(
       unavailableMessage(response({ data: [], unavailableReason: 'no_curated_routes' }))
-    ).toContain('No reviewed routes near you yet');
+    ).toContain('No routes nearby');
     expect(unavailableMessage(response({ data: [], unavailableReason: 'all_declined' }))).toContain(
-      'passed on the routes near you'
+      'skipped all nearby routes'
     );
   });
 
-  it('says the run counts either way', () => {
-    expect(unavailableMessage(response({ data: [] }))).toContain('counts the same');
+  it('makes it clear a suggested route is optional', () => {
+    expect(unavailableMessage(response({ data: [] }))).toContain('You can still start a run');
   });
 
   it('reads an empty answer as empty, not as an error', () => {

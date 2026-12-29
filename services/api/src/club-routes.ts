@@ -78,7 +78,11 @@ import {
   type ClubRelayRule
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
-import { currentWeek, loadActiveProgressionRule } from './progression-core.js';
+import {
+  ACTIVITY_SCORING_TIME,
+  currentWeek,
+  loadActiveProgressionRule
+} from './progression-core.js';
 import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
 
 /**
@@ -281,8 +285,8 @@ interface ClubChallengeRow {
   mode: ClubChallengeMode;
   length_days: number;
   status: ClubChallengeStatus;
-  period_start: Date | string;
-  period_end: Date | string;
+  period_start: string;
+  period_end: string;
   rule_version: number;
   created_at: Date;
 }
@@ -334,8 +338,9 @@ const loadClubChallenge = async (
   challengeId: string
 ): Promise<ClubChallengeRow | undefined> => {
   const result = await database.query<ClubChallengeRow>(
-    `SELECT id, club_id, mode, length_days, status, period_start, period_end, rule_version,
-       created_at
+    `SELECT id, club_id, mode, length_days, status,
+       to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+       to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, rule_version, created_at
      FROM club_challenges WHERE id = $1 AND club_id = $2`,
     [challengeId, clubId]
   );
@@ -371,8 +376,8 @@ const clubChallengeSummary = (
   mode: row.mode,
   lengthDays: row.length_days,
   status: row.status,
-  periodStart: asDateString(row.period_start),
-  periodEnd: asDateString(row.period_end),
+  periodStart: row.period_start,
+  periodEnd: row.period_end,
   participantCount: counts.participantCount,
   joined: counts.joined,
   ruleVersion: row.rule_version,
@@ -589,7 +594,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
          JOIN accounts account ON account.id = membership.account_id
          LEFT JOIN profiles profile ON profile.account_id = membership.account_id
          WHERE membership.club_id = $1 AND membership.left_at IS NULL
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          ORDER BY membership.role, membership.joined_at
          LIMIT 500`,
         [request.params.clubId, accountId]
@@ -642,18 +647,42 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const role = await activeRole(database, request.params.clubId, accountId);
-      if (!role) return reply.code(404).send({ message: 'Club not found' });
-      if (!canLeave(role, await liveMemberCount(database, request.params.clubId)))
+      const left = await withTransaction(database, async (client) => {
+        // Joining locks the club row too. This makes the last owner's
+        // departure and archiving/non-joinability one invariant.
+        const club = await client.query<{ id: string }>(
+          'SELECT id FROM clubs WHERE id = $1 AND archived_at IS NULL FOR UPDATE',
+          [request.params.clubId]
+        );
+        if (!club.rows[0]) return false;
+        const membership = await client.query<{ role: ClubRole }>(
+          `SELECT role FROM club_memberships
+           WHERE club_id = $1 AND account_id = $2 AND left_at IS NULL FOR UPDATE`,
+          [request.params.clubId, accountId]
+        );
+        const role = membership.rows[0]?.role;
+        if (!role) return false;
+        const count = await client.query<{ count: string }>(
+          'SELECT count(*)::text AS count FROM club_memberships WHERE club_id = $1 AND left_at IS NULL',
+          [request.params.clubId]
+        );
+        if (!canLeave(role, Number(count.rows[0]?.count ?? 0))) return undefined;
+        if (role === 'owner')
+          await client.query('UPDATE clubs SET archived_at = now() WHERE id = $1', [
+            request.params.clubId
+          ]);
+        await client.query(
+          `UPDATE club_memberships SET left_at = now(), left_reason = 'left'
+           WHERE club_id = $1 AND account_id = $2 AND left_at IS NULL`,
+          [request.params.clubId, accountId]
+        );
+        return true;
+      });
+      if (left === false) return reply.code(404).send({ message: 'Club not found' });
+      if (!left)
         return reply
           .code(409)
           .send({ message: 'Hand the club to someone else or archive it before leaving' });
-
-      await database.query(
-        `UPDATE club_memberships SET left_at = now(), left_reason = 'left'
-         WHERE club_id = $1 AND account_id = $2 AND left_at IS NULL`,
-        [request.params.clubId, accountId]
-      );
       await audit(database, accountId, 'club.left', request.params.clubId);
       return reply.code(204).send();
     }
@@ -991,7 +1020,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
              AS blocked_either_way
          FROM club_memberships membership
          JOIN accounts account ON account.id = membership.account_id
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          JOIN leaderboard_opt_ins optin ON optin.account_id = membership.account_id
            AND optin.scope = 'club' AND optin.revoked_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = membership.account_id
@@ -1020,16 +1049,16 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;
-        processed_at: Date;
+        scored_at: Date;
       }>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3`,
         [visible.map((member) => member.account_id), weekStart, weekEnd]
       );
       const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
@@ -1037,7 +1066,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
         const bucket = byAccount.get(row.account_id) ?? [];
         bucket.push({
           activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.processed_at
+          endedAt: row.scored_at
         });
         byAccount.set(row.account_id, bucket);
       }
@@ -1203,10 +1232,11 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const opened = await database.query<ClubChallengeRow>(
         `INSERT INTO club_challenges (club_id, mode, length_days, period_start, period_end,
            rule_version, created_by_account_id)
-         VALUES ($1, $2, $3, $4::date, $4::date + $3, $5, $6)
+         VALUES ($1, $2, $3::integer, $4::date, $4::date + $3::integer, $5, $6)
          ON CONFLICT (club_id) WHERE status = 'active' DO NOTHING
-         RETURNING id, club_id, mode, length_days, status, period_start, period_end,
-           rule_version, created_at`,
+         RETURNING id, club_id, mode, length_days, status,
+           to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, rule_version, created_at`,
         [
           request.params.clubId,
           request.body.mode,
@@ -1263,8 +1293,10 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
 
       const challenges = await database.query<ClubChallengeRow & ClubChallengeCountRow>(
         `SELECT challenge.id, challenge.club_id, challenge.mode, challenge.length_days,
-           challenge.status, challenge.period_start, challenge.period_end, challenge.rule_version,
-           challenge.created_at,
+           challenge.status,
+           to_char(challenge.period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(challenge.period_end::timestamp, 'YYYY-MM-DD') AS period_end,
+           challenge.rule_version, challenge.created_at,
            count(participant.account_id) FILTER (WHERE participant.left_at IS NULL)::text
              AS participant_count,
            bool_or(participant.account_id = $2 AND participant.left_at IS NULL) AS joined
@@ -1403,8 +1435,9 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
       const cancelled = await database.query<ClubChallengeRow>(
         `UPDATE club_challenges SET status = 'cancelled'
          WHERE id = $1 AND club_id = $2 AND status = 'active'
-         RETURNING id, club_id, mode, length_days, status, period_start, period_end,
-           rule_version, created_at`,
+         RETURNING id, club_id, mode, length_days, status,
+           to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
+           to_char(period_end::timestamp, 'YYYY-MM-DD') AS period_end, rule_version, created_at`,
         [request.params.challengeId, request.params.clubId]
       );
       const row = cancelled.rows[0];
@@ -1493,7 +1526,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
            result.score AS stored_score, result.rank AS stored_rank
          FROM club_challenge_participants participant
          JOIN accounts account ON account.id = participant.account_id
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = participant.account_id
          LEFT JOIN club_challenge_results result ON result.challenge_id = participant.challenge_id
            AND result.account_id = participant.account_id
@@ -1550,20 +1583,20 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
         return response;
       }
 
-      const window = challengeWindow(asDateString(found.period_start), found.length_days);
+      const window = challengeWindow(found.period_start, found.length_days);
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;
-        processed_at: Date;
+        scored_at: Date;
       }>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3`,
         [visible.map((row) => row.account_id), window.periodStart, window.periodEnd]
       );
       const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
@@ -1571,7 +1604,7 @@ export const registerClubRoutes = ({ routes, database, authSecret }: ClubRouteDe
         const bucket = byAccount.get(row.account_id) ?? [];
         bucket.push({
           activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.processed_at
+          endedAt: row.scored_at
         });
         byAccount.set(row.account_id, bucket);
       }

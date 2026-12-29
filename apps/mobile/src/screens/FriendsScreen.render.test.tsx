@@ -4,7 +4,7 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BlockedAccount, FriendRequest, Profile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { ApiFailure } from '../api-client.js';
@@ -38,6 +38,13 @@ vi.mock('../components/BottomSheet', async () => {
         : null
   };
 });
+const alerts = vi.hoisted(() => ({
+  last: undefined as { text: string; onPress?: () => void }[] | undefined
+}));
+/** Taps the dialog's send button. */
+const confirmReport = () =>
+  act(async () => alerts.last?.find(({ text }) => text === 'Send report')?.onPress?.());
+
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -45,6 +52,11 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Alert: {
+      alert: (_title: string, _message: string, buttons: typeof alerts.last) => {
+        alerts.last = buttons;
+      }
+    },
     Image: native('Image'),
     Pressable: native('Pressable'),
     Share: { share: async () => ({ action: 'sharedAction' }) },
@@ -57,30 +69,9 @@ vi.mock('react-native', async () => {
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: {
-      action: { primary: '#0A6' },
-      background: { canvas: '#fff', surface: '#f7f7f7', surfaceInset: '#eee' },
-      border: { subtle: '#ddd' },
-      status: { success: '#0A6', error: '#C22' },
-      text: { primary: '#111', secondary: '#555', onAccent: '#fff', inverse: '#fff' },
-      mascot: {
-        body: '#D9EAE0',
-        outline: '#386755',
-        orbit: '#5D8500',
-        pointer: '#087B69',
-        eye: '#10251F',
-        beacon: '#8FBD18'
-      }
-    }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
 
 const { FriendsScreen } = await import('./FriendsScreen.js');
-const { createMemoryGuidanceStore, setGuidanceStore } = await import('../loop-guidance.js');
 
 const profile = (id: string, displayName: string): Profile => ({
   id,
@@ -155,8 +146,6 @@ const openMore = async (renderer: ReactTestRenderer, name: string) => {
 };
 
 describe('Friends screen', () => {
-  beforeEach(() => setGuidanceStore(createMemoryGuidanceStore()));
-
   it('offers accept and decline on an incoming request', async () => {
     const api = stubApi({ requests: [request('r1', profile(RAVI, 'Ravi'))] });
     const renderer = await render(api);
@@ -213,7 +202,7 @@ describe('Friends screen', () => {
 
     expect(text(renderer)).toContain('Requests for you');
     expect(byLabel(renderer, (label) => label === 'Ravi. Friend.')).toHaveLength(0);
-    expect(text(renderer)).toContain('That request could not be answered. Nothing changed.');
+    expect(text(renderer)).toContain('Couldn’t save your response. Try again.');
   });
 
   it('shows one Friends heading and offers adding runners by username or invite link', async () => {
@@ -242,6 +231,18 @@ describe('Friends screen', () => {
     expect(api.blockAccount).toHaveBeenCalledWith({ accountId: RAVI });
   });
 
+  it('keeps the connections list out of search and restores it on clear', async () => {
+    const renderer = await render(stubApi({ friends: [profile(RAVI, 'Ravi')] }));
+    const search = byLabel(renderer, (label) => label === 'Search runners by username')[0]!;
+    await act(async () => search.props.onChangeText('ravi'));
+    expect(text(renderer)).not.toContain('Connections');
+    await act(async () =>
+      byLabel(renderer, (label) => label === 'Clear search')[0]!.props.onPress()
+    );
+    expect(text(renderer)).toContain('Connections');
+    expect(text(renderer)).toContain('Ravi');
+  });
+
   it('keeps a block reversible by listing it', async () => {
     const api = stubApi({ blocks: [blocked(profile(ANA, 'Ana'))] });
     const renderer = await render(api);
@@ -257,9 +258,10 @@ describe('Friends screen', () => {
     expect(text(renderer)).not.toContain('Blocked accounts');
   });
 
-  it('lets Coda explain why an empty friends list matters', async () => {
+  it('says what to do about an empty friends list', async () => {
     const renderer = await render(stubApi());
-    expect(byLabel(renderer, (label) => label.startsWith('Dismiss guidance'))).toHaveLength(1);
+    expect(text(renderer)).toContain('No friends yet.');
+    expect(text(renderer)).toContain('share your invite link');
   });
 
   it('offers a retry when friends could not load, and changes nothing', async () => {
@@ -272,7 +274,7 @@ describe('Friends screen', () => {
     } as unknown as MobileApiClient;
     const renderer = await render(api);
 
-    expect(text(renderer)).toContain('Nothing was changed');
+    expect(text(renderer)).toContain('Couldn’t load friends.');
     expect(byLabel(renderer, (label) => label === 'Try again')).toHaveLength(1);
   });
 
@@ -291,8 +293,6 @@ describe('Friends screen', () => {
 });
 
 describe('reporting', () => {
-  beforeEach(() => setGuidanceStore(createMemoryGuidanceStore()));
-
   it('offers reporting alongside blocking, since they answer different needs', async () => {
     const renderer = await render(stubApi({ friends: [profile(RAVI, 'Ravi')] }));
     // The row itself offers one More button, not a row of red links.
@@ -321,7 +321,7 @@ describe('reporting', () => {
     expect(rendered).toContain('Harassment or bullying');
     expect(rendered).toContain('Pretending to be someone else');
     // The screen says plainly that no outcome comes back.
-    expect(rendered).toContain('You will not hear the outcome');
+    expect(rendered).toContain('You won’t see the outcome');
   });
 
   it('files the chosen reason and promises no follow-up', async () => {
@@ -340,6 +340,9 @@ describe('reporting', () => {
         }
       ).onPress()
     );
+    // One tap on a reason only asks; nothing has gone yet.
+    expect(api.fileReport).not.toHaveBeenCalled();
+    await confirmReport();
 
     expect(api.fileReport).toHaveBeenCalledWith('account', RAVI, 'harassment');
     expect(text(renderer)).toContain('Report sent');
@@ -368,7 +371,8 @@ describe('reporting', () => {
         }
       ).onPress()
     );
+    await confirmReport();
 
-    expect(text(renderer)).toContain('Nothing was sent');
+    expect(text(renderer)).toContain('Check the report details');
   });
 });

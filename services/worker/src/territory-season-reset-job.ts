@@ -1,3 +1,4 @@
+import { queueTerritoryNotices } from './territory-notices.js';
 import { withTransaction, type Database } from '@runsphere/db';
 import {
   seasonEnded,
@@ -151,47 +152,30 @@ const notifySeasonEnded = async (
     placeByAccount: Map<string, { cityTag: string; rank: number; totalAreaSqm: number }>;
   }
 ): Promise<number> => {
-  let queued = 0;
-  for (const standing of snapshot.globalStandings) {
-    const place = snapshot.placeByAccount.get(standing.accountId);
-    // Peak rather than final: the month is remembered by the most somebody
-    // held, not by whatever survived its last afternoon.
-    const peak = await client.query<{ peak: string }>(
-      `SELECT coalesce(max(peak_area_sqm), 0)::text AS peak
-       FROM territory_claim_season_snapshots
-       WHERE account_id = $1 AND season_month = $2`,
-      [standing.accountId, seasonMonth]
-    );
-    const copy = seasonEnded({
-      seasonMonth,
-      rank: place?.rank ?? standing.rank,
-      peakAreaSqm: Number(peak.rows[0]?.peak ?? standing.totalAreaSqm),
-      ...(place ? { cityTag: place.cityTag } : {})
-    });
-    // One entry per account per season. Was a read-back of the deep link,
-    // which two concurrent sweeps can both pass; `042` gives the inbox a
-    // `dedupe_key` and a unique index, so the database decides instead.
-    //
-    // The key is not the deep link: `SEASON_ENDING_3D` points at the same
-    // place, and the warning and the result are two different notices about
-    // the same month.
-    const written = await client.query<{ id: string }>(
-      `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
-       RETURNING id`,
-      [
-        standing.accountId,
-        copy.kind,
-        copy.title,
-        copy.body,
-        copy.deepLink,
-        `season-ended:${seasonMonth}`
-      ]
-    );
-    queued += written.rows.length;
-  }
-  return queued;
+  if (!snapshot.globalStandings.length) return 0;
+  // All places and all weeks contribute to the peak, including lost ground.
+  const peaks = await client.query<{ account_id: string; peak: string }>(
+    `SELECT account_id, max(peak_area_sqm)::text AS peak
+     FROM territory_claim_season_snapshots
+     WHERE season_month=$1 AND account_id=ANY($2::uuid[])
+     GROUP BY account_id`,
+    [seasonMonth, snapshot.globalStandings.map((s) => s.accountId)]
+  );
+  const peakByAccount = new Map(peaks.rows.map((row) => [row.account_id, Number(row.peak)]));
+  return queueTerritoryNotices(
+    client,
+    snapshot.globalStandings,
+    `season-ended:${seasonMonth}`,
+    (standing) => {
+      const place = snapshot.placeByAccount.get(standing.accountId);
+      return seasonEnded({
+        seasonMonth,
+        rank: place?.rank ?? standing.rank,
+        peakAreaSqm: peakByAccount.get(standing.accountId) ?? standing.totalAreaSqm,
+        ...(place ? { cityTag: place.cityTag } : {})
+      });
+    }
+  );
 };
 
 /**

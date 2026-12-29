@@ -22,7 +22,6 @@ const RIVAL = '00000000-0000-4000-8000-00000000000b';
 interface Stubs {
   roles?: { role: string }[];
   board?: Record<string, unknown>[];
-  selfRow?: Record<string, unknown>[];
   events?: Record<string, unknown>[];
   created?: Record<string, unknown>[];
   flags?: Record<string, unknown>[];
@@ -55,8 +54,6 @@ const respond = (sql: string) => {
   // event with a subselect, so a looser order answers the wrong one.
   if (sql.includes('ST_AsGeoJSON(event.boundary)')) return { rows: stubs.events ?? [] };
   if (sql.includes('ORDER BY sum(area_sqm) DESC')) return { rows: stubs.holders ?? [] };
-  // The reader's own row is fetched with a narrower query than the page.
-  if (sql.includes('AND claim.account_id = $1')) return { rows: stubs.selfRow ?? [] };
   if (sql.includes('FROM territory_claims claim')) return { rows: stubs.board ?? [] };
   if (sql.includes('UPDATE territory_trade_flags')) return { rows: stubs.reviewed ?? [] };
   if (sql.includes('FROM territory_trade_flags')) return { rows: stubs.flags ?? [] };
@@ -92,7 +89,9 @@ const sql = () => calls.map((call) => call.sql).join('\n');
 const auth = { authorization: `Bearer ${createAccessToken(ME, SECRET)}` };
 
 const boardRow = (overrides: Record<string, unknown> = {}) => ({
+  rank: 1,
   key: RIVAL,
+  named: true,
   display_name: 'Ravi',
   cosmetic: { avatarKey: 'orbit-04' },
   club_name: null,
@@ -105,6 +104,7 @@ const boardRow = (overrides: Record<string, unknown> = {}) => ({
 
 const snapshotRow = (overrides: Record<string, unknown> = {}) => ({
   account_id: RIVAL,
+  named: true,
   display_name: 'Ravi',
   cosmetic: { avatarKey: 'orbit-04' },
   total_area_sqm: 48_200,
@@ -116,6 +116,13 @@ const snapshotRow = (overrides: Record<string, unknown> = {}) => ({
 describe('leaderboard scopes and periods', () => {
   const read = (query = '') =>
     app.inject({ method: 'GET', url: `/v1/territory/leaderboard${query}`, headers: auth });
+
+  it('withholds both account ID and name when a holder opts out', async () => {
+    stubs = { board: [boardRow({ named: false })] };
+    const owner = (await read('?scope=global')).json().entries[0].owner;
+    expect(owner).toMatchObject({ displayName: 'Runner', avatarKey: 'default' });
+    expect(owner.id).not.toBe(RIVAL);
+  });
 
   it('scopes the live board to a named city', async () => {
     stubs = { board: [boardRow()] };
@@ -269,6 +276,7 @@ describe('GET /v1/territory/leaderboard/hall-of-fame', () => {
   const record = (overrides: Record<string, unknown> = {}) => ({
     record_type: 'largest_holding',
     value_sqm: 91_000,
+    named: true,
     display_name: 'Dev S.',
     account_id: RIVAL,
     cosmetic: { avatarKey: 'orbit-04' },
@@ -291,15 +299,13 @@ describe('GET /v1/territory/leaderboard/hall-of-fame', () => {
   });
 
   it('still reads after the account that set it is erased', async () => {
-    // The run happened either way, so the name is stored on the record rather
-    // than joined from an account that may be gone.
     stubs = {
       place: [{ scope_key: 'Mumbai' }],
       records: [record({ account_id: null, cosmetic: null })]
     };
     const body = (await read()).json();
 
-    expect(body.entries[0].displayName).toBe('Dev S.');
+    expect(body.entries[0].displayName).toBe('Runner');
     expect(body.entries[0].owner).toBeUndefined();
   });
 
@@ -406,7 +412,7 @@ describe('GET /v1/territory/leaderboard', () => {
   });
 
   it('ranks by ground held, and says so', async () => {
-    stubs = { board: [boardRow(), boardRow({ key: ME, display_name: 'Me' })] };
+    stubs = { board: [boardRow(), boardRow({ rank: 2, key: ME, display_name: 'Me' })] };
     const body = (await read()).json();
 
     expect(body.entries[0]).toMatchObject({ rank: 1, totalAreaSqm: 270_000 });
@@ -451,11 +457,14 @@ describe('GET /v1/territory/leaderboard', () => {
   });
 
   it('fetches the reader own row when it falls outside the page', async () => {
-    stubs = { board: [boardRow()], selfRow: [boardRow({ key: ME, display_name: 'Me' })] };
+    stubs = { board: [boardRow(), boardRow({ rank: 157, key: ME, display_name: 'Me' })] };
     const body = (await read()).json();
 
     // A board somebody cannot find themselves on tells them nothing.
     expect(body.self.isSelf).toBe(true);
+    expect(body.self.rank).toBe(157);
+    expect(body.entries).toHaveLength(1);
+    expect(sql()).toContain('row_number() OVER (ORDER BY total_area DESC, key)');
     expect(body.self.totalAreaSqm).toBe(270_000);
   });
 

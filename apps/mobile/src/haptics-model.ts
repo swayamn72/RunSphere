@@ -6,8 +6,9 @@ import type { PreferenceStorage } from './theme/theme-preference-model';
  *
  * - `confirm`: something you did worked and stays done (a save, a claim).
  * - `commit`: a held, weighty action went through (End run's hold).
+ * - `select`: you moved between choices in a picker. Not for tabs or links.
  */
-export type HapticMoment = 'confirm' | 'commit';
+export type HapticMoment = 'confirm' | 'commit' | 'select';
 
 /**
  * What each moment asks the OS for. On Android it is the system's own haptic
@@ -16,13 +17,18 @@ export type HapticMoment = 'confirm' | 'commit';
  * generators.
  */
 export type HapticCall =
-  | { readonly kind: 'android'; readonly type: 'confirm' | 'long-press' }
+  | { readonly kind: 'android'; readonly type: 'confirm' | 'long-press' | 'tick' }
   | { readonly kind: 'ios-notification'; readonly type: 'success' }
+  | { readonly kind: 'ios-selection' }
   | { readonly kind: 'ios-impact'; readonly style: 'heavy' };
 
 export const hapticCall = (moment: HapticMoment, os: string): HapticCall | undefined => {
   if (os === 'android')
-    return { kind: 'android', type: moment === 'confirm' ? 'confirm' : 'long-press' };
+    return {
+      kind: 'android',
+      type: moment === 'confirm' ? 'confirm' : moment === 'select' ? 'tick' : 'long-press'
+    };
+  if (os === 'ios' && moment === 'select') return { kind: 'ios-selection' };
   if (os === 'ios')
     return moment === 'confirm'
       ? { kind: 'ios-notification', type: 'success' }

@@ -57,6 +57,7 @@ beforeEach(async () => {
   await db.query('DELETE FROM email_verification_tokens WHERE account_id = $1', [account]);
   await db.query('DELETE FROM email_change_requests WHERE account_id = $1', [account]);
   await db.query('DELETE FROM email_unsubscribe_tokens WHERE account_id = $1', [account]);
+  await db.query('DELETE FROM email_unsubscribe_links WHERE account_id = $1', [account]);
 });
 
 describePostgis('transactional token rotation on real PostGIS', () => {
@@ -228,34 +229,31 @@ describePostgis('transactional token rotation on real PostGIS', () => {
   });
 
   describe('the unsubscribe link', () => {
-    it('mints one token per account and does not rotate it afterwards', async () => {
+    it('gives every send its own link, and keeps the earlier ones', async () => {
+      // Only hashes are stored, so a link can't be rebuilt. The old single
+      // token per account meant every campaign after the first went without
+      // one (`080`).
       const first = await unsubscribeUrlFor(db, account, 'https://runsphere.test');
+      const second = await unsubscribeUrlFor(db, account, 'https://runsphere.test');
 
       expect(first).toContain('/unsubscribe?token=');
-      const secret = /token=(.+)$/.exec(first!)?.[1];
+      expect(second).toContain('/unsubscribe?token=');
+      expect(second).not.toBe(first);
       const stored = await db.query<{ token_hash: string }>(
-        'SELECT token_hash FROM email_unsubscribe_tokens WHERE account_id = $1',
+        'SELECT token_hash FROM email_unsubscribe_links WHERE account_id = $1',
         [account]
       );
-      expect(stored.rows[0]!.token_hash).toBe(sha256(secret!));
-
-      // A second send must not rotate it: links in mail already delivered have
-      // to keep working (`027`).
-      const second = await unsubscribeUrlFor(db, account, 'https://runsphere.test');
-      expect(second).toBeUndefined();
-      const unchanged = await db.query<{ token_hash: string }>(
-        'SELECT token_hash FROM email_unsubscribe_tokens WHERE account_id = $1',
-        [account]
+      expect(stored.rows.map((row) => row.token_hash).sort()).toEqual(
+        [first, second].map((url) => sha256(/token=(.+)$/.exec(url)![1]!)).sort()
       );
-      expect(unchanged.rows[0]!.token_hash).toBe(stored.rows[0]!.token_hash);
     });
 
     it('produces a link the API can verify', async () => {
       const url = await unsubscribeUrlFor(db, account, 'https://runsphere.test/');
-      const secret = /token=(.+)$/.exec(url!)?.[1];
+      const secret = /token=(.+)$/.exec(url)?.[1];
 
       const matched = await db.query<{ account_id: string }>(
-        `SELECT account_id FROM email_unsubscribe_tokens
+        `SELECT account_id FROM email_unsubscribe_links
          WHERE token_hash = encode(digest($1, 'sha256'), 'hex')`,
         [secret!]
       );

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { View as NativeView } from 'react-native';
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { Skeleton } from '../components/Skeleton';
+import { Icon } from '../components/Icon';
 import { space } from '@runsphere/ui';
 import Svg, { Circle, Path } from 'react-native-svg';
 import type { RunLogItem } from '@runsphere/contracts';
 import { useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
-import { runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
+import { runCard, runLogEmptyCopy, runWeeks, type RunCard } from './run-log-model';
 import type { Rect } from './run-detail-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
+import { SceneCard } from '../components/SceneCard';
 
 /** One page as either endpoint returns it; `visible` is absent on your own log. */
 export interface RunLogPage {
@@ -24,16 +26,28 @@ export interface RunLogPage {
  * The Runs section of a profile (M9 9.15), yours or someone else's. Cards are
  * grouped by week and draw the route as a small SVG line, not a map per row,
  * so a long log stays light. "Show more" loads the next 20.
+ *
+ * Your own overview shows just the latest run. Opening Run log reuses the
+ * fetched first page and reveals the rest in weeks.
  */
 export function RunLogSection({
   load,
   initialPage,
   owner,
+  preview = false,
+  flush = false,
+  emptyAction,
   onOpenRun
 }: {
   load: (cursor?: string) => Promise<RunLogPage>;
   initialPage?: RunLogPage | undefined;
   owner: boolean;
+  /** Show the latest run until the runner opens the full log. */
+  preview?: boolean;
+  /** The host spaces its sections itself (Profile), so no header margins here. */
+  flush?: boolean;
+  /** The one thing to do when the runner's own log is empty. */
+  emptyAction?: { label: string; onPress: () => void };
   /**
    * Opens the run's detail (9.16), with where the card is on screen so the
    * detail can grow out of it (9.17). Without it, cards aren't tappable.
@@ -47,6 +61,7 @@ export function RunLogSection({
   ) => void;
 }) {
   const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [items, setItems] = useState<RunLogItem[]>(initialPage?.data ?? []);
   const [cursor, setCursor] = useState(initialPage?.nextCursor ?? null);
   const [visible, setVisible] = useState(initialPage?.visible ?? true);
@@ -87,12 +102,74 @@ export function RunLogSection({
   const weeks = useMemo(() => runWeeks(items), [items]);
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
+  const [expanded, setExpanded] = useState(!preview);
+  const collapsed = preview && !expanded;
+  const latest = collapsed && items[0] ? runCard(items[0]) : undefined;
+  const seeMore = () => {
+    setExpanded(true);
+    if (cursor && state === 'ready') void fetchPage(cursor);
+  };
+  const renderCard = (card: RunCard) => (
+    <RunLogCard
+      key={card.id}
+      card={card}
+      compact={collapsed}
+      {...(onOpenRun
+        ? {
+            onPress: (origin, measure) =>
+              onOpenRun(byId.get(card.id)!, origin, measure, () =>
+                setItems((previous) => previous.filter((item) => item.id !== card.id))
+              )
+          }
+        : {})}
+    />
+  );
+
+  // A public profile may have no visible cards. Reserve just the privacy row
+  // until the first page arrives so the sheet doesn't expand and collapse.
+  if (!owner && state === 'loading' && items.length === 0) {
+    return (
+      <View
+        accessible
+        accessibilityLabel="Loading runs"
+        accessibilityState={{ busy: true }}
+        style={{ paddingVertical: space.xl }}
+      >
+        <Skeleton width="42%" height={17} />
+      </View>
+    );
+  }
+  if (!owner && state === 'ready' && !visible) {
+    return (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.sm,
+          paddingVertical: space.xl
+        }}
+      >
+        <Icon name="eye-off" color={tokens.text.secondary} size={18} />
+        <Text style={styles.muted}>{runLogEmptyCopy(false, false)}</Text>
+      </View>
+    );
+  }
   return (
-    <View accessibilityLabel="Runs">
-      <View style={styles.sectionHeader}>
+    <View accessibilityLabel="Runs" style={flush && styles.profileSection}>
+      <View style={[styles.sectionHeader, flush && styles.sectionHeaderFlush]}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Runs
+          {collapsed ? 'Latest run' : 'Runs'}
         </Text>
+        {preview && (items.length > 1 || cursor) && (
+          <Pressable
+            hitSlop={TEXT_TAP_SLOP}
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            onPress={collapsed ? seeMore : () => setExpanded(false)}
+          >
+            <Text style={styles.link}>{collapsed ? 'Run log' : 'Show latest'}</Text>
+          </Pressable>
+        )}
       </View>
       {state === 'loading' && items.length === 0 ? <RunCardSkeleton /> : null}
       {state === 'failed' ? (
@@ -107,37 +184,46 @@ export function RunLogSection({
         </Pressable>
       ) : null}
       {state === 'ready' && items.length === 0 ? (
-        <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
+        emptyAction ? (
+          <SceneCard
+            scene="firstRun"
+            title={runLogEmptyCopy(owner, visible)}
+            action={emptyAction}
+          />
+        ) : (
+          <Text style={styles.muted}>{runLogEmptyCopy(owner, visible)}</Text>
+        )
       ) : null}
-      {weeks.map((week) => (
-        <View key={week.weekStart}>
-          <Text accessibilityRole="header" style={styles.runWeekTitle}>
-            {week.title.toUpperCase()}
-          </Text>
-          {week.cards.map((card) => (
-            <RunLogCard
-              key={card.id}
-              card={card}
-              {...(onOpenRun
-                ? {
-                    onPress: (origin, measure) =>
-                      onOpenRun(byId.get(card.id)!, origin, measure, () =>
-                        setItems((previous) => previous.filter((item) => item.id !== card.id))
-                      )
-                  }
-                : {})}
-            />
+      {latest ? renderCard(latest) : null}
+      {collapsed
+        ? null
+        : weeks.map((week) => (
+            <View key={week.weekStart}>
+              <Text accessibilityRole="header" style={styles.runWeekTitle}>
+                {week.title.toUpperCase()}
+              </Text>
+              {week.cards.map(renderCard)}
+            </View>
           ))}
-        </View>
-      ))}
-      {cursor && state !== 'loading' ? (
+      {!collapsed && cursor && state !== 'loading' ? (
         <Pressable
           hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
           disabled={state === 'more'}
+          accessibilityLabel={state === 'more' ? 'Loading more runs' : 'Show more runs'}
+          accessibilityState={{ disabled: state === 'more', busy: state === 'more' }}
           onPress={() => void fetchPage(cursor)}
         >
-          <Text style={styles.textButton}>{state === 'more' ? 'Loading…' : 'Show more'}</Text>
+          {/* Also where "Run log" shows its wait: it expands the list and loads
+              the next page here. */}
+          <View style={styles.runLoadMore}>
+            {state === 'more' ? (
+              <ActivityIndicator size="small" color={tokens.text.accent} />
+            ) : null}
+            <Text style={styles.textButton}>
+              {state === 'more' ? 'Loading more runs…' : 'Show more'}
+            </Text>
+          </View>
         </Pressable>
       ) : null}
     </View>
@@ -174,9 +260,11 @@ const measure = (view: NativeView | null): Promise<Rect | undefined> =>
 
 function RunLogCard({
   card,
+  compact,
   onPress
 }: {
   card: RunCard;
+  compact: boolean;
   onPress?: (origin: Rect | undefined, measureOrigin: () => Promise<Rect | undefined>) => void;
 }) {
   const styles = useAppStyles();
@@ -184,12 +272,12 @@ function RunLogCard({
   const ref = useRef<NativeView>(null);
   const body = (
     <>
-      <View style={styles.runThumb}>
+      <View style={!compact ? styles.runThumb : undefined}>
         {card.thumbnail ? (
           <Svg width={64} height={64} viewBox="0 0 64 64" accessible={false}>
             <Path
               d={card.thumbnail.path}
-              stroke={tokens.action.primary}
+              stroke={compact ? tokens.text.accent : tokens.action.primary}
               strokeWidth={2.5}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -211,13 +299,26 @@ function RunLogCard({
         ) : null}
       </View>
       <View style={styles.flexCopy}>
-        <Text style={styles.runCardWhen}>
-          {card.badge ? `${card.when} · ${card.badge}` : card.when}
-        </Text>
-        <Text style={styles.runCardStats}>{`${card.distance} · ${card.time}`}</Text>
-        <Text style={styles.runCardMeta}>
-          {card.result ? `${card.pace} · ${card.result}` : card.pace}
-        </Text>
+        {compact ? (
+          <>
+            <Text style={styles.runCardStats}>{card.when}</Text>
+            <Text
+              style={styles.runCardMeta}
+            >{`${card.distance} · ${card.time} · ${card.pace}`}</Text>
+            {card.result && <Text style={styles.runCardMeta}>{card.result}</Text>}
+          </>
+        ) : (
+          <>
+            <Text style={styles.runCardWhen}>
+              {card.badge ? `${card.when} · ${card.badge}` : card.when}
+            </Text>
+            <Text style={styles.runCardStats}>{`${card.distance} · ${card.time}`}</Text>
+            <Text style={styles.runCardMeta}>
+              {card.result ? `${card.pace} · ${card.result}` : card.pace}
+            </Text>
+          </>
+        )}
+        {card.source ? <Text style={styles.runCardMeta}>{card.source}</Text> : null}
       </View>
     </>
   );

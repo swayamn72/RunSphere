@@ -9,16 +9,17 @@
     "lint": "eslint src",
     "start": "node dist/index.js",
     "test": "vitest run --passWithNoTests",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@runsphere/api": "workspace:*",
+    "@runsphere/application": "workspace:*",
     "@runsphere/db": "workspace:*",
     "@runsphere/domain": "workspace:*",
     "@runsphere/observability": "workspace:*"
   },
   "devDependencies": {
-    "tsx": "4.21.0",
-    "vitest": "4.1.11"
+    "@runsphere/api": "workspace:*",
+    "tsx": "4.22.3",
+    "vitest": "4.1.12"
   }
 }

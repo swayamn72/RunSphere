@@ -4,6 +4,9 @@ Status: working fiction for the RunSphere crew. Characters are calm guides, not
 authorities, reward-givers, or rejection signals (see
 [`mascot-assets.md`](mascot-assets.md) and `src/mascot.ts`).
 
+> The style anchor and image prompts below describe the first, hand-drawn crew. The look since 2026-12-26 is in
+> [`mascot-assets.md`](mascot-assets.md). The roles still apply.
+
 ## The story
 
 RunSphere is the network of trails, paths, and green corridors that thread an

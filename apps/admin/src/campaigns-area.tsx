@@ -275,8 +275,10 @@ export function CampaignsArea(context: AreaContext) {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const reload = () =>
     context.run(async () => {
-      setCampaigns((await getCampaigns(context.accessToken)).data);
-      setTemplates((await getEmailTemplates(context.accessToken)).data);
+      await Promise.all([
+        getCampaigns(context.accessToken).then(({ data }) => setCampaigns(data)),
+        getEmailTemplates(context.accessToken).then(({ data }) => setTemplates(data))
+      ]);
     });
   useAreaLoad(reload);
   return (

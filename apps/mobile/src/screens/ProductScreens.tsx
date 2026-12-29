@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { failureMessage } from '../failure-copy';
 import { PrivacyZoneList } from './PrivacyZoneList';
 import { SharedWithYou } from './SharedWithYou';
+import { SafetyInvitations } from './SafetyInvitations';
+import { inviteFailureMessage, sentInvitationStatus } from './safety-invitations-model';
+import { activeShareLabel, withShare } from './safety-shares-model';
 import { PrivacySettingsScreen } from './PrivacySettingsScreen';
 import { legalLinks } from './legal-model';
 import {
@@ -11,7 +14,7 @@ import {
   exportShareText
 } from './data-export-model';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { Alert, AppState, Linking, Pressable, Share, Switch, View } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Pressable, Share, View } from 'react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
@@ -19,12 +22,13 @@ import type {
   Sanction,
   PrivacyZoneResponse,
   SafetyContactResponse,
+  SafetyShareResponse,
   WeeklyGoalResponse
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { clearAccountData } from '../account-cleanup';
 import { activityQueue } from '../activity-queue.native';
-import { activityRecorder } from '../activity-recorder.native';
+import { clearAccountOnPhone } from '../account-on-phone';
 import { authStorage } from '../auth-storage.native';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../components/primitives';
 import { AppearanceSettings } from './AppearanceSettings';
@@ -32,21 +36,29 @@ import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
 import { coordinateLogout } from '../logout-coordinator';
+import { revokePushRegistration } from '../push-registration';
+import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
-import { CLUBS_ENABLED } from '../launch-features';
+import { CLUBS_ENABLED, WEARABLES_ENABLED } from '../launch-features';
+import { healthConnect } from '../health-connect';
+import { healthConnectStore } from '../account-on-phone';
+import { WatchesScreen } from './WatchesScreen';
+import { WATCHES_TITLE } from './watches-model';
 import { NotificationsScreen } from './NotificationsScreen';
+import { PickRunnerScreen } from './PickRunnerScreen';
 import { ProfileIdentityScreen } from './ProfileIdentityScreen';
 import type { NotificationTarget } from './notifications-model';
 import { profileInitials, profileNameLabel } from './profile-model';
 import {
-  AchievementStrip,
+  AchievementRow,
   ProfileIdentityHead,
   ProfileLevel,
-  ProfileOverviewSkeleton,
-  ProfileStats
+  ProfileOverviewSkeleton
 } from './ProfileOverview';
+import { ProfileTraining } from './ProfileTraining';
+import { profileTrainingView, type TrainingWindow } from './profile-training-model';
 import { RunLogSection } from './RunLogSection';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { useOpenRun } from './RunDetailHost';
@@ -56,11 +68,7 @@ import {
   googleTokenProblem,
   type GoogleTokenSource
 } from '../google-sign-in-model';
-import {
-  achievementMedallions,
-  FAIR_PLAY_PRIVACY,
-  profileStatCells
-} from './profile-overview-model';
+import { profileTurfPoints, FAIR_PLAY_PRIVACY } from './profile-overview-model';
 import {
   DELETION_DONE_MESSAGE,
   DELETION_DONE_TITLE,
@@ -145,16 +153,26 @@ const useWeeklyGoal = (api: MobileApiClient) => {
 };
 
 function useProfileResource<T>(
-  resource: { peek: () => T | undefined; load: () => Promise<T> },
+  resource: {
+    peek: () => T | undefined;
+    load: () => Promise<T>;
+    onInvalidate: (listener: () => void) => () => void;
+  },
   enabled: boolean
 ) {
   const [settled, setSettled] = useState<{ resource: typeof resource }>();
+  const [generation, setGeneration] = useState(0);
+  const retry = useCallback(() => {
+    setSettled(undefined);
+    setGeneration((n) => n + 1);
+  }, []);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     const finish = () => {
       if (active) setSettled({ resource });
     };
+    const unsubscribe = resource.onInvalidate(retry);
     void resource.load().then(finish, finish);
     // Back from another app: reload through the resource's own freshness
     // window, so a quick switch costs nothing and a long absence refreshes
@@ -164,34 +182,38 @@ function useProfileResource<T>(
     });
     return () => {
       active = false;
+      unsubscribe();
       subscription.remove();
     };
-  }, [enabled, resource]);
+  }, [enabled, resource, retry, generation]);
   const value = resource.peek();
-  return { value, loading: settled?.resource !== resource && value === undefined };
+  return { value, loading: settled?.resource !== resource && value === undefined, retry };
 }
+
+export const START_FIRST_RUN = 'Start your first run';
 
 export function ProfileScreen({
   api,
   cache,
   accountId,
   onLogoutComplete,
+  onSessionExpired,
   onReplayTour,
   onNavigate,
-  history,
+  onStartRun,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
   cache?: ProfileCache | undefined;
   accountId: string | undefined;
   onLogoutComplete: () => void;
+  onSessionExpired: () => void;
   /** Starts the guided tour again (M9 9.21, 9.25). */
   onReplayTour?: () => void;
   /** Leaves the Profile tab for a destination an inbox entry points at. */
   onNavigate?: (target: NotificationTarget) => void;
-  /** The level and XP chip, shown on the overview only (component plan §4.1). */
-  /** The on-this-phone activity list, shown under the overview only, not under every sub-screen. */
-  history?: React.ReactNode;
+  /** Opens the Run tab: the one action an empty run log offers. */
+  onStartRun?: () => void;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
@@ -208,11 +230,21 @@ export function ProfileScreen({
     | 'change-email'
     | 'goals'
     | 'identity'
+    | 'picture'
     | 'notifications'
     | 'achievements'
     | 'clubs'
     | 'delete-account'
+    | 'watches'
   >(initialScreen);
+  // Edit profile and Achievements open from the overview and from Settings, so
+  // their Back returns to whichever one the runner came from, not always Profile.
+  const [returnTo, setReturnTo] = useState<'profile' | 'settings'>('profile');
+  const openFrom = (from: 'profile' | 'settings', target: typeof screen) => {
+    setReturnTo(from);
+    setScreen(target);
+  };
+  const goBack = () => setScreen(returnTo);
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
   const { value: profile, loading: profileLoading } = useProfileResource(
@@ -224,9 +256,13 @@ export function ProfileScreen({
     resources.progression,
     overview
   );
-  const { value: overviewTurf, loading: turfLoading } = useProfileResource(
-    resources.turf,
-    overview
+  const { value: achievements } = useProfileResource(resources.achievements, overview);
+  const { value: overviewTurf } = useProfileResource(resources.turf, overview);
+  const [windowWeeks, setWindowWeeks] = useState<TrainingWindow>(4);
+  const training = useProfileResource(resources.training, overview);
+  const trainingView = useMemo(
+    () => (training.value ? profileTrainingView(training.value, windowWeeks) : undefined),
+    [training.value, windowWeeks]
   );
   const handle = identity?.username;
   const legal = legalLinks((page) => api.legalPageUrl(page));
@@ -277,9 +313,8 @@ export function ProfileScreen({
               api,
               auth: authStorage,
               queue: activityQueue,
-              ...(accountId
-                ? { recorder: { clear: () => activityRecorder.clearAccount(accountId) } }
-                : {})
+              push: { revoke: () => revokePushRegistration({ api, store: pushRegistrationStore }) },
+              ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
             })
               .then(onLogoutComplete)
               .catch(() =>
@@ -310,15 +345,16 @@ export function ProfileScreen({
           await clearAccountData(
             activityQueue,
             authStorage,
-            accountId ? { clear: () => activityRecorder.clearAccount(accountId) } : undefined
+            pushRegistrationStore,
+            accountId ? { clear: () => clearAccountOnPhone(accountId) } : undefined
           );
           Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
           onLogoutComplete();
         }}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
-  if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('profile')} />;
+  if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('settings')} />;
   if (screen === 'change-email')
     return (
       <AccountRecoveryScreen
@@ -330,18 +366,18 @@ export function ProfileScreen({
     );
   if (screen === 'privacy')
     return (
-      <PrivacySettingsScreen
-        api={api}
-        onBack={() => setScreen('profile')}
-        onOpenSafety={() => setScreen('safety')}
-      />
+      <PrivacySettingsScreen api={api} onBack={goBack} onOpenSafety={() => setScreen('safety')} />
     );
-  if (screen === 'goals') return <GoalsScreen api={api} onBack={() => setScreen('profile')} />;
+  if (screen === 'goals') return <GoalsScreen api={api} onBack={goBack} />;
   if (screen === 'identity')
+    return <ProfileIdentityScreen api={api} onBack={goBack} onSaved={resources.profile.write} />;
+  if (screen === 'picture')
     return (
-      <ProfileIdentityScreen
+      <PickRunnerScreen
         api={api}
-        onBack={() => setScreen('profile')}
+        avatarKey={profile?.cosmetic.avatarKey}
+        initials={profileInitials(profile?.displayName)}
+        onBack={goBack}
         onSaved={resources.profile.write}
       />
     );
@@ -349,31 +385,43 @@ export function ProfileScreen({
     return (
       <NotificationsScreen
         api={api}
-        onBack={() => setScreen('profile')}
+        onBack={goBack}
         onOpenTarget={(target) => {
+          // Location & safety is a screen here on Profile, not another tab.
+          if (target === 'safety') {
+            setScreen('safety');
+            return;
+          }
           setScreen('profile');
           onNavigate?.(target);
         }}
-        onSessionExpired={onLogoutComplete}
+        onSessionExpired={onSessionExpired}
       />
     );
   if (screen === 'achievements')
-    return (
-      <AchievementsScreen
-        api={api}
-        onBack={() => setScreen('profile')}
-        onSessionExpired={onLogoutComplete}
-      />
-    );
+    return <AchievementsScreen api={api} onBack={goBack} onSessionExpired={onSessionExpired} />;
   // Clubs have no tab in the five-tab bar, but ground can be held for one
   // (`TerritoryClaim.club`), so the screen that manages them has to be
   // reachable from somewhere. Settings is that somewhere.
+  if (screen === 'watches' && WEARABLES_ENABLED && accountId)
+    return (
+      <WatchesScreen
+        api={api}
+        accountId={accountId}
+        source={healthConnect}
+        store={healthConnectStore}
+        onBack={() => setScreen('settings')}
+        onRunsDeleted={() => resources.runs.invalidate()}
+      />
+    );
   if (screen === 'clubs' && CLUBS_ENABLED)
     return (
-      <>
-        <BackHeader label="CLUBS" onBack={() => setScreen('settings')} />
-        <ClubsScreen api={api} accountId={accountId} onSessionExpired={onLogoutComplete} />
-      </>
+      <ClubsScreen
+        api={api}
+        accountId={accountId}
+        onBack={() => setScreen('settings')}
+        onSessionExpired={onSessionExpired}
+      />
     );
   const settingsView = (
     <>
@@ -383,19 +431,20 @@ export function ProfileScreen({
         <Setting
           label="Display name"
           value={profile?.displayName ?? 'Not set'}
-          onPress={() => setScreen('identity')}
+          onPress={() => openFrom('settings', 'identity')}
         />
+        <Setting label="Profile picture" onPress={() => openFrom('settings', 'picture')} />
         <Setting label="Change email" onPress={() => setScreen('change-email')} />
-        <Setting label="Notifications" onPress={() => setScreen('notifications')} />
+        <Setting label="Notifications" onPress={() => openFrom('settings', 'notifications')} />
       </SettingsGroup>
       <SettingsGroup title="Privacy & safety">
-        <Setting label="Privacy & visibility" onPress={() => setScreen('privacy')} />
-        <Setting label="Safety & privacy" onPress={() => setScreen('safety')} />
-        <Setting label="Fair Play & Privacy" onPress={() => setFairPlayOpen(true)} />
+        <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
+        <Setting label="Location & safety" onPress={() => setScreen('safety')} />
+        <Setting label="How run checks work" onPress={() => setFairPlayOpen(true)} />
       </SettingsGroup>
       <BottomSheet
         visible={fairPlayOpen}
-        title="Fair Play & Privacy"
+        title="How run checks work"
         onClose={() => setFairPlayOpen(false)}
         actions={<PrimaryButton label="Done" onPress={() => setFairPlayOpen(false)} />}
       >
@@ -411,10 +460,13 @@ export function ProfileScreen({
         </SettingsGroup>
       )}
       <SettingsGroup title="Goals & runs">
-        <Setting label="Weekly progress" onPress={() => setScreen('goals')} />
-        <Setting label="Achievements" onPress={() => setScreen('achievements')} />
+        <Setting label="Weekly goals" onPress={() => openFrom('settings', 'goals')} />
+        <Setting label="Achievements" onPress={() => openFrom('settings', 'achievements')} />
+        {WEARABLES_ENABLED && accountId && (
+          <Setting label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
+        )}
       </SettingsGroup>
-      <SettingsGroup title="Your standing">
+      <SettingsGroup title="Account status">
         {sanctionsLoaded && sanctions.length === 0 && (
           <Text style={styles.settingsHint}>{NO_SANCTIONS_MESSAGE}</Text>
         )}
@@ -505,7 +557,7 @@ export function ProfileScreen({
     );
 
   return (
-    <>
+    <View style={styles.profileStack}>
       {profileLoading ? (
         <ProfileOverviewSkeleton section="identity" />
       ) : (
@@ -513,26 +565,30 @@ export function ProfileScreen({
           name={profileNameLabel(profile?.displayName)}
           initials={profileInitials(profile?.displayName)}
           {...(handle ? { handle } : {})}
+          avatarKey={profile?.cosmetic.avatarKey}
+          progression={progression}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
-          onEdit={() => setScreen('identity')}
+          flush
+          onPickAvatar={() => openFrom('profile', 'picture')}
+          onEditName={() => openFrom('profile', 'identity')}
           onOpenSettings={() => setScreen('settings')}
         />
       )}
-      {progressionLoading ? <ProfileOverviewSkeleton section="card" /> : null}
-      {progression && <ProfileLevel summary={progression} />}
-      {turfLoading ? <ProfileOverviewSkeleton section="card" /> : null}
-      <ProfileStats cells={profileStatCells(overviewTurf)} />
-      {!progressionLoading && (
-        <AchievementStrip
-          medallions={achievementMedallions(progression?.achievements ?? [])}
-          earnedCount={progression?.achievements.length ?? 0}
-          onViewAll={() => setScreen('achievements')}
-        />
-      )}
+      <ProfileTraining
+        view={trainingView}
+        windowWeeks={windowWeeks}
+        onWindowChange={setWindowWeeks}
+        turfPoints={profileTurfPoints(overviewTurf)}
+        loading={training.loading}
+        onRetry={training.retry}
+      />
       <RunLogSection
         load={loadRunLog}
         initialPage={resources.runs.peek()}
         owner
+        preview
+        flush
+        {...(onStartRun ? { emptyAction: { label: START_FIRST_RUN, onPress: onStartRun } } : {})}
         {...(openRun
           ? {
               onOpenRun: (item, origin, measureOrigin, onDeleted) =>
@@ -556,8 +612,17 @@ export function ProfileScreen({
             }
           : {})}
       />
-      {history}
-    </>
+      {!progressionLoading && (
+        <AchievementRow
+          earned={
+            progression?.achievements.length ?? achievements?.filter(({ earned }) => earned).length
+          }
+          total={achievements?.length}
+          onOpen={() => openFrom('profile', 'achievements')}
+        />
+      )}
+      {progression && <ProfileLevel summary={progression} />}
+    </View>
   );
 }
 
@@ -629,8 +694,7 @@ function DeleteAccountScreen({
   };
   return (
     <>
-      <BackHeader label="DELETE ACCOUNT" onBack={onBack} />
-      <Text style={styles.homeTitle}>{DELETION_TITLE}</Text>
+      <BackHeader label={DELETION_TITLE} onBack={onBack} prominent compactTitle />
       <Text style={styles.lead}>{DELETION_EXPLANATION}</Text>
       <Text style={styles.privateNote}>{DELETION_RETENTION_NOTE}</Text>
       {proof === 'google' ? (
@@ -712,11 +776,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   };
   return (
     <>
-      <BackHeader label="WEEKLY GOALS" onBack={onBack} />
-      <Text style={styles.homeTitle}>Progress at your pace</Text>
-      <Text style={styles.lead}>
-        Only checked runs count. There are no speed or calorie rewards.
-      </Text>
+      <BackHeader label="Weekly goals" onBack={onBack} prominent />
       {state === 'loading' && <Text style={styles.privateNote}>Loading weekly progress…</Text>}
       {state === 'error' && <ErrorState copy="We couldn't load your goal." onRetry={load} />}
       {goal && (
@@ -725,7 +785,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
             label="ACTIVE MIN"
             value={`${goal.activeMinutes.actual}`}
             suffix={goal.activeMinutes.goal ? `/${goal.activeMinutes.goal}` : ''}
-            detail="Validated"
+            detail="This week"
           />
           <Stat
             label="DISTANCE"
@@ -734,7 +794,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
             detail={
               goal.distanceMeters.goal
                 ? `of ${(goal.distanceMeters.goal / 1000).toFixed(1)} km`
-                : 'Validated'
+                : 'This week'
             }
           />
         </View>
@@ -779,15 +839,18 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
 function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
-  const [mapPreview, setMapPreview] = useState(true);
+  const [section, setSection] = useState<'overview' | 'zones' | 'contacts' | 'permissions'>(
+    'overview'
+  );
+  const [zonesLoaded, setZonesLoaded] = useState(false);
   const [zoneName, setZoneName] = useState('Home');
   const [zoneStatus, setZoneStatus] = useState('');
   const [zones, setZones] = useState<readonly PrivacyZoneResponse[]>([]);
-  const [activeShareId, setActiveShareId] = useState<string>();
+  const [activeShares, setActiveShares] = useState<readonly SafetyShareResponse[]>([]);
   const [contactEmail, setContactEmail] = useState('');
   const [contacts, setContacts] = useState<readonly SafetyContactResponse[]>([]);
   const [state, setState] = useState<RemoteState>('loading');
-  const [shareStatus, setShareStatus] = useState('Off by default for every run');
+  const [shareStatus, setShareStatus] = useState('Sharing is off by default');
   const loadContacts = useCallback(async () => {
     try {
       const next = await api.listSafetyContacts();
@@ -800,9 +863,18 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   useEffect(() => {
     void loadContacts();
   }, [loadContacts]);
+  useEffect(() => {
+    // From the server, so a share started earlier can still be stopped here.
+    void api
+      .listActiveSafetyShares()
+      .then(setActiveShares)
+      .catch(() => undefined);
+  }, [api]);
   const loadZones = useCallback(async () => {
     try {
       setZones(await api.listPrivacyZones());
+      setZonesLoaded(true);
+      setZoneStatus('');
     } catch (error) {
       setZoneStatus(failureMessage(error, "Couldn't load your zones. Try again."));
     }
@@ -810,6 +882,14 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   useEffect(() => {
     void loadZones();
   }, [loadZones]);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (section === 'overview') onBack();
+      else setSection('overview');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [onBack, section]);
   const removeZone = async (zone: PrivacyZoneResponse) => {
     try {
       await api.deletePrivacyZone(zone.id);
@@ -833,7 +913,8 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         name: zoneName.trim() || 'Saved place',
         center: center.coords
       });
-      setZones((current) => [zone, ...current]);
+      if (zonesLoaded) setZones((current) => [zone, ...current]);
+      else await loadZones();
       setZoneStatus(
         `${zone.name}: fixed ${zone.radiusMeters} m privacy zone saved. Your shared routes skip it.`
       );
@@ -848,21 +929,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       setContactEmail('');
       setState('ready');
     } catch (error) {
-      Alert.alert(
-        'Invitation unavailable',
-        failureMessage(error, 'Both accounts must be verified and trusted.')
-      );
-    }
-  };
-  const acceptContact = async (contact: SafetyContactResponse) => {
-    try {
-      await api.acceptSafetyContact(contact.id);
-      await loadContacts();
-    } catch (error) {
-      Alert.alert(
-        'Acceptance unavailable',
-        failureMessage(error, 'Open the invitation while signed in to the invited account.')
-      );
+      Alert.alert("Couldn't invite", inviteFailureMessage(error));
     }
   };
   const startShare = async (contact: SafetyContactResponse) => {
@@ -871,10 +938,8 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
         safetyContactId: contact.id,
         durationMinutes: 60
       });
-      setActiveShareId(share.id);
-      setShareStatus(
-        `Active for 60 min · ${share.delayMinutes} min delay · ${share.tileSizeMeters} m tiles`
-      );
+      setActiveShares((current) => withShare(current, share));
+      setShareStatus('Sharing during runs for 60 min');
     } catch (error) {
       Alert.alert(
         'Share unavailable',
@@ -882,27 +947,76 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
       );
     }
   };
-  const stopShare = async () => {
-    if (!activeShareId) return;
+  const stopShare = async (share: SafetyShareResponse) => {
     try {
-      await api.stopSafetyShare(activeShareId);
-      setActiveShareId(undefined);
+      await api.stopSafetyShare(share.id);
+      setActiveShares((current) => current.filter((item) => item.id !== share.id));
       setShareStatus('Sharing stopped');
     } catch (error) {
       Alert.alert("Couldn't stop sharing", failureMessage(error, 'Try again in a moment.'));
     }
   };
+  const title =
+    section === 'overview'
+      ? 'Location & safety'
+      : section === 'zones'
+        ? 'Privacy zones'
+        : section === 'contacts'
+          ? 'Safety contacts'
+          : 'Permissions & data';
   return (
     <>
-      <BackHeader label="SETTINGS" onBack={onBack} />
-      <Text style={styles.homeTitle}>Safety & privacy</Text>
-      <Text style={styles.mvpLabel}>MVP · ANDROID V1</Text>
-      <SettingsGroup title="Run privacy">
-        <View style={styles.settingStack}>
-          <Text style={styles.rowTitle}>Fixed-center privacy zone</Text>
-          <Text style={styles.rowDetail}>
-            Every zone has a fixed 200 m radius. Routes you share are trimmed inside it.
+      <BackHeader
+        label={title}
+        onBack={() => (section === 'overview' ? onBack() : setSection('overview'))}
+        prominent
+        compactTitle
+      />
+      {section === 'overview' ? (
+        <>
+          <SettingsGroup title="Location sharing">
+            <Setting
+              label="Privacy zones"
+              value={
+                zonesLoaded
+                  ? zones.length
+                    ? `${zones.length} saved`
+                    : 'No zones yet'
+                  : 'Unavailable'
+              }
+              onPress={() => setSection('zones')}
+            />
+            <Setting
+              label="Safety contacts"
+              value={
+                activeShares.length
+                  ? 'Sharing active'
+                  : state === 'loading'
+                    ? 'Loading...'
+                    : state === 'offline'
+                      ? 'Unavailable'
+                      : contacts.length
+                        ? `${contacts.length} contacts`
+                        : 'No contacts yet'
+              }
+              onPress={() => setSection('contacts')}
+            />
+            <Setting label="Permissions & data" onPress={() => setSection('permissions')} />
+          </SettingsGroup>
+        </>
+      ) : section === 'zones' ? (
+        <>
+          <Text style={styles.safetyBody}>
+            Routes you share are trimmed within 200 m of each saved zone.
           </Text>
+          {zonesLoaded ? (
+            <PrivacyZoneList zones={zones} onRemove={(zone) => void removeZone(zone)} />
+          ) : zoneStatus ? (
+            <ErrorState copy={zoneStatus} onRetry={loadZones} />
+          ) : (
+            <Text style={styles.privateNote}>Loading privacy zones...</Text>
+          )}
+          <Text style={styles.safetyFieldLabel}>Place name</Text>
           <TextInput
             accessibilityLabel="Privacy zone name"
             value={zoneName}
@@ -911,109 +1025,99 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
             placeholder="Place name"
             placeholderTextColor={tokens.text.secondary}
           />
-          <PrimaryButton label="Save my current center" onPress={() => void saveZone()} />
-          {zoneStatus ? (
+          <PrimaryButton label="Save my current location" onPress={() => void saveZone()} />
+          {zoneStatus && zonesLoaded ? (
             <Text accessibilityLiveRegion="polite" style={styles.privateNote}>
               {zoneStatus}
             </Text>
           ) : null}
-          <PrivacyZoneList zones={zones} onRemove={(zone) => void removeZone(zone)} />
-        </View>
-        <View style={styles.setting}>
-          <View style={styles.flexCopy}>
-            <Text style={styles.rowTitle}>Shareable map preview</Text>
-            <Text style={styles.rowDetail}>Hide if trimming leaves too little route</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Shareable map preview"
-            value={mapPreview}
-            onValueChange={setMapPreview}
-            trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
-          />
-        </View>
-      </SettingsGroup>
-      <SettingsGroup title="Verified safety contact">
-        <SharedWithYou api={api} />
-        <Text style={styles.settingsHint}>
-          Safety invitations require verified, trusted accounts. A contact never receives exact
-          coordinates, exact route, or access to past runs.
-        </Text>
-        <View style={styles.settingStack}>
-          <TextInput
-            accessibilityLabel="Safety contact email"
-            autoCapitalize="none"
-            keyboardType="email-address"
-            value={contactEmail}
-            onChangeText={setContactEmail}
-            style={styles.input}
-            placeholder="contact@example.com"
-            placeholderTextColor={tokens.text.secondary}
-          />
-          <PrimaryButton label="Invite verified contact" onPress={() => void invite()} />
-        </View>
-        {state === 'loading' && <Text style={styles.privateNote}>Loading safety contacts…</Text>}
-        {state === 'offline' && (
-          <ErrorState copy="Safety contacts are unavailable offline." onRetry={loadContacts} />
-        )}
-        {contacts.map((contact) => (
-          <View key={contact.id} style={styles.contactRow}>
-            <View style={styles.flexCopy}>
-              <Text style={styles.rowTitle}>{contact.email}</Text>
-              <Text style={styles.rowDetail}>
-                {contact.status === 'accepted'
-                  ? 'Verified contact accepted'
-                  : 'Invitation pending acceptance'}
-              </Text>
-            </View>
-            {contact.status === 'accepted' ? (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                onPress={() => void startShare(contact)}
-              >
-                <Text style={styles.link}>Start share</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                hitSlop={TEXT_TAP_SLOP}
-                accessibilityRole="button"
-                onPress={() => void acceptContact(contact)}
-              >
-                <Text style={styles.link}>Accept invite</Text>
-              </Pressable>
-            )}
-          </View>
-        ))}
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>⌖</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>Delayed coarse sharing</Text>
-            <Text style={styles.noticeCopy}>
-              {shareStatus}. Locations are always at least 15 minutes delayed and 500 m or coarser.
+        </>
+      ) : section === 'contacts' ? (
+        <>
+          <SettingsGroup title="Invite a contact">
+            <SafetyInvitations api={api} />
+            <SharedWithYou api={api} />
+            <Text style={styles.settingsHint}>
+              Contacts must join TURFR and verify their email to accept. They can’t see your exact
+              location, route or past runs.
             </Text>
-          </View>
-        </View>
-        {activeShareId ? (
-          <Pressable
-            hitSlop={TEXT_TAP_SLOP}
-            accessibilityRole="button"
-            accessibilityLabel="Stop sharing"
-            onPress={() => void stopShare()}
-          >
-            <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
-          </Pressable>
-        ) : null}
-      </SettingsGroup>
-      <SettingsGroup title="Permissions & data">
-        <Setting
-          label="Precise location"
-          value="Only while you run"
-          onPress={() => void Linking.openSettings()}
-        />
-      </SettingsGroup>
-      <Text style={styles.safetyFooter}>
-        TURFR is not an emergency service. Contact local services if you are in immediate danger.
-      </Text>
+            <View style={styles.settingStack}>
+              <TextInput
+                accessibilityLabel="Safety contact email"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={contactEmail}
+                onChangeText={setContactEmail}
+                style={styles.input}
+                placeholder="contact@example.com"
+                placeholderTextColor={tokens.text.secondary}
+              />
+              <PrimaryButton label="Send invite" onPress={() => void invite()} />
+            </View>
+            {state === 'loading' && (
+              <Text style={styles.privateNote}>Loading safety contacts…</Text>
+            )}
+            {state === 'offline' && (
+              <ErrorState copy="Safety contacts are unavailable offline." onRetry={loadContacts} />
+            )}
+            {contacts.map((contact) => (
+              <View key={contact.id} style={styles.contactRow}>
+                <View style={styles.flexCopy}>
+                  <Text style={styles.rowTitle}>{contact.email}</Text>
+                  <Text style={styles.rowDetail}>{sentInvitationStatus(contact)}</Text>
+                </View>
+                {/* Accepting is the invited runner's to do (`SafetyInvitations`). */}
+                {contact.status === 'accepted' ? (
+                  <Pressable
+                    hitSlop={TEXT_TAP_SLOP}
+                    accessibilityRole="button"
+                    onPress={() => void startShare(contact)}
+                  >
+                    <Text style={styles.link}>Start sharing</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            <View style={styles.notice}>
+              <Text style={styles.noticeIcon}>⌖</Text>
+              <View style={styles.flexCopy}>
+                <Text style={styles.noticeTitle}>Approximate location</Text>
+                <Text style={styles.noticeCopy}>
+                  {shareStatus}. Updates are delayed by at least 15 minutes and show an area at
+                  least 500 m across.
+                </Text>
+              </View>
+            </View>
+            {activeShares.map((share) => (
+              <View key={share.id} style={styles.contactRow}>
+                <Text style={[styles.rowDetail, styles.flexCopy]}>
+                  {activeShareLabel(share, contacts)}
+                </Text>
+                <Pressable
+                  hitSlop={TEXT_TAP_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel="Stop sharing"
+                  onPress={() => void stopShare(share)}
+                >
+                  <Text style={[styles.textButton, styles.destructive]}>Stop sharing</Text>
+                </Pressable>
+              </View>
+            ))}
+          </SettingsGroup>
+          <Text style={styles.safetyFooter}>
+            TURFR is not an emergency service. Contact local services if you are in immediate
+            danger.
+          </Text>
+        </>
+      ) : (
+        <SettingsGroup title="Permissions & data">
+          <Setting
+            label="Precise location"
+            value="Only while you run"
+            onPress={() => void Linking.openSettings()}
+          />
+        </SettingsGroup>
+      )}
     </>
   );
 }

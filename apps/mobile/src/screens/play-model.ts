@@ -154,6 +154,7 @@ export interface StandingRow {
   readonly displayName: string;
   /** Display name with the self marker already applied, so the row is one text node. */
   readonly nameLabel: string;
+  readonly avatarKey: string;
   readonly minutesLabel: string;
   readonly isSelf: boolean;
   readonly accessibilityLabel: string;
@@ -175,10 +176,11 @@ export const standingRows = (standings: FriendStandingsResponse): readonly Stand
       rank: entry.rank,
       displayName: entry.profile.displayName,
       nameLabel,
+      avatarKey: entry.profile.cosmetic.avatarKey,
       minutesLabel,
       isSelf: entry.isSelf,
       accessibilityLabel:
-        `Rank ${entry.rank}, ${nameLabel}, ` + `${entry.cappedActiveMinutes} counted active minutes`
+        `Rank ${entry.rank}, ${nameLabel}, ` + `${entry.cappedActiveMinutes} active minutes`
     };
   });
 
@@ -216,7 +218,9 @@ export const invitableFriends = (
 export interface GlobalBoardRow {
   readonly accountId: string;
   readonly rank: number;
+  readonly displayName: string;
   readonly nameLabel: string;
+  readonly avatarKey: string;
   readonly minutesLabel: string;
   readonly isSelf: boolean;
   readonly accessibilityLabel: string;
@@ -230,10 +234,12 @@ export const globalBoardRows = (board: GlobalBoardResponse): readonly GlobalBoar
     return {
       accountId: entry.profile.id,
       rank: entry.rank,
+      displayName: entry.profile.displayName,
       nameLabel,
+      avatarKey: entry.profile.cosmetic.avatarKey,
       minutesLabel: `${entry.cappedActiveMinutes} min`,
       isSelf: entry.isSelf,
-      accessibilityLabel: `Rank ${entry.rank}, ${nameLabel}, ${entry.cappedActiveMinutes} counted active minutes`
+      accessibilityLabel: `Rank ${entry.rank}, ${nameLabel}, ${entry.cappedActiveMinutes} active minutes`
     };
   });
 
@@ -250,28 +256,19 @@ export const GLOBAL_DIVISION_LABEL: Readonly<Record<string, string>> = {
 export const globalDivisionLabel = (division: string | undefined): string =>
   division ? (GLOBAL_DIVISION_LABEL[division] ?? division) : '';
 
-/**
- * The reader's own line, shown whether or not their rank fits on the page.
- * Absent until the worker has ranked them, which is the honest state for
- * somebody who has not moved yet this week.
- */
+// Show a separate rank only when the current page doesn't include the runner.
 export const globalSelfLabel = (board: GlobalBoardResponse): string | undefined =>
-  board.me ? `You are #${board.me.rank} with ${board.me.cappedActiveMinutes} min` : undefined;
+  board.me && !board.entries.some((entry) => entry.isSelf)
+    ? `Your rank · #${board.me.rank} · ${board.me.cappedActiveMinutes} min`
+    : undefined;
 
 export const globalBoardState = (board: GlobalBoardResponse | undefined): PlayRemoteState => {
   if (!board) return 'loading';
   return board.participating && board.entries.length ? 'ready' : 'empty';
 };
 
-/**
- * Why an opted-in reader can see an empty board: the week's scores are
- * materialized by the worker, and an account that has not moved is not ranked
- * at all rather than ranked at zero.
- */
-export const globalBoardEmptyMessage = (board: GlobalBoardResponse): string =>
-  board.me
-    ? 'Nobody else in your division has counted minutes this week yet.'
-    : 'You are on the board. Your first counted minutes this week put you on it.';
+// Rankings can still be updating, so an empty board doesn't imply zero activity.
+export const GLOBAL_BOARD_EMPTY = 'No rankings yet this week.';
 
 /** The information other board members see after you opt in. */
 export const GLOBAL_BOARD_JOIN_CONSEQUENCE =
@@ -318,9 +315,7 @@ export const competitionRows = (
     // rule that only appears when it excludes you reads as a rejection.
     const eligibilityLabel =
       competition.minPriorActiveWeeks > 0
-        ? `Open to accounts with ${competition.minPriorActiveWeeks} or more earlier active weeks${
-            competition.eligible ? '' : ' — not you yet'
-          }`
+        ? `${competition.minPriorActiveWeeks} active ${competition.minPriorActiveWeeks === 1 ? 'week' : 'weeks'} required${competition.eligible ? '' : ' · Entry locked'}`
         : undefined;
     return {
       id: competition.id,
@@ -391,7 +386,7 @@ export const competitionStandingRows = (
  * shows.
  */
 export const COMPETITION_ENTRY_CONSEQUENCE =
-  'Entering shows your counted active minutes for this window, and a rank, to the other entrants. The whole window is scored however late you enter, because everyone is measured over the same days. You can leave at any time.';
+  'Entrants see your score and rank for the full competition, even if you join late. Leave anytime.';
 
 /** Why a result can be shown and still change. */
 export const competitionProvisionalNotice = (
@@ -409,8 +404,8 @@ export const competitionFailureNotice = (error: unknown): string => {
     if (error.status === 404) return 'That competition is no longer available. Reload to refresh.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'That change needs a connection. Nothing changed.';
-  return 'That change could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to save changes.';
+  return 'Couldn’t save changes. Try again.';
 };
 
 /**
@@ -461,9 +456,7 @@ export const territorySeasonRow = (season: TerritorySeasonView): TerritorySeason
       ? (DIVISION_LABEL[season.enrollment.division] ?? season.enrollment.division)
       : undefined,
     divisionExplanation: season.enrollment
-      ? `You are in this group because you have been active in ${season.enrollment.priorActiveWeeks} earlier ${
-          season.enrollment.priorActiveWeeks === 1 ? 'week' : 'weeks'
-        }. It is decided once, when you join, and nothing you do later moves you.`
+      ? `${season.enrollment.priorActiveWeeks} active ${season.enrollment.priorActiveWeeks === 1 ? 'week' : 'weeks'} before joining`
       : undefined,
     enrolled: Boolean(season.enrollment),
     canJoin: season.joinable,
@@ -486,11 +479,14 @@ export const DIVISION_LABEL: Readonly<Record<string, string>> = {
  * — because the name promises a map, and the map does not exist yet.
  */
 export const TERRITORY_JOIN_CONSEQUENCE =
-  'Taking part records that you joined and which group you are in — decided by how many weeks you have been active, never by pace or distance. Nothing about where you go is read, no area is claimed, and there is no rank. You can leave at any time.';
+  'Joining saves your entry and group, based on your active weeks. Leave anytime.';
 
-/** Said when there is no season. A season is not a permanent fixture. */
-export const TERRITORY_NO_SEASON_MESSAGE =
-  'No season is running. Quests and your weekly goal are the way to play in the meantime.';
+/** Monthly Turf continues even when the separate opt-in season is closed. */
+export const eventAvailability = (noSeason: boolean, noCompetitions: boolean) => {
+  if (noSeason && noCompetitions) return 'No events to join right now.';
+  if (noSeason) return 'No season to join right now.';
+  return noCompetitions ? 'No upcoming competitions.' : undefined;
+};
 
 export const territoryFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure) {
@@ -499,6 +495,6 @@ export const territoryFailureNotice = (error: unknown): string => {
     if (error.status === 422) return error.message;
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
-    return 'That change needs a connection. Nothing changed.';
-  return 'That change could not be saved. Nothing changed.';
+    return 'Offline. Reconnect to save changes.';
+  return 'Couldn’t save changes. Try again.';
 };

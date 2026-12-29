@@ -146,7 +146,7 @@ describe('the season map', () => {
     // The count survives, so somebody is still told their areas are counted.
     expect(plan.heldCount).toBe(4);
     expect(plan.selfCount).toBe(2);
-    expect(TERRITORY_MAP_UNAVAILABLE_MESSAGE['no-boundaries']).toContain('still counted');
+    expect(TERRITORY_MAP_UNAVAILABLE_MESSAGE['no-boundaries']).toContain('still count');
   });
 
   it('distinguishes not having joined from nothing being held', () => {
@@ -154,7 +154,7 @@ describe('the season map', () => {
     expect(
       territoryMapPlan(mapResponse({ weekStartsOn: '2026-09-07' }), squareBoundaries()).unavailable
     ).toBe('nothing-held');
-    expect(TERRITORY_MAP_UNAVAILABLE_MESSAGE['nothing-held']).toContain('reset every week');
+    expect(TERRITORY_MAP_UNAVAILABLE_MESSAGE['nothing-held']).toContain('weekly reset');
   });
 
   it('drops a cell the boundary source does not recognise', () => {

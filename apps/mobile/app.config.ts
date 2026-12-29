@@ -104,6 +104,16 @@ const releaseProblem = releaseApiProblem(process.env);
 if (releaseProblem) throw new Error(releaseProblem);
 
 /**
+ * Sign in with Google on iOS (ADR-0018): Google hands the account back through
+ * a URL scheme that is the iOS client id reversed. Only added when that id is
+ * set, so Android builds and iOS builds without it are unchanged.
+ */
+const googleIosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+const googleIosUrlScheme = googleIosClientId?.endsWith('.apps.googleusercontent.com')
+  ? `com.googleusercontent.apps.${googleIosClientId.replace('.apps.googleusercontent.com', '')}`
+  : undefined;
+
+/**
  * `expo-location` always writes a motion-activity purpose string, and the
  * pre-iOS 11 "Always" one, even though nothing reads motion data (the Android
  * `ACTIVITY_RECOGNITION` permission is blocked for the same reason). Dropping
@@ -128,16 +138,31 @@ const R8_RELEASE_PROPERTIES = {
   'android.enableShrinkResourcesInReleaseBuilds': 'true'
 };
 
-const withR8InReleaseBuilds: ConfigPlugin = (expoConfig) =>
-  withGradleProperties(expoConfig, (modConfig) => {
-    for (const [key, value] of Object.entries(R8_RELEASE_PROPERTIES)) {
-      modConfig.modResults = modConfig.modResults.filter(
-        (item) => !(item.type === 'property' && item.key === key)
-      );
-      modConfig.modResults.push({ type: 'property', key, value });
-    }
-    return modConfig;
-  });
+/**
+ * Health Connect (ADR-0020 step 4b) needs Android 8.0 (API 26); React
+ * Native's own floor is 24. Raised for the whole app rather than forcing the
+ * library into an API 24 build: its permission hook runs as every launch
+ * starts, so an Android 7 phone could fail to open even with watches off.
+ */
+const HEALTH_CONNECT_PROPERTIES = {
+  'android.minSdkVersion': '26'
+};
+
+const withGradlePropertyValues =
+  (properties: Record<string, string>): ConfigPlugin =>
+  (expoConfig) =>
+    withGradleProperties(expoConfig, (modConfig) => {
+      for (const [key, value] of Object.entries(properties)) {
+        modConfig.modResults = modConfig.modResults.filter(
+          (item) => !(item.type === 'property' && item.key === key)
+        );
+        modConfig.modResults.push({ type: 'property', key, value });
+      }
+      return modConfig;
+    });
+
+const withR8InReleaseBuilds = withGradlePropertyValues(R8_RELEASE_PROPERTIES);
+const withHealthConnectMinSdk = withGradlePropertyValues(HEALTH_CONNECT_PROPERTIES);
 
 /** Expo runs a plugin given as a function; `ExpoConfig`'s type only names the string forms. */
 const inline = (plugin: ConfigPlugin) => plugin as unknown as string;
@@ -147,7 +172,7 @@ const config: ExpoConfig = {
   slug: 'runsphere',
   // Friend invite links open the app: runsphere://invite/<token> (ADR-0014).
   scheme: 'runsphere',
-  version: '0.2.0',
+  version: '0.3.1',
   orientation: 'portrait',
   // Light by default; the runner can pick Dark or Match phone (ADR-0016). The
   // app sets the scheme itself, which needs the platform to allow either.
@@ -157,7 +182,7 @@ const config: ExpoConfig = {
   ...({ newArchEnabled: true } as object),
   android: {
     package: 'com.runsphere.app',
-    versionCode: 3,
+    versionCode: 12,
     allowBackup: false,
     permissions: [
       'android.permission.ACCESS_COARSE_LOCATION',
@@ -177,7 +202,11 @@ const config: ExpoConfig = {
       // and the app receives a boolean.
       'android.permission.USE_BIOMETRIC',
       'android.permission.USE_FINGERPRINT',
-      'android.permission.VIBRATE'
+      'android.permission.VIBRATE',
+      // Health Connect (ADR-0020): runs and heart rate a watch synced, read
+      // only after the runner connects it.
+      'android.permission.health.READ_EXERCISE',
+      'android.permission.health.READ_HEART_RATE'
     ],
     // Absent when no Firebase config has been placed in the checkout; see
     // `resolveGoogleServicesFile` above and `apps/mobile/DEVELOPMENT.md`.
@@ -203,7 +232,12 @@ const config: ExpoConfig = {
     // widths, and an iPad build would be reviewed as a stretched phone app.
     supportsTablet: false,
     ...(googleServiceInfoPlist ? { googleServicesFile: googleServiceInfoPlist } : {}),
+    // Runs from Apple Health (ADR-0020). Read only, so there is no
+    // NSHealthUpdateUsageDescription and no background delivery.
+    entitlements: { 'com.apple.developer.healthkit': true },
     infoPlist: {
+      NSHealthShareUsageDescription:
+        'Allow TURFR to read your runs, their routes and heart rate, so runs from your watch are added to your run log.',
       // The only cryptography is OS-provided (SQLCipher, TLS, SecureStore),
       // which is exempt under Apple's standard-encryption rule. Declared so
       // each TestFlight upload skips the export-compliance prompt. Revisit
@@ -243,6 +277,9 @@ const config: ExpoConfig = {
     // Info.plist after `expo-location` has written its keys.
     inline(withoutUnusedIosPurposeStrings),
     inline(withR8InReleaseBuilds),
+    inline(withHealthConnectMinSdk),
+    // Adds the "why this app asks" entry points Health Connect opens.
+    'react-native-health-connect',
     // Apps built with the iOS 27 SDK are terminated at launch unless they use
     // the UIKit scene life cycle (Apple TN3187). SDK 57 opts in with this
     // flag (expo 57.0.23+); remove it when moving to SDK 58, which always does.
@@ -280,7 +317,15 @@ const config: ExpoConfig = {
     // Deliberately unconfigured: no custom icon, sound, or colour. A push here
     // is a data-only wake-up carrying an opaque id, and the app renders the
     // entry from the durable inbox — so there is nothing for the OS to style.
-    'expo-notifications'
+    'expo-notifications',
+    ...(googleIosUrlScheme
+      ? [
+          ['@react-native-google-signin/google-signin', { iosUrlScheme: googleIosUrlScheme }] as [
+            string,
+            { iosUrlScheme: string }
+          ]
+        ]
+      : [])
   ],
   experiments: {
     typedRoutes: false

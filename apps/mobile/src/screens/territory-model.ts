@@ -59,8 +59,7 @@ export const territoryLadderEmptyReason = (
 export const TERRITORY_LADDER_EMPTY_MESSAGE: Readonly<Record<TerritoryLadderEmptyReason, string>> =
   {
     'not-enrolled': 'Join the season to see your group and where you sit in it.',
-    'nothing-scored':
-      'Nothing has been scored yet. Areas are counted once a week has finished, so the first standings appear after the first full week.'
+    'nothing-scored': 'Standings appear after the first full week.'
   };
 
 /**
@@ -139,10 +138,8 @@ export const territoryMapPlan = (
 export const TERRITORY_MAP_UNAVAILABLE_MESSAGE: Readonly<Record<TerritoryMapUnavailable, string>> =
   {
     'not-enrolled': 'Join the season to see the areas your group is playing for.',
-    'nothing-held':
-      'No areas are held this week yet. Areas reset every week, so this fills in as the week goes on.',
-    'no-boundaries':
-      'The map cannot be drawn in this version of the app. Your areas are still counted — update the app to see them.'
+    'nothing-held': 'No areas claimed since the weekly reset.',
+    'no-boundaries': 'Your areas still count. Update TURFR to see the map.'
   };
 
 /** How many areas the reader holds, said plainly and without a rank. */

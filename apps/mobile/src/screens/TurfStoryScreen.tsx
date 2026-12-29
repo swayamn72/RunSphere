@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapCredit } from '../maps/MapCredit';
+import { MapCreditLabel } from '../maps/MapCredit';
 import {
   Camera,
   GeoJSONSource,
@@ -383,7 +383,7 @@ export function TurfStoryScreen({
             <Text style={styles.counterLabel}>{frame.counter.label}</Text>
           </View>
         ) : null}
-        <MapCredit style={{ alignSelf: 'center' }} />
+        <MapCreditLabel style={{ alignSelf: 'center' }} />
         <PrimaryButton
           label={last ? (onStartRun ? 'Start a run' : 'Done') : 'Next'}
           onPress={() => (last ? (onStartRun ?? onDone)() : setIndex(index + 1))}

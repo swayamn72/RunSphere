@@ -45,7 +45,11 @@ import {
   notificationCategoriesFrom
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
-import { currentWeek, loadActiveProgressionRule } from './progression-core.js';
+import {
+  ACTIVITY_SCORING_TIME,
+  currentWeek,
+  loadActiveProgressionRule
+} from './progression-core.js';
 import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
 
 /**
@@ -97,6 +101,11 @@ const allowFriendRequest = (accountId: string): boolean => {
   const now = Date.now();
   const current = friendRequestRateLimit.get(accountId);
   if (!current || current.resetAt <= now) {
+    // Windows are a minute long, so clearing finished ones keeps this to the
+    // accounts that sent a request in the last minute.
+    if (friendRequestRateLimit.size >= 10_000)
+      for (const [key, entry] of friendRequestRateLimit)
+        if (entry.resetAt <= now) friendRequestRateLimit.delete(key);
     friendRequestRateLimit.set(accountId, { attempts: 1, resetAt: now + 60_000 });
     return true;
   }
@@ -271,7 +280,7 @@ export const registerGamificationRoutes = ({
          FROM accounts target
          LEFT JOIN privacy_settings settings ON settings.account_id = target.id
          WHERE ${byUsername ? 'lower(target.username) = lower($2)' : 'lower(target.email) = lower($2)'}
-           AND target.deleted_at IS NULL`,
+           AND target.deleted_at IS NULL AND target.deletion_requested_at IS NULL`,
         [accountId, lookup]
       );
       // Deliberately generic: never reveal whether the address exists (ADR-0007,
@@ -283,6 +292,27 @@ export const registerGamificationRoutes = ({
       // One transaction: a request with no notice, or a notice for a request
       // that failed, is what three separate writes could leave behind.
       await withTransaction(database, async (client) => {
+        // Keep all relationship writes parent-before-child. Besides matching
+        // the block/response hierarchy, this recheck means a block committed
+        // after the lookup cannot be followed by a newly pending request.
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          addresseeId
+        ]);
+        // Likewise a request (from either side) or friendship made meanwhile:
+        // a double tap, or two runners adding each other at once.
+        const settled = await client.query<{ settled: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM blocks WHERE revoked_at IS NULL
+             AND ((blocker_account_id = $1 AND blocked_account_id = $2)
+               OR (blocker_account_id = $2 AND blocked_account_id = $1)))
+             OR EXISTS (SELECT 1 FROM friend_requests WHERE status = 'pending'
+               AND ((requester_account_id = $1 AND addressee_account_id = $2)
+                 OR (requester_account_id = $2 AND addressee_account_id = $1)))
+             OR EXISTS (SELECT 1 FROM friendships
+               WHERE account_id = $1 AND friend_account_id = $2) AS settled`,
+          [accountId, addresseeId]
+        );
+        if (settled.rows[0]?.settled) return;
         const created = await client.query<{ id: string }>(
           `INSERT INTO friend_requests (requester_account_id, addressee_account_id) VALUES ($1, $2) RETURNING id`,
           [accountId, addresseeId]
@@ -337,7 +367,7 @@ export const registerGamificationRoutes = ({
          JOIN profiles profile ON profile.account_id = request.requester_account_id
          JOIN accounts account ON account.id = profile.account_id
          WHERE request.addressee_account_id = $1 AND request.status = 'pending'
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          ORDER BY request.created_at DESC`,
         [accountId]
       );
@@ -380,21 +410,51 @@ export const registerGamificationRoutes = ({
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
       const status = request.body.accept ? 'accepted' : 'declined';
-      const responded = await database.query<{ requester_account_id: string }>(
-        `UPDATE friend_requests SET status = $3, responded_at = now()
-         WHERE id = $1 AND addressee_account_id = $2 AND status = 'pending'
-         RETURNING requester_account_id`,
-        [request.params.requestId, accountId, status]
-      );
-      const requester = responded.rows[0]?.requester_account_id;
-      if (!requester) return reply.code(404).send({ message: 'Friend request not found' });
-      if (request.body.accept) {
-        await database.query(
-          `INSERT INTO friendships (account_id, friend_account_id) VALUES ($1, $2), ($2, $1)
-           ON CONFLICT DO NOTHING`,
-          [accountId, requester]
+      // One transaction (B65): the answer and the friendship land together or
+      // not at all, and never across a block. A block made meanwhile revokes
+      // this request under the same row lock, so it either comes first (and
+      // this finds nothing to answer) or waits and then removes the
+      // friendship made here.
+      const requester = await withTransaction(database, async (client) => {
+        // Find the counterpart without locking the child row. Every mutation
+        // of this relationship takes the two account rows before requests,
+        // friendships, or blocks. In particular, blocking already takes the
+        // account pair before revoking a request; updating the request first
+        // here would invert that order and can deadlock when the friendship FK
+        // subsequently needs the same account row.
+        const pending = await client.query<{ requester_account_id: string }>(
+          `SELECT requester_account_id FROM friend_requests
+           WHERE id = $1 AND addressee_account_id = $2 AND status = 'pending'`,
+          [request.params.requestId, accountId]
         );
-      }
+        const expectedRequester = pending.rows[0]?.requester_account_id;
+        if (!expectedRequester) return undefined;
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          expectedRequester
+        ]);
+        const responded = await client.query<{ requester_account_id: string }>(
+          `UPDATE friend_requests request SET status = $3, responded_at = now()
+           WHERE request.id = $1 AND request.addressee_account_id = $2
+             AND request.requester_account_id = $4 AND request.status = 'pending'
+             AND NOT EXISTS (SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+               AND ((block.blocker_account_id = $2
+                     AND block.blocked_account_id = request.requester_account_id)
+                 OR (block.blocker_account_id = request.requester_account_id
+                     AND block.blocked_account_id = $2)))
+           RETURNING request.requester_account_id`,
+          [request.params.requestId, accountId, status, expectedRequester]
+        );
+        const found = responded.rows[0]?.requester_account_id;
+        if (found && request.body.accept)
+          await client.query(
+            `INSERT INTO friendships (account_id, friend_account_id) VALUES ($1, $2), ($2, $1)
+             ON CONFLICT DO NOTHING`,
+            [accountId, found]
+          );
+        return found;
+      });
+      if (!requester) return reply.code(404).send({ message: 'Friend request not found' });
       await audit(
         database,
         accountId,
@@ -435,6 +495,10 @@ export const registerGamificationRoutes = ({
          JOIN profiles profile ON profile.account_id = friend.friend_account_id
          JOIN accounts account ON account.id = profile.account_id
          WHERE friend.account_id = $1 AND account.deleted_at IS NULL
+           AND account.deletion_requested_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+             AND ((block.blocker_account_id = $1 AND block.blocked_account_id = account.id)
+               OR (block.blocker_account_id = account.id AND block.blocked_account_id = $1)))
          ORDER BY profile.display_name`,
         [accountId]
       );
@@ -478,7 +542,7 @@ export const registerGamificationRoutes = ({
          JOIN accounts account ON account.id = block.blocked_account_id
          LEFT JOIN profiles profile ON profile.account_id = account.id
          WHERE block.blocker_account_id = $1 AND block.revoked_at IS NULL
-           AND account.deleted_at IS NULL
+           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
          ORDER BY block.created_at DESC`,
         [accountId]
       );
@@ -527,25 +591,56 @@ export const registerGamificationRoutes = ({
       );
       if (!target.rows[0]) return reply.code(404).send({ message: 'Account not found' });
 
-      await database.query(
-        `INSERT INTO blocks (blocker_account_id, blocked_account_id, reason) VALUES ($1, $2, $3)
-         ON CONFLICT (blocker_account_id, blocked_account_id)
-         DO UPDATE SET reason = COALESCE(blocks.reason, EXCLUDED.reason), revoked_at = NULL`,
-        [accountId, targetId, request.body.reason ?? null]
-      );
-      await database.query(
-        `DELETE FROM friendships WHERE (account_id = $1 AND friend_account_id = $2)
-           OR (account_id = $2 AND friend_account_id = $1)`,
-        [accountId, targetId]
-      );
-      await database.query(
-        `UPDATE friend_requests SET status = 'revoked', responded_at = now()
-         WHERE status = 'pending'
-           AND ((requester_account_id = $1 AND addressee_account_id = $2)
-             OR (requester_account_id = $2 AND addressee_account_id = $1))`,
-        [accountId, targetId]
-      );
-      await audit(database, accountId, 'block.created', 'block', targetId);
+      await withTransaction(database, async (client) => {
+        // Invite acceptance takes the same pair of account locks first. This
+        // makes a concurrent block authoritative rather than a stale preview.
+        await client.query('SELECT id FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [
+          accountId,
+          targetId
+        ]);
+        await client.query(
+          `INSERT INTO blocks (blocker_account_id, blocked_account_id, reason) VALUES ($1, $2, $3)
+           ON CONFLICT (blocker_account_id, blocked_account_id)
+           DO UPDATE SET reason = COALESCE(blocks.reason, EXCLUDED.reason), revoked_at = NULL`,
+          [accountId, targetId, request.body.reason ?? null]
+        );
+        // End both directions permanently. Unblocking must never restart sharing.
+        await client.query(
+          `UPDATE safety_share_sessions session SET status = 'revoked', revoked_at = now()
+           FROM safety_contacts contact
+           WHERE session.safety_contact_id = contact.id AND session.status = 'active'
+             AND ((session.account_id = $1 AND contact.contact_account_id = $2)
+               OR (session.account_id = $2 AND contact.contact_account_id = $1))`,
+          [accountId, targetId]
+        );
+        // Requests before friendships (B65): an acceptance in flight holds
+        // the request's row lock, so this waits for it to commit, and the
+        // delete below then also removes the friendship it just made.
+        await client.query(
+          `UPDATE friend_requests SET status = 'revoked', responded_at = now()
+           WHERE status = 'pending'
+             AND ((requester_account_id = $1 AND addressee_account_id = $2)
+               OR (requester_account_id = $2 AND addressee_account_id = $1))`,
+          [accountId, targetId]
+        );
+        await client.query(
+          `DELETE FROM friendships WHERE (account_id = $1 AND friend_account_id = $2)
+             OR (account_id = $2 AND friend_account_id = $1)`,
+          [accountId, targetId]
+        );
+        // A block ends any contest between the two (B55): an invite could
+        // otherwise still be accepted, notifying the runner who blocked, and
+        // a running one would keep scoring them against each other. Cancelled
+        // rather than finished, so no result or notice comes of it.
+        await client.query(
+          `UPDATE challenges SET status = 'cancelled', responded_at = coalesce(responded_at, now())
+           WHERE status IN ('invited', 'accepted', 'active')
+             AND ((challenger_account_id = $1 AND opponent_account_id = $2)
+               OR (challenger_account_id = $2 AND opponent_account_id = $1))`,
+          [accountId, targetId]
+        );
+        await audit(client, accountId, 'block.created', 'block', targetId);
+      });
       return { accountId: targetId, status: 'blocked' as const };
     }
   );
@@ -712,65 +807,70 @@ export const registerGamificationRoutes = ({
       if (!database) return reply.code(503).send({ message: 'Service unavailable' });
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
-      const existing = await database.query<{
-        categories: unknown;
-        quiet_hours: unknown;
-        max_per_day: number;
-        channels: unknown;
-        marketing_consent: boolean;
-      }>(
-        `SELECT categories, quiet_hours, max_per_day, channels, marketing_consent
-         FROM notification_preferences WHERE account_id = $1`,
-        [accountId]
-      );
-      const previous = existing.rows[0];
-      // An explicit `null` clears the window; an absent key keeps the stored
-      // one. Without the null case quiet hours could never be switched off.
-      const quietHours =
-        'quietHours' in request.body
-          ? (request.body.quietHours ?? undefined)
-          : ((previous?.quiet_hours as NotificationPreferences['quietHours']) ?? undefined);
-      const merged: NotificationPreferences = {
-        // Merged rather than replaced, so a partial body cannot drop a
-        // category and a stored blob missing one cannot fail the response.
-        categories: notificationCategoriesFrom({
-          ...notificationCategoriesFrom(previous?.categories),
-          ...(request.body.categories ?? {})
-        }),
-        maxPerDay: request.body.maxPerDay ?? previous?.max_per_day ?? 50,
-        channels:
-          request.body.channels ??
-          (previous?.channels as NotificationPreferences['channels']) ??
-          defaultNotificationPreferences().channels,
-        marketingConsent:
-          request.body.marketingConsent ??
-          previous?.marketing_consent ??
-          defaultNotificationPreferences().marketingConsent
-      };
-      if (quietHours) merged.quietHours = quietHours;
-      const saved = await database.query<{
-        categories: unknown;
-        quiet_hours: unknown;
-        max_per_day: number;
-        channels: unknown;
-        marketing_consent: boolean;
-      }>(
-        `INSERT INTO notification_preferences (account_id, categories, quiet_hours, max_per_day, channels, marketing_consent)
+      const { previous, merged, saved } = await withTransaction(database, async (client) => {
+        // Serialize the read/merge/write with an unsubscribe of this same
+        // row, so an unrelated preference update cannot restore consent.
+        const existing = await client.query<{
+          categories: unknown;
+          quiet_hours: unknown;
+          max_per_day: number;
+          channels: unknown;
+          marketing_consent: boolean;
+        }>(
+          `SELECT categories, quiet_hours, max_per_day, channels, marketing_consent
+         FROM notification_preferences WHERE account_id = $1 FOR UPDATE`,
+          [accountId]
+        );
+        const previous = existing.rows[0];
+        // An explicit `null` clears the window; an absent key keeps the stored
+        // one. Without the null case quiet hours could never be switched off.
+        const quietHours =
+          'quietHours' in request.body
+            ? (request.body.quietHours ?? undefined)
+            : ((previous?.quiet_hours as NotificationPreferences['quietHours']) ?? undefined);
+        const merged: NotificationPreferences = {
+          // Merged rather than replaced, so a partial body cannot drop a
+          // category and a stored blob missing one cannot fail the response.
+          categories: notificationCategoriesFrom({
+            ...notificationCategoriesFrom(previous?.categories),
+            ...(request.body.categories ?? {})
+          }),
+          maxPerDay: request.body.maxPerDay ?? previous?.max_per_day ?? 50,
+          channels:
+            request.body.channels ??
+            (previous?.channels as NotificationPreferences['channels']) ??
+            defaultNotificationPreferences().channels,
+          marketingConsent:
+            request.body.marketingConsent ??
+            previous?.marketing_consent ??
+            defaultNotificationPreferences().marketingConsent
+        };
+        if (quietHours) merged.quietHours = quietHours;
+        const saved = await client.query<{
+          categories: unknown;
+          quiet_hours: unknown;
+          max_per_day: number;
+          channels: unknown;
+          marketing_consent: boolean;
+        }>(
+          `INSERT INTO notification_preferences (account_id, categories, quiet_hours, max_per_day, channels, marketing_consent)
          VALUES ($1, $2::jsonb, $3::jsonb, $4, $5::jsonb, $6)
          ON CONFLICT (account_id) DO UPDATE SET
            categories = EXCLUDED.categories, quiet_hours = EXCLUDED.quiet_hours,
            max_per_day = EXCLUDED.max_per_day, channels = EXCLUDED.channels,
            marketing_consent = EXCLUDED.marketing_consent, updated_at = now()
          RETURNING categories, quiet_hours, max_per_day, channels, marketing_consent`,
-        [
-          accountId,
-          JSON.stringify(merged.categories),
-          merged.quietHours ? JSON.stringify(merged.quietHours) : null,
-          merged.maxPerDay,
-          JSON.stringify(merged.channels),
-          merged.marketingConsent
-        ]
-      );
+          [
+            accountId,
+            JSON.stringify(merged.categories),
+            merged.quietHours ? JSON.stringify(merged.quietHours) : null,
+            merged.maxPerDay,
+            JSON.stringify(merged.channels),
+            merged.marketingConsent
+          ]
+        );
+        return { previous, merged, saved };
+      });
       await audit(database, accountId, 'notification_preferences.updated', 'account', accountId);
       // Campaign consent is consent, so a change to it is recorded where every
       // other consent decision is recorded — not only as a column that was
@@ -977,8 +1077,11 @@ export const registerGamificationRoutes = ({
                 account.profile_visibility AS activity_visibility
          FROM mutual
          JOIN accounts account ON account.id = mutual.account_id AND account.deleted_at IS NULL
+           AND account.deletion_requested_at IS NULL
          LEFT JOIN profiles profile ON profile.account_id = mutual.account_id
          WHERE ${notSharingSuspended('mutual.account_id')}
+         -- The reader first, so the cap can never drop them off their own board.
+         ORDER BY (mutual.account_id = $1) DESC, mutual.account_id
          LIMIT 200`,
         [accountId]
       );
@@ -994,16 +1097,16 @@ export const registerGamificationRoutes = ({
       const activities = await database.query<{
         account_id: string;
         active_duration_seconds: number;
-        processed_at: Date;
+        scored_at: Date;
       }>(
-        `SELECT submission.account_id, output.active_duration_seconds, submission.processed_at
+        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = ANY($1::uuid[])
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at >= $2
-           AND submission.processed_at < $3`,
+           AND ${ACTIVITY_SCORING_TIME} >= $2
+           AND ${ACTIVITY_SCORING_TIME} < $3`,
         [members.rows.map((member) => member.account_id), weekStart, weekEnd]
       );
       const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
@@ -1011,7 +1114,7 @@ export const registerGamificationRoutes = ({
         const bucket = byAccount.get(row.account_id) ?? [];
         bucket.push({
           activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.processed_at
+          endedAt: row.scored_at
         });
         byAccount.set(row.account_id, bucket);
       }

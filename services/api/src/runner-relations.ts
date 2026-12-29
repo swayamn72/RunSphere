@@ -16,6 +16,11 @@ export const NO_RELATIONS: Relations = { friends: new Set(), blocked: new Set() 
 
 /** What a runner whose name is hidden is shown as. */
 export const ANONYMOUS_HOLDER = 'Runner';
+// Shared placeholder preserves the UUID wire format without exposing a join key.
+export const ANONYMOUS_HOLDER_ID = '00000000-0000-4000-8000-000000000000';
+
+export const canNameHolder = (id: string, named: boolean, readerId: string, relations: Relations) =>
+  id === readerId || (!relations.blocked.has(id) && (named || relations.friends.has(id)));
 
 type Queryable = Pick<Database, 'query'>;
 

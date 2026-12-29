@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { RecordedLocationSample } from '../activity-recorder-core';
-import { questStopRows, questStopsLine, stopPassed } from './quest-stops-model';
+import {
+  appendQuestStopsProjection,
+  createIncrementalQuestStopsProjection,
+  questStopRows,
+  questStopsLine,
+  stopPassed
+} from './quest-stops-model';
 
 /** About 1 m of latitude, and of longitude at Mumbai's latitude. */
 const LAT_M = 1 / 111_320;
@@ -107,5 +113,50 @@ describe('quest stops on the live HUD (M9 9.7)', () => {
     expect(questStopsLine(all)).toMatch(/^Every stop passed\./);
     expect(questStopsLine(all)).not.toMatch(/complete/i);
     expect(questStopsLine([])).toMatch(/Pass every stop/);
+  });
+
+  it('matches the full-prefix checks while accepting an accurate impossible point for quests', () => {
+    const checkpoints = [
+      { id: 'place', title: 'Gate', ...place(100, 0) },
+      {
+        id: 'route',
+        title: 'Promenade',
+        kind: 'route' as const,
+        geometry: { type: 'LineString', coordinates: [at(0, 0), at(100, 0)] }
+      }
+    ];
+    const trace = [
+      sample(0, 0),
+      sample(50, 0, { disposition: 'impossible-segment' }),
+      sample(100, 0),
+      sample(200, 0, { accuracy: 80 }),
+      sample(200, 0, { segmentBreak: true })
+    ];
+    let projection = createIncrementalQuestStopsProjection(checkpoints);
+    for (let index = 0; index < trace.length; index += 1) {
+      projection = appendQuestStopsProjection(projection, [trace[index]!]);
+      expect(projection.rows).toEqual(questStopRows(checkpoints, trace.slice(0, index + 1)));
+    }
+  });
+
+  it('preserves polygon’s recorded-point predicate for edge middles and crossings', () => {
+    const polygon = {
+      id: 'area',
+      title: 'Square',
+      kind: 'area' as const,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[at(0, 0), at(1_000, 0), at(1_000, 1_000), at(0, 1_000), at(0, 0)]]
+      }
+    };
+    const nearLongEdge = [sample(500, -20)];
+    const crossingNearCorner = [sample(-40, 40), sample(40, -40)];
+    for (const trace of [nearLongEdge, crossingNearCorner]) {
+      let incremental = createIncrementalQuestStopsProjection([polygon]);
+      for (const point of trace) incremental = appendQuestStopsProjection(incremental, [point]);
+      expect(incremental.rows).toEqual(questStopRows([polygon], trace));
+    }
+    expect(questStopRows([polygon], nearLongEdge)[0]!.passed).toBe(true);
+    expect(questStopRows([polygon], crossingNearCorner)[0]!.passed).toBe(false);
   });
 });

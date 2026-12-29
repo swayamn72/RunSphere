@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activityHistoryLabel,
-  activityHistoryMetric,
   activityResultPresentation,
   rejectedRunLead,
   calculatedPace,
@@ -37,7 +35,6 @@ describe('activity Results presentation', () => {
   it('does not infer validated Results from local state or an absent server detail', () => {
     expect(activityResultPresentation(undefined)).toEqual({ state: 'pending' });
     expect(activityResultPresentation({ status: 'derived' })).toEqual({ state: 'pending' });
-    expect(activityHistoryLabel(undefined)).toBe('Waiting for run check');
   });
 
   it('renders totals and renderer-local geometry only from a valid derived server response', () => {
@@ -45,6 +42,29 @@ describe('activity Results presentation', () => {
     expect(presentation.state).toBe('validated');
     expect(derivedResultRouteLayers(presentation)).toHaveLength(1);
     expect(calculatedPace(derived.summary)).toBe('5:30');
+  });
+
+  it('shades only complete, continuous loops the server detected', () => {
+    const route = [
+      [0, 0],
+      [0, 0.001],
+      [0.001, 0.001],
+      [0.001, 0],
+      [0, 0]
+    ];
+    const layers = (coordinates: number[][][], privacyTrimmed = false, loopDetected = true) =>
+      derivedResultRouteLayers(
+        activityResultPresentation({
+          ...derived,
+          geometry: { type: 'MultiLineString', coordinates },
+          summary: { ...derived.summary, privacyTrimmed, loopDetected }
+        })
+      ).map((layer) => layer.kind);
+    expect(layers([route])).toEqual(['fill', 'line', 'route-finish']);
+    expect(layers([route], true)).toEqual(['line']);
+    expect(layers([route], false, false)).toEqual(['line']);
+    expect(layers([route.slice(0, 2), route.slice(3)])).toEqual(['line']);
+    expect(layers([[...route, [0, 0.005]]])).toEqual(['line']);
   });
 
   it('reduces large derived geometry before calculating a render center', () => {
@@ -72,30 +92,13 @@ describe('activity Results presentation', () => {
       []
     );
   });
-
-  it('keeps local history distance provisional until a fetched derived summary is available', () => {
-    const session = { distanceMeters: 300, remoteStatus: 'derived' as const };
-    expect(activityHistoryMetric(session, undefined)).toEqual({
-      distanceMeters: 300,
-      detail: 'Distance on your phone'
-    });
-    expect(activityHistoryMetric(session, derived)).toEqual({
-      distanceMeters: 1_000,
-      detail: 'Counted distance'
-    });
-  });
-
-  it('labels rejection non-punitively and lifecycle metadata as not-yet-fetched truth', () => {
-    expect(activityHistoryLabel('rejected')).toBe('Saved, but not counted');
-    expect(activityHistoryLabel('derived')).toBe("Counted. Totals refresh when you're online");
-  });
 });
 
 describe('rejectedRunLead', () => {
   it('says why a run was turned away in words, never as a code', () => {
     expect(rejectedRunLead('upload_incomplete')).toMatch(/within 30 days/);
-    expect(rejectedRunLead('no_points')).toMatch(/no location points/);
-    expect(rejectedRunLead('processing_failed')).toMatch(/after several tries/);
+    expect(rejectedRunLead('no_points')).toMatch(/No GPS data/);
+    expect(rejectedRunLead('processing_failed')).toMatch(/couldn’t verify/);
     expect(rejectedRunLead('some_new_code')).toMatch(/doesn't count toward your totals/);
     expect(rejectedRunLead(undefined)).toMatch(/doesn't count toward your totals/);
     expect(rejectedRunLead('Too fast to be a run.')).toBe('Too fast to be a run.');

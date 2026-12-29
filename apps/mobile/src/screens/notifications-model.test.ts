@@ -63,12 +63,36 @@ const preferences = (
 });
 
 describe('inbox rows', () => {
-  it('names the kind and marks an unread entry for a screen reader', () => {
+  it('announces unread entries without repeating the kind in the title', () => {
     const [row] = inboxRows([entry()], NOW);
-    expect(row!.kindLabel).toBe('Challenge');
+    expect(row!.kindLabel).toBe('');
     expect(row!.unread).toBe(true);
-    expect(row!.accessibilityLabel).toContain('Unread. Challenge. New challenge invite.');
+    expect(row!.accessibilityLabel).toContain('Unread. New challenge invite.');
     expect(row!.accessibilityLabel).toContain('30 minutes ago');
+  });
+
+  it('drops generic repeats while keeping personal and weekly details', () => {
+    const request = entry({
+      kind: 'friend_request',
+      title: 'New friend request',
+      body: 'Someone sent you a friend request.'
+    });
+    const [generic, personal, weekly] = inboxRows(
+      [
+        request,
+        { ...request, body: 'Maya wants to add you.' },
+        entry({
+          kind: 'territory_season',
+          title: 'Your week in Turf',
+          body: 'Week summary: Rank #4 in Mumbai · 314 Turf points held.'
+        })
+      ],
+      NOW
+    );
+    expect(generic!.body).toBe('');
+    expect(generic!.accessibilityLabel).toBe('Unread. New friend request. 30 minutes ago.');
+    expect(personal!.body).toBe('Maya wants to add you.');
+    expect(weekly!.body).toBe('Rank #4 in Mumbai · 314 Turf points held.');
   });
 
   it('does not announce a read entry as unread', () => {
@@ -139,7 +163,8 @@ describe('deep-link target', () => {
       ['runsphere://explore/quest/abc', 'quests'],
       ['runsphere://home/xp', 'home'],
       ['runsphere://home', 'home'],
-      ['runsphere://challenges/abc', 'challenges']
+      ['runsphere://challenges/abc', 'challenges'],
+      ['runsphere://safety', 'safety']
     ];
 
     for (const [deepLink, target] of links) {
@@ -152,7 +177,7 @@ describe('deep-link target', () => {
   it('routes each destination to its own surface rather than everything to one tab', () => {
     // What `App.tsx` used to do: anything that was not a friend request went
     // to Play, which would have opened Play for a carve notice.
-    expect(NOTIFICATION_TARGET_TAB.map).toBe('Map');
+    expect(NOTIFICATION_TARGET_TAB.map).toBe('Run');
     expect(NOTIFICATION_TARGET_TAB.friends).toBe('Social');
     expect(NOTIFICATION_TARGET_TAB.home).toBe('Home');
     // Challenges and quests open over Home, so the tab alone is not enough.
@@ -197,7 +222,7 @@ describe('categories', () => {
   it('says so where a toggle currently governs nothing', () => {
     // Quests are never assigned and nothing counts consecutive runs, so
     // `progress` has no producer yet. A silent switch would imply otherwise.
-    expect(NOTIFICATION_CATEGORY_HINT.progress).toContain('Nothing sends this yet');
+    expect(NOTIFICATION_CATEGORY_HINT.progress).toContain('alerts aren’t available yet');
   });
 
   it('flips one category and leaves the rest alone', () => {
@@ -334,9 +359,9 @@ describe('campaign email consent', () => {
   });
 
   it('says what consent covers, and that account messages are unaffected', () => {
-    expect(MARKETING_CONSENT_HINT).toContain('Off unless you turn it on');
-    expect(MARKETING_CONSENT_HINT).toContain('any email we send');
-    expect(MARKETING_CONSENT_HINT).toContain('your own account are not affected');
+    expect(MARKETING_CONSENT_HINT).toContain('Off by default');
+    expect(MARKETING_CONSENT_HINT).toContain('any news email');
+    expect(MARKETING_CONSENT_HINT).toContain('Account emails still arrive');
   });
 
   it('keeps consent when quiet hours are switched off', () => {

@@ -77,6 +77,23 @@ const armLatest = async (accountId: string) => {
 const complete = (token: string) =>
   app.inject({ method: 'POST', url: '/v1/account/email-change/complete', payload: { token } });
 
+const resetLink = async (accountId: string) => {
+  const token = knownToken();
+  await db.query(
+    `INSERT INTO password_reset_tokens (account_id, token_hash, expires_at)
+     VALUES ($1, $2, now() + interval '1 hour')`,
+    [accountId, sha(token)]
+  );
+  return token;
+};
+
+const completeReset = (token: string) =>
+  app.inject({
+    method: 'POST',
+    url: '/v1/account/password-reset/complete',
+    payload: { token, newPassword: 'a-brand-new-password' }
+  });
+
 const statusOf = async (requestId: string) =>
   (
     await db.query<{ status: string }>('SELECT status FROM email_change_requests WHERE id = $1', [
@@ -135,17 +152,7 @@ describePostgis('Email change is guarded like erasure', () => {
     await requestChange(account.accessToken, { newEmail: attacker, password: PASSWORD });
     const pending = await armLatest(account.id);
 
-    const resetToken = knownToken();
-    await db.query(
-      `INSERT INTO password_reset_tokens (account_id, token_hash, expires_at)
-       VALUES ($1, $2, now() + interval '1 hour')`,
-      [account.id, sha(resetToken)]
-    );
-    const reset = await app.inject({
-      method: 'POST',
-      url: '/v1/account/password-reset/complete',
-      payload: { token: resetToken, newPassword: 'a-brand-new-password' }
-    });
+    const reset = await completeReset(await resetLink(account.id));
     expect(reset.statusCode).toBe(204);
 
     expect(await statusOf(pending.id)).toBe('cancelled');
@@ -154,6 +161,28 @@ describePostgis('Email change is guarded like erasure', () => {
       account.id
     ]);
     expect(email.rows[0]?.email).toBe(account.email);
+  });
+
+  it('spends reset links that were sent to the original address', async () => {
+    const account = await register();
+    const oldLink = await resetLink(account.id);
+    const newEmail = address();
+    expect(
+      (await requestChange(account.accessToken, { newEmail, password: PASSWORD })).statusCode
+    ).toBe(202);
+
+    expect((await complete((await armLatest(account.id)).token)).statusCode).toBe(204);
+    expect((await completeReset(oldLink)).statusCode).toBe(400);
+    expect((await completeReset(await resetLink(account.id))).statusCode).toBe(204);
+  });
+
+  it('accepts only one of two reset links used concurrently', async () => {
+    const account = await register();
+    const first = await resetLink(account.id);
+    const second = await resetLink(account.id);
+
+    const responses = await Promise.all([completeReset(first), completeReset(second)]);
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([204, 400]);
   });
 
   it(`caps requests at ${EMAIL_CHANGES_PER_DAY} a day`, async () => {

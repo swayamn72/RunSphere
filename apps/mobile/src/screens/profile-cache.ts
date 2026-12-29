@@ -2,10 +2,17 @@ import { ApiFailure, type MobileApiClient } from '../api-client';
 
 const freshForMs = 60_000;
 
+/**
+ * The overview shows the latest run. The full log reuses the first five and loads the rest
+ * 20 at a time, so a long log never loads in one go.
+ */
+export const PROFILE_RUNS_FIRST_PAGE = 5;
+
 export function profileResource<T>(fetchValue: (previous: T | undefined) => Promise<T>) {
   let value: T | undefined;
   let expiresAt = 0;
   let pending: Promise<T> | undefined;
+  const listeners = new Set<() => void>();
 
   return {
     peek: () => value,
@@ -32,15 +39,26 @@ export function profileResource<T>(fetchValue: (previous: T | undefined) => Prom
       value = next;
       expiresAt = Date.now() + freshForMs;
     },
-    invalidate() {
+    onInvalidate(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    invalidate(clear = false) {
       pending = undefined;
       expiresAt = 0;
+      if (clear) value = undefined;
+      for (const notify of listeners) notify();
     }
   };
 }
 
 export function createProfileCache(api: MobileApiClient) {
+  const training = profileResource(() => api.getProfileTraining());
+  const runs = profileResource(() => api.getRunLog(undefined, PROFILE_RUNS_FIRST_PAGE));
   return {
+    training,
     identity: profileResource(() => api.getIdentity()),
     profile: profileResource(async () => {
       try {
@@ -50,9 +68,17 @@ export function createProfileCache(api: MobileApiClient) {
         throw error;
       }
     }),
+    achievements: profileResource(() => api.getAchievements()),
     progression: profileResource(() => api.getProgressionSummary()),
     turf: profileResource(() => api.getTerritoryClaimSummary()),
-    runs: profileResource(() => api.getRunLog())
+    runs: {
+      ...runs,
+      invalidate() {
+        runs.invalidate();
+        // A deleted record must disappear from the chart and personal best too.
+        training.invalidate(true);
+      }
+    }
   };
 }
 

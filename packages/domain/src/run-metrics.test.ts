@@ -5,6 +5,7 @@ import {
   RUN_METRICS_VERSION,
   VALIDATION_EARTH_RADIUS_METRES,
   computeRunMetrics,
+  runHeartRate,
   type RunMetricsPoint
 } from './run-metrics.js';
 
@@ -126,6 +127,37 @@ describe('computeRunMetrics', () => {
     expect(fourHundred.seconds).toBeCloseTo(108, 0);
   });
 
+  it('keeps a full out-and-back inside one stop window in moving time', () => {
+    const trace = new Trace().run(15, 1_000 / 3).run(15, 1_000 / 3, { south: true });
+    // The final fix is back at the start, but the midpoint is 15 metres away.
+    expect(computeRunMetrics(trace.points)).toMatchObject({
+      movingSeconds: 10,
+      distanceMeters: 30
+    });
+  });
+
+  it('brackets best efforts correctly across repeated distances and missing segments', () => {
+    const trace = new Trace().run(400, 400).gap(3).run(1_000, 250).gap(3).gap(100).run(400, 400);
+    const metrics = computeRunMetrics(trace.points);
+    expect(metrics.bestEfforts.slice(0, 2)).toEqual([
+      { key: '400m', distanceMeters: 400, seconds: 100 },
+      { key: '1k', distanceMeters: 1_000, seconds: 250 }
+    ]);
+    expect(metrics.elapsedSeconds).toBe(676);
+    expect(metrics.movingSeconds).toBe(576);
+  });
+
+  it('uses all finite timestamps for elapsed time, even outside valid segments', () => {
+    const points = [10_000, 3_000, NaN, 1_000, 7_000].map((recordedAt) => ({
+      latitude: BASE_LAT,
+      longitude: BASE_LNG,
+      recordedAt,
+      accuracyMeters: 100
+    }));
+    expect(computeRunMetrics(points)).toMatchObject({ elapsedSeconds: 9, activeSeconds: 0 });
+    expect(computeRunMetrics(points.slice(2, 4)).elapsedSeconds).toBe(0);
+  });
+
   it('takes a stop at the lights out of moving time but not out of elapsed time', () => {
     const trace = new Trace().run(1_000, 300).stand(60).run(1_000, 300);
     const metrics = computeRunMetrics(trace.points);
@@ -187,6 +219,27 @@ describe('computeRunMetrics', () => {
     expect(metrics.splits[0]!.elevationChangeMeters!).toBeCloseTo(30, -1);
     expect(metrics.splits[1]!.elevationChangeMeters!).toBeCloseTo(-30, -1);
   });
+
+  it.each([
+    [3, [6, 7, 7, 7, 6, 4]],
+    [5, [7, 7, 7, 7, 6.5, 6]]
+  ] as const)(
+    'smooths duplicate elevations with truncated edges in a %i-fix window',
+    (window, expected) => {
+      const points = [5, 7, 7, 90, 6, 2].map((altitudeMeters, i) => ({
+        latitude: BASE_LAT + (i * 20) / METRES_PER_DEGREE,
+        longitude: BASE_LNG,
+        recordedAt: START + i * 5_000,
+        altitudeMeters
+      }));
+      const metrics = computeRunMetrics(points, {
+        ...DEFAULT_RUN_METRICS_RULE,
+        maximumSeriesPoints: points.length,
+        elevationMedianWindow: window
+      });
+      expect(metrics.elevationSeries.map(([, metres]) => metres)).toEqual(expected);
+    }
+  );
 
   it('reads flat ground with GPS altitude jitter as flat', () => {
     const trace = new Trace(12).run(2_000, 300);
@@ -259,5 +312,33 @@ describe('computeRunMetrics', () => {
       recordedAt: Date.parse(point.recordedAt as string)
     }));
     expect(computeRunMetrics(points).movingSeconds).toBe(300);
+  });
+});
+
+describe('heart rate (ADR-0020, metrics version 3)', () => {
+  const at = (second: number, heartRateBpm?: number): RunMetricsPoint => ({
+    latitude: BASE_LAT + second * 0.00003,
+    longitude: BASE_LNG,
+    recordedAt: second * 1_000,
+    ...(heartRateBpm === undefined ? {} : { heartRateBpm })
+  });
+
+  it('averages and tops the readings in range, ignoring sensor noise', () => {
+    expect(runHeartRate([at(0, 140), at(10, 150), at(20, 161), at(30, 0), at(40, 400)])).toEqual({
+      averageBpm: 150,
+      maxBpm: 161
+    });
+  });
+
+  it('is null for a run without a watch or band', () => {
+    expect(runHeartRate([at(0), at(10)])).toBeNull();
+    expect(computeRunMetrics([at(0), at(10), at(20)]).heartRate).toBeNull();
+  });
+
+  it('is part of the run’s metrics, under the new version', () => {
+    const metrics = computeRunMetrics([at(0, 120), at(10, 130), at(20, 140)]);
+    expect(metrics.heartRate).toEqual({ averageBpm: 130, maxBpm: 140 });
+    expect(metrics.metricsVersion).toBe(RUN_METRICS_VERSION);
+    expect(RUN_METRICS_VERSION).toBe(3);
   });
 });

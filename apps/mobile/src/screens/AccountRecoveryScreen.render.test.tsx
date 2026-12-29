@@ -201,7 +201,7 @@ describe('change email (M3.5)', () => {
     api.getIdentity.mockResolvedValue({ hasPassword: false } as never);
     const google = fakeGoogle('fresh-google-token');
     const { renderer } = await render(api, 'change-email', vi.fn(), google);
-    expect(texts(renderer).join(' ')).toMatch(/confirm with your Google account/);
+    expect(texts(renderer).join(' ')).toMatch(/Confirm with the Google account/);
     await typeInto(renderer, 'New email', 'new@example.com');
     await press(renderer, 'Send link');
     expect(google.requestIdToken).toHaveBeenCalled();

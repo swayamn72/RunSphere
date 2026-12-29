@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import {
   createDatabase,
   defaultDatabaseUrl,
@@ -97,6 +98,57 @@ const state = async (id: string) => {
 };
 
 describePostgis('abandoned uploads (B25)', () => {
+  it('removes chunks left by an earlier cleanup', async () => {
+    const { accountId } = await register();
+    const id = await upload(accountId, 31);
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "UPDATE activity_submissions SET status = 'rejected', rejection_reason = 'upload_incomplete', raw_trace_purged_at = now() WHERE id = $1",
+        [id]
+      );
+      const sql = await readFile(
+        new URL(
+          '../../../infra/postgres/migrations/079_remove_abandoned_trace_remnants.sql',
+          import.meta.url
+        ),
+        'utf8'
+      );
+      await client.query(sql);
+      const remaining = await client.query('SELECT 1 FROM activity_chunks WHERE activity_id = $1', [
+        id
+      ]);
+      expect(remaining.rows).toHaveLength(0);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('waits until an active upload releases its run before removing all chunks', async () => {
+    const { accountId } = await register();
+    const id = await upload(accountId, 31);
+    const uploader = await db.connect();
+    try {
+      await uploader.query('BEGIN');
+      await uploader.query('SELECT id FROM activity_submissions WHERE id = $1 FOR UPDATE', [id]);
+      await uploader.query(
+        `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash, encoding,
+           compressed_bytes, uncompressed_bytes) VALUES ($1, 1, '{}', 'fixture', 'identity', 2, 2)`,
+        [id]
+      );
+      await expireAbandonedUploads(db);
+      await uploader.query('COMMIT');
+      expect(await state(id)).toMatchObject({ status: 'received', chunks: 2 });
+      await expireAbandonedUploads(db);
+      expect(await state(id)).toMatchObject({ status: 'rejected', chunks: 0 });
+    } finally {
+      await uploader.query('ROLLBACK');
+      uploader.release();
+    }
+  });
+
   it('removes the points of an upload unfinished for 30 days, and only that one', async () => {
     const { accountId, accessToken } = await register();
     const abandoned = await upload(accountId, 31);

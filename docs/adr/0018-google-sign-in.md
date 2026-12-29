@@ -79,7 +79,10 @@ provider_subject)` is unique, cascades with the account, and allows one Google a
   Signing keys each need one (`docs/delivery-setup.md` §4).
 - **There is no unlink, and no linking from settings, yet.** A runner whose existing account has an
   unverified address, or a non-Gmail, non-Workspace address, signs in with the password.
-- **iOS is not configured.** It needs an iOS OAuth client and the config plugin's `iosUrlScheme`.
+- **iOS needs its own OAuth client.** `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` (bundle id
+  `com.runsphere.app`) turns it on: `app.config.ts` adds the config plugin's `iosUrlScheme` from it,
+  and the app still passes the web client id, so iPhone tokens carry the same audience the API
+  already accepts. Unset, the button stays hidden on iPhone.
 
 ## Verification
 

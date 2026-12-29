@@ -1,14 +1,14 @@
 # RunSphere
 
-RunSphere is a privacy-first outdoor movement app for adults in the Mumbai Metropolitan Region (MMR). It turns **walks, runs, and hikes** into adaptive exploration quests, with optional, fair seasonal territory play.
+RunSphere is a privacy-first outdoor movement app for adults in the Mumbai Metropolitan Region (MMR). It turns **runs** into quests and **Turf**: close a loop and you hold the ground inside it.
 
 **Android v1** is the launch platform. **iOS v1.1** follows after the Android v1 launch gates are met. The product is designed for frequent, small green releases rather than large batched drops.
 
 ## Product at a glance
 
-- **Run / walk / hike first:** every core loop works without fast running.
-- **Hybrid quests:** a stable nearby quest catalog plus adaptive recommendations based on declared movement, availability, accessibility preferences, recent load, and local conditions.
-- **Optional territory seasons:** fair 6–8 week H3-cell seasons; a participant’s best 60 minutes per day count, independent of pace.
+- **Running only:** walking and hiking were removed from scope on 2026-09-06. Every core loop except Turf works without fast running.
+- **Hybrid quests:** a stable nearby quest catalog plus adaptive recommendations based on availability, accessibility preferences, recent load, and local conditions.
+- **Turf:** monthly seasons on an H3 grid. A faster runner can take ground from its holder ([ADR-0011](docs/adr/0011-enclosure-territory-claims.md)).
 - **Privacy and safety by default:** adults-only age assertion, explicit location consent, 200 m privacy blurs, server-side route trimming, and opt-in delayed coarse sharing with safety contacts.
 - **MMR-first operations:** curated, verified local place data and a monthly infrastructure ceiling of ₹3,000.
 
@@ -48,7 +48,7 @@ Run all Turbo development tasks together with:
 pnpm dev
 ```
 
-The Fastify API exposes `GET /health` and `GET /v1/quests`; see [architecture](docs/architecture.md) for the current implementation topology and [local infrastructure](infra/README.md) for Compose profiles.
+The API listens on port 3001 (`GET /health`); see [architecture](docs/architecture.md) for the current implementation topology and [local infrastructure](infra/README.md) for Compose profiles.
 
 ## Documentation
 
@@ -64,4 +64,4 @@ The Fastify API exposes `GET /health` and `GET /v1/quests`; see [architecture](d
 
 ## Status
 
-The repository is an implemented pnpm/Turbo monorepo: an Expo Android mobile app, Vite/React admin app, Fastify API, background-worker shell, shared packages, and local PostGIS Compose stack are present. Product delivery remains milestone-gated: **Android v1** is the MMR launch target, and **iOS v1.1** follows after Android v1 gates pass. Do not treat numeric baselines as launch claims; they are acceptance targets to measure and freeze during the specified field-validation milestones.
+The repository is an implemented pnpm/Turbo monorepo: an Expo Android mobile app, Vite/React admin app, Fastify API, background worker, shared packages, and local PostGIS Compose stack are present. Product delivery remains milestone-gated: **Android v1** is the MMR launch target, and **iOS v1.1** follows after Android v1 gates pass. Do not treat numeric baselines as launch claims; they are acceptance targets to measure and freeze during the specified field-validation milestones.

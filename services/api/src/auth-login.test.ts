@@ -22,6 +22,7 @@ vi.mock('./auth.js', async (importOriginal) => {
 
 const { buildApp } = await import('./app.js');
 const { hashPassword } = await import('./auth.js');
+const { MAX_LIVE_EMAIL_LINKS } = await import('./auth-routes.js');
 
 const apps: ReturnType<typeof buildApp>[] = [];
 afterEach(async () => {
@@ -41,6 +42,10 @@ const appWithAccount = (
       return { rows: account ? [{ id: account.id }] : [] };
     if (sql.includes('INSERT INTO refresh_token_families'))
       return { rows: [{ id: '00000000-0000-4000-8000-000000000002' }] };
+    // The reset looks the token's owner up first, to lock the account before
+    // spending the token (the order an email change takes them in).
+    if (sql.includes('SELECT account_id FROM password_reset_tokens'))
+      return { rows: account ? [{ account_id: account.id }] : [] };
     if (sql.includes('UPDATE password_reset_tokens'))
       return { rows: account ? [{ account_id: account.id }] : [] };
     return { rows: [] };
@@ -132,11 +137,12 @@ describe('login timing (R6)', () => {
     expect(inspect).toHaveBeenCalledWith(expect.stringContaining('lower(username)'), [
       expect.stringMatching(/^[0-9a-f]{64}$/),
       '1 hour',
-      'maya_runs'
+      'maya_runs',
+      MAX_LIVE_EMAIL_LINKS
     ]);
   });
 
-  it('consumes the reset token, revokes the old sessions and cancels a pending email move, in one transaction', async () => {
+  it('consumes the reset token, spends the other links, revokes the old sessions and cancels a pending email move, in one transaction', async () => {
     const accountId = '00000000-0000-4000-8000-000000000001';
     const token = 'test-code'.repeat(5);
     const inspect = vi.fn();
@@ -151,8 +157,14 @@ describe('login timing (R6)', () => {
     expect(inspect).toHaveBeenCalledWith(expect.stringContaining('UPDATE password_reset_tokens'), [
       createHash('sha256').update(token).digest('hex')
     ]);
+    // The token's owner is locked before the token is spent (B61), so two
+    // resets, or a reset and an email change, queue instead of deadlocking.
     expect(inspect.mock.calls.map(([sql]) => sql.split(/\s+/).slice(0, 2).join(' '))).toEqual([
       'BEGIN',
+      'SELECT account_id',
+      'SELECT id',
+      'UPDATE password_reset_tokens',
+      // Every other reset link of the account is spent with it.
       'UPDATE password_reset_tokens',
       'UPDATE accounts',
       'UPDATE refresh_token_families',

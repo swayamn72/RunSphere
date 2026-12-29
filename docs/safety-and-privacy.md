@@ -15,7 +15,7 @@ The intended UI is represented by the approved [permissions and privacy](design/
 | Motion & fitness/activity recognition | Not requested                                                                      | Removed in M8 C.3: nothing read motion data, so the permission and `expo-sensors` are gone.                                                                                                                |
 | Contacts                              | In-app entry of a safety contact or explicit platform picker                       | Optional; never upload a device address book.                                                                                                                                                              |
 | Live sharing                          | Explicit per-activity start and recipient selection                                | Optional and off by default.                                                                                                                                                                               |
-| Run verification (device screen lock) | OS prompt at the start of every run, explained on the card before it appears       | Required to record a run as verified. A phone with no screen lock still records — the run is marked unverified rather than blocked.                                                                        |
+| Run verification (device screen lock) | OS prompt at run start when the device has a lock available                        | Required to record a run as verified. Without a screen lock, the app goes straight to GPS and records the run as unverified.                                                                               |
 
 Permission explanations name the capability, purpose, retention path, and decline outcome before the OS dialog. Consent changes take effect on the next applicable action; revocation stops new collection and surfaces what remains saved.
 
@@ -28,6 +28,8 @@ Android includes `ACCESS_NETWORK_STATE`, a normal non-prompting permission, sole
 Map providers are opt-in through an approved HTTPS style origin and exact provider attribution wording. When configuration is absent, invalid, rejected, offline, or fails to load, the app uses its own fallback surface and plain product copy. It does not select an unapproved public style or tile endpoint.
 
 Style and tile requests may contain only provider resource URLs, ordinary tile coordinates, and provider-required non-user-specific authentication. Account IDs, activity IDs, route samples, checkpoints, and other coordinate-bearing product data must never appear in provider URLs, query parameters, headers, referrers, telemetry, analytics, or logs. Route and checkpoint GeoJSON remains local to the renderer.
+
+During a Turf run the optional overlay asks the TURFR API for public claims in a padded map area. The phone rounds the edges out to a 0.01° grid. This request contains no trail or precise runner position. Hiding Turf or moving the app to the background stops new overlay requests. Recording works independently.
 
 Provider attribution must remain visible and accessible at 12sp or larger. The selected provider’s required attribution URL/tappable behavior is a release-setup requirement and must be recorded after provider approval; no unapproved attribution links are embedded in the app.
 

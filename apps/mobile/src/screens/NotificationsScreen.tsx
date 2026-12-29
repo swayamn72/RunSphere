@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, Switch, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { pushSupportedOn } from '../launch-features';
 import { Text, TextInput } from '../components/Text';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
@@ -7,6 +7,7 @@ import type { MobileApiClient } from '../api-client';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppTheme } from '../theme/theme';
 import {
   NOTIFICATION_CATEGORY_HINT,
@@ -29,6 +30,7 @@ import {
   toggleCategory,
   unreadIds,
   MARKETING_CONSENT_HINT,
+  NOTIFICATIONS_EMPTY,
   type NotificationsRemoteState,
   type NotificationTarget
 } from './notifications-model';
@@ -120,7 +122,7 @@ const useNotificationsData = (
         if (mounted.current) setSaved(next);
         return undefined;
       } catch {
-        return 'Those notification settings could not be saved. Nothing changed.';
+        return 'Couldn’t save notification settings. Try again.';
       }
     },
     [api, saved]
@@ -209,36 +211,33 @@ export function NotificationsScreen({
         </View>
       )}
 
-      {state === 'loading' && <Text style={styles.rowDetail}>Loading notifications.</Text>}
-
-      {state === 'empty' && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>Nothing yet</Text>
-            <Text style={styles.noticeCopy}>
-              Friend requests and challenge updates will appear here.
-            </Text>
-          </View>
+      {state === 'loading' || state === 'empty' ? (
+        <View style={[styles.card, styles.emptyCard, styles.notificationsEmpty]}>
+          <Text style={styles.emptyCardText}>
+            {state === 'loading' ? 'Loading notifications.' : NOTIFICATIONS_EMPTY}
+          </Text>
         </View>
-      )}
+      ) : null}
 
       {rows.length > 0 && (
         <SettingsGroup title="Recent">
           {rows.map((row) => (
-            <View key={row.id} style={styles.settingStack}>
+            <View key={row.id} style={styles.settingBlock}>
               <View
                 accessible
                 accessibilityLabel={row.accessibilityLabel}
                 style={styles.cardTopline}
               >
                 <View style={styles.flexCopy}>
-                  <Text style={[styles.eyebrow, !row.unread && styles.muted]}>
-                    {row.kindLabel.toUpperCase()}
-                    {row.unread ? ' · NEW' : ''}
-                  </Text>
+                  {(row.kindLabel || row.unread) && (
+                    <Text style={[styles.eyebrow, !row.unread && styles.muted]}>
+                      {[row.kindLabel.toUpperCase(), row.unread && 'NEW']
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  )}
                   <Text style={styles.rowTitle}>{row.title}</Text>
-                  <Text style={styles.rowDetail}>{row.body}</Text>
+                  {row.body ? <Text style={styles.rowDetail}>{row.body}</Text> : null}
                 </View>
                 <Text style={styles.settingValue}>{row.ageLabel}</Text>
               </View>
@@ -262,16 +261,16 @@ export function NotificationsScreen({
           {/* Categories, quiet hours and the cap only decide what pushes, so
               without push they would be switches that do nothing. */}
           {pushSupported && (
-            <SettingsGroup title="What you hear about">
+            <SettingsGroup title="Categories">
               {NOTIFICATION_CATEGORY_ORDER.map((category) => (
-                <View key={category} style={styles.setting}>
+                <View key={category} style={[styles.setting, styles.settingGap]}>
                   <View style={styles.flexCopy}>
                     <Text style={styles.rowTitle}>{NOTIFICATION_CATEGORY_LABEL[category]}</Text>
                     {NOTIFICATION_CATEGORY_HINT[category] && (
                       <Text style={styles.rowDetail}>{NOTIFICATION_CATEGORY_HINT[category]}</Text>
                     )}
                   </View>
-                  <Switch
+                  <ToggleSwitch
                     accessibilityLabel={NOTIFICATION_CATEGORY_LABEL[category]}
                     onValueChange={() => setEdited(toggleCategory(edited, category))}
                     value={edited.categories[category] === true}
@@ -281,26 +280,26 @@ export function NotificationsScreen({
             </SettingsGroup>
           )}
 
-          <SettingsGroup title={pushSupported ? 'How you hear about it' : 'Email'}>
+          <SettingsGroup title={pushSupported ? 'Delivery' : 'Email'}>
             {pushSupported && (
-              <View style={styles.setting}>
+              <View style={[styles.setting, styles.settingGap]}>
                 <View style={styles.flexCopy}>
                   <Text style={styles.rowTitle}>Push to this phone</Text>
                   <Text style={styles.rowDetail}>{PUSH_UNAVAILABLE_HINT}</Text>
                 </View>
-                <Switch
+                <ToggleSwitch
                   accessibilityLabel="Push to this phone"
                   onValueChange={(next) => setEdited(setPushEnabled(edited, next))}
                   value={edited.channels.push}
                 />
               </View>
             )}
-            <View style={styles.setting}>
+            <View style={[styles.setting, styles.settingGap]}>
               <View style={styles.flexCopy}>
                 <Text style={styles.rowTitle}>Product news by email</Text>
                 <Text style={styles.rowDetail}>{MARKETING_CONSENT_HINT}</Text>
               </View>
-              <Switch
+              <ToggleSwitch
                 accessibilityLabel="Product news by email"
                 onValueChange={(next) => setEdited(setMarketingConsent(edited, next))}
                 value={edited.marketingConsent}
@@ -308,48 +307,58 @@ export function NotificationsScreen({
             </View>
             {pushSupported && (
               <>
-                <View style={styles.setting}>
+                <View style={[styles.setting, styles.settingGap]}>
                   <View style={styles.flexCopy}>
                     <Text style={styles.rowTitle}>Quiet hours</Text>
                     <Text style={styles.rowDetail}>{quietHoursSummary(edited)}</Text>
                   </View>
-                  <Switch
+                  <ToggleSwitch
                     accessibilityLabel="Quiet hours"
                     onValueChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
                     value={edited.quietHours !== undefined}
                   />
                 </View>
                 {edited.quietHours && (
-                  <View style={styles.settingStack}>
-                    <Text style={styles.fieldLabel}>QUIET FROM</Text>
-                    <TextInput
-                      accessibilityLabel="Quiet hours start, 24 hour clock"
-                      keyboardType="numbers-and-punctuation"
-                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
-                      placeholder="22:00"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={styles.input}
-                      value={edited.quietHours.start}
-                    />
-                    <Text style={styles.fieldLabel}>QUIET UNTIL</Text>
-                    <TextInput
-                      accessibilityLabel="Quiet hours end, 24 hour clock"
-                      keyboardType="numbers-and-punctuation"
-                      onChangeText={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
-                      placeholder="07:00"
-                      placeholderTextColor={tokens.text.secondary}
-                      style={styles.input}
-                      value={edited.quietHours.end}
-                    />
+                  <View style={styles.settingBlock}>
+                    <View style={styles.fieldPair}>
+                      <View style={styles.fieldPairItem}>
+                        <Text style={styles.rowDetail}>From</Text>
+                        <TextInput
+                          accessibilityLabel="Quiet hours start, 24 hour clock"
+                          keyboardType="numbers-and-punctuation"
+                          onChangeText={(value) =>
+                            setEdited(setQuietHoursEdge(edited, 'start', value))
+                          }
+                          placeholder="22:00"
+                          placeholderTextColor={tokens.text.secondary}
+                          style={styles.input}
+                          value={edited.quietHours.start}
+                        />
+                      </View>
+                      <View style={styles.fieldPairItem}>
+                        <Text style={styles.rowDetail}>Until</Text>
+                        <TextInput
+                          accessibilityLabel="Quiet hours end, 24 hour clock"
+                          keyboardType="numbers-and-punctuation"
+                          onChangeText={(value) =>
+                            setEdited(setQuietHoursEdge(edited, 'end', value))
+                          }
+                          placeholder="07:00"
+                          placeholderTextColor={tokens.text.secondary}
+                          style={styles.input}
+                          value={edited.quietHours.end}
+                        />
+                      </View>
+                    </View>
                     <Text style={styles.rowDetail}>
-                      Quiet hours hold a push back; the notification still arrives in this inbox.
+                      Quiet hours delay push alerts. Your inbox still updates.
                     </Text>
                   </View>
                 )}
-                <View style={styles.settingStack}>
-                  <Text style={styles.fieldLabel}>MOST PUSHES PER DAY</Text>
+                <View style={styles.settingBlock}>
+                  <Text style={styles.rowTitle}>Daily push limit</Text>
                   <TextInput
-                    accessibilityLabel="Most pushes per day"
+                    accessibilityLabel="Daily push limit"
                     keyboardType="number-pad"
                     onChangeText={editCap}
                     placeholder="50"
@@ -358,8 +367,7 @@ export function NotificationsScreen({
                     value={capDraft}
                   />
                   <Text style={styles.rowDetail}>
-                    Between 1 and 200. Beyond the cap a notification still arrives here, without
-                    waking your phone.
+                    1–200 per day. Extra alerts go to your inbox only.
                   </Text>
                 </View>
               </>
@@ -382,13 +390,10 @@ export function NotificationsScreen({
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
               {state === 'configuration'
-                ? 'Notifications need setup'
-                : 'Notifications are unavailable'}
-            </Text>
-            <Text style={styles.noticeCopy}>
-              {state === 'configuration'
-                ? 'TURFR needs an API URL before notifications can load.'
-                : 'Your inbox and settings could not load. Nothing was changed.'}
+                ? 'Notifications unavailable. Try again later.'
+                : state === 'offline'
+                  ? 'Offline. Check your connection.'
+                  : 'Couldn’t load notifications.'}
             </Text>
             {state !== 'configuration' && (
               <Pressable

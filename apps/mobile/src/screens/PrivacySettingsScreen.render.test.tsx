@@ -14,6 +14,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Platform: { OS: 'android' },
     Pressable: native('Pressable'),
     Switch: native('Switch'),
     Text: native('Text'),
@@ -32,11 +33,7 @@ vi.mock('../components/primitives', async () => {
       React.createElement('View', null, children)
   };
 });
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    tokens: { text: { secondary: '#555' }, border: { subtle: '#333' }, status: { success: '#0f0' } }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
 const { PrivacySettingsScreen } = await import('./PrivacySettingsScreen.js');
 
@@ -104,5 +101,17 @@ describe('Privacy & visibility screen (SI.5)', () => {
       ).onValueChange(false)
     );
     expect(switchFor(renderer, 'Show me in search').props.value).toBe(true);
+  });
+
+  it('keeps every choice on one line, so "Friends of friends" never wraps', async () => {
+    const renderer = await render(stubApi(async (update) => ({ ...loaded, ...update })));
+    const radios = renderer.root.findAll(
+      (node) =>
+        (node.type as unknown) === 'Pressable' &&
+        (node.props as { accessibilityRole?: string }).accessibilityRole === 'radio'
+    );
+    const labels = radios.map((radio) => radio.find((node) => (node.type as unknown) === 'Text'));
+    expect(labels.map((label) => label.props.children)).toContain('Friends of friends');
+    for (const label of labels) expect(label.props.numberOfLines).toBe(1);
   });
 });

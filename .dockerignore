@@ -7,6 +7,12 @@
 **/.turbo
 **/*.tsbuildinfo
 **/coverage
+**/*.log
+**/.env
+**/.env.*
+**/*.keystore
+**/*.jks
+**/.npmrc
 .git
 .github
 .env

@@ -17,6 +17,7 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
+    Image: native('Image'),
     Pressable: native('Pressable'),
     ScrollView: native('ScrollView'),
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {} },
@@ -102,20 +103,21 @@ describe('the territory detail page', () => {
     const renderer = await render({ claim: claim(), history: history(), onBack: () => {} });
     const rendered = textOf(renderer);
 
-    expect(rendered).toContain('Ravi’s ground');
-    expect(rendered).toContain('Run this loop in under 27:42 and it is yours.');
+    expect(rendered).toContain('Turf history');
+    expect(rendered).toContain('Ravi’s turf');
+    expect(rendered).toContain('Beat 27:42 to challenge this loop.');
   });
 
   it('shows the statistics the page promises', async () => {
     const renderer = await render({ claim: claim(), history: history(), onBack: () => {} });
 
-    expect(byLabel(renderer, 'AREA: 4,820 Turf points').length).toBeGreaterThan(0);
-    expect(byLabel(renderer, 'RECORD: 27:42').length).toBeGreaterThan(0);
-    expect(byLabel(renderer, 'LOOP: 5.1 km').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Turf points: 4,820').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Record: 27:42').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Loop: 5.1 km').length).toBeGreaterThan(0);
     // Battles and defences are real counts now that failed challenges are
     // recorded; before that they could only have been invented.
-    expect(byLabel(renderer, 'BATTLES: 18').length).toBeGreaterThan(0);
-    expect(byLabel(renderer, 'DEFENCES: 11').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Challenges: 18').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Defences: 11').length).toBeGreaterThan(0);
   });
 
   it('tells the holder what keeps their ground theirs', async () => {
@@ -124,7 +126,7 @@ describe('the territory detail page', () => {
     });
     const renderer = await render({ claim: mine, history: history(), onBack: () => {} });
 
-    expect(textOf(renderer)).toContain('Anybody who runs this loop faster takes it.');
+    expect(textOf(renderer)).toContain('A faster run can take it.');
   });
 
   it('separates the record from the current holder time', async () => {
@@ -136,23 +138,35 @@ describe('the territory detail page', () => {
       onBack: () => {}
     });
 
-    expect(textOf(renderer)).toContain('The record here is 25:00, set by an earlier holder');
+    expect(byLabel(renderer, 'Record: 25:00').length).toBeGreaterThan(0);
+    expect(textOf(renderer)).toContain('Beat 31:40 to challenge this loop.');
   });
 
   it('lists every owner the ground has passed through, in order', async () => {
     const renderer = await render({ claim: claim(), history: history(), onBack: () => {} });
     const rendered = textOf(renderer);
 
-    expect(rendered).toContain('You — 31:40, held from 2026-08-01');
-    expect(rendered).toContain('Ravi — 27:42, holding since 2026-09-06');
+    expect(rendered).toContain('You | 1 Aug 2026 – 20 Aug 2026 | 31:40');
+    expect(rendered).toContain('Ravi | Since 6 Sep 2026 | 27:42');
   });
 
   it('says the history is loading rather than showing an empty story', async () => {
     const renderer = await render({ claim: claim(), history: undefined, onBack: () => {} });
 
-    expect(textOf(renderer)).toContain('Loading the history of this ground');
+    expect(textOf(renderer)).toContain('Loading history…');
+    expect(byLabel(renderer, 'Challenges: 0')).toHaveLength(0);
     // Falls back to the claim's own time so no statistic is blank.
-    expect(byLabel(renderer, 'RECORD: 27:42').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Record: 27:42').length).toBeGreaterThan(0);
+  });
+
+  it('offers a retry instead of reporting zero challenges on failure', async () => {
+    const onRetry = vi.fn();
+    const renderer = await render({ claim: claim(), history: null, onRetry, onBack: () => {} });
+    const retry = renderer.root.findByProps({ onPress: onRetry });
+    await act(async () => retry.props.onPress());
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(textOf(renderer)).not.toContain('Loading history');
+    expect(byLabel(renderer, 'Challenges: 0')).toHaveLength(0);
   });
 
   it('says when a loop has no recorded distance instead of inventing one', async () => {
@@ -160,7 +174,7 @@ describe('the territory detail page', () => {
     delete (older as { distanceMetres?: number }).distanceMetres;
     const renderer = await render({ claim: older, history: history(), onBack: () => {} });
 
-    expect(byLabel(renderer, 'LOOP: —').length).toBeGreaterThan(0);
+    expect(byLabel(renderer, 'Loop: —').length).toBeGreaterThan(0);
   });
 
   it('goes back to the map', async () => {

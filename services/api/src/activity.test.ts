@@ -3,10 +3,51 @@ import { computeRunMetrics } from '@runsphere/domain';
 import {
   distanceMeters,
   chunkHash,
+  routeSegmentsFor,
   summarize,
   validateTrace,
   type TracePoint
 } from './activity.js';
+
+describe('shareable route segments', () => {
+  const point = (index: number, seconds: number, extra: Partial<TracePoint> = {}): TracePoint => ({
+    latitude: index * 0.00027,
+    longitude: 0,
+    recordedAt: new Date(Date.UTC(2026, 0, 1, 6) + seconds * 1_000).toISOString(),
+    ...extra
+  });
+  const all = (count: number) => new Set(Array.from({ length: count }, (_, index) => index));
+
+  it('does not draw across an uncounted gap, pause, jump, or removed point', () => {
+    const gap = [point(0, 0), point(1, 10), point(40, 400), point(41, 410)];
+    expect(routeSegmentsFor(gap, all(4))).toEqual([gap.slice(0, 2), gap.slice(2)]);
+
+    const paused = [point(0, 0), point(1, 10), point(2, 20, { afterPause: true }), point(3, 30)];
+    expect(routeSegmentsFor(paused, all(4))).toEqual([paused.slice(0, 2), paused.slice(2)]);
+
+    const trimmed = [point(0, 0), point(1, 10), point(2, 20), point(3, 30), point(4, 40)];
+    expect(routeSegmentsFor(trimmed, new Set([0, 1, 3, 4]))).toEqual([
+      trimmed.slice(0, 2),
+      trimmed.slice(3)
+    ]);
+  });
+
+  it('breaks at a jump too fast to be running', () => {
+    const jump = [point(0, 0), point(1, 10), point(200, 20), point(201, 30)];
+    expect(routeSegmentsFor(jump, all(4))).toEqual([jump.slice(0, 2), jump.slice(2)]);
+  });
+
+  it('drops an inaccurate fix and leaves no single-point lines', () => {
+    const trace = [
+      point(0, 0),
+      point(1, 10),
+      point(2, 20, { accuracyMeters: 120 }),
+      point(3, 30),
+      point(4, 40)
+    ];
+    expect(routeSegmentsFor(trace, all(5))).toEqual([trace.slice(0, 2), trace.slice(3)]);
+  });
+});
 
 const points: TracePoint[] = [
   { latitude: 19.076, longitude: 72.8777, recordedAt: '2026-08-27T10:00:00.000Z' },

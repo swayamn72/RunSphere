@@ -1,4 +1,5 @@
 import { withTransaction, type Database } from '@runsphere/db';
+import { ACTIVITY_SCORING_TIME } from '@runsphere/application/progression';
 import {
   CHALLENGE_SCORE_UNIT,
   challengeDrawn,
@@ -29,18 +30,15 @@ interface DueChallengeRow {
   mode: ChallengeMode;
   length_days: number;
   rule_version: string;
-  period_start: Date | string;
+  period_start: string;
   challenger_account_id: string;
   opponent_account_id: string;
 }
 
 interface ActivityRow {
   active_duration_seconds: number;
-  processed_at: Date;
+  scored_at: Date;
 }
-
-const asDateString = (value: Date | string): string =>
-  typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
 
 /**
  * Cancel invites nobody answered before they lapsed, so a stale invite neither
@@ -99,20 +97,20 @@ const derivedActivities = async (
   periodEnd: Date
 ): Promise<ScoredActivity[]> => {
   const result = await db.query<ActivityRow>(
-    `SELECT output.active_duration_seconds, submission.processed_at
+    `SELECT output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
      FROM activity_submissions submission
      JOIN activity_validation_outputs output ON output.activity_id = submission.id
      WHERE submission.account_id = $1
        AND submission.status = 'derived'
        AND submission.deleted_at IS NULL
-       AND submission.processed_at >= $2
-       AND submission.processed_at < $3
-     ORDER BY submission.processed_at`,
+       AND ${ACTIVITY_SCORING_TIME} >= $2
+       AND ${ACTIVITY_SCORING_TIME} < $3
+     ORDER BY scored_at`,
     [accountId, periodStart, periodEnd]
   );
   return result.rows.map((row) => ({
     activeDurationSeconds: row.active_duration_seconds,
-    endedAt: row.processed_at
+    endedAt: row.scored_at
   }));
 };
 
@@ -123,7 +121,8 @@ const derivedActivities = async (
  */
 export const scoreChallenge = async (db: Database, challengeId: string): Promise<boolean> => {
   const found = await db.query<DueChallengeRow>(
-    `SELECT id, mode, length_days, rule_version, period_start,
+    `SELECT id, mode, length_days, rule_version,
+       to_char(period_start::timestamp, 'YYYY-MM-DD') AS period_start,
             challenger_account_id, opponent_account_id
      FROM challenges WHERE id = $1 AND status = 'active'`,
     [challengeId]
@@ -138,7 +137,7 @@ export const scoreChallenge = async (db: Database, challengeId: string): Promise
   if (!rule.modes.includes(challenge.mode))
     throw new Error(`Challenge mode ${challenge.mode} is not scoreable under its rule version`);
 
-  const window = challengeWindow(asDateString(challenge.period_start), challenge.length_days);
+  const window = challengeWindow(challenge.period_start, challenge.length_days);
   const accountIds = [challenge.challenger_account_id, challenge.opponent_account_id] as const;
   const scores: ChallengeParticipantScore[] = [];
   for (const accountId of accountIds) {

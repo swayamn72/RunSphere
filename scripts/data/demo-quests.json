@@ -1,0 +1,466 @@
+{
+  "quests": [
+    {
+      "key": "demo-marine-drive",
+      "version": 1,
+      "title": "Marine Drive Sunset",
+      "distanceMeters": 3600,
+      "estimatedActiveMinutes": 24,
+      "accessibility": "unknown",
+      "openHours": {
+        "timezone": "Asia/Kolkata",
+        "schedule": "Any time",
+        "status": "open"
+      },
+      "reviewedAt": "2026-12-27T00:00:00.000Z",
+      "provenance": {
+        "source": "demo",
+        "note": "Demo quest for the closed test: not checked on the ground. Unpublish before public launch."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-marine-drive-1",
+          "title": "Wankhede end",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8245, 18.9389]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-marine-drive-2",
+          "title": "Marine Plaza bend",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8235, 18.9322]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-marine-drive-3",
+          "title": "Nariman Point",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8218, 18.9256]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-shivaji-park",
+      "version": 1,
+      "title": "Shivaji Park Circuit",
+      "distanceMeters": 1600,
+      "estimatedActiveMinutes": 11,
+      "accessibility": "unknown",
+      "openHours": {
+        "timezone": "Asia/Kolkata",
+        "schedule": "Any time",
+        "status": "open"
+      },
+      "reviewedAt": "2026-12-27T00:00:00.000Z",
+      "provenance": {
+        "source": "demo",
+        "note": "Demo quest for the closed test: not checked on the ground. Unpublish before public launch."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-shivaji-park-1",
+          "title": "Park gate",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8366, 19.0291]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-shivaji-park-2",
+          "title": "Katta corner",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8402, 19.0293]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-shivaji-park-3",
+          "title": "Sea side corner",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8363, 19.0247]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-bandra-sea",
+      "version": 1,
+      "title": "Bandra Seafront",
+      "distanceMeters": 4200,
+      "estimatedActiveMinutes": 28,
+      "accessibility": "unknown",
+      "openHours": {
+        "timezone": "Asia/Kolkata",
+        "schedule": "Any time",
+        "status": "open"
+      },
+      "reviewedAt": "2026-12-27T00:00:00.000Z",
+      "provenance": {
+        "source": "demo",
+        "note": "Demo quest for the closed test: not checked on the ground. Unpublish before public launch."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-bandra-sea-1",
+          "title": "Bandstand",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8194, 19.0426]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-bandra-sea-2",
+          "title": "Bandstand north",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8208, 19.0512]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-bandra-sea-3",
+          "title": "Carter Road",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8226, 19.0606]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-bkc-loop",
+      "version": 1,
+      "title": "BKC Morning Loop",
+      "distanceMeters": 3000,
+      "estimatedActiveMinutes": 20,
+      "accessibility": "unknown",
+      "openHours": {
+        "timezone": "Asia/Kolkata",
+        "schedule": "Any time",
+        "status": "open"
+      },
+      "reviewedAt": "2026-12-27T00:00:00.000Z",
+      "provenance": {
+        "source": "demo",
+        "note": "Demo quest for the closed test: not checked on the ground. Unpublish before public launch."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-bkc-loop-1",
+          "title": "Bus stop corner",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8655, 19.0668]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-bkc-loop-2",
+          "title": "Garden corner",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8695, 19.0655]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-bkc-loop-3",
+          "title": "Office lane",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [72.8672, 19.0625]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-cubbon-park",
+      "version": 1,
+      "title": "Cubbon Park Greens",
+      "distanceMeters": 2800,
+      "estimatedActiveMinutes": 19,
+      "accessibility": "unknown",
+      "openHours": {
+        "timezone": "Asia/Kolkata",
+        "schedule": "Any time",
+        "status": "open"
+      },
+      "reviewedAt": "2026-12-27T00:00:00.000Z",
+      "provenance": {
+        "source": "demo",
+        "note": "Demo quest for the closed test: not checked on the ground. Unpublish before public launch."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-cubbon-park-1",
+          "title": "Library side",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [77.5947, 12.9763]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-cubbon-park-2",
+          "title": "Bamboo corner",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [77.5915, 12.9779]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-cubbon-park-3",
+          "title": "Bandstand lawn",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [77.5929, 12.9735]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "key": "demo-india-gate",
+      "version": 1,
+      "title": "India Gate Laps",
+      "distanceMeters": 3200,
+      "estimatedActiveMinutes": 22,
+      "accessibility": "unknown",
+      "openHours": {
+        "timezone": "Asia/Kolkata",
+        "schedule": "Any time",
+        "status": "open"
+      },
+      "reviewedAt": "2026-12-27T00:00:00.000Z",
+      "provenance": {
+        "source": "demo",
+        "note": "Demo quest for the closed test: not checked on the ground. Unpublish before public launch."
+      },
+      "checkpoints": [
+        {
+          "key": "demo-india-gate-1",
+          "title": "East lawn",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [77.2325, 28.6129]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-india-gate-2",
+          "title": "North lawn",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [77.2295, 28.6155]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        },
+        {
+          "key": "demo-india-gate-3",
+          "title": "West lawn",
+          "kind": "area",
+          "geometry": {
+            "type": "Point",
+            "coordinates": [77.2262, 28.6129]
+          },
+          "openHours": {
+            "timezone": "Asia/Kolkata",
+            "schedule": "Any time",
+            "status": "open"
+          },
+          "accessibility": "unknown",
+          "provenance": {
+            "source": "demo"
+          },
+          "reviewedAt": "2026-12-27T00:00:00.000Z"
+        }
+      ]
+    }
+  ]
+}

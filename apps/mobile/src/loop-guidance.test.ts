@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { crewCharacters } from './crew';
+import { guideCharacters } from './crew';
 import { isSafeMascotLabel } from './mascot';
 import {
   createGuidanceStore,
@@ -29,12 +29,12 @@ describe('guidance copy', () => {
 
   it('is spoken by a real crew member', () => {
     for (const cue of loopGuidanceCues)
-      expect(crewCharacters).toContain(loopGuidance[cue].character);
+      expect(guideCharacters).toContain(loopGuidance[cue].character);
   });
 
-  it('gives every crew member something to say, so no mascot is decorative only', () => {
+  it('gives every guide something to say', () => {
     const speaking = new Set(loopGuidanceCues.map((cue) => loopGuidance[cue].character));
-    expect([...speaking].sort()).toEqual([...crewCharacters].sort());
+    expect([...speaking].sort()).toEqual([...guideCharacters].sort());
   });
 
   it('caps every cue, so no cue can repeat without limit', () => {

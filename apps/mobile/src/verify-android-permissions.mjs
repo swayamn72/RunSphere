@@ -80,6 +80,13 @@ const required = new Set([
   // a demo video for it (docs/play-store-submission.md).
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
+  // Health Connect (ADR-0020): running sessions and heart rate a watch synced,
+  // read only after the runner connects it. Play needs its Health Connect
+  // declaration approved before a build with these goes out
+  // (docs/play-store-submission.md). Background reads and history past 30 days
+  // are separate permissions, not declared yet.
+  'android.permission.health.READ_EXERCISE',
+  'android.permission.health.READ_HEART_RATE',
   'android.permission.INTERNET',
   // Android 13+ runtime grant, added by the expo-notifications plugin and
   // requested in context after sign-in.
@@ -97,6 +104,20 @@ const required = new Set([
   'android.permission.USE_BIOMETRIC',
   'android.permission.USE_FINGERPRINT',
   'android.permission.VIBRATE'
+]);
+
+/**
+ * Normal, never-prompting permissions libraries merge into the APK
+ * (`docs/play-store-submission.md` section 4): wake lock and boot completed for
+ * notifications and background tasks, Wi-Fi multicast for the dev server
+ * search, the launcher badge. Accepted in the APK only; the source manifest
+ * still has to match `required` exactly.
+ */
+const mergedByLibraries = new Set([
+  'android.permission.CHANGE_WIFI_MULTICAST_STATE',
+  'android.permission.READ_APP_BADGE',
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+  'android.permission.WAKE_LOCK'
 ]);
 
 const verifyPermissions = (permissions, source, exact) => {
@@ -150,7 +171,8 @@ if (!aapt) {
 const { stdout } = await execFile(aapt, ['dump', 'permissions', fileURLToPath(apkUrl)]);
 const apkPermissions = [...stdout.matchAll(/uses-permission: name='([^']+)'/g)]
   .map((match) => match[1])
-  .filter((permission) => permission.startsWith('android.permission.'));
+  .filter((permission) => permission.startsWith('android.permission.'))
+  .filter((permission) => !mergedByLibraries.has(permission));
 verifyPermissions(apkPermissions, 'Debug APK', true);
 globalThis.console.log(
   `Verified debug APK excludes blocked permissions: ${[...blocked].join(', ')}`

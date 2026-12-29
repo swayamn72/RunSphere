@@ -99,7 +99,7 @@ TypeBox schemas in `@runsphere/contracts`.
   curated catalog first, then a server-side Nominatim call that identifies the
   app, cached by query. Search only on submit, never as you type: Nominatim's
   usage policy forbids autocomplete and limits us to 1 request a second.
-- **Saved plans (if chosen):** migration `070_route_plans.sql` (or the next free number) with
+- **Saved plans (if chosen):** migration `NNN_route_plans.sql` (the next free number; `070` is taken by wearables) with
   `account_id`, `name`, a `geography(LineString)` path, stops as JSON,
   distance, closed-loop flag and timestamps. `ON DELETE CASCADE` from the
   account so ADR-0012 deletion covers it. Private by default; sharing follows

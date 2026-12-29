@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
-import { ActivityMetricsSchema } from './run-metrics.js';
+import { ActivityMetricsSchema, RunHeartRateSchema } from './run-metrics.js';
 import { PrivacySettingsSchema, UsernameSchema } from './social-identity.js';
 import { EmailSchema, GoogleIdTokenSchema } from './common.js';
 
@@ -29,6 +29,7 @@ export const StaffReviewItemSchema = Type.Object(
   {
     id: UuidSchema,
     status: Type.Union([
+      Type.Literal('flagged'),
       Type.Literal('received'),
       Type.Literal('validating'),
       Type.Literal('rejected')
@@ -304,6 +305,23 @@ export const SafetyContactListResponseSchema = Type.Object(
   { data: Type.Array(SafetyContactResponseSchema, { maxItems: 50 }) },
   { $id: 'SafetyContactListResponse' }
 );
+/**
+ * An invitation addressed to you: someone asked you to be their safety
+ * contact. Who asked, by name and handle, never their email.
+ */
+export const SafetyInvitationSchema = Type.Object(
+  {
+    id: UuidSchema,
+    inviterDisplayName: Type.String(),
+    inviterUsername: Type.String(),
+    invitedAt: Type.String({ format: 'date-time' })
+  },
+  { $id: 'SafetyInvitation' }
+);
+export const SafetyInvitationListResponseSchema = Type.Object(
+  { data: Type.Array(SafetyInvitationSchema, { maxItems: 50 }) },
+  { $id: 'SafetyInvitationListResponse' }
+);
 export const EmailVerificationCompleteRequestSchema = Type.Object(
   { token: Type.String({ minLength: 32, maxLength: 1024 }) },
   { ...Strict, $id: 'EmailVerificationCompleteRequest' }
@@ -338,6 +356,11 @@ export const SafetyShareResponseSchema = Type.Object(
     expiresAt: Type.String({ format: 'date-time' })
   },
   { $id: 'SafetyShareResponse' }
+);
+/** Your own shares still running, so a stop control and the sender survive leaving the screen. */
+export const SafetyShareListResponseSchema = Type.Object(
+  { data: Type.Array(SafetyShareResponseSchema, { maxItems: 50 }) },
+  { $id: 'SafetyShareListResponse' }
 );
 /**
  * Shares other runners are sending you (M3.6). Who and until when, never a
@@ -432,7 +455,12 @@ export const AccountExportResponseSchema = Type.Object(
               runMode: Type.Union([Type.String(), Type.Null()]),
               distanceMeters: NullableNumber,
               durationSeconds: NullableNumber,
-              rawGpsKeptUntil: NullableExportTime
+              rawGpsKeptUntil: NullableExportTime,
+              /**
+               * Average and maximum, as the run detail shows them (ADR-0020
+               * decision 6). Null for a run without readings.
+               */
+              heartRate: Type.Union([RunHeartRateSchema, Type.Null()])
             },
             Strict
           )
@@ -513,6 +541,19 @@ export const AccountExportResponseSchema = Type.Object(
               recordedAt: ExportTimeSchema
             },
             Strict
+          )
+        ),
+        /** Watch accounts connected for runs (ADR-0020); never their logins. */
+        watchAccounts: Type.Optional(
+          Type.Array(
+            Type.Object(
+              {
+                brand: Type.String(),
+                connectedAt: ExportTimeSchema,
+                lastRunAddedAt: NullableExportTime
+              },
+              Strict
+            )
           )
         )
       },
@@ -603,6 +644,12 @@ export const RunModeSchema = Type.Union(
   { $id: 'RunMode' }
 );
 
+/** The stores of runs kept on a phone: Health Connect on Android, Apple Health on iPhone (ADR-0020). */
+export const PhoneHealthSourceSchema = Type.Union([
+  Type.Literal('health_connect'),
+  Type.Literal('apple_health')
+]);
+export type PhoneHealthSource = Static<typeof PhoneHealthSourceSchema>;
 export const ActivityCreateRequestSchema = Type.Object(
   {
     movementType: Type.Literal('run'),
@@ -621,7 +668,18 @@ export const ActivityCreateRequestSchema = Type.Object(
     /** Required for, and only allowed on, a `quest` run: an accepted quest. */
     questId: Type.Optional(UuidSchema),
     /** Required for, and only allowed on, a `ghost` run: a rival claim you may race. */
-    ghostClaimId: Type.Optional(UuidSchema)
+    ghostClaimId: Type.Optional(UuidSchema),
+    /**
+     * A run read from Health Connect or Apple Health rather than recorded by the app
+     * (ADR-0020). Absent for app runs. Comes with `sourceActivityId` and
+     * `startedAt`, and without a mode, quest, ghost race or verification:
+     * the run was started on a watch, not in TURFR.
+     */
+    source: Type.Optional(PhoneHealthSourceSchema),
+    /** The source's own id for the run, so a re-sync never adds it twice. */
+    sourceActivityId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    /** What recorded it, such as a watch model or app. */
+    sourceDevice: Type.Optional(Type.String({ minLength: 1, maxLength: 80 }))
   },
   { ...Strict, $id: 'ActivityCreateRequest' }
 );
@@ -643,7 +701,19 @@ const PointSchema = Type.Object(
      * only by runs recorded from recorder schema 13, whose chunks were never
      * uploaded without it. It can only ever lower a run's totals.
      */
-    afterPause: Type.Optional(Type.Boolean())
+    afterPause: Type.Optional(Type.Boolean()),
+    /**
+     * Heart rate at this point, from a watch or strap (ADR-0020). Only imported
+     * runs carry it so far. The runner's own: it never scores (ADR-0005).
+     */
+    heartRateBpm: Type.Optional(Type.Integer({ minimum: 25, maximum: 250 })),
+    /**
+     * Android said this fix came from a mock-location app (B100). Sent only
+     * when true, so no run recorded without it changes a byte and a
+     * part-uploaded run still finalizes. A review signal for the claim check,
+     * never a refusal on its own (`run-integrity.ts`).
+     */
+    mocked: Type.Optional(Type.Boolean())
   },
   Strict
 );
@@ -717,7 +787,9 @@ const ActivitySummarySchema = Type.Object(
     pointCount: Type.Integer({ minimum: 0 }),
     rejectedPointCount: Type.Integer({ minimum: 0 }),
     rejectedGapCount: Type.Integer({ minimum: 0 }),
-    privacyTrimmed: Type.Boolean()
+    privacyTrimmed: Type.Boolean(),
+    /** A qualifying loop in a phone run. It still takes an explicit request to publish a claim. */
+    loopDetected: Type.Optional(Type.Boolean())
   },
   Strict
 );
@@ -757,6 +829,23 @@ const ActivityVerificationResponseSchema = Type.Object(
   },
   Strict
 );
+/** Where a run came from (ADR-0020, migration 070). `phone` is the app's own recorder. */
+export const ActivitySourceSchema = Type.Union(
+  [
+    Type.Literal('phone'),
+    Type.Literal('file'),
+    Type.Literal('health_connect'),
+    Type.Literal('apple_health'),
+    Type.Literal('garmin'),
+    Type.Literal('polar'),
+    Type.Literal('coros'),
+    Type.Literal('suunto'),
+    Type.Literal('wahoo')
+  ],
+  { $id: 'ActivitySource' }
+);
+export type ActivitySource = Static<typeof ActivitySourceSchema>;
+
 export const ActivityStatusResponseSchema = Type.Object(
   {
     id: UuidSchema,
@@ -776,6 +865,16 @@ export const ActivityStatusResponseSchema = Type.Object(
      * claim (B32). Set on list reads, from the same start time the claim uses.
      */
     claimSeasonEnded: Type.Optional(Type.Boolean()),
+    /** Where the run came from (ADR-0020). Absent for runs recorded by the app. */
+    source: Type.Optional(ActivitySourceSchema),
+    /** What recorded an imported run, such as a watch model or app. */
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
+    /**
+     * When a run not recorded by the app actually started (ADR-0020): its first
+     * point once processed, or the start its source sent. Lists date these runs
+     * by it, so a synced month or an old file doesn't land in this week.
+     */
+    runStartedAt: Type.Optional(Type.String({ format: 'date-time' })),
     /** The run's mode (M9); absent for runs recorded before modes existed. */
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
@@ -795,8 +894,20 @@ export const ActivityDetailResponseSchema = Type.Object(
     rejectionReason: Type.Optional(Type.String()),
     validationErrors: Type.Optional(Type.Array(Type.String({ maxLength: 160 }), { maxItems: 20 })),
     missingSequences: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 10000 })),
+    territoryClaimed: Type.Optional(Type.Boolean()),
+    claimSeasonEnded: Type.Optional(Type.Boolean()),
     geometry: Type.Optional(Type.Union([Type.Null(), Type.Unknown()])),
     provenance: Type.Optional(ActivityProvenanceSchema),
+    /** Where the run came from (ADR-0020). Absent for runs recorded by the app. */
+    source: Type.Optional(ActivitySourceSchema),
+    /** What recorded an imported run, such as a watch model or app. */
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
+    /**
+     * When a run not recorded by the app actually started (ADR-0020): its first
+     * point once processed, or the start its source sent. Lists date these runs
+     * by it, so a synced month or an old file doesn't land in this week.
+     */
+    runStartedAt: Type.Optional(Type.String({ format: 'date-time' })),
     runMode: Type.Optional(RunModeSchema),
     questId: Type.Optional(UuidSchema),
     ghostClaimId: Type.Optional(UuidSchema),
@@ -805,6 +916,16 @@ export const ActivityDetailResponseSchema = Type.Object(
   },
   { $id: 'ActivityDetailResponse' }
 );
+/**
+ * `season=current` keeps only runs uploaded in this Turf season (the Kolkata
+ * calendar month): the only ones that can still claim. Without it, the newest
+ * 100 runs.
+ */
+export const ActivityListQuerySchema = Type.Object(
+  { season: Type.Optional(Type.Literal('current')) },
+  { ...Strict, $id: 'ActivityListQuery' }
+);
+export type ActivityListQuery = Static<typeof ActivityListQuerySchema>;
 export const ActivityListResponseSchema = Type.Object(
   { data: Type.Array(ActivityStatusResponseSchema, { maxItems: 100 }) },
   { $id: 'ActivityListResponse' }
@@ -820,6 +941,30 @@ export const ActivityListResponseSchema = Type.Object(
  * than a map.
  */
 export const RUN_LOG_PAGE_SIZE = 20;
+
+/** The signed-in runner's last twelve calendar weeks, oldest first, including this week. */
+export const TRAINING_WEEKS = 12;
+export const ProfileTrainingResponseSchema = Type.Object(
+  {
+    weeks: Type.Array(
+      Type.Object(
+        {
+          startsOn: Type.String({ format: 'date' }),
+          distanceMeters: Type.Number({ minimum: 0 }),
+          activeSeconds: Type.Number({ minimum: 0 }),
+          runCount: Type.Integer({ minimum: 0 })
+        },
+        Strict
+      ),
+      { minItems: TRAINING_WEEKS, maxItems: TRAINING_WEEKS }
+    ),
+    /** Fastest measured 5 km effort across the entire counted log. */
+    best5kSeconds: Type.Union([Type.Number({ exclusiveMinimum: 0 }), Type.Null()])
+  },
+  { $id: 'ProfileTrainingResponse', ...Strict }
+);
+export type ProfileTrainingResponse = Static<typeof ProfileTrainingResponseSchema>;
+
 const RoutePositionSchema = Type.Tuple([
   Type.Number({ minimum: -180, maximum: 180 }),
   Type.Number({ minimum: -90, maximum: 90 })
@@ -847,6 +992,10 @@ export const RunLogItemSchema = Type.Object(
     paceSecondsPerKm: Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
     elevationGainMeters: Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
     runMode: Type.Optional(RunModeSchema),
+    /** Where the run came from (ADR-0020). Absent for runs recorded by the app. */
+    source: Type.Optional(ActivitySourceSchema),
+    /** What recorded an imported run. Only in your own log, never in someone else's. */
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 })),
     result: RunLogResultSchema,
     route: Type.Union([
       Type.Array(Type.Array(RoutePositionSchema, { minItems: 2, maxItems: 100 }), {
@@ -859,7 +1008,11 @@ export const RunLogItemSchema = Type.Object(
   Strict
 );
 export const RunLogQuerySchema = Type.Object(
-  { cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) },
+  {
+    cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    /** A shorter page, such as your profile's first few runs; 20 without it. */
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RUN_LOG_PAGE_SIZE }))
+  },
   { ...Strict, $id: 'RunLogQuery' }
 );
 export const RunLogResponseSchema = Type.Object(
@@ -887,10 +1040,157 @@ export type RunLogItem = Static<typeof RunLogItemSchema>;
 export type RunLogResponse = Static<typeof RunLogResponseSchema>;
 /** Lifecycle responses reuse the safe status projection; raw submitted points are never included. */
 export const ActivityCreateResponseSchema = ActivityStatusResponseSchema;
+
+/**
+ * The answer to importing a run from a file (ADR-0020). The run then goes
+ * through the same processing as a recorded one; read its status as usual.
+ * `imported: false` means this exact file was imported before, and `id` is
+ * that run.
+ */
+export const ActivityImportResponseSchema = Type.Object(
+  {
+    id: UuidSchema,
+    status: ActivityStatusSchema,
+    imported: Type.Boolean(),
+    source: Type.Literal('file'),
+    sourceDevice: Type.Optional(Type.String({ maxLength: 80 }))
+  },
+  { ...Strict, $id: 'ActivityImportResponse' }
+);
+export type ActivityImportResponse = Static<typeof ActivityImportResponseSchema>;
 export const ActivityFinalizeResponseSchema = ActivityStatusResponseSchema;
 export const ActivitySyncStatusResponseSchema = ActivityStatusResponseSchema;
 export const ActivityChunkResponseSchema = Type.Null({ $id: 'ActivityChunkResponse' });
 export const ActivityDeleteResponseSchema = Type.Null({ $id: 'ActivityDeleteResponse' });
+
+/**
+ * A source the runner connects and can disconnect (ADR-0020 decision 7):
+ * never `phone` or `file`, so deleting "a source's runs" can't reach the
+ * runs TURFR recorded or files added one by one.
+ */
+export const ConnectedRunSourceSchema = Type.Union(
+  [
+    Type.Literal('health_connect'),
+    Type.Literal('apple_health'),
+    Type.Literal('garmin'),
+    Type.Literal('polar'),
+    Type.Literal('coros'),
+    Type.Literal('suunto'),
+    Type.Literal('wahoo')
+  ],
+  { $id: 'ConnectedRunSource' }
+);
+export type ConnectedRunSource = Static<typeof ConnectedRunSourceSchema>;
+export const ConnectedSourceParamsSchema = Type.Object(
+  { source: ConnectedRunSourceSchema },
+  { ...Strict, $id: 'ConnectedSourceParams' }
+);
+/** Deleting every run a source added, when the runner disconnects it and chooses to. */
+export const SourceRunsDeleteResponseSchema = Type.Object(
+  { source: ConnectedRunSourceSchema, deleted: Type.Integer({ minimum: 0 }) },
+  { ...Strict, $id: 'SourceRunsDeleteResponse' }
+);
+export type SourceRunsDeleteResponse = Static<typeof SourceRunsDeleteResponseSchema>;
+
+/** A watch brand whose cloud TURFR connects to (ADR-0020 phases 3 and 4). */
+export const WearableProviderIdSchema = Type.Union(
+  [
+    Type.Literal('garmin'),
+    Type.Literal('polar'),
+    Type.Literal('coros'),
+    Type.Literal('suunto'),
+    Type.Literal('wahoo')
+  ],
+  { $id: 'WearableProviderId' }
+);
+export type WearableProviderId = Static<typeof WearableProviderIdSchema>;
+export const WearableProviderParamsSchema = Type.Object(
+  { provider: WearableProviderIdSchema },
+  { ...Strict, $id: 'WearableProviderParams' }
+);
+/** One brand the runner can connect, or has. */
+export const WearableConnectionSchema = Type.Object(
+  {
+    provider: WearableProviderIdSchema,
+    connected: Type.Boolean(),
+    /** False when the brand is connected but TURFR has stopped offering it. */
+    available: Type.Boolean(),
+    connectedAt: Type.Optional(Type.String({ format: 'date-time' })),
+    lastSyncedAt: Type.Optional(Type.String({ format: 'date-time' })),
+    /** The brand stopped taking TURFR's access (revoked or lapsed): connect again. */
+    needsReconnect: Type.Optional(Type.Boolean())
+  },
+  { ...Strict, $id: 'WearableConnection' }
+);
+export type WearableConnection = Static<typeof WearableConnectionSchema>;
+export const WearableConnectionListResponseSchema = Type.Object(
+  { connections: Type.Array(WearableConnectionSchema, { maxItems: 10 }) },
+  { ...Strict, $id: 'WearableConnectionListResponse' }
+);
+export type WearableConnectionListResponse = Static<typeof WearableConnectionListResponseSchema>;
+/** Where to send the runner to sign in to the brand; the API brings them back to the app. */
+export const WearableConnectResponseSchema = Type.Object(
+  { authorizeUrl: Type.String({ format: 'uri', maxLength: 2048 }) },
+  { ...Strict, $id: 'WearableConnectResponse' }
+);
+export type WearableConnectResponse = Static<typeof WearableConnectResponseSchema>;
+/**
+ * What the brand sends back after sign-in. Not strict: brands add their own
+ * parameters. `error` is set when the runner said no.
+ */
+export const WearableCallbackQuerySchema = Type.Object(
+  {
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    state: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    error: Type.Optional(Type.String({ maxLength: 256 }))
+  },
+  { $id: 'WearableCallbackQuery' }
+);
+export type WearableCallbackQuery = Static<typeof WearableCallbackQuerySchema>;
+/**
+ * The app finishing a sign-in with what the brand answered (the API's
+ * callback passes it on to `runsphere://wearables/<brand>`). Only a sign-in
+ * this runner started can finish.
+ */
+export const WearableFinishRequestSchema = Type.Object(
+  {
+    state: Type.String({ minLength: 1, maxLength: 256 }),
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    error: Type.Optional(Type.String({ maxLength: 256 }))
+  },
+  { ...Strict, $id: 'WearableFinishRequest' }
+);
+export type WearableFinishRequest = Static<typeof WearableFinishRequestSchema>;
+/**
+ * How sign-in ended: `taken` means that brand account is connected to another
+ * TURFR account; `consent` that the runner must first accept the brand's own
+ * data-sharing terms (Polar: at account.polar.com), then connect again.
+ */
+export const WearableFinishResponseSchema = Type.Object(
+  {
+    result: Type.Union([
+      Type.Literal('connected'),
+      Type.Literal('denied'),
+      Type.Literal('taken'),
+      Type.Literal('expired'),
+      Type.Literal('consent'),
+      Type.Literal('failed')
+    ])
+  },
+  { ...Strict, $id: 'WearableFinishResponse' }
+);
+export type WearableFinishResponse = Static<typeof WearableFinishResponseSchema>;
+/** Disconnecting keeps or deletes the runs the brand added: the runner's choice (decision 7). */
+export const WearableDisconnectQuerySchema = Type.Object(
+  { runs: Type.Union([Type.Literal('keep'), Type.Literal('delete')]) },
+  { ...Strict, $id: 'WearableDisconnectQuery' }
+);
+export type WearableDisconnectQuery = Static<typeof WearableDisconnectQuerySchema>;
+export const WearableDisconnectResponseSchema = Type.Object(
+  { provider: WearableProviderIdSchema, deleted: Type.Integer({ minimum: 0 }) },
+  { ...Strict, $id: 'WearableDisconnectResponse' }
+);
+export type WearableDisconnectResponse = Static<typeof WearableDisconnectResponseSchema>;
 
 export type HealthResponse = Static<typeof HealthResponseSchema>;
 export type StaffReviewItem = Static<typeof StaffReviewItemSchema>;
@@ -919,6 +1219,9 @@ export type VisibilityRequest = Static<typeof VisibilityRequestSchema>;
 export type VisibilityResponse = Static<typeof VisibilityResponseSchema>;
 export type SafetyContactRequest = Static<typeof SafetyContactRequestSchema>;
 export type SafetyContactResponse = Static<typeof SafetyContactResponseSchema>;
+export type SafetyInvitation = Static<typeof SafetyInvitationSchema>;
+export type SafetyShareListResponse = Static<typeof SafetyShareListResponseSchema>;
+export type SafetyInvitationListResponse = Static<typeof SafetyInvitationListResponseSchema>;
 export type EmailVerificationCompleteRequest = Static<
   typeof EmailVerificationCompleteRequestSchema
 >;

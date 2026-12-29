@@ -7,7 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { InboxEntry, NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
-import type { NotificationTarget } from './notifications-model';
+import { NOTIFICATIONS_EMPTY, type NotificationTarget } from './notifications-model';
 import { haptic } from '../haptics';
 
 const platform = vi.hoisted(() => ({ OS: 'android' }));
@@ -31,13 +31,7 @@ vi.mock('react-native', async () => {
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
-vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({
-    colorScheme: 'light',
-    reduceMotion: true,
-    tokens: { text: { primary: '#111', secondary: '#555', inverse: '#fff' } }
-  })
-}));
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock('light'));
 
 const { NotificationsScreen } = await import('./NotificationsScreen.js');
 
@@ -166,8 +160,8 @@ describe('Notifications screen', () => {
 
   it('says the inbox still works when push cannot be delivered', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('not being delivered yet');
-    expect(text(renderer)).toContain('Everything still arrives here');
+    expect(text(renderer)).toContain('Push alerts aren’t available yet');
+    expect(text(renderer)).toContain('Alerts still reach your inbox');
   });
 
   it('offers only what works on iOS, where push is held back', async () => {
@@ -187,7 +181,7 @@ describe('Notifications screen', () => {
 
   it('marks toggles that nothing produces yet rather than implying the feature exists', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('Nothing sends this yet');
+    expect(text(renderer)).toContain('alerts aren’t available yet');
   });
 
   it('keeps save disabled until something actually changed', async () => {
@@ -304,11 +298,11 @@ describe('Notifications screen', () => {
       ).onPress()
     );
 
-    expect(text(renderer)).toContain('Nothing changed');
+    expect(text(renderer)).toContain('Couldn’t save notification settings');
   });
 
   it('shows an empty inbox as nothing yet, not as a failure', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('Nothing yet');
+    expect(text(renderer)).toContain(NOTIFICATIONS_EMPTY);
   });
 });

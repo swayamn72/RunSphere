@@ -18,6 +18,7 @@ is: record a run offline (SQLCipher) → chunked checksummed upload → worker v
 - `apps/mobile`: Expo 57 / RN 0.86. Entry `App.tsx`; code in `src/`. Screens in `src/screens/*.tsx`
   with pure logic in `*-model.ts`. `.native.ts` holds platform implementations.
 - `apps/admin`: Vite + React staff console (`src/shell.tsx`, `src/api.ts`, `src/areas.ts`).
+- `packages/application`: server-only activity, progression, achievements, quests, imports and wearable operations shared by API/worker.
 - `services/api`: Fastify. `src/app.ts` registers `*-routes.ts` modules; `src/server.ts` prepares the schema, then listens.
 - `services/worker`: `src/worker.ts` main loop (`runWorker`), with one job per file.
 - `services/ml`: Python FastAPI (`anticheat/server.py`, `recommend/server.py`). Not part of the pnpm workspace.
@@ -81,7 +82,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Multi-statement writes go through `withTransaction` from `@runsphere/db`.
 - Async side effects go through `outbox_events` (claimed with `FOR UPDATE SKIP LOCKED`, `attempts`,
   `failed_at`) and are processed by the worker. Make consumers idempotent (dedupe keys or `ON CONFLICT`).
-- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` (next is `070`). Never edit an applied
+- Migrations: add a new `infra/postgres/migrations/NNN_*.sql` with a prefix above the highest existing migration on the target branch (`085` is the latest, so next is `086`). Reconcile unmerged branches before choosing the prefix. Never edit an applied
   migration. Use `IF NOT EXISTS`; there are no down-migrations, so document rollback in the file header.
   Run `pnpm verify:migrations`.
 - Domain logic belongs in `packages/domain` (pure, unit-tested). Only `h3-indexer.ts` may import `h3-js`.
@@ -90,7 +91,7 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   you add a `.native.ts` module that is also imported by bare name, register it in
   `metro.config.js` `FORCE_PLAIN_TS`.
 - Navigation: tabs and the landing tab are defined once in `apps/mobile/src/navigation/types.ts`:
-  `Home, Map, Run, Social, Profile`, landing **`Home`** (product decision 2026-11-20; Turf lives in Map).
+  `Home, Run, Social, Profile`, landing **`Home`**. Run opens the street map and includes Turf (ADR-0024).
 - Account deletion follows ADR-0012: password-verified, all sessions revoked, erased within minutes,
   no grace period. Web path at `/account/delete`. Don't reintroduce a waiting period or a
   sign-in-cancels flow without a new ADR.
@@ -121,9 +122,9 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 
 - **Rate limits:** `services/api/src/rate-limit.ts`, registered in `app.ts`. Off under `NODE_ENV=test`
   (`buildApp({ rateLimits: true })` to test it).
-- **Achievements:** `services/api/src/achievement-core.ts` (`syncAchievements`), shared by the sync route
-  and the worker (`processNextActivity` calls it after each run). Exported as `@runsphere/api/achievements`.
-- **Progression and week close:** `services/api/src/progression-core.ts` (`@runsphere/api/progression`),
+- **Achievements:** `packages/application/src/achievement-core.ts` (`syncAchievements`), shared by the sync route
+  and the worker (`processNextActivity` calls it after each run). Exported as `@runsphere/application/achievements`; API exports remain compatibility adapters.
+- **Progression and week close:** `packages/application/src/progression-core.ts` (`@runsphere/application/progression`),
   run by the worker job `progression_week_close`.
 - **Claims:** `territory-claim-routes.ts`: one claim per run (migration 048), per-run and per-tile
   advisory locks (`claimLockKeys` in `packages/domain`), and the Ghost Race hourly limit.
@@ -147,6 +148,24 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
   areas get their own component file (e.g. `turf-area.tsx`) with a `renderToStaticMarkup` test.
 - **Held back for v1:** `apps/mobile/src/launch-features.ts`. Clubs are off (`CLUBS_ENABLED`): hidden
   on every screen, but the code and API stay. Gate new club UI on it.
+- **Wearables (ADR-0020, on `main`):** gated by
+  `WEARABLES_ENABLED` (app flag in `launch-features.ts`, API env var; the import route doesn't exist
+  while off). From app 0.2.1 the app flag is on for Health Connect, "Watches and
+  devices" and Polar only (`WATCH_BRANDS`); the Bluetooth strap was removed (2026-12-27)
+  and file import has no entry point. Rules per source live in `packages/domain/src/run-source.ts`; file readers live in
+  `packages/application/src/run-import/`, and `POST /v1/activities/import` stays in
+  `services/api/src/run-import/` (both server-only, never in `packages/domain`). Imported runs go through the normal worker. Health Connect runs are sent
+  through the normal `POST /v1/activities` with `source: 'health_connect'` (also gated); the app
+  reads them via `src/health-connect.native.ts` (`react-native-health-connect`, pinned at 4.1.3)
+  and sends them from `src/health-connect-sync.ts` (per-account state, cleared through
+  `src/account-on-phone.ts` on log out). Mobile code may import only **types** from
+  `@runsphere/contracts`: a value import pulls TypeBox into the bundle and the app fails at
+  startup (`src/contracts-imports.test.ts` enforces it; shared constants go in `packages/domain`).
+  The app needs Android 8.0 (minSdk 26) and declares Health Connect permissions, so a Play
+  release depends on the Health Connect declaration (`docs/play-store-submission.md`). Next step and status:
+  [`docs/plans/wearables.md`](docs/plans/wearables.md) "Start here" (then "Pick up here" for
+  detail). The owner approves each step before it starts. Railway production
+  deploys from `main` (since 2026-12-15), so a push there is a release.
 
 ## Local pitfalls (Windows checkout)
 

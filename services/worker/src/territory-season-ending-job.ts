@@ -1,3 +1,4 @@
+import { queueTerritoryNotices } from './territory-notices.js';
 import type { Database } from '@runsphere/db';
 import {
   daysUntilSeasonEnd,
@@ -74,35 +75,21 @@ export const processTerritorySeasonEnding = async (
   if (Number(alreadyTold.rows[0]?.count ?? 0) >= globalStandings.length)
     return { seasonMonth, daysRemaining, notificationsQueued: 0 };
 
-  let notificationsQueued = 0;
-  for (const standing of globalStandings) {
-    const place = placeByAccount.get(standing.accountId);
-    const copy = seasonEnding({
-      seasonMonth,
-      // The city rank where there is one: a global rank in the thousands is not
-      // something anybody can act on in three days.
-      rank: place?.rank ?? standing.rank,
-      totalAreaSqm: place?.totalAreaSqm ?? standing.totalAreaSqm,
-      daysRemaining
-    });
-    // `DO NOTHING` returns no row when the notice was already sent, which is
-    // how the count stays honest across the three days of sweeps.
-    const written = await db.query<{ id: string }>(
-      `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link, dedupe_key)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
-       RETURNING id`,
-      [
-        standing.accountId,
-        copy.kind,
-        copy.title,
-        copy.body,
-        copy.deepLink,
-        dedupeKeyFor(seasonMonth)
-      ]
-    );
-    notificationsQueued += written.rows.length;
-  }
-
+  const notificationsQueued = await queueTerritoryNotices(
+    db,
+    globalStandings,
+    dedupeKeyFor(seasonMonth),
+    (standing) => {
+      const place = placeByAccount.get(standing.accountId);
+      return seasonEnding({
+        seasonMonth,
+        // The city rank where there is one: a global rank in the thousands is not
+        // something anybody can act on in three days.
+        rank: place?.rank ?? standing.rank,
+        totalAreaSqm: place?.totalAreaSqm ?? standing.totalAreaSqm,
+        daysRemaining
+      });
+    }
+  );
   return { seasonMonth, daysRemaining, notificationsQueued };
 };

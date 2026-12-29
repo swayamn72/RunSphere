@@ -36,6 +36,23 @@ test.describe('moderation', () => {
     });
   });
 
+  test('says another moderator got there first, and drops the report from the queue', async ({
+    page
+  }) => {
+    const responses: Record<string, unknown> = { 'GET /v1/staff/reports': { data: [report] } };
+    await mockApi(page, {
+      responses,
+      refusals: { 'POST /v1/staff/reports/r-1/resolve': 'That report is already resolved' }
+    });
+    await open(page, 'Moderation');
+    await expect(page.getByText('Offensive handle.')).toBeVisible();
+    responses['GET /v1/staff/reports'] = { data: [] };
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(page.getByText('No open reports.')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('That report is already resolved');
+    await expect(page.getByRole('status')).toHaveCount(0);
+  });
+
   test('issues a timed sanction with the statement the account will read', async ({ page }) => {
     const api = await mockApi(page, { responses: { 'GET /v1/staff/reports': { data: [report] } } });
     await open(page, 'Moderation');
@@ -44,6 +61,10 @@ test.describe('moderation', () => {
     await page.getByLabel('What they are told').fill('Your handle broke the rules.');
     await page.getByLabel('Hours (leave blank for no end date)').fill('24');
     await page.getByRole('button', { name: 'Issue sanction' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Pause sharing: Ravi K?' });
+    await expect(confirm).toContainText('It ends after 24 hours.');
+    expect(api.calls.some((call) => call.path.includes('/resolve'))).toBe(false);
+    await confirm.getByRole('button', { name: 'Issue it' }).click();
     await expect(page.getByRole('status')).toContainText('Sanction issued.');
     expect(api.last()).toEqual({
       method: 'POST',
@@ -228,6 +249,10 @@ test.describe('competitions', () => {
 
     await page.getByRole('button', { name: 'Actions for December Dash' }).click();
     await page.getByRole('menuitem', { name: 'Announce' }).click();
+    await page
+      .getByRole('dialog', { name: 'Announce December Dash?' })
+      .getByRole('button', { name: 'Announce it' })
+      .click();
     await expect(page.getByRole('status')).toContainText('Announced.');
     expect(api.last()).toEqual({
       method: 'POST',

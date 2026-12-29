@@ -8,7 +8,9 @@ import {
   withTransaction
 } from '@runsphere/db';
 import type { ProfileRunsResponse, RunLogResponse } from '@runsphere/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { profileTraining } from './run-log-routes.js';
+import { currentSeasonStart } from './activity-routes.js';
 import { buildApp } from './app.js';
 
 /**
@@ -146,6 +148,66 @@ const log = async (token: string, cursor?: string) =>
   });
 
 describePostgis('run log (M9 9.13)', () => {
+  it('keeps training private, fills quiet weeks and groups counted runs by Kolkata start', async () => {
+    const me = await runner();
+    const other = await runner();
+    const now = new Date('2026-11-25T08:00:00Z');
+    const atMonday = new Date('2026-11-22T18:30:00Z');
+    const beforeMonday = new Date(atMonday.getTime() - 1000);
+    const getTraining = (token: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/runs/training',
+        headers: { authorization: `Bearer ${token}` }
+      });
+    const empty = await getTraining(me.token);
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json().weeks).toHaveLength(12);
+    expect(empty.json().best5kSeconds).toBeNull();
+    expect(empty.json().weeks.every((w: { runCount: number }) => w.runCount === 0)).toBe(true);
+
+    for (let i = 0; i < 7; i++) await run(me.id, { createdAt: atMonday });
+    const delayed = await run(me.id, { createdAt: now });
+    await db.query(
+      `UPDATE activity_submissions SET source = 'file', source_activity_id = 'delayed',
+      run_started_at = $2, run_ended_at = $3 WHERE id = $1`,
+      [delayed, beforeMonday, now]
+    );
+    const older = await run(me.id, { createdAt: new Date('2020-01-02'), metrics: true });
+    const deleted = await run(me.id, { createdAt: now, metrics: true });
+    const foreign = await run(other.id, { createdAt: now, metrics: true });
+    const current = await run(me.id, { createdAt: now, metrics: true });
+    for (const [id, seconds] of [
+      [older, 1468],
+      [current, 1600],
+      [foreign, 1100],
+      [deleted, 1200]
+    ]) {
+      await db.query(`UPDATE activity_metrics SET metrics = $2::jsonb WHERE activity_id = $1`, [
+        id,
+        JSON.stringify({
+          bestEfforts: [
+            { key: '1k', seconds: 240 },
+            { key: '5k', seconds }
+          ]
+        })
+      ]);
+    }
+    await db.query('UPDATE activity_submissions SET deleted_at = now() WHERE id = $1', [deleted]);
+    await run(me.id, { createdAt: now, status: 'rejected' });
+    await run(me.id, { createdAt: now, status: 'validating' });
+    const training = await profileTraining(db, me.id, now);
+    expect(training.weeks.slice(-3)).toEqual([
+      { startsOn: '2026-11-09', runCount: 0, distanceMeters: 0, activeSeconds: 0 },
+      { startsOn: '2026-11-16', runCount: 1, distanceMeters: 2000, activeSeconds: 600 },
+      { startsOn: '2026-11-23', runCount: 8, distanceMeters: 16000, activeSeconds: 4800 }
+    ]);
+    expect(training.best5kSeconds).toBe(1468);
+    expect((await getTraining(me.token)).json().best5kSeconds).toBe(1468);
+    await db.query('UPDATE activity_submissions SET deleted_at = now() WHERE id = $1', [older]);
+    expect((await profileTraining(db, me.id, now)).best5kSeconds).toBe(1600);
+  });
+
   it('pages your counted runs, newest first, and leaves out the rest', async () => {
     const me = await runner();
     const other = await runner();
@@ -205,6 +267,38 @@ describePostgis('run log (M9 9.13)', () => {
     expect(page1.data.at(-1)?.id).toBe(ids[1]);
     const page2 = (await log(me.token, page1.nextCursor!)).json() as RunLogResponse;
     expect(page2.data.map((item) => item.id)).toEqual([ids[0]]);
+  });
+
+  it('opens on a shorter page when asked, then carries on 20 at a time', async () => {
+    const me = await runner();
+    const base = Date.UTC(2026, 10, 1, 0, 30);
+    const ids: string[] = [];
+    for (let day = 0; day < 8; day += 1)
+      ids.push(await run(me.id, { createdAt: new Date(base + day * 86_400_000) }));
+    const newestFirst = [...ids].reverse();
+
+    const short = await app.inject({
+      method: 'GET',
+      url: '/v1/runs?limit=5',
+      headers: { authorization: `Bearer ${me.token}` }
+    });
+    expect(short.statusCode).toBe(200);
+    const page1 = short.json() as RunLogResponse;
+    expect(page1.data.map((item) => item.id)).toEqual(newestFirst.slice(0, 5));
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    const page2 = (await log(me.token, page1.nextCursor!)).json() as RunLogResponse;
+    expect(page2.data.map((item) => item.id)).toEqual(newestFirst.slice(5));
+    expect(page2.nextCursor).toBeNull();
+
+    for (const limit of ['0', '21', 'five']) {
+      const refused = await app.inject({
+        method: 'GET',
+        url: `/v1/runs?limit=${limit}`,
+        headers: { authorization: `Bearer ${me.token}` }
+      });
+      expect(refused.statusCode).toBe(400);
+    }
   });
 
   it('refuses a cursor it did not write', async () => {
@@ -341,6 +435,38 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect(hidden.json()).toEqual({ visible: false, data: [], nextCursor: null });
   });
 
+  it('cuts an already-derived route when its owner adds a zone later', async () => {
+    const { owner, friend } = await setup();
+    const zone = await app.inject({
+      method: 'POST',
+      url: '/v1/privacy-zones',
+      headers: { authorization: `Bearer ${owner.token}` },
+      payload: { name: 'Home', center: { latitude: 0.0045, longitude: 0.05 } }
+    });
+    expect(zone.statusCode).toBe(201);
+
+    for (const reader of [friend, owner]) {
+      const route = (await page(reader, owner.username)).data[0]!.route!;
+      expect(route).toHaveLength(2);
+      for (const [, latitude] of route.flat())
+        expect(Math.abs(latitude! - 0.0045) * 111_320).toBeGreaterThan(205);
+    }
+  });
+
+  it('marks an imported run for everyone, and names its watch only to its owner (ADR-0020)', async () => {
+    const { owner, friend } = await setup();
+    await db.query(
+      `UPDATE activity_submissions SET source = 'file', source_activity_id = 'fixture',
+         source_device = 'Fixture Watch 1' WHERE account_id = $1`,
+      [owner.id]
+    );
+    const mine = (await log(owner.token)).json() as RunLogResponse;
+    expect(mine.data[0]).toMatchObject({ source: 'file', sourceDevice: 'Fixture Watch 1' });
+    const seen = await page(friend, owner.username);
+    expect(seen.data[0]).toMatchObject({ source: 'file' });
+    expect(seen.data[0]).not.toHaveProperty('sourceDevice');
+  });
+
   it('applies every setting: everyone, only me, route maps, start times and the trim', async () => {
     const { owner, friend, stranger } = await setup();
 
@@ -376,6 +502,127 @@ describePostgis('someone else’s runs follow their settings (M9 9.14, ADR-0015)
     expect((await profileRuns(stranger, 'no_such_runner_here')).statusCode).toBe(404);
   });
 });
+
+describePostgis(
+  'this season’s runs for the Claim button (GET /v1/activities?season=current)',
+  () => {
+    const list = async (token: string, query = '') =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/activities${query}`,
+        headers: { authorization: `Bearer ${token}` }
+      });
+
+    it('reports missing chunks for the whole page in one query, including complete uploads', async () => {
+      const me = await runner();
+      const upload = async (count: number | null, chunks: number[], status = 'received') => {
+        const id = randomUUID();
+        await db.query(
+          `WITH upload AS (
+             INSERT INTO activity_submissions (id, account_id, idempotency_key, movement_type,
+               request_fingerprint, status, expected_chunk_count)
+             VALUES ($1, $2, $3, 'run', 'fixture', $4, $5) RETURNING id
+           )
+           INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash)
+           SELECT id, unnest($6::int[]), '{}', 'fixture' FROM upload`,
+          [id, me.id, randomUUID(), status, count, chunks]
+        );
+        return id;
+      };
+      const incomplete = await upload(4, [2, 0, 5]);
+      const complete = await upload(2, [1, 0]);
+      const empty = await upload(3, []);
+      const unknown = await upload(null, [0]);
+      const validating = await upload(2, [], 'validating');
+
+      const query = vi.spyOn(db, 'query');
+      try {
+        const response = await list(me.token);
+        expect(response.statusCode).toBe(200);
+        expect(query).toHaveBeenCalledTimes(1);
+        const { data } = response.json<{ data: { id: string; missingSequences?: number[] }[] }>();
+        const byId = new Map(data.map((row) => [row.id, row]));
+        expect(byId.size).toBe(5);
+        expect(byId.get(incomplete)?.missingSequences).toEqual([1, 3]);
+        expect(byId.get(complete)?.missingSequences).toEqual([]);
+        expect(byId.get(empty)?.missingSequences).toEqual([0, 1, 2]);
+        expect(byId.get(unknown)).not.toHaveProperty('missingSequences');
+        expect(byId.get(validating)).not.toHaveProperty('missingSequences');
+      } finally {
+        query.mockRestore();
+      }
+    });
+
+    it('keeps the first-point rule for unordered, legacy and purged traces at midnight in Kolkata', async () => {
+      const me = await runner();
+      const boundary = currentSeasonStart(new Date());
+      const previous = new Date(boundary.getTime() - 1);
+      const derived = async (start: Date | null, end: Date | null, first: Date | null) => {
+        const id = randomUUID();
+        await db.query(
+          `INSERT INTO activity_submissions (id, account_id, idempotency_key, movement_type,
+             request_fingerprint, status, run_started_at, run_ended_at, raw_trace_purged_at, client_started_at)
+           VALUES ($1, $2, $3, 'run', 'fixture', 'derived', $4, $5, $6, $7)`,
+          [id, me.id, randomUUID(), start, end, first ? null : new Date(), boundary]
+        );
+        if (first) {
+          await db.query(
+            `INSERT INTO activity_chunks (activity_id, sequence, payload, payload_hash)
+             VALUES ($1, 0, $2, 'fixture')`,
+            [id, JSON.stringify({ points: [{ recordedAt: first }] })]
+          );
+        }
+        return id;
+      };
+      const expected = {
+        [await derived(previous, previous, previous)]: true,
+        [await derived(boundary, boundary, boundary)]: false,
+        [await derived(previous, boundary, previous)]: true,
+        [await derived(previous, boundary, boundary)]: false,
+        [await derived(null, null, previous)]: true,
+        [await derived(previous, previous, null)]: false
+      };
+      const response = await list(me.token, '?season=current');
+      expect(response.statusCode).toBe(200);
+      const { data } = response.json<{ data: { id: string; claimSeasonEnded: boolean }[] }>();
+      expect(Object.fromEntries(data.map((row) => [row.id, row.claimSeasonEnded]))).toEqual(
+        expected
+      );
+    });
+
+    it('leaves out runs uploaded before this season began, and only those', async () => {
+      const me = await runner();
+      const seasonStart = currentSeasonStart(new Date()).getTime();
+      const thisSeason = await run(me.id, { createdAt: new Date(Date.now() - 60_000) });
+      const lastSeason = await run(me.id, { createdAt: new Date(seasonStart - 3_600_000) });
+      const older = await run(me.id, {
+        createdAt: new Date(seasonStart - 40 * 86_400_000),
+        status: 'rejected'
+      });
+      // The run log reads only distance and time; this list returns the whole summary.
+      await db.query(`UPDATE activity_submissions SET summary = $2::jsonb WHERE account_id = $1`, [
+        me.id,
+        JSON.stringify({
+          distanceMeters: 2_000,
+          durationSeconds: 600,
+          pointCount: 120,
+          rejectedPointCount: 0,
+          rejectedGapCount: 0,
+          privacyTrimmed: false
+        })
+      ]);
+
+      const seasonal = await list(me.token, '?season=current');
+      expect(seasonal.statusCode).toBe(200);
+      expect(seasonal.json().data.map((item: { id: string }) => item.id)).toEqual([thisSeason]);
+
+      const everything = (await list(me.token)).json().data.map((item: { id: string }) => item.id);
+      expect(everything).toEqual([thisSeason, lastSeason, older]);
+
+      expect((await list(me.token, '?season=last')).statusCode).toBe(400);
+    });
+  }
+);
 
 describe('run log integration gate', () => {
   it('is open in CI', () => {

@@ -1,21 +1,23 @@
 import * as Location from 'expo-location';
 import { space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, PanResponder, Pressable, View } from 'react-native';
+import { AppState, Linking, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 import { MaskReveal } from '../components/MaskReveal';
 import { BottomSheet } from '../components/BottomSheet';
-import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import type { LngLat } from '@maplibre/maplibre-react-native';
 import type { Geometry } from 'geojson';
-import { linesFromGeometry } from './run-detail-layout-model';
-import { routeBounds } from './route-draw-model';
+import { BestEfforts, DeleteRunAction, RunSplits, RunStatGrid } from './RunSummary';
+import { durationLabel } from './run-log-model';
+import { splitRows, linesFromGeometry } from './run-detail-layout-model';
 import { runShareCard } from './run-share-model';
-import { RunShareSheet } from './RunShareSheet';
+import { RunShareAction } from './RunShareSheet';
 import { activityRecorder } from '../activity-recorder.native';
 import {
   canTransition,
+  LIVE_SAMPLE_PAGE_SIZE,
   type ActivitySession,
+  type RecordedLocationSample,
   type RecordingState
 } from '../activity-recorder-core';
 import {
@@ -23,15 +25,13 @@ import {
   recordingLocationAdapter,
   runRecordingLocationAdapter
 } from '../location-adapter';
+import { ACQUISITION_TIMEOUT_MS, type AcquisitionState } from '../activity-acquisition';
 import {
-  ACQUISITION_TIMEOUT_MS,
-  cancelAcquisition,
-  type AcquisitionState
-} from '../activity-acquisition';
-import {
-  acquisitionStatusCopy,
+  ACQUISITION_HINT,
+  acquisitionProgress,
   beginPreparationAcquisition,
   preparationFix,
+  preparationInterrupted,
   preparationTimeout
 } from '../activity-preparation-model';
 import {
@@ -44,56 +44,59 @@ import {
   beginVerification,
   idleVerificationGate,
   isVerificationBusy,
-  isVerificationWarning,
   mayStartRecording,
   verificationError,
-  verificationStatusCopy,
   type RunVerificationGate
 } from '../run-verification';
 import { deviceAuthenticator, verificationDeviceStore } from '../run-verification.native';
 import { type createActivitySyncCoordinator } from '../activity-sync';
-import type { ActivityDetail, ActivityStatus } from '../api-client';
-import { RunCardSkeleton } from './RunLogSection';
+import type { ActivityDetail, MobileApiClient } from '../api-client';
+import type { SafetyShareSender } from '../safety-share-sender';
 import {
-  activityHistoryLabel,
-  activityHistoryMetric,
   activityResultPresentation,
   rejectedRunLead,
   calculatedPace,
   derivedResultRouteLayers,
   derivedRouteCenter,
-  VERIFYING_RUN_TITLE,
-  RESULT_CHECK_DELAYS_MS
+  resultRouteBounds,
+  VERIFYING_RUN_TITLE
 } from './activity-results-model';
+import { resultsHudMode, runSourceLabel } from './run-import-model';
 import { LoopCallout } from '../components/LoopCallout';
 import { PrimaryButton } from '../components/primitives';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
-import { rhoCue } from '../rho-coach';
-import { useAppStyles } from '../components/styles';
+import { haptic } from '../haptics';
+import { claimableRunId } from './territory-claim-model';
+import { FloatingButton } from '../components/FloatingButton';
+import { GoButton } from '../components/GoButton';
+import { NavigationIcon } from '../components/NavigationIcon';
+import { SHEET_OVERLAP, useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
+import { LiveRunMap } from './LiveRunMap';
 import {
-  GPS_LABEL,
-  classifyLiveGps,
-  formatLastClear,
-  formatProvisionalDistance,
-  formatProvisionalDuration,
-  latestUsableSample,
   liveRouteLayers,
+  runnerLocationLayers,
   liveDurationSeconds,
-  liveLoopFeedback,
   runClockSeconds,
-  panelOpenAfterSwipe,
   provisionalPace
 } from './live-activity-model';
+import {
+  appendLiveProjection,
+  classifyLiveProjectionGps,
+  createLiveProjection,
+  liveProjectionLoopFeedback,
+  liveProjectionSamplesForClock,
+  ownsLiveProjection,
+  yieldLiveProjectionPage,
+  type LiveProjectionIdentity
+} from './live-projection-model';
 import { ROUTE_GUIDE_CAPTION, routeGuideLayers, type RouteGuide } from './route-preview-model';
 import { ghostCard, ghostLayers, type GhostRun } from './ghost-race-model';
-import type { RecordedLocationSample } from '../activity-recorder-core';
 import type { RunStart } from '../run-start';
 import type { QuestDetail } from '@runsphere/contracts';
 import {
-  MODE_LABEL,
   canClaim,
   countedNext,
   fallbackNote,
@@ -103,11 +106,21 @@ import {
   prepareCopy,
   resultCopy
 } from './run-mode-hud-model';
-import { questStopRows, questStopsLine } from './quest-stops-model';
-import { liveQuestPins, questMapLayers, questSecondsLeft, questTimeLine } from './quest-map-model';
+import {
+  appendQuestStopsProjection,
+  createIncrementalQuestStopsProjection
+} from './quest-stops-model';
+import { liveQuestPins, questMapLayers, questSecondsLeft } from './quest-map-model';
+import { LiveRunChips, liveRunContext, LiveRunPanel } from './LiveRunHud';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-model';
-import { TEXT_TAP_SLOP } from '../components/touch';
+
+/**
+ * Why a start stopped, in a few words: the Try again button under it is the
+ * next step, so the message doesn't repeat it, and nothing is ever saved
+ * before the run starts, so it doesn't say that either.
+ */
+const NO_GPS_SIGNAL = "Couldn't find a clear GPS signal.";
 
 const POINT_NOT_SAVED =
   "A GPS point couldn't be saved. Check your phone has free space; your earlier route is safe.";
@@ -115,6 +128,7 @@ const POINT_NOT_SAVED =
 export function ActivityPreparation({
   accountId,
   start,
+  onFix,
   originLabel,
   questTitle,
   rivalName,
@@ -125,6 +139,8 @@ export function ActivityPreparation({
   accountId: string;
   /** The mode the run is recorded as; written once with the local session. */
   start: RunStart;
+  /** A preview only. GPS checks never go into the saved route. */
+  onFix?: (center: [number, number]) => void;
   originLabel?: string;
   /** Named on a Quest run's prepare card, so the runner knows which quest counts. */
   questTitle?: string;
@@ -190,11 +206,12 @@ export function ActivityPreparation({
   const cancelAcquiring = () => {
     cleanup();
     activationStarted.current = false;
-    if (acquisitionState.current) showAcquisition(cancelAcquisition(acquisitionState.current));
+    if (acquisitionState.current)
+      showAcquisition({ ...acquisitionState.current, status: 'cancelled' });
     starting.current = false;
   };
   const activateAfterGate = async () => {
-    if (!starting.current || activationStarted.current) return;
+    if (!mounted.current || !starting.current || activationStarted.current) return;
     activationStarted.current = true;
     cleanup();
     const now = new Date().toISOString();
@@ -227,7 +244,8 @@ export function ActivityPreparation({
     } catch {
       if (mounted.current) {
         setPermission('failure');
-        setMessage("Your run couldn't start. Nothing was saved. Try again.");
+        setAcquisition(undefined);
+        setMessage("Your run couldn't start.");
       }
     } finally {
       activationStarted.current = false;
@@ -248,9 +266,7 @@ export function ActivityPreparation({
       if (next.status === 'timed-out') {
         cleanup();
         starting.current = false;
-        setMessage(
-          "Couldn't get a clear GPS signal in 30 seconds. Nothing was saved. Try again outside."
-        );
+        setMessage(NO_GPS_SIGNAL);
       }
     }, ACQUISITION_TIMEOUT_MS);
     try {
@@ -260,7 +276,21 @@ export function ActivityPreparation({
         if (!current) return;
         const next = preparationFix(current, sample, Date.now());
         showAcquisition(next);
-        if (next.status === 'ready' && current.status === 'acquiring') void activateAfterGate();
+        if (next.usableFixes > current.usableFixes) onFix?.([sample.longitude, sample.latitude]);
+        if (next.status === 'ready') {
+          if (preparationInterrupted(AppState.currentState)) {
+            cancelAcquiring();
+            setMessage('The app was in the background.');
+            return;
+          }
+          // Activation closes the watcher and invalidates late callbacks synchronously.
+          void activateAfterGate();
+        }
+        if (next.status === 'timed-out') {
+          cleanup();
+          starting.current = false;
+          setMessage(NO_GPS_SIGNAL);
+        }
       });
       if (!mounted.current || !starting.current || generation !== acquisitionGeneration.current) {
         nextSubscription.remove();
@@ -272,7 +302,7 @@ export function ActivityPreparation({
       cleanup();
       starting.current = false;
       setPermission('failure');
-      setMessage('We could not read your location. No route or distance was created. Try again.');
+      setMessage("Couldn't read your location.");
     }
   };
   /**
@@ -289,6 +319,7 @@ export function ActivityPreparation({
     try {
       const deviceId = await verificationDeviceStore.deviceId();
       const capability = await deviceAuthenticator.capability();
+      if (!mounted.current) return verificationError();
       const checked = applyDeviceCapability(capability, new Date().toISOString(), deviceId);
       if (mounted.current) setGate(checked);
       if (checked.status !== 'prompting') return checked;
@@ -316,8 +347,6 @@ export function ActivityPreparation({
     const verified = await runVerification();
     if (!mounted.current) return;
     if (!mayStartRecording(verified)) {
-      // The gate's own copy already says what happened and that no route was
-      // created; repeating it in `message` would show the same sentence twice.
       starting.current = false;
       return;
     }
@@ -325,6 +354,7 @@ export function ActivityPreparation({
     setPermission('requesting');
     try {
       const current = await Location.getForegroundPermissionsAsync();
+      if (!mounted.current) return;
       const currentState = getRecordingLocationPermissionState(current);
       const response =
         currentState === 'precise' ? current : await Location.requestForegroundPermissionsAsync();
@@ -335,8 +365,8 @@ export function ActivityPreparation({
         starting.current = false;
         setMessage(
           next === 'approximate'
-            ? 'TURFR needs precise location to map your run. Nothing was saved.'
-            : 'Location was not granted. No route or distance was created.'
+            ? 'TURFR needs precise location to map your run.'
+            : 'Location is off for TURFR.'
         );
         return;
       }
@@ -345,17 +375,22 @@ export function ActivityPreparation({
       starting.current = false;
       if (mounted.current) {
         setPermission('failure');
-        setMessage(
-          'We could not check location permission. No route or distance was created. Try again.'
-        );
+        setMessage("Couldn't check location access.");
       }
     }
   };
+  // The tap that opened this route is the start request. A re-render,
+  // permission change or dismissed device prompt must never retry it.
+  useEffect(() => {
+    void begin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const retry = () => {
     cleanup();
     acquisitionState.current = undefined;
     activationStarted.current = false;
     starting.current = false;
+    setAcquisition(undefined);
     // A retry re-verifies. The person is being asked to start a run again, and
     // a verification is evidence about one start, not a pass for the session.
     setGate(idleVerificationGate);
@@ -366,126 +401,79 @@ export function ActivityPreparation({
   const isActivating = acquisition?.status === 'ready';
   const needsSettings = permission === 'blocked' || permission === 'approximate';
   const verifying = isVerificationBusy(gate);
-  const verificationCopy = verificationStatusCopy(gate);
-  // No cue here any more. The one that lived on this card was the hike safety
-  // prompt, and hiking left the product on 2026-09-06 (`product.md`). Kept as
-  // an explicit empty list rather than dropping the hook, because this card is
-  // where a pre-recording cue belongs if one is ever approved — mid-record
-  // guidance would compete with the GPS notices for the same attention.
-  const guidanceCandidates = useMemo<readonly LoopGuidanceCue[]>(() => [], []);
-  const guidance = useLoopGuidance(guidanceCandidates);
   const mode = hudModeOf(start);
   const copy = prepareCopy(mode, {
     ...(questTitle ? { questTitle } : {}),
     ...(rivalName ? { rivalName } : {})
   });
+  const title =
+    message || gate.status === 'failed' || gate.status === 'cancelled'
+      ? 'Run not started'
+      : isAcquiring
+        ? 'Finding a clear GPS signal'
+        : permission === 'requesting'
+          ? 'Checking location access'
+          : 'Starting your run';
+  const detail = message ?? gate.message ?? (isAcquiring ? ACQUISITION_HINT : undefined);
+  const progress = isAcquiring && !message ? acquisitionProgress(acquisition) : undefined;
   return (
-    <View style={styles.recordCard}>
-      <Text style={styles.eyebrow}>{copy.eyebrow}</Text>
-      <Text style={styles.recordTitle}>{copy.title}</Text>
-      {copy.points.map((item) => (
-        <Text key={item} style={styles.lead}>{`• ${item}`}</Text>
-      ))}
-      <Text style={styles.privateNote}>Your phone checks it’s you before the run starts.</Text>
-      {originLabel && <Text style={styles.privateNote}>Started from {originLabel}</Text>}
+    <View style={styles.runDetailActions}>
+      {mode !== 'turf' && <Text style={styles.eyebrow}>{copy.title}</Text>}
+      <View accessibilityLiveRegion="polite" style={styles.runDetailActions}>
+        <Text accessibilityRole="header" style={styles.runSectionTitle}>
+          {title}
+        </Text>
+        {progress ? (
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={progress.label}
+            accessibilityValue={{ min: 0, max: 100, now: progress.percent }}
+            style={styles.progressTrack}
+          >
+            <View style={[styles.progressFill, { width: `${progress.percent}%` }]} />
+          </View>
+        ) : null}
+        {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
+      </View>
       {guide && livePanels(mode).routeGuide && (
-        <Text style={styles.privateNote}>
+        <Text style={styles.rowDetail}>
           {`Route guide: ${guide.name}, ${(guide.distanceMetres / 1_000).toFixed(1)} km. ${ROUTE_GUIDE_CAPTION}`}
         </Text>
-      )}
-      {/* One cue per screen (docs/voice.md): Rho's warm-up line only when no
-          guidance cue is showing. */}
-      {guidance.cue ? (
-        <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
-      ) : (
-        <Text
-          style={styles.privateNote}
-        >{`Rho: ${rhoCue({ moment: 'pre-run', holdsGround: false })?.message ?? ''}`}</Text>
-      )}
-      {verificationCopy && (
-        <View
-          style={[styles.notice, isVerificationWarning(gate) && styles.warningNotice]}
-          accessibilityLiveRegion="polite"
-        >
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>
-              {isVerificationWarning(gate) ? 'Not verified' : 'Confirming it is you'}
-            </Text>
-            <Text style={styles.noticeCopy}>{verificationCopy}</Text>
-          </View>
-        </View>
-      )}
-      {isAcquiring && (
-        <View style={styles.notice} accessibilityLiveRegion="polite">
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>Finding a clear GPS signal</Text>
-            <Text style={styles.noticeCopy}>{acquisitionStatusCopy(acquisition)}</Text>
-          </View>
-        </View>
-      )}
-      {message && (
-        <View style={[styles.notice, styles.warningNotice]} accessibilityLiveRegion="polite">
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>
-              {needsSettings ? 'Location is blocked' : 'Location needs attention'}
-            </Text>
-            <Text style={styles.noticeCopy}>{message}</Text>
-          </View>
-        </View>
       )}
       {needsSettings ? (
         <PrimaryButton label="Open location settings" onPress={() => void Linking.openSettings()} />
       ) : (
-        <PrimaryButton
-          // Stable, because the visible label changes three times while this
-          // one control works and a screen reader must not hear a rename.
-          accessibilityLabel="Start run"
-          label={
-            verifying
-              ? 'Confirming it is you…'
-              : permission === 'requesting'
-                ? 'Checking location…'
-                : isAcquiring
-                  ? 'Finding GPS…'
-                  : 'Start GPS Run'
-          }
-          disabled={verifying || permission === 'requesting' || isAcquiring || isActivating}
-          onPress={() => void begin()}
-        />
+        gate.status !== 'idle' &&
+        !verifying &&
+        permission !== 'requesting' &&
+        !isAcquiring &&
+        !isActivating && <PrimaryButton label="Try again" onPress={retry} />
       )}
-      {(gate.status === 'failed' ||
-        gate.status === 'cancelled' ||
-        permission === 'denied' ||
-        permission === 'failure' ||
-        acquisition?.status === 'timed-out') && (
-        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={retry}>
-          <Text style={styles.textButton}>
-            {gate.status === 'failed' || gate.status === 'cancelled'
-              ? 'Try verifying again'
-              : 'Retry location'}
+      {!isActivating && (
+        <Pressable
+          style={styles.secondaryButton}
+          accessibilityRole="button"
+          onPress={() => {
+            if (activationStarted.current) return;
+            cancelAcquiring();
+            onExit();
+          }}
+        >
+          <Text style={styles.secondaryText}>
+            {originLabel && originLabel !== 'Run' ? `Back to ${originLabel}` : 'Cancel'}
           </Text>
         </Pressable>
       )}
-      {isAcquiring && (
-        <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={cancelAcquiring}>
-          <Text style={styles.textButton}>Cancel GPS check</Text>
-        </Pressable>
-      )}
-      <Pressable
-        hitSlop={TEXT_TAP_SLOP}
-        accessibilityRole="button"
-        onPress={() => {
-          cancelAcquiring();
-          onExit();
-        }}
-      >
-        <Text style={styles.textButton}>{originLabel ? `Back to ${originLabel}` : 'Not now'}</Text>
-      </Pressable>
     </View>
   );
 }
 
+/** Chips, one row of map buttons, the sheet's overlap and air between them. */
+const LIVE_CONTROLS_MIN_HEIGHT = 190;
+
 export function ActivityRecording({
+  api,
   session,
   accountId,
   guide: offeredGuide,
@@ -495,8 +483,10 @@ export function ActivityRecording({
   onExit,
   onDeleted,
   onOpenMap,
-  sync
+  sync,
+  safetyShares
 }: {
+  api?: Pick<MobileApiClient, 'getTerritoryClaims'>;
   session: ActivitySession;
   accountId: string;
   /**
@@ -521,31 +511,61 @@ export function ActivityRecording({
   /** Opens the Map, where a Turf or Ghost Race run's ground is claimed. */
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
+  /** Sends this run's position to any safety share the runner has running. */
+  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer'>;
 }) {
   const styles = useAppStyles();
-  // The ghost card takes a status colour that changes as the race does, so the
-  // token has to be read here rather than baked into a stylesheet entry.
-  const { tokens, reduceMotion } = useAppTheme();
+  const { reduceMotion } = useAppTheme();
   const [current, setCurrent] = useState(session);
-  const [samples, setSamples] = useState<RecordedLocationSample[]>([]);
+  const projectionGeneration = useRef(0);
+  const initialIdentity: LiveProjectionIdentity = {
+    accountId,
+    activityId: session.id,
+    generation: projectionGeneration.current
+  };
+  const [projection, setProjection] = useState(() => createLiveProjection(initialIdentity));
+  const projectionRef = useRef(projection);
+  const questProjection = useRef(
+    quest ? createIncrementalQuestStopsProjection(quest.checkpoints) : undefined
+  );
+  const questReplayGeneration = useRef(0);
+  const questReplaying = useRef(false);
+  const questReplayRows = useRef<RecordedLocationSample[]>([]);
+  const questRef = useRef(quest);
+  questRef.current = quest;
+  const [stops, setStops] = useState(() => questProjection.current?.rows);
   const [now, setNow] = useState(() => Date.now());
   const [cameraMode, setCameraMode] = useState<'follow' | 'free-pan'>('follow');
   const [recenterRequest, setRecenterRequest] = useState<{ id: number; coordinate: LngLat }>();
   const [subscriptionError, setSubscriptionError] = useState<string>();
-  // The panel under the map: open by default, dragged down to see the whole map.
-  const [panelOpen, setPanelOpen] = useState(true);
-  const panelDrag = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_event, gesture) =>
-          setPanelOpen((open) => panelOpenAfterSwipe(open, gesture.dy))
-      }),
-    []
-  );
+  const [refreshError, setRefreshError] = useState<string>();
   const mounted = useRef(true);
+  const showRefreshFailure = useCallback(() => {
+    if (mounted.current)
+      setRefreshError('Run progress could not refresh. Your saved route remains private.');
+  }, []);
+  const showActionFailure = useCallback((action: 'pause' | 'resume' | 'finish') => {
+    if (!mounted.current) return;
+    setRefreshError(
+      action === 'pause'
+        ? 'Pausing this run failed. Your saved route remains private.'
+        : action === 'resume'
+          ? 'Resuming this run failed. Your saved route remains private.'
+          : 'Ending this run failed. Your saved route remains private.'
+    );
+  }, []);
+  // The panel opens on the big figures; its handle gives the map the room.
+  const [largeStats, setLargeStats] = useState(true);
+  // A small phone with a warning and a quest list leaves a sliver of map, where
+  // its buttons would sit on the chips at the top.
+  const [roomForControls, setRoomForControls] = useState(true);
+  // The ref refuses a second tap at once; the state dims the buttons.
+  const controlBusy = useRef(false);
+  const [busy, setBusy] = useState(false);
   const refreshGeneration = useRef(0);
+  const refreshFlight = useRef<Promise<ActivitySession | undefined> | undefined>(undefined);
+  const refreshPending = useRef(false);
+  const refreshNeedsRebuild = useRef(false);
   const sessionRef = useRef({ id: session.id, accountId });
   sessionRef.current = { id: current.id, accountId };
   // Each mode shows only its own panels (M9 9.7). A guide or ghost handed in
@@ -555,24 +575,98 @@ export function ActivityRecording({
   const guide = panels.routeGuide ? offeredGuide : undefined;
   const ghost = panels.ghost ? offeredGhost : undefined;
 
-  const refresh = useCallback(async (): Promise<ActivitySession | undefined> => {
-    if (session.serverOnly) return undefined;
-    const generation = ++refreshGeneration.current;
-    const identity = sessionRef.current;
-    const [fresh, trace] = await Promise.all([
-      activityRecorder.get(identity.id, identity.accountId),
-      activityRecorder.liveSamples(identity.id, identity.accountId)
-    ]);
-    if (
-      !mounted.current ||
-      generation !== refreshGeneration.current ||
-      identity.id !== sessionRef.current.id
-    )
-      return fresh;
-    if (fresh) setCurrent(fresh);
-    setSamples(trace);
-    return fresh;
-  }, [session.serverOnly]);
+  const refresh = useCallback(
+    async ({ full = false }: { full?: boolean } = {}): Promise<ActivitySession | undefined> => {
+      if (session.serverOnly) return undefined;
+      refreshPending.current = true;
+      refreshNeedsRebuild.current ||= full;
+      if (refreshFlight.current) return refreshFlight.current;
+      const read = async (): Promise<ActivitySession | undefined> => {
+        let result: ActivitySession | undefined;
+        do {
+          refreshPending.current = false;
+          const rebuild = refreshNeedsRebuild.current;
+          refreshNeedsRebuild.current = false;
+          const generation = ++refreshGeneration.current;
+          const identity = sessionRef.current;
+          const projectionIdentity: LiveProjectionIdentity = {
+            accountId: identity.accountId,
+            activityId: identity.id,
+            generation: rebuild
+              ? ++projectionGeneration.current
+              : projectionRef.current.identity.generation
+          };
+          const reset = rebuild || !ownsLiveProjection(projectionRef.current, projectionIdentity);
+          let next = reset ? createLiveProjection(projectionIdentity) : projectionRef.current;
+          if (reset) {
+            projectionRef.current = next;
+            setProjection(next);
+            questProjection.current = questRef.current
+              ? createIncrementalQuestStopsProjection(questRef.current.checkpoints)
+              : undefined;
+            setStops(questProjection.current?.rows);
+          }
+          const fresh = await activityRecorder.get(identity.id, identity.accountId);
+          result = fresh;
+          while (mounted.current && generation === refreshGeneration.current) {
+            const rows = await activityRecorder.liveSamplePage(
+              identity.id,
+              identity.accountId,
+              next.cursor
+            );
+            if (
+              !mounted.current ||
+              generation !== refreshGeneration.current ||
+              identity.id !== sessionRef.current.id ||
+              identity.accountId !== sessionRef.current.accountId
+            )
+              break;
+            const applied = appendLiveProjection(next, rows);
+            if (applied !== next) {
+              next = applied;
+              projectionRef.current = next;
+              setProjection(next);
+              if (questProjection.current) {
+                questProjection.current = appendQuestStopsProjection(questProjection.current, rows);
+                setStops(questProjection.current.rows);
+              } else if (questReplaying.current) questReplayRows.current.push(...rows);
+            }
+            if (rows.length < LIVE_SAMPLE_PAGE_SIZE) break;
+            // Recovery can have many pages; yield so location and controls stay responsive.
+            await yieldLiveProjectionPage();
+          }
+          if (
+            fresh &&
+            mounted.current &&
+            generation === refreshGeneration.current &&
+            identity.id === sessionRef.current.id &&
+            identity.accountId === sessionRef.current.accountId
+          )
+            setCurrent(fresh);
+          if (mounted.current && generation === refreshGeneration.current)
+            setRefreshError(undefined);
+        } while (refreshPending.current && mounted.current);
+        return result;
+      };
+      const flight = read()
+        .catch(async (error: unknown) => {
+          // A coalesced caller may have requested another pass while this one
+          // failed. Preserve that signal for one fresh attempt rather than
+          // dropping it with the rejected flight.
+          if (refreshPending.current && mounted.current) {
+            refreshPending.current = false;
+            return read();
+          }
+          throw error;
+        })
+        .finally(() => {
+          if (refreshFlight.current === flight) refreshFlight.current = undefined;
+        });
+      refreshFlight.current = flight;
+      return flight;
+    },
+    [session.serverOnly]
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -581,20 +675,82 @@ export function ActivityRecording({
       refreshGeneration.current += 1;
     };
   }, []);
+  // Quest detail can arrive after an offline/live run mounted. Replay bounded
+  // immutable pages with native-loop yields; new GPS rows queue until replay
+  // publishes so no arrival is lost between a page and the final state update.
+  useEffect(() => {
+    const generation = ++questReplayGeneration.current;
+    questReplaying.current = false;
+    if (!quest) {
+      questProjection.current = undefined;
+      setStops(undefined);
+      questReplayRows.current = [];
+      return;
+    }
+    const identity = projectionRef.current.identity;
+    const pages = projectionRef.current.pages;
+    questProjection.current = undefined;
+    questReplayRows.current = [];
+    questReplaying.current = true;
+    void (async () => {
+      let next = createIncrementalQuestStopsProjection(quest.checkpoints);
+      for (const [index, page] of pages.entries()) {
+        next = appendQuestStopsProjection(next, page.samples);
+        if (index < pages.length - 1) await yieldLiveProjectionPage();
+        if (generation !== questReplayGeneration.current || !mounted.current) return;
+      }
+      // A refresh may append while this effect yielded. Drain all queued rows
+      // before publishing; afterwards normal refresh owns subsequent deltas.
+      while (questReplayRows.current.length) {
+        next = appendQuestStopsProjection(
+          next,
+          questReplayRows.current.splice(0, LIVE_SAMPLE_PAGE_SIZE)
+        );
+        if (questReplayRows.current.length) await yieldLiveProjectionPage();
+        if (
+          generation !== questReplayGeneration.current ||
+          !mounted.current ||
+          !ownsLiveProjection(projectionRef.current, identity)
+        )
+          return;
+      }
+      if (ownsLiveProjection(projectionRef.current, identity)) {
+        questProjection.current = next;
+        setStops(next.rows);
+      }
+      if (generation === questReplayGeneration.current) questReplaying.current = false;
+    })();
+    return () => {
+      if (generation === questReplayGeneration.current) {
+        questReplaying.current = false;
+        questReplayGeneration.current += 1;
+      }
+    };
+  }, [quest]);
   // Keyed on recording or not, never on the exact state: the first point after
   // a resume turns 'resumed' into 'active', and restarting the location
   // stream then could drop the points that follow.
   const recording = current.state === 'active' || current.state === 'resumed';
+  // The cursor is committed-only and transitions never rewrite earlier samples,
+  // so resumed -> active and pause/finish only need the delta. A different run
+  // identity is rebuilt by its guard in refresh, not by a periodic full trace.
   useEffect(() => {
-    void refresh();
-  }, [current.state, refresh]);
+    void refresh().catch(() => {
+      showRefreshFailure();
+    });
+  }, [current.state, refresh, showRefreshFailure]);
   useEffect(() => {
     let subscription: Location.LocationSubscription | undefined;
     let cancelled = false;
     if (recording) {
+      // Which shares are running is read when recording starts or resumes, so a
+      // share started on Safety before the run is picked up.
+      const observeSafety = safetyShares?.observer();
+      void safetyShares?.refresh();
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
           try {
+            observeSafety?.(sample);
             await activityRecorder.appendSample(current.id, accountId, sample);
             if (!cancelled) await refresh();
           } catch {
@@ -617,7 +773,7 @@ export function ActivityRecording({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accountId, current.id, recording, refresh]);
+  }, [accountId, current.id, recording, refresh, safetyShares, showRefreshFailure]);
   useEffect(() => {
     if (!recording) return;
     // The clock ticks every second; the heartbeat and reread stay at five.
@@ -625,13 +781,16 @@ export function ActivityRecording({
     const interval = setInterval(() => {
       void activityRecorder
         .heartbeat(current.id, accountId, new Date().toISOString())
-        .then(() => void refresh());
+        .then(() => refresh())
+        .catch(() => {
+          showRefreshFailure();
+        });
     }, 5_000);
     return () => {
       clearInterval(clock);
       clearInterval(interval);
     };
-  }, [accountId, current.id, recording, refresh]);
+  }, [accountId, current.id, recording, refresh, showRefreshFailure]);
 
   // The saved state, not the one on screen: a point can turn 'resumed' into
   // 'active' after the last reread, and a transition from the wrong state is
@@ -642,42 +801,78 @@ export function ActivityRecording({
     const from = await savedState();
     // A second tap, after the first already moved the run on.
     if (!canTransition(from, to)) {
-      const fresh = await refresh();
-      if (fresh) onChange(fresh);
+      try {
+        const fresh = await refresh();
+        if (fresh) onChange(fresh);
+      } catch {
+        showRefreshFailure();
+      }
       return;
     }
-    await activityRecorder.transition(
-      current.id,
-      accountId,
-      from,
-      to,
-      new Date().toISOString(),
-      to === 'paused' ? 'manual' : undefined
-    );
-    const fresh = await refresh();
-    if (fresh) onChange(fresh);
+    try {
+      await activityRecorder.transition(
+        current.id,
+        accountId,
+        from,
+        to,
+        new Date().toISOString(),
+        to === 'paused' ? 'manual' : undefined
+      );
+    } catch {
+      showActionFailure(to === 'paused' ? 'pause' : 'resume');
+      return;
+    }
+    try {
+      const fresh = await refresh();
+      if (fresh) onChange(fresh);
+    } catch {
+      showRefreshFailure();
+    }
   };
   const finish = async () => {
-    const at = new Date().toISOString();
-    await activityRecorder.heartbeat(current.id, accountId, at);
-    const from = await savedState();
-    if (canTransition(from, 'finishing'))
-      await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
-    await activityRecorder.transition(
-      current.id,
-      accountId,
-      'finishing',
-      'completed-local',
-      new Date().toISOString()
-    );
-    const fresh = await refresh();
-    if (fresh) onChange(fresh);
+    try {
+      const at = new Date().toISOString();
+      await activityRecorder.heartbeat(current.id, accountId, at);
+      const from = await savedState();
+      if (canTransition(from, 'finishing'))
+        await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
+      await activityRecorder.transition(
+        current.id,
+        accountId,
+        'finishing',
+        'completed-local',
+        new Date().toISOString()
+      );
+    } catch {
+      showActionFailure('finish');
+      return;
+    }
+    try {
+      const fresh = await refresh();
+      if (fresh) onChange(fresh);
+    } catch {
+      showRefreshFailure();
+    }
   };
-  const status = classifyLiveGps({ state: current.state, samples, now });
+  // One control at a time, so Resume can't race a Finish that is still saving.
+  const control = async (action: 'pause' | 'resume' | 'finish', run: () => Promise<void>) => {
+    if (controlBusy.current) return;
+    controlBusy.current = true;
+    setBusy(true);
+    try {
+      await run();
+    } catch {
+      showActionFailure(action);
+    } finally {
+      controlBusy.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const status = classifyLiveProjectionGps({ state: current.state, projection, now });
   const center = useMemo(() => {
-    const latest = latestUsableSample(samples);
+    const latest = projection.latestUsable;
     return latest ? ([latest.longitude, latest.latitude] as LngLat) : undefined;
-  }, [samples]);
+  }, [projection.latestUsable]);
   // Counted seconds, which the ghost advances on: it is raced on the same
   // time and distance the run is credited with. Floored, not rounded, so no
   // second shows before it has passed.
@@ -687,25 +882,26 @@ export function ActivityRecording({
       liveDurationSeconds({
         state: current.state,
         durationSeconds: current.durationSeconds,
-        samples,
+        samples: liveProjectionSamplesForClock(projection),
         now
       })
     )
   );
   // The stopwatch on screen: real time, stopping only while paused.
-  const clockSeconds = Math.max(0, Math.floor(runClockSeconds({ session: current, samples, now })));
+  const clockSeconds = Math.max(
+    0,
+    Math.floor(
+      runClockSeconds({ session: current, samples: liveProjectionSamplesForClock(projection), now })
+    )
+  );
   // Guide, then ghost, then the runner's own trace on top: the line that
   // matters most is the one they are drawing.
   const loop = useMemo(
     () =>
       panels.loopGuide && (status.state === 'strong' || status.state === 'recovered')
-        ? liveLoopFeedback(samples)
+        ? liveProjectionLoopFeedback(projection)
         : undefined,
-    [panels.loopGuide, samples, status.state]
-  );
-  const stops = useMemo(
-    () => (panels.questStops && quest ? questStopRows(quest.checkpoints, samples) : undefined),
-    [panels.questStops, quest, samples]
+    [panels.loopGuide, projection, status.state]
   );
   // The quest's stops on the live map (display only, as the list above). The
   // suggested path is re-planned from where you are through only the stops
@@ -736,25 +932,41 @@ export function ActivityRecording({
   // the same way the server checks it.
   // From the first clear point, as the server times a quest (`withinTimeLimit`
   // runs over points accurate to 50 m).
-  const questStart = samples.find((sample) => sample.disposition !== 'weak-accuracy');
+  const questStart = projection.firstQuestEligible;
   const questStartMs = questStart ? Date.parse(questStart.recordedAt) : undefined;
-  const questTime = panels.questStops
-    ? questTimeLine(
-        questSecondsLeft(quest?.timeLimitMinutes, questStartMs, now),
-        Boolean(stops?.length) && stops!.every((stop) => stop.passed)
-      )
-    : null;
-  const [loopBright, setLoopBright] = useState(true);
-  const loopReady = loop?.ready === true;
+  const [locked, setLocked] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const context = liveRunContext({
+    closed,
+    quest: panels.questStops
+      ? {
+          stops: stops ?? [],
+          secondsLeft: questSecondsLeft(quest?.timeLimitMinutes, questStartMs, now)
+        }
+      : undefined,
+    paused: current.state === 'paused',
+    recoveredPause: current.pauseReason === 'recovered',
+    loop,
+    gpsWarning: status.state !== 'strong' && status.state !== 'paused',
+    // Don't point at a button that isn't there.
+    freePan: cameraMode !== 'follow' && roomForControls,
+    guideName: guide?.name
+  });
+  const lastKm = useRef(Math.floor(session.distanceMeters / 1000));
+
   useEffect(() => {
-    if (!loopReady || reduceMotion) return;
-    const timer = setInterval(() => setLoopBright((bright) => !bright), 900);
-    return () => clearInterval(timer);
-  }, [loopReady, reduceMotion]);
+    if (!recording) return;
+    const km = Math.floor(current.distanceMeters / 1000);
+    if (loop?.ready && !closed) {
+      setClosed(true);
+      haptic('confirm');
+    } else if (km > lastKm.current) haptic('commit');
+    lastKm.current = Math.max(lastKm.current, km);
+  }, [recording, current.distanceMeters, loop?.ready, closed]);
   // Only a ghost moves with the clock; without one the map need not redraw each second.
   const ghostSeconds = ghost ? elapsedSeconds : 0;
   const layers = useMemo(() => {
-    const liveRoute = liveRouteLayers(samples);
+    const liveRoute = projection.routeLayers;
     return [
       ...questLayers,
       ...routeGuideLayers(guide),
@@ -765,34 +977,38 @@ export function ActivityRecording({
         kind: 'run-glow' as const
       })),
       ...liveRoute,
-      ...(loop
-        ? [{ ...loop.layer, opacity: !reduceMotion && loop.ready && !loopBright ? 0.5 : 1 }]
+      ...(loop && (!closed || loop.ready)
+        ? [{ ...loop.layer, pulse: loop.ready && !reduceMotion }]
         : []),
-      ...(center
-        ? [
-            {
-              id: 'private-runner-location',
-              kind: 'runner-location' as const,
-              data: {
-                type: 'FeatureCollection' as const,
-                features: [
-                  {
-                    type: 'Feature' as const,
-                    properties: {},
-                    geometry: { type: 'Point' as const, coordinates: center }
-                  }
-                ]
-              }
-            }
-          ]
-        : [])
+      ...runnerLocationLayers(center)
     ];
-  }, [center, ghost, ghostSeconds, guide, loop, loopBright, questLayers, reduceMotion, samples]);
+  }, [
+    center,
+    ghost,
+    ghostSeconds,
+    guide,
+    loop,
+    closed,
+    projection.routeLayers,
+    questLayers,
+    reduceMotion
+  ]);
   const ghostStatus = useMemo(
     () => (ghost ? ghostCard(ghost, elapsedSeconds, current.distanceMeters) : undefined),
     [current.distanceMeters, elapsedSeconds, ghost]
   );
-  const recoveredPause = current.state === 'paused' && current.pauseReason === 'recovered';
+
+  // Stable, so the clock's tick redraws the panel and not the map (`LiveRunMap`).
+  const enterFreePan = useCallback(() => setCameraMode('free-pan'), []);
+  const requestRecenter = useCallback(() => {
+    if (!center) return;
+    setRecenterRequest((previous) => ({ id: (previous?.id ?? 0) + 1, coordinate: center }));
+    setCameraMode('follow');
+  }, [center]);
+  const questMarkers = useMemo(
+    () => <QuestStopMarkers stops={questPins} passed={passedStops} />,
+    [passedStops, questPins]
+  );
 
   if (current.state === 'completed-local')
     return (
@@ -829,181 +1045,64 @@ export function ActivityRecording({
     );
 
   return (
-    <View style={styles.liveScreen}>
-      <MapSurface
-        localLayers={layers}
-        accessibilityLabel="Map of your run"
-        tilt
-        {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
-        recenterEnabled={Boolean(center)}
-        onEnterFreePan={() => setCameraMode('free-pan')}
-        onRequestRecenter={() => {
-          if (!center) return;
-          const request = { id: (recenterRequest?.id ?? 0) + 1, coordinate: center };
-          setRecenterRequest(request);
-          setCameraMode('follow');
-        }}
-        {...(recenterRequest ? { recenterRequest } : {})}
+    // Cancels the shell's whole padding, so the panel meets the screen's edges.
+    <View
+      style={[
+        styles.liveScreen,
+        { marginBottom: -space.lg, marginHorizontal: -space.xl, marginTop: -space.xl }
+      ]}
+    >
+      <View
+        style={{ flex: 1 }}
+        onLayout={({ nativeEvent }) =>
+          setRoomForControls(nativeEvent.layout.height >= LIVE_CONTROLS_MIN_HEIGHT)
+        }
+        pointerEvents={locked ? 'none' : 'auto'}
+        importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
       >
-        <QuestStopMarkers stops={questPins} passed={passedStops} />
-      </MapSurface>
-      {/* The run's own title bar, so the screen says what it is without the
-          tab bar that is deliberately hidden while recording. */}
-      <View style={styles.liveTitleBar} pointerEvents="none">
-        <Text accessibilityRole="header" style={styles.liveTitle}>
-          Live run
-        </Text>
-        <View
-          accessible
-          accessibilityLabel={`${GPS_LABEL[status.state]}. ${status.message}`}
-          style={styles.liveGpsRow}
+        <LiveRunMap
+          key={`${accountId}:${current.id}`}
+          identity={`${accountId}:${current.id}`}
+          turfApi={mode === 'turf' && (recording || current.state === 'paused') ? api : undefined}
+          localLayers={layers}
+          accessibilityLabel="Map of your run"
+          tilt
+          showControls={!locked && roomForControls}
+          coveredBottom={SHEET_OVERLAP}
+          compactControls
+          approachingStart={Boolean(!closed && loop && loop.gap <= 250)}
+          {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
+          recenterEnabled={Boolean(center)}
+          onEnterFreePan={enterFreePan}
+          onRequestRecenter={requestRecenter}
+          {...(recenterRequest ? { recenterRequest } : {})}
         >
-          <View
-            style={[
-              styles.liveGpsDot,
-              { backgroundColor: tokens.status[status.state === 'strong' ? 'success' : 'warning'] }
-            ]}
-          />
-          <Text style={styles.liveGpsText}>{GPS_LABEL[status.state]}</Text>
-        </View>
+          {questMarkers}
+        </LiveRunMap>
       </View>
-      <View style={styles.liveOverlay}>
-        {/* Drag down to hide the panel and see the whole map; drag up or tap
-            to bring it back. Distance, time and pace stay in view either way. */}
-        <Pressable
-          {...panelDrag.panHandlers}
-          accessibilityRole="button"
-          accessibilityLabel={panelOpen ? 'Hide run details' : 'Show run details'}
-          accessibilityState={{ expanded: panelOpen }}
-          hitSlop={12}
-          onPress={() => setPanelOpen((open) => !open)}
-          style={styles.liveHandleArea}
-        >
-          <View style={styles.liveHandle} />
-        </Pressable>
-        {panelOpen && loop && (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.rowDetail,
-              { color: loop.ready ? tokens.status.success : tokens.status.warning }
-            ]}
-          >
-            {`Rho: ${rhoCue({ moment: 'mid-run', loopReady: loop.ready, loopGapMetres: loop.gap })?.message ?? ''}`}
-          </Text>
+      <LiveRunChips state={current.state} gps={status} />
+      <LiveRunPanel
+        state={current.state}
+        gps={status}
+        now={now}
+        distanceMeters={current.distanceMeters}
+        clockSeconds={clockSeconds}
+        pace={provisionalPace(current)}
+        context={context}
+        ghost={ghostStatus}
+        problems={[refreshError, subscriptionError].filter(
+          (problem): problem is string => problem !== undefined
         )}
-        {panelOpen ? <Text style={styles.eyebrow}>{MODE_LABEL[mode]}</Text> : null}
-        {panelOpen && panels.questStops ? (
-          <View accessibilityLiveRegion="polite">
-            <Text style={styles.rowDetail}>{questStopsLine(stops ?? [])}</Text>
-            {questTime ? <Text style={styles.rowDetail}>{questTime}</Text> : null}
-            {stops?.map((stop) => (
-              <Text
-                key={stop.id}
-                accessibilityLabel={`${stop.title}, ${stop.passed ? 'passed' : 'not passed yet'}`}
-                style={styles.rowDetail}
-              >
-                {`${stop.passed ? '✓' : '○'} ${stop.title}`}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-        {panelOpen && guide ? (
-          <Text style={styles.rowDetail}>{`${guide.name} · ${ROUTE_GUIDE_CAPTION}`}</Text>
-        ) : null}
-        {panelOpen && ghostStatus ? (
-          // Announced politely rather than assertively: it changes every five
-          // seconds, and a screen reader interrupting a run to say somebody is
-          // four seconds ahead is worse than saying nothing.
-          <View
-            accessible
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={ghostStatus.accessibilityLabel}
-            style={[styles.ghostCard, { borderColor: tokens.status[ghostStatus.tone] }]}
-          >
-            <Text style={[styles.ghostHeadline, { color: tokens.status[ghostStatus.tone] }]}>
-              {ghostStatus.headline}
-            </Text>
-            <Text style={styles.ghostDetail}>{ghostStatus.detail}</Text>
-          </View>
-        ) : null}
-        {/* Distance, time, and pace together: mid-run these are read as one
-            glance, and all three are provisional until the server validates. */}
-        <View style={styles.metricRow}>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>
-              {formatProvisionalDistance(current.distanceMeters)}
-            </Text>
-            <Text style={styles.metricCellLabel}>Distance</Text>
-          </View>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{formatProvisionalDuration(clockSeconds)}</Text>
-            <Text style={styles.metricCellLabel}>Time</Text>
-          </View>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{provisionalPace(current)}</Text>
-            <Text style={styles.metricCellLabel}>Pace /km</Text>
-          </View>
-        </View>
-        {panelOpen && cameraMode !== 'follow' ? (
-          <Text style={styles.privateNote}>Tap the locate button to follow you again.</Text>
-        ) : null}
-        {/* Only when there is something to do about it: a good signal is
-            already the green dot under the title. */}
-        {panelOpen && status.state !== 'strong' && status.state !== 'paused' ? (
-          <View accessibilityLiveRegion="polite" style={styles.liveStatus}>
-            <Text style={styles.noticeTitle}>{GPS_LABEL[status.state]}</Text>
-            <Text style={styles.noticeCopy}>{status.message}</Text>
-            {status.state === 'weak' || status.state === 'gap' ? (
-              <>
-                <Text style={styles.noticeCopy}>{formatLastClear(status.lastUsableAt, now)}</Text>
-                <Text style={styles.noticeCopy}>
-                  Head for open sky and keep TURFR open. Your route picks up when the signal is
-                  back.
-                </Text>
-              </>
-            ) : null}
-          </View>
-        ) : null}
-        {panelOpen && subscriptionError && (
-          <View accessibilityLiveRegion="polite" style={styles.liveStatus}>
-            <Text style={styles.noticeCopy}>{subscriptionError}</Text>
-          </View>
-        )}
-        {panelOpen && current.state === 'paused' ? (
-          <>
-            <Text style={styles.noticeCopy}>
-              {recoveredPause
-                ? "Your run is still paused. Resume when you're ready."
-                : "Run paused. Resume when you're ready."}
-            </Text>
-            <PrimaryButton label="Resume run" onPress={() => void transition('resumed')} />
-          </>
-        ) : panelOpen ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Pause run"
-            onPress={() => void transition('paused')}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              styles.liveControl,
-              pressed && styles.buttonPressed
-            ]}
-          >
-            <Text style={styles.secondaryText}>Pause run</Text>
-          </Pressable>
-        ) : null}
-        {/* Ending a run is the one destructive-feeling action on this screen,
-            and the design gives it the weight to match: it needs a hold, so a
-            stray tap mid-run can't end it (tip 8). */}
-        {panelOpen ? (
-          <HoldToConfirmButton
-            label="End run"
-            hint="Hold to end your run"
-            onConfirm={() => void finish()}
-          />
-        ) : null}
-      </View>
+        locked={locked && recording}
+        onLock={() => setLocked(true)}
+        onUnlock={() => setLocked(false)}
+        largeStats={largeStats}
+        onLargeStats={setLargeStats}
+        busy={busy}
+        onPause={() => void control('pause', () => transition('paused'))}
+        onResume={() => void control('resume', () => transition('resumed'))}
+        onFinish={() => void control('finish', finish)}
+      />
     </View>
   );
 }
@@ -1053,6 +1152,7 @@ export function ActivityDetail({
   const [current, setCurrent] = useState(session);
   const [detail, setDetail] = useState<ActivityDetail>();
   const [localSamples, setLocalSamples] = useState<RecordedLocationSample[]>([]);
+  const [mapShown, setMapShown] = useState(false);
   const [deleteState, setDeleteState] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const deleteInFlight = useRef(false);
   const mounted = useRef(true);
@@ -1066,6 +1166,14 @@ export function ActivityDetail({
     () => activityResultPresentation(detail, current.remoteStatus),
     [current.remoteStatus, detail]
   );
+  // A run from a file can't claim (ADR-0020), so it reads as a Free run here.
+  const resultMode = resultsHudMode(detail?.runMode ?? hudModeOf(current.runStart), detail?.source);
+  const claimRun =
+    presentation.state === 'validated' && current.remoteId && canClaim(resultMode)
+      ? claimableRunId([{ ...presentation.detail, id: current.remoteId, runMode: resultMode }])
+      : undefined;
+  const loopFound = Boolean(claimRun && detail?.summary?.loopDetected);
+  const sourceLabel = runSourceLabel(detail?.source, detail?.sourceDevice);
   const metricsPanel = useMemo(
     () => runMetricsPanel(presentation, localSamples),
     [presentation, localSamples]
@@ -1083,7 +1191,6 @@ export function ActivityDetail({
         : null,
     [presentation, metricsPanel, current.startedAt]
   );
-  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     if (current.serverOnly) return;
@@ -1131,22 +1238,28 @@ export function ActivityDetail({
       refreshGeneration.current += 1;
     };
   }, [currentKey, current, currentRemoteId, updateFromServer]);
-  const awaitingResult =
-    Boolean(currentRemoteId) &&
+  // Processing finishes asynchronously. Check briefly while this result is
+  // visible, without repeatedly attempting an upload or polling indefinitely.
+  const checking =
     presentation.state === 'pending' &&
-    !terminalRemoteStatus(current.remoteStatus);
-  const latestRun = useRef(current);
-  latestRun.current = current;
-  const [checks, setChecks] = useState(0);
+    (detail?.status === 'validating' || detail?.status === 'accepted');
   useEffect(() => {
-    const delay = RESULT_CHECK_DELAYS_MS[checks];
-    if (!awaitingResult || delay === undefined) return;
-    const timer = setTimeout(() => {
-      void updateFromServer(latestRun.current);
-      setChecks(checks + 1);
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [awaitingResult, checks, updateFromServer]);
+    if (!checking || !current.remoteId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = (delay: number) => {
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        await updateFromServer(current);
+        if (!cancelled && delay < 8000) check(delay * 2);
+      }, delay);
+    };
+    check(1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [checking, current, updateFromServer]);
   const retry = async () => {
     // Parent reconciliation may have learned a remote ID before its state effect commits.
     const latest = reseedActivityDetailSession(current, session);
@@ -1169,8 +1282,6 @@ export function ActivityDetail({
     onDeleted?.(current);
     if (mounted.current) onExit();
   };
-  // m:ss per km, as everywhere else (a phone showed 00:02:45 here).
-  const localPace = calculatedPace(current);
   const terminalRejected = presentation.state === 'rejected';
   const terminalDeleted = presentation.state === 'deleted';
   const canSync =
@@ -1181,354 +1292,145 @@ export function ActivityDetail({
   // what is happening. A rejected or deleted activity is a settled answer and
   // gets no cue.
   const guidanceCandidates = useMemo<readonly LoopGuidanceCue[]>(
-    () => (presentation.state === 'pending' ? ['pending-result'] : []),
-    [presentation.state]
+    () =>
+      presentation.state === 'pending' && current.state !== 'failed' ? ['pending-result'] : [],
+    [presentation.state, current.state]
   );
   const guidance = useLoopGuidance(guidanceCandidates);
-  const canRefresh =
-    Boolean(current.remoteId) && !['rejected', 'deleted'].includes(current.remoteStatus ?? '');
-  const runId = current.remoteId;
-  const openClaim = onOpenMap && runId ? () => onOpenMap(runId) : undefined;
+  const canRefresh = Boolean(current.remoteId) && !terminalRejected && !terminalDeleted;
+  const openClaim = onOpenMap && claimRun ? () => onOpenMap(claimRun) : undefined;
+  const summary = presentation.state === 'validated' ? presentation.detail.summary! : current;
+  const headline = metricsPanel?.headline;
+  const title = loopFound
+    ? 'You closed a loop!'
+    : presentation.state === 'validated'
+      ? 'Run saved'
+      : terminalRejected
+        ? 'Run saved privately.'
+        : terminalDeleted
+          ? 'Run deleted.'
+          : current.state === 'failed'
+            ? 'Not sent yet.'
+            : VERIFYING_RUN_TITLE;
+  const lead =
+    presentation.state === 'validated'
+      ? presentation.detail.summary!.privacyTrimmed
+        ? 'Parts of your route are hidden for privacy.'
+        : undefined
+      : terminalRejected
+        ? rejectedRunLead(presentation.detail?.rejectionReason)
+        : terminalDeleted
+          ? undefined
+          : current.state === 'failed'
+            ? 'Your run is saved on this phone. Try sending it again.'
+            : pendingCopy(resultMode);
+  const fallback = fallbackNote(current.refusedRunMode);
   return (
-    <View style={styles.recordCard}>
-      <Text style={styles.eyebrow}>
-        {presentation.state === 'validated'
-          ? 'RUN COUNTED'
-          : terminalRejected
-            ? 'SAVED PRIVATELY'
-            : terminalDeleted
-              ? 'DELETED ON TURFR'
-              : 'RUN CHECK'}
-      </Text>
-      <Text style={styles.recordTitle}>
-        {presentation.state === 'validated'
-          ? 'Your run counts.'
-          : terminalRejected
-            ? 'Run saved privately.'
-            : terminalDeleted
-              ? 'Run deleted.'
-              : current.state === 'failed'
-                ? 'Not sent yet.'
-                : VERIFYING_RUN_TITLE}
-      </Text>
-      {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
-      <Text style={styles.lead}>
-        {presentation.state === 'validated'
-          ? 'Your totals are in. Your route stays private, trimmed around your privacy zones.'
-          : terminalRejected
-            ? rejectedRunLead(presentation.detail?.rejectionReason)
-            : terminalDeleted
-              ? 'This run was deleted from your account.'
-              : current.state === 'failed'
-                ? 'Not sent yet. Refresh to try again.'
-                : pendingCopy(hudModeOf(current.runStart))}
-      </Text>
-      {fallbackNote(current.refusedRunMode) ? (
-        <Text style={styles.privateNote}>{fallbackNote(current.refusedRunMode)}</Text>
-      ) : null}
-      <ActivityDetailMap presentation={presentation} localSamples={localSamples} />
-      {metricsPanel ? (
-        <SummaryMetrics
-          distance={metricsPanel.headline.distanceKm}
-          time={metricsPanel.headline.elapsedTime}
-          timeLabel="Elapsed time"
-          pace={metricsPanel.headline.pace}
-          provenance={
-            presentation.state === 'validated'
-              ? 'Verified run totals'
-              : "Saved on your phone. We're still checking your run."
-          }
-        />
-      ) : presentation.state === 'validated' ? (
-        <SummaryMetrics
-          distance={(presentation.detail.summary!.distanceMeters / 1_000).toFixed(2)}
-          time={formatDuration(presentation.detail.summary!.durationSeconds)}
-          pace={calculatedPace(presentation.detail.summary!)}
-          provenance="Verified run totals"
-        />
-      ) : (
-        <SummaryMetrics
-          distance={(current.distanceMeters / 1_000).toFixed(2)}
-          time={formatDuration(current.durationSeconds)}
-          pace={localPace}
-          provenance="Recorded on your device. Run check pending."
-        />
-      )}
-      {shareCard ? (
-        <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Share your run as an image"
-            onPress={() => setShareOpen(true)}
-            style={[styles.secondaryButton, { marginBottom: space.md }]}
+    <View style={styles.resultPage}>
+      <ActivityDetailMap
+        presentation={presentation}
+        localSamples={localSamples}
+        onClose={onExit}
+        onShown={setMapShown}
+      />
+      <View style={[styles.runDetailActions, mapShown && styles.resultSheet]}>
+        <View style={styles.resultHeader}>
+          <Text
+            accessibilityRole="header"
+            accessibilityLiveRegion="polite"
+            style={styles.resultTitle}
           >
-            <Text style={styles.secondaryText}>Share your run</Text>
+            {title}
+          </Text>
+          {openClaim ? null : (
+            <Pressable accessibilityRole="button" onPress={onExit} style={styles.resultAction}>
+              <Text style={styles.resultActionText}>Done</Text>
+            </Pressable>
+          )}
+        </View>
+        {sourceLabel && <Text style={styles.eyebrow}>{sourceLabel}</Text>}
+        {lead && <Text style={styles.resultCopy}>{lead}</Text>}
+        {fallback && <Text style={styles.resultCopy}>{fallback}</Text>}
+        {terminalRejected && presentation.detail?.validationErrors?.length ? (
+          <Text style={styles.resultCopy}>{presentation.detail.validationErrors.join(' ')}</Text>
+        ) : null}
+        {presentation.state === 'validated' && resultMode === 'quest' ? (
+          <Text style={styles.resultCopy}>{countedNext(resultMode)}</Text>
+        ) : null}
+        {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
+      </View>
+      <RunStatGrid
+        cells={resultCells(
+          headline?.distanceKm ?? (summary.distanceMeters / 1000).toFixed(2),
+          durationLabel(metricsPanel?.metrics.elapsedSeconds ?? summary.durationSeconds),
+          headline?.pace ?? calculatedPace(summary),
+          metricsPanel?.stats
+        )}
+        note={
+          metricsPanel?.note ??
+          (presentation.state === 'pending' && !current.serverOnly ? 'Saved on your phone' : null)
+        }
+      />
+      {openClaim && (
+        <View style={styles.runDetailActions}>
+          <Text style={styles.resultCopy}>Review your loop on the map before you claim it.</Text>
+          <GoButton label="Claim this turf" icon="flag" onPress={openClaim} />
+          <Pressable accessibilityRole="button" onPress={onExit} style={styles.resultAction}>
+            <Text style={styles.resultActionText}>Maybe later</Text>
           </Pressable>
-          {shareOpen ? (
-            <RunShareSheet card={shareCard} visible onClose={() => setShareOpen(false)} />
-          ) : null}
-        </>
-      ) : null}
-      {metricsPanel ? <RunSplits panel={metricsPanel} /> : null}
-      {(terminalRejected || terminalDeleted) && (
-        <View style={styles.notice} accessibilityLiveRegion="polite">
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>
-              {terminalDeleted ? 'Deleted on TURFR' : 'Saved privately'}
-            </Text>
-            <Text style={styles.noticeCopy}>
-              {terminalDeleted
-                ? 'This run was deleted from your account.'
-                : (presentation.detail?.validationErrors?.join(' ') ??
-                  "This run doesn't count toward your totals.")}
-            </Text>
-          </View>
         </View>
       )}
-      {presentation.state === 'validated' && (
-        <Text
-          style={styles.privateNote}
-        >{`Rho: ${rhoCue({ moment: 'post-run', status: 'counted', claims: canClaim(hudModeOf(current.runStart)) })?.message ?? ''}`}</Text>
-      )}
-      {presentation.state === 'validated' && (
-        <View style={styles.notice} accessibilityLiveRegion="polite">
-          <Text style={styles.noticeIcon}>✓</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>Run counted</Text>
-            <Text style={styles.noticeCopy}>
-              {presentation.detail.summary!.privacyTrimmed
-                ? 'Start, finish, and route fragments inside saved privacy zones were removed.'
-                : 'None of your route is near your privacy zones, so it is kept whole.'}
-            </Text>
-          </View>
-        </View>
-      )}
-      {presentation.state === 'validated' && countedNext(hudModeOf(current.runStart)) ? (
-        <Text style={styles.privateNote}>{countedNext(hudModeOf(current.runStart))}</Text>
-      ) : null}
-      {presentation.state === 'validated' && canClaim(hudModeOf(current.runStart)) && openClaim ? (
-        <PrimaryButton label="Claim it on the Map" onPress={openClaim} />
-      ) : null}
       {canSync && (
         <PrimaryButton
           label={current.state === 'failed' ? 'Try again' : 'Send now'}
           onPress={() => void retry()}
         />
       )}
+      {shareCard && <RunShareAction card={shareCard} secondary={Boolean(openClaim)} />}
+      {metricsPanel && (
+        <>
+          <RunSplits rows={splitRows(metricsPanel.metrics)} />
+          <BestEfforts rows={metricsPanel.efforts} />
+        </>
+      )}
       {canRefresh && (
         <Pressable
-          hitSlop={TEXT_TAP_SLOP}
           accessibilityRole="button"
+          style={styles.resultAction}
           onPress={() => void updateFromServer(current)}
         >
-          <Text style={styles.textButton}>
+          <Text style={styles.resultActionText}>
             {current.remoteStatus === 'derived' ? 'Refresh result' : 'Check again'}
           </Text>
         </Pressable>
       )}
-      {deleteState === 'failed' && (
-        <Text style={styles.destructive} accessibilityLiveRegion="polite">
-          Couldn’t delete this run. Try again.
-        </Text>
-      )}
-      <Pressable
-        hitSlop={TEXT_TAP_SLOP}
-        accessibilityRole="button"
-        accessibilityState={{
-          disabled: deleteState === 'deleting',
-          busy: deleteState === 'deleting'
-        }}
-        disabled={deleteState === 'deleting'}
-        onPress={() => void remove()}
-      >
-        <Text style={[styles.textButton, styles.destructive]}>
-          {deleteState === 'deleting'
-            ? 'Deleting…'
-            : deleteState === 'failed'
-              ? 'Retry delete'
-              : 'Delete run'}
-        </Text>
-      </Pressable>
-      <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onExit}>
-        <Text style={styles.textButton}>Back to home</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-export function mergeActivityHistory(
-  accountId: string,
-  local: readonly ActivitySession[],
-  remote: readonly ActivityStatus[]
-) {
-  const byRemoteId = new Map(remote.map((item) => [item.id, item]));
-  const items = local.flatMap((item) => {
-    const status = item.remoteId ? byRemoteId.get(item.remoteId)?.status : undefined;
-    return status === 'deleted' || item.remoteStatus === 'deleted'
-      ? []
-      : [status ? { ...item, remoteStatus: status } : item];
-  });
-  const localRemoteIds = new Set(local.map((item) => item.remoteId));
-  for (const item of byRemoteId.values()) {
-    if (localRemoteIds.has(item.id) || item.status === 'deleted' || item.status === 'received')
-      continue;
-    const createdAt = item.createdAt ?? '1970-01-01T00:00:00.000Z';
-    items.push({
-      id: item.id,
-      accountId,
-      serverOnly: true,
-      movementType: item.movementType ?? 'run',
-      state: 'processed',
-      remoteId: item.id,
-      remoteStatus: item.status,
-      startedAt: createdAt,
-      updatedAt: createdAt,
-      lastHeartbeatAt: createdAt,
-      distanceMeters: item.summary?.distanceMeters ?? 0,
-      durationSeconds: item.summary?.durationSeconds ?? 0,
-      acceptedSamples: item.summary?.pointCount ?? 0
-    });
-  }
-  items.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
-  return { items, details: Object.fromEntries(byRemoteId) };
-}
-
-export async function loadActivityHistory(
-  accountId: string,
-  sync: Pick<ReturnType<typeof createActivitySyncCoordinator>, 'syncPending' | 'listRemote'>
-) {
-  await sync.syncPending(accountId);
-  const [local, remote] = await Promise.all([activityRecorder.list(accountId), sync.listRemote()]);
-  return mergeActivityHistory(accountId, local, remote);
-}
-
-type ActivityHistorySnapshot = Awaited<ReturnType<typeof loadActivityHistory>>;
-
-export function ActivityHistory({
-  accountId,
-  cache,
-  onOpen
-}: {
-  accountId: string;
-  cache: {
-    peek: () => ActivityHistorySnapshot | undefined;
-    load: () => Promise<ActivityHistorySnapshot>;
-    invalidate: () => void;
-  };
-  onOpen: (session: ActivitySession) => void;
-}) {
-  const styles = useAppStyles();
-  const [snapshot, setSnapshot] = useState(cache.peek);
-  const { items = [], details = {} } = snapshot ?? {};
-  const [loading, setLoading] = useState(!snapshot);
-  const [error, setError] = useState<string>();
-  const refreshInFlight = useRef(false);
-  const refresh = useCallback(
-    async (manual = false) => {
-      if (refreshInFlight.current) return;
-      refreshInFlight.current = true;
-      if (manual || !cache.peek()) setLoading(true);
-      setError(undefined);
-      if (manual) cache.invalidate();
-      try {
-        if (!cache.peek()) {
-          const local = await activityRecorder.list(accountId).catch(() => undefined);
-          if (local) setSnapshot({ items: local, details: {} });
-        }
-        setSnapshot(await cache.load());
-      } catch {
-        const local = await activityRecorder.list(accountId).catch(() => undefined);
-        if (local) {
-          setSnapshot(
-            mergeActivityHistory(accountId, local, Object.values(cache.peek()?.details ?? {}))
-          );
-        }
-        setError('Your local history is still safe. Go online to refresh your results.');
-      } finally {
-        refreshInFlight.current = false;
-        setLoading(false);
-      }
-    },
-    [accountId, cache]
-  );
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  return (
-    <View style={styles.history}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Your runs</Text>
-        <Pressable
-          hitSlop={TEXT_TAP_SLOP}
-          accessibilityRole="button"
-          onPress={() => void refresh(true)}
-        >
-          <Text style={styles.link}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
-        </Pressable>
-      </View>
-      {loading && !snapshot && <RunCardSkeleton />}
-      {error && (
-        <View style={[styles.notice, styles.warningNotice]} accessibilityLiveRegion="polite">
-          <Text style={styles.noticeIcon}>!</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>You’re offline</Text>
-            <Text style={styles.noticeCopy}>{error}</Text>
-          </View>
-        </View>
-      )}
-      {!loading && !items.length && !error && (
-        <View style={styles.notice} accessibilityLiveRegion="polite">
-          <Text style={styles.noticeIcon}>⌁</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>No runs yet</Text>
-            <Text style={styles.noticeCopy}>Your saved runs will show here.</Text>
-          </View>
-        </View>
-      )}
-      {items.map((item) => {
-        const metric = activityHistoryMetric(item, details[item.remoteId ?? '']);
-        return (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            onPress={() => onOpen(item)}
-            style={styles.historyRow}
-          >
-            <View style={styles.flexCopy}>
-              <Text style={styles.rowTitle}>
-                {item.movementType.charAt(0).toUpperCase() + item.movementType.slice(1)}
-                {(!item.serverOnly || details[item.remoteId ?? '']?.summary) &&
-                  ` · ${(metric.distanceMeters / 1_000).toFixed(2)} km`}
-              </Text>
-              <Text style={styles.rowDetail}>
-                {item.state === 'failed' && !item.remoteStatus
-                  ? 'Not sent yet. Refresh to try again.'
-                  : `${activityHistoryLabel(item.remoteStatus)}${
-                      item.serverOnly && !details[item.remoteId ?? '']?.summary
-                        ? ''
-                        : ` · ${metric.detail}`
-                    }`}
-              </Text>
-            </View>
-            <Text style={styles.link}>View ›</Text>
-          </Pressable>
-        );
-      })}
+      <DeleteRunAction
+        busy={deleteState === 'deleting'}
+        error={deleteState === 'failed' ? 'Couldn’t delete this run. Try again.' : ''}
+        onDelete={() => void remove()}
+      />
     </View>
   );
 }
 
 function ActivityDetailMap({
   presentation,
-  localSamples
+  localSamples,
+  onClose,
+  onShown
 }: {
   presentation: ReturnType<typeof activityResultPresentation>;
   localSamples: readonly RecordedLocationSample[];
+  onClose: () => void;
+  /** Whether there is a route to draw; the page under it is a sheet only then. */
+  onShown: (shown: boolean) => void;
 }) {
+  const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const derivedRoute = useMemo(() => derivedResultRouteLayers(presentation), [presentation]);
   const derivedCenter = useMemo(() => {
-    const geometry = derivedRoute[0]?.data.features[0]?.geometry;
+    const geometry = derivedRoute.find((layer) => layer.kind === 'line')?.data.features[0]
+      ?.geometry;
     return geometry ? derivedRouteCenter(geometry as Geometry) : undefined;
   }, [derivedRoute]);
 
@@ -1542,142 +1444,48 @@ function ActivityDetailMap({
     presentation.state === 'validated' && derivedRoute.length > 0 && Boolean(derivedCenter);
   const activeRoute = isDerived
     ? derivedRoute
-    : localRoute.length > 0 && localCenter
+    : // A fully trimmed result must never fall back to the phone's raw trace.
+      presentation.state === 'pending' && localRoute.length > 0 && localCenter
       ? localRoute
       : [];
   const activeCenter = isDerived ? derivedCenter : localCenter;
-  // The whole route fills the card; at the default zoom it was a dot on a city.
-  const geometry = activeRoute[0]?.data.features[0]?.geometry;
-  const bounds = routeBounds(linesFromGeometry(geometry) ?? []);
+  const geometry = activeRoute.find((layer) => layer.kind === 'line')?.data.features[0]?.geometry;
+  const bounds = useMemo(() => (geometry ? resultRouteBounds(geometry) : undefined), [geometry]);
 
-  if (!activeRoute.length || !activeCenter) {
-    return null;
-  }
+  const shown = activeRoute.length > 0 && Boolean(activeCenter);
+  useEffect(() => onShown(shown), [onShown, shown]);
+  if (!shown || !activeCenter) return null;
 
   return (
-    <View style={stylesForResultMap.container}>
+    <View style={styles.resultMap}>
       <MapSurface
         localLayers={activeRoute}
-        accessibilityLabel={isDerived ? 'Your checked private run route.' : 'Your run route.'}
+        accessibilityLabel={isDerived ? 'Your checked run route.' : 'Your run route.'}
         initialCenter={activeCenter as LngLat}
-        {...(bounds ? { fitBounds: { bounds, padding: space.xxxl, duration: 0 } } : {})}
-        // A route preview: zoom buttons would cover most of a card this size.
+        {...(bounds ? { fitBounds: { bounds, padding: 48, duration: 0 } } : {})}
         showControls={false}
+        recenterEnabled={false}
+        coveredBottom={SHEET_OVERLAP}
         showAttribution
       />
+      <FloatingButton label="Close results" onPress={onClose} style={styles.resultClose}>
+        <NavigationIcon name="close" color={tokens.text.primary} />
+      </FloatingButton>
     </View>
   );
 }
 
-/**
- * The three figures a finished run is read by.
- *
- * `provenance` sits under the row rather than per cell: all three come from
- * the same source at the same moment, and repeating "Provisional" three times
- * made the row harder to read without making it more truthful.
- */
-function SummaryMetrics({
-  distance,
-  time,
-  timeLabel = 'Time',
-  pace,
-  provenance
-}: {
-  distance: string;
-  time: string;
-  timeLabel?: string;
-  pace: string;
-  provenance: string;
-}) {
-  const styles = useAppStyles();
-  return (
-    <>
-      <View style={styles.metricRow}>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{distance}</Text>
-          <Text style={styles.metricCellLabel}>Distance km</Text>
-        </View>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{time}</Text>
-          <Text style={styles.metricCellLabel}>{timeLabel}</Text>
-        </View>
-        <View style={styles.metricCell}>
-          <Text style={styles.metricCellValue}>{pace}</Text>
-          <Text style={styles.metricCellLabel}>Pace /km</Text>
-        </View>
-      </View>
-      <Text style={styles.provisional}>{provenance}</Text>
-    </>
-  );
-}
-
-/** Climb, best km, best efforts and splits; the phone's until the server's arrive. */
-function RunSplits({ panel }: { panel: RunMetricsPanel }) {
-  const styles = useAppStyles();
-  return (
-    <View accessibilityLabel="Splits">
-      {panel.stats.length ? (
-        <View style={styles.metricRow}>
-          {panel.stats.map((stat) => (
-            <View key={stat.label} style={styles.metricCell}>
-              <Text style={styles.metricCellValue}>{stat.value}</Text>
-              <Text style={styles.metricCellLabel}>{stat.label}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {panel.efforts.length ? (
-        <View accessibilityLabel="Best efforts" style={styles.effortBlock}>
-          <Text accessibilityRole="header" style={styles.effortTitle}>
-            Best efforts
-          </Text>
-          {panel.efforts.map((effort) => (
-            <View
-              key={effort.label}
-              style={styles.splitRow}
-              accessible
-              accessibilityLabel={`${effort.label} in ${effort.value}`}
-            >
-              <Text style={styles.splitLabel}>{effort.label}</Text>
-              <Text style={styles.splitValue}>{effort.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {panel.splits.map((split) => (
-        <View
-          key={split.label}
-          style={styles.splitRow}
-          accessible
-          accessibilityLabel={[
-            split.label,
-            `${split.pace} per km`,
-            split.climb,
-            split.fastest ? 'best km' : null
-          ]
-            .filter(Boolean)
-            .join(', ')}
-        >
-          <Text style={styles.splitLabel}>
-            {split.fastest ? `${split.label} · Best` : split.label}
-          </Text>
-          <Text style={styles.splitValue}>
-            {split.climb ? `${split.pace} /km · ${split.climb}` : `${split.pace} /km`}
-          </Text>
-        </View>
-      ))}
-      {panel.note ? (
-        <Text style={styles.provisional} accessibilityLiveRegion="polite">
-          {panel.note}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-const stylesForResultMap = {
-  container: { height: 240, marginBottom: space.md, overflow: 'hidden' as const }
-};
+const resultCells = (
+  distance: string,
+  time: string,
+  pace: string,
+  extra: RunMetricsPanel['stats'] = []
+) => [
+  { label: 'Distance', value: `${distance} km` },
+  { label: 'Elapsed time', value: time },
+  { label: 'Pace', value: pace === '—' ? pace : `${pace} /km` },
+  ...extra
+];
 
 function ActivityResults({
   session,
@@ -1698,38 +1506,31 @@ function ActivityResults({
   /** Discarding can't be undone, so it asks first (tip 9: rare, destructive things wait a step). */
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   return (
-    <View style={styles.recordCard}>
-      <Text style={styles.eyebrow}>{`${MODE_LABEL[mode]} · LOCAL RESULT`}</Text>
-      <Text style={styles.recordTitle}>{copy.title}</Text>
-      {ghostResult ? <Text style={styles.lead}>{ghostResult}</Text> : null}
-      <Text style={styles.lead}>{copy.lead}</Text>
-      {/* Distance, time, and pace as one row of equals, which is how a
-          finished run is actually read. */}
-      {/* The numbers you just ran are uncovered, not faded in (tip 5). */}
+    <View style={styles.resultPage}>
+      <View style={styles.runDetailActions}>
+        <Text accessibilityRole="header" style={styles.recordTitle}>
+          {copy.title}
+        </Text>
+        {ghostResult ? <Text style={styles.resultCopy}>{ghostResult}</Text> : null}
+        <Text style={styles.resultCopy}>{copy.lead}</Text>
+      </View>
       <MaskReveal>
-        <View style={styles.metricRow}>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{(session.distanceMeters / 1000).toFixed(2)}</Text>
-            <Text style={styles.metricCellLabel}>Distance km</Text>
-          </View>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{formatDuration(session.durationSeconds)}</Text>
-            <Text style={styles.metricCellLabel}>Time</Text>
-          </View>
-          <View style={styles.metricCell}>
-            <Text style={styles.metricCellValue}>{pace}</Text>
-            <Text style={styles.metricCellLabel}>Pace /km</Text>
-          </View>
-        </View>
+        <RunStatGrid
+          cells={resultCells(
+            (session.distanceMeters / 1000).toFixed(2),
+            durationLabel(session.durationSeconds),
+            pace
+          )}
+        />
       </MaskReveal>
       <PrimaryButton label="Save run" onPress={onQueue} />
       <Pressable
-        hitSlop={TEXT_TAP_SLOP}
+        style={styles.resultAction}
         accessibilityRole="button"
         accessibilityLabel="Discard this run"
         onPress={() => setConfirmingDiscard(true)}
       >
-        <Text style={[styles.textButton, styles.discardLink]}>Discard this run</Text>
+        <Text style={styles.discardLink}>Discard this run</Text>
       </Pressable>
       <BottomSheet
         visible={confirmingDiscard}
@@ -1766,11 +1567,3 @@ function ActivityResults({
     </View>
   );
 }
-const formatDuration = (seconds: number) =>
-  `${Math.floor(seconds / 3600)
-    .toString()
-    .padStart(2, '0')}:${Math.floor((seconds / 60) % 60)
-    .toString()
-    .padStart(2, '0')}:${Math.floor(seconds % 60)
-    .toString()
-    .padStart(2, '0')}`;

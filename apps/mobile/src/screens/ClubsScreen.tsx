@@ -17,15 +17,13 @@ import { Chevron } from '../components/Chevron';
 import { useAppTheme } from '../theme/theme';
 import {
   ARCHIVE_CONSEQUENCE,
+  CLUB_ROLE_LABEL,
   CLUB_BOARD_EXPLANATION,
   CLUB_BOARD_JOIN_CONSEQUENCE,
-  CLUB_BOARD_OFF_EXPLANATION,
   CLUB_CHALLENGE_CANCEL_CONSEQUENCE,
-  CLUB_CHALLENGE_EXPLANATION,
   CLUB_CHALLENGE_JOIN_CONSEQUENCE,
   CLUB_CHALLENGE_LENGTHS,
   CLUB_CHALLENGE_MODE_LABEL,
-  CLUB_CHALLENGE_OFF_EXPLANATION,
   RELAY_EXPLANATION,
   canOpenClubChallenge,
   canSetRelayTarget,
@@ -176,12 +174,14 @@ const useClubsData = (api: MobileApiClient, onSessionExpired: () => void): Clubs
 };
 
 export function ClubsScreen({
+  onBack,
   api,
   accountId,
   onSessionExpired
 }: {
   api: MobileApiClient;
   accountId: string | undefined;
+  onBack: () => void;
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
@@ -232,14 +232,7 @@ export function ClubsScreen({
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {clubsStatusMessage(state, notice, clubs.length)}
       </Text>
-      <Text style={styles.eyebrow}>INVITE ONLY</Text>
-      <Text accessibilityRole="header" style={styles.homeTitle}>
-        Clubs
-      </Text>
-      <Text style={styles.lead}>
-        A club is private. There is no directory and no search: people join with a code somebody
-        gives them. A club never sees a member&apos;s route, pace, or where they went.
-      </Text>
+      <BackHeader label="Clubs" onBack={onBack} prominent />
 
       {notice !== '' && (
         <View style={styles.notice}>
@@ -272,18 +265,6 @@ export function ClubsScreen({
             </Pressable>
           ))}
         </SettingsGroup>
-      )}
-
-      {state === 'empty' && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>i</Text>
-          <View style={styles.flexCopy}>
-            <Text style={styles.noticeTitle}>You are not in a club yet</Text>
-            <Text style={styles.noticeCopy}>
-              Join one with a code, or start your own and share its code.
-            </Text>
-          </View>
-        </View>
       )}
 
       <SettingsGroup title="Join with a code">
@@ -340,10 +321,7 @@ export function ClubsScreen({
               });
             }}
           />
-          <Text style={styles.rowDetail}>
-            You become the owner. TURFR generates the invite code; you cannot choose it, and anyone
-            with it can join.
-          </Text>
+          <Text style={styles.rowDetail}>Anyone with your invite code can join.</Text>
         </View>
       </SettingsGroup>
 
@@ -352,12 +330,11 @@ export function ClubsScreen({
           <Text style={styles.noticeIcon}>i</Text>
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
-              {state === 'configuration' ? 'Clubs need setup' : 'Clubs are unavailable'}
-            </Text>
-            <Text style={styles.noticeCopy}>
               {state === 'configuration'
-                ? 'TURFR needs an API URL before clubs can load.'
-                : 'Your clubs could not load. Nothing was changed.'}
+                ? 'Clubs unavailable. Try again later.'
+                : state === 'offline'
+                  ? 'Offline. Check your connection.'
+                  : 'Couldn’t load clubs.'}
             </Text>
             {state !== 'configuration' && (
               <Pressable
@@ -484,8 +461,8 @@ function ClubDetail({
       await api.setClubBoardParticipation(participating);
       setNotice(
         participating
-          ? 'You are on club boards. Your weekly counted minutes are visible to members of your clubs.'
-          : 'You have left club boards. Your minutes are no longer shown to other members.'
+          ? 'Weekly minutes shared with your clubs.'
+          : 'Weekly minutes hidden from your clubs.'
       );
       load();
     } catch (error) {
@@ -506,8 +483,8 @@ function ClubDetail({
       await api.setClubChallengeParticipation(club.id, leadChallenge.id, participating);
       setNotice(
         participating
-          ? 'You are in the challenge. Your score for this window is visible to the others in it.'
-          : 'You have left the challenge. You are no longer counted or shown in it.'
+          ? 'Challenge joined. Other entrants can see your score.'
+          : 'You left the challenge. Your score is hidden.'
       );
       load();
     } catch (error) {
@@ -520,7 +497,7 @@ function ClubDetail({
     setWorking(true);
     try {
       await api.openClubChallenge(club.id, modeDraft, lengthDraft);
-      setNotice('The challenge is open. Members join it for themselves.');
+      setNotice('Challenge opened.');
       load();
     } catch (error) {
       setNotice(clubChallengeFailureNotice(error));
@@ -533,7 +510,7 @@ function ClubDetail({
     setWorking(true);
     try {
       await api.cancelClubChallenge(club.id, leadChallenge.id);
-      setNotice('The challenge is cancelled. Nothing was scored and no result was kept.');
+      setNotice('Challenge cancelled. No results saved.');
       load();
     } catch (error) {
       setNotice(clubChallengeFailureNotice(error));
@@ -561,17 +538,13 @@ function ClubDetail({
 
   return (
     <>
-      <BackHeader label="CLUB" onBack={onBack} />
+      <BackHeader label={club.name} onBack={onBack} prominent compactTitle />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {notice}
       </Text>
-      <Text style={styles.eyebrow}>{club.role.toUpperCase()}</Text>
-      <Text accessibilityRole="header" style={styles.homeTitle}>
-        {club.name}
-      </Text>
-      <Text style={styles.lead}>
-        {club.memberCount === 1 ? '1 member' : `${club.memberCount} members`}. Anyone with the
-        invite code can join.
+      <Text style={styles.rowDetail}>
+        {CLUB_ROLE_LABEL[club.role]} ·{' '}
+        {club.memberCount === 1 ? '1 member' : `${club.memberCount} members`}
       </Text>
 
       {notice !== '' && (
@@ -591,10 +564,7 @@ function ClubDetail({
           >
             {club.inviteCode}
           </Text>
-          <Text style={styles.rowDetail}>
-            Share this with people you want in the club. Anyone who has it can join, so treat it
-            like a key.
-          </Text>
+          <Text style={styles.rowDetail}>Anyone with this code can join.</Text>
           <Pressable
             hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
@@ -616,7 +586,7 @@ function ClubDetail({
         <SettingsGroup title="Weekly relay">
           {relayWeeks.length === 0 && (
             <Text style={styles.settingsHint}>
-              No relay target has been set yet.{' '}
+              No target this week.{' '}
               {canSetRelayTarget(club.role) ? 'Set one below.' : 'An owner or admin can set one.'}
             </Text>
           )}
@@ -642,7 +612,7 @@ function ClubDetail({
           <Text style={styles.settingsHint}>{RELAY_EXPLANATION}</Text>
           {canSetRelayTarget(club.role) && (
             <View style={styles.settingStack}>
-              <Text style={styles.fieldLabel}>THIS WEEK TARGET IN MINUTES</Text>
+              <Text style={styles.fieldLabel}>THIS WEEK’S TARGET (MIN)</Text>
               <TextInput
                 accessibilityLabel="Weekly relay target in minutes"
                 keyboardType="number-pad"
@@ -659,10 +629,6 @@ function ClubDetail({
                 disabled={blocked}
                 onPress={() => void setTarget()}
               />
-              <Text style={styles.rowDetail}>
-                This sets the target for the open week only. A week that has already been counted
-                cannot be retargeted.
-              </Text>
             </View>
           )}
         </SettingsGroup>
@@ -670,9 +636,6 @@ function ClubDetail({
 
       {state === 'ready' && board && (
         <SettingsGroup title="Weekly board">
-          {!board.participating && (
-            <Text style={styles.settingsHint}>{CLUB_BOARD_OFF_EXPLANATION}</Text>
-          )}
           {board.participating && boardStandings.length === 0 && (
             <Text style={styles.settingsHint}>{clubBoardEmptyMessage(board.ruleVersion)}</Text>
           )}
@@ -729,13 +692,11 @@ function ClubDetail({
               <Text style={styles.rowDetail}>{openChallenge.windowLabel}</Text>
             </View>
           )}
-          {openChallenge && !openChallenge.joined && (
+          {openChallenge?.open && !openChallenge.joined && (
             <Text style={styles.settingsHint}>{CLUB_CHALLENGE_JOIN_CONSEQUENCE}</Text>
           )}
           {openChallenge && openChallenge.joined && standingRows.length === 0 && (
-            <Text style={styles.settingsHint}>
-              Nobody in this challenge has counted minutes yet.
-            </Text>
+            <Text style={styles.settingsHint}>No scores yet.</Text>
           )}
           {openChallenge &&
             openChallenge.joined &&
@@ -756,9 +717,6 @@ function ClubDetail({
                 <Text style={styles.settingValue}>{entry.scoreLabel}</Text>
               </View>
             ))}
-          {openChallenge && !openChallenge.joined && challengeStandings?.final === false && (
-            <Text style={styles.settingsHint}>{CLUB_CHALLENGE_OFF_EXPLANATION}</Text>
-          )}
           {openChallenge && openChallenge.open && (
             <PrimaryButton
               accessibilityLabel={openChallenge.joined ? 'Leave challenge' : 'Join challenge'}
@@ -767,7 +725,6 @@ function ClubDetail({
               onPress={() => void joinChallenge(!openChallenge.joined)}
             />
           )}
-          <Text style={styles.settingsHint}>{CLUB_CHALLENGE_EXPLANATION}</Text>
           {openChallenge && openChallenge.open && canOpenClubChallenge(club.role) && (
             <View style={styles.settingStack}>
               <Text style={styles.rowDetail}>{CLUB_CHALLENGE_CANCEL_CONSEQUENCE}</Text>
@@ -824,7 +781,7 @@ function ClubDetail({
                 onPress={() => void openNewChallenge()}
               />
               <Text style={styles.rowDetail}>
-                Opening a challenge does not put you in it. Every member joins for themselves.
+                Join separately to compete in your own challenge.
               </Text>
             </View>
           )}
@@ -906,8 +863,7 @@ function ClubDetail({
             </View>
           ))}
           <Text style={styles.settingsHint}>
-            Someone you have blocked is not listed here, and neither are you to them. The member
-            count above still counts everyone.
+            Blocked members are hidden but included in the total.
           </Text>
         </SettingsGroup>
       )}
@@ -1003,10 +959,7 @@ function ClubDetail({
         )}
       </SettingsGroup>
 
-      <Text style={styles.settingsHint}>
-        The board and the challenge show only the counted minutes of members who joined them, and a
-        club will never see a member&apos;s route, pace, or location.
-      </Text>
+      <Text style={styles.settingsHint}>Clubs can’t see your pace, route or location.</Text>
     </>
   );
 }

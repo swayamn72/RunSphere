@@ -9,12 +9,15 @@ import {
   type ViewStateChangeEvent
 } from '@maplibre/maplibre-react-native';
 import { AppState, Pressable, StyleSheet, View, type AppStateStatus } from 'react-native';
+import { FloatingButton } from '../components/FloatingButton';
+import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { LocalGeoJsonLayers, type LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { mapProductCopy, resolveMapRenderPlan } from './map-config';
 import { gameWorldFor } from '../theme/game-world';
 import { MapLoadingCover, useMapLoadingCover } from './MapLoadingCover';
+import { MapCredit } from './MapCredit';
 import { useMapBuildings } from './map-preferences';
 import { useDeferredFit } from './use-deferred-fit';
 import {
@@ -25,9 +28,7 @@ import {
 import {
   adjustMapZoom,
   applyNativeCameraState,
-  assertAttributionFontSize,
   cameraView,
-  attributionFontSize,
   initialMapCameraState,
   recenterMap,
   resetCompass,
@@ -52,6 +53,13 @@ export interface MapSurfaceProps {
   readonly liveCenter?: LngLat;
   /** Starts or restores camera follow after a usable local fix. */
   readonly initialFollow?: boolean;
+  /** A live Turf run needs room for the next few blocks around the trail. */
+  readonly initialFollowZoom?: number;
+  /** Settled bounds stay local to the host. Never attach them to provider requests. */
+  readonly onViewportChange?: (bounds: ViewStateChangeEvent['bounds'], zoom: number) => void;
+  readonly controlOverlay?: ReactNode;
+  /** How much of the map's bottom edge a sheet covers; credits and buttons sit above it. */
+  readonly coveredBottom?: number;
   /** Called when a native gesture exits follow; no coordinates are reported. */
   readonly onEnterFreePan?: () => void;
   readonly onRequestRecenter?: () => void;
@@ -71,14 +79,12 @@ export interface MapSurfaceProps {
   };
   /** Called once the map style has loaded and layers can draw. */
   readonly onStyleReady?: () => void;
-  /**
-   * How much of the bottom edge the host's own panel overlaps. Attribution and
-   * the recenter button stay above it: the map's licence requires the credit
-   * to be visible.
-   */
-  readonly bottomCover?: number;
   /** Hide the zoom and recenter buttons, for a map that only shows a route. */
   readonly showControls?: boolean;
+  /** Run panels own the display height. Keep only the thumb-reachable locate button. */
+  readonly compactControls?: boolean;
+  /** Pull back slightly to keep the start in sight when the runner approaches it. */
+  readonly approachingStart?: boolean;
   /** Map children drawn over the local layers, such as a quest's numbered stop markers. */
   readonly children?: ReactNode;
   /**
@@ -110,6 +116,9 @@ export function MapSurface({
   initialCenter,
   liveCenter,
   initialFollow = false,
+  initialFollowZoom = FOLLOW_ZOOM,
+  onViewportChange,
+  controlOverlay,
   onEnterFreePan,
   onRequestRecenter,
   fallbackState,
@@ -118,7 +127,9 @@ export function MapSurface({
   fitBounds,
   onStyleReady,
   showControls = true,
-  bottomCover = 0,
+  coveredBottom = 0,
+  compactControls = false,
+  approachingStart = false,
   children,
   world = true,
   tilt = initialFollow
@@ -209,10 +220,16 @@ export function MapSurface({
 
   const onRegionChanged = (event: { nativeEvent: ViewStateChangeEvent }) => {
     const { zoom, bearing, pitch, userInteraction } = event.nativeEvent;
+    if (event.nativeEvent.bounds) onViewportChange?.(event.nativeEvent.bounds, zoom);
     if (userInteraction && cameraMode.current !== 'free-pan') {
       cameraMode.current = 'free-pan';
       onEnterFreePan?.();
     }
+    // While following, every move is this component's own, so `camera` already
+    // holds where the map is going. Storing the report would ease the map
+    // again, which reports again: near a loop's start, one zoom level further
+    // out each time round.
+    if (cameraMode.current === 'follow') return;
     setCamera((current) => {
       const next = applyNativeCameraState(current, { zoom, bearing, pitch }, userInteraction);
       cameraMode.current = next.mode;
@@ -258,8 +275,8 @@ export function MapSurface({
     cameraMode.current = 'follow';
     // Tilted only with 3D buildings on: a tilted flat map loads more tiles
     // towards the horizon and shows nothing standing up.
-    setCamera((current) => startFollowing(current, tilt && buildings));
-  }, [buildings, initialFollow, liveCenter, tilt]);
+    setCamera((current) => startFollowing(current, tilt && buildings, initialFollowZoom));
+  }, [buildings, initialFollow, initialFollowZoom, liveCenter, tilt]);
 
   // Local live centers never enter provider configuration. They only update the native
   // camera while this renderer is already in follow mode.
@@ -267,9 +284,11 @@ export function MapSurface({
   // style is still loading has no camera to move yet.
   useEffect(() => {
     if (!liveCenter || camera.mode !== 'follow' || !isProviderMap) return;
-    if (reduceMotion) cameraRef.current?.jumpTo({ center: liveCenter, ...cameraView(camera) });
-    else cameraRef.current?.easeTo({ center: liveCenter, ...cameraView(camera), duration: 250 });
-  }, [camera, liveCenter, reduceMotion, isProviderMap, mapInstance]);
+    const view = { center: liveCenter, ...cameraView(camera) };
+    if (approachingStart) view.zoom = Math.max(1, view.zoom - 1);
+    if (reduceMotion) cameraRef.current?.jumpTo(view);
+    else cameraRef.current?.easeTo({ ...view, duration: 250 });
+  }, [camera, liveCenter, reduceMotion, isProviderMap, mapInstance, approachingStart]);
 
   const fallbackMessage =
     fallbackState === 'offline' || lifecycle === 'offline'
@@ -282,14 +301,21 @@ export function MapSurface({
       ? // The camera's own tilt, so a remount (back from the lock screen, a
         // theme change) keeps the 2D or 3D the runner chose. Following then
         // eases the street up into 3D once it starts.
-        { ...startView, zoom: FOLLOW_ZOOM, pitch: camera.pitch }
+        { ...startView, zoom: initialFollowZoom, pitch: camera.pitch }
       : startView;
   const mapKey = `${mapInstance}-${worldStyle ? `world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}`;
   const cover = useMapLoadingCover(mapKey);
   const groundColour = world ? gameWorldFor(colorScheme).map.night : tokens.background.surfaceInset;
 
   return (
-    <View onLayout={onLayout} style={[styles.root, { backgroundColor: groundColour }]}>
+    <View
+      onLayout={onLayout}
+      style={[
+        styles.root,
+        (compactControls || !showControls) && { minHeight: 0 },
+        { backgroundColor: groundColour }
+      ]}
+    >
       {showMap && providerConfig.kind === 'provider' && worldStyle === undefined ? null : showMap &&
         providerConfig.kind === 'provider' ? (
         <Map
@@ -346,6 +372,8 @@ export function MapSurface({
       )}
       {showMap && showControls && (
         <MapControls
+          compact={compactControls}
+          coveredBottom={coveredBottom}
           camera={camera}
           tokens={tokens}
           onZoomIn={() => zoom(1)}
@@ -353,25 +381,12 @@ export function MapSurface({
           onResetNorth={resetNorth}
           {...(tilt ? { onToggleTilt: flipTilt } : {})}
           onRecenter={recenter}
-          bottomCover={bottomCover}
           recenterDisabled={!(recenterEnabled ?? Boolean(onRequestRecenter))}
         />
       )}
+      {isProviderMap && showControls && controlOverlay}
       {showAttribution && isProviderMap && providerConfig.kind === 'provider' && (
-        <Text
-          accessible
-          accessibilityLabel={`Map attribution: ${providerConfig.provider.attribution}`}
-          style={[
-            styles.attribution,
-            {
-              backgroundColor: tokens.map.scrim,
-              bottom: space.sm + bottomCover,
-              color: tokens.map.controlText
-            }
-          ]}
-        >
-          {providerConfig.provider.attribution}
-        </Text>
+        <MapCredit credit={providerConfig.provider.attribution} bottom={8 + coveredBottom} />
       )}
     </View>
   );
@@ -415,6 +430,8 @@ function FallbackSurface({
 }
 
 function MapControls({
+  compact,
+  coveredBottom,
   camera,
   tokens,
   onZoomIn,
@@ -422,9 +439,10 @@ function MapControls({
   onResetNorth,
   onToggleTilt,
   onRecenter,
-  bottomCover,
   recenterDisabled
 }: {
+  compact: boolean;
+  coveredBottom: number;
   camera: MapCameraState;
   tokens: ReturnType<typeof useAppTheme>['tokens'];
   onZoomIn: () => void;
@@ -433,85 +451,61 @@ function MapControls({
   /** Present only on maps that offer the tilted 3D view. */
   onToggleTilt?: () => void;
   onRecenter: () => void;
-  bottomCover: number;
   recenterDisabled: boolean;
 }) {
-  const control = [
-    styles.control,
-    { backgroundColor: tokens.map.control, borderColor: tokens.border.subtle }
-  ];
-  const controlText = { color: tokens.map.controlText };
+  const ink = { color: tokens.text.primary };
   return (
     <>
-      <View style={styles.controls} pointerEvents="box-none">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Reset compass to north"
-          onPress={onResetNorth}
-          style={control}
-        >
-          {/* A compass: the N turns with the map so it always points north. */}
-          <Text
-            allowFontScaling={false}
-            style={[
-              styles.controlText,
-              controlText,
-              { transform: [{ rotate: `${-camera.bearing}deg` }] }
-            ]}
-          >
-            N
-          </Text>
-        </Pressable>
-        {onToggleTilt && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
-            accessibilityState={{ selected: camera.pitch > 0 }}
-            onPress={onToggleTilt}
-            style={control}
-          >
-            <Text allowFontScaling={false} style={[styles.tiltText, controlText]}>
-              {camera.pitch > 0 ? '2D' : '3D'}
+      {!compact && (
+        <View style={styles.controls} pointerEvents="box-none">
+          <FloatingButton label="Reset compass to north" onPress={onResetNorth}>
+            {/* A compass: the N turns with the map so it always points north. */}
+            <Text
+              allowFontScaling={false}
+              style={[
+                styles.controlText,
+                ink,
+                { transform: [{ rotate: `${-camera.bearing}deg` }] }
+              ]}
+            >
+              N
             </Text>
-          </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Zoom in"
-          onPress={onZoomIn}
-          style={control}
-        >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
-            +
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Zoom out"
-          onPress={onZoomOut}
-          style={control}
-        >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
-            −
-          </Text>
-        </Pressable>
-      </View>
+          </FloatingButton>
+          {onToggleTilt && (
+            <FloatingButton
+              label={camera.pitch > 0 ? 'Show the map flat' : 'Show the map in 3D'}
+              state={{ selected: camera.pitch > 0 }}
+              onPress={onToggleTilt}
+            >
+              <Text allowFontScaling={false} style={[styles.tiltText, ink]}>
+                {camera.pitch > 0 ? '2D' : '3D'}
+              </Text>
+            </FloatingButton>
+          )}
+          <FloatingButton label="Zoom in" onPress={onZoomIn}>
+            <Text allowFontScaling={false} style={[styles.controlText, ink]}>
+              +
+            </Text>
+          </FloatingButton>
+          <FloatingButton label="Zoom out" onPress={onZoomOut}>
+            <Text allowFontScaling={false} style={[styles.controlText, ink]}>
+              −
+            </Text>
+          </FloatingButton>
+        </View>
+      )}
       {/* Recenter sits in the thumb zone, bottom right (component plan 4.8). */}
-      <View style={[styles.locate, { bottom: 36 + bottomCover }]} pointerEvents="box-none">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
+      <View style={[styles.locate, { bottom: 36 + coveredBottom }]} pointerEvents="box-none">
+        <FloatingButton
+          label={
             camera.mode === 'follow' ? 'Following current location' : 'Recenter current location'
           }
-          accessibilityState={{ disabled: recenterDisabled, selected: camera.mode === 'follow' }}
+          state={{ selected: camera.mode === 'follow' }}
           disabled={recenterDisabled}
           onPress={onRecenter}
-          style={[...control, recenterDisabled && styles.controlDisabled]}
         >
-          <Text allowFontScaling={false} style={[styles.controlText, controlText]}>
-            ◎
-          </Text>
-        </Pressable>
+          <NavigationIcon name="locate" color={tokens.text.primary} />
+        </FloatingButton>
       </View>
     </>
   );
@@ -541,28 +535,7 @@ const styles = StyleSheet.create({
   },
   retryText: { fontSize: 14, fontWeight: '700' },
   controls: { gap: space.sm, position: 'absolute', right: 12, top: 12 },
-  locate: { bottom: 36, position: 'absolute', right: 12 },
-  control: {
-    alignItems: 'center',
-    borderRadius: radius.sheet,
-    borderWidth: 1,
-    height: 48,
-    justifyContent: 'center',
-    minHeight: 48,
-    minWidth: 48,
-    width: 48
-  },
-  controlDisabled: { opacity: 0.5 },
+  locate: { position: 'absolute', right: 12 },
   controlText: { fontSize: 20, fontWeight: '700' },
-  tiltText: { fontSize: 15, fontWeight: '700' },
-  attribution: {
-    bottom: 8,
-    fontSize: assertAttributionFontSize(attributionFontSize),
-    left: 8,
-    lineHeight: 16,
-    maxWidth: '94%',
-    paddingHorizontal: 6,
-    paddingVertical: space.xs,
-    position: 'absolute'
-  }
+  tiltText: { fontSize: 15, fontWeight: '700' }
 });

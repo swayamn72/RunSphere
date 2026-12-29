@@ -14,6 +14,7 @@ import { weeklyPeriodStart, xpLevel } from '@runsphere/domain';
 import { questsCompletedCount } from './quest-core.js';
 import { verifyAccessToken } from './auth.js';
 import {
+  ACTIVITY_SCORING_TIME,
   currentWeek,
   derivedActivitiesInWindow,
   finalizeProgressionWeek,
@@ -33,11 +34,6 @@ export interface ProgressionRouteDeps {
   routes: FastifyInstance;
   database: Database | undefined;
   authSecret: string;
-}
-
-interface ActivityRow {
-  active_duration_seconds: number;
-  processed_at: Date;
 }
 
 interface AwardRow {
@@ -147,23 +143,23 @@ export const registerProgressionRoutes = ({
       const loaded = await loadActiveProgressionRule(database);
       if (!loaded) return reply.code(503).send({ message: 'Progression rule unavailable' });
 
-      // Only closed weeks are immutable; the current (open) week stays a live
-      // projection until it rolls over and the next sync call finalizes it.
+      // The open week stays a live projection. Closed weeks can also receive
+      // a supplemental grant when a run from that week is imported late.
       const currentStart = weeklyPeriodStart(new Date());
-      const rows = await database.query<ActivityRow>(
-        `SELECT output.active_duration_seconds, submission.processed_at
+      const rows = await database.query<{ scored_at: Date }>(
+        `SELECT ${ACTIVITY_SCORING_TIME} AS scored_at
          FROM activity_submissions submission
          JOIN activity_validation_outputs output ON output.activity_id = submission.id
          WHERE submission.account_id = $1
            AND submission.status = 'derived'
            AND submission.deleted_at IS NULL
-           AND submission.processed_at < $2
-         ORDER BY submission.processed_at`,
+           AND ${ACTIVITY_SCORING_TIME} < $2
+         ORDER BY scored_at`,
         [accountId, currentStart]
       );
 
       const weeks = new Set<number>();
-      for (const row of rows.rows) weeks.add(weeklyPeriodStart(row.processed_at).getTime());
+      for (const row of rows.rows) weeks.add(weeklyPeriodStart(row.scored_at).getTime());
       for (const weekStart of weeks) {
         await finalizeProgressionWeek(database, accountId, new Date(weekStart), loaded);
       }

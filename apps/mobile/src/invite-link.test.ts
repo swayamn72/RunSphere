@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inviteTokenFromUrl } from './invite-link';
+import { inviteTokenFromUrl, showInviteSheet } from './invite-link';
 
 const TOKEN = 'Xk3_-abcdefghijklmnopqrstuvwxyz012';
 
@@ -16,5 +16,21 @@ describe('invite links', () => {
     expect(inviteTokenFromUrl(`https://example.com/invite/${TOKEN}`)).toBeUndefined();
     expect(inviteTokenFromUrl(`runsphere://other/${TOKEN}`)).toBeUndefined();
     expect(inviteTokenFromUrl(`runsphere://invite/${TOKEN}?x=1`)).toBeUndefined();
+  });
+});
+
+describe('when an invite may take the screen', () => {
+  const ready = { pendingInvite: 'token', signedIn: true, onboardingComplete: true };
+
+  it('opens once signed in and set up', () => {
+    expect(showInviteSheet({ ...ready, recordingRun: false })).toBe(true);
+    expect(showInviteSheet({ ...ready, signedIn: false, recordingRun: false })).toBe(false);
+    expect(showInviteSheet({ ...ready, pendingInvite: undefined, recordingRun: false })).toBe(
+      false
+    );
+  });
+
+  it('waits while a run is being recorded, so the run screen keeps its location stream', () => {
+    expect(showInviteSheet({ ...ready, recordingRun: true })).toBe(false);
   });
 });

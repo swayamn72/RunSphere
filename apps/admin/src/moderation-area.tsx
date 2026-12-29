@@ -20,6 +20,7 @@ import { useAreaLoad } from './use-area-load.js';
 import {
   Button,
   ConfirmButton,
+  ConfirmDialog,
   EmptyState,
   Field,
   Notice,
@@ -50,9 +51,27 @@ function ReportDetail({
   const [statement, setStatement] = useState('');
   const [durationHours, setDurationHours] = useState('');
   const [history, setHistory] = useState<StaffSanction[]>();
-  const [liftReason, setLiftReason] = useState('');
+  const [liftReasons, setLiftReasons] = useState<Record<string, string>>({});
+  const [confirming, setConfirming] = useState(false);
 
   const canSanction = report.subjectType === 'account';
+  const choice = SANCTION_CHOICES.find((candidate) => candidate.kind === kind);
+
+  const loadHistory = async () =>
+    setHistory((await getAccountSanctions(accessToken, report.subjectId)).data);
+
+  const issue = () =>
+    void run(
+      () =>
+        resolveReport(accessToken, report.id, {
+          action: 'sanction',
+          sanctionKind: kind,
+          statement,
+          // A warning never expires, so no duration is sent with one.
+          ...(kind !== 'warning' && durationHours ? { durationHours: Number(durationHours) } : {})
+        }),
+      'Sanction issued. The account has been told.'
+    ).then(onChanged);
 
   return (
     <article className="rs-detail" aria-label={`Report on ${report.subjectName}`}>
@@ -96,15 +115,7 @@ function ReportDetail({
           </Notice>
         )}
         {canSanction ? (
-          <Button
-            variant="ghost"
-            disabled={loading}
-            onClick={() =>
-              void run(async () => {
-                setHistory((await getAccountSanctions(accessToken, report.subjectId)).data);
-              })
-            }
-          >
+          <Button variant="ghost" disabled={loading} onClick={() => void run(loadHistory)}>
             Their history
           </Button>
         ) : null}
@@ -115,19 +126,8 @@ function ReportDetail({
           className="rs-form"
           onSubmit={(event) => {
             event.preventDefault();
-            void run(
-              () =>
-                resolveReport(accessToken, report.id, {
-                  action: 'sanction',
-                  sanctionKind: kind,
-                  statement,
-                  // A warning never expires, so no duration is sent with one.
-                  ...(kind !== 'warning' && durationHours
-                    ? { durationHours: Number(durationHours) }
-                    : {})
-                }),
-              'Sanction issued. The account has been told.'
-            ).then(onChanged);
+            if (kind === 'warning') issue();
+            else setConfirming(true);
           }}
         >
           <fieldset className="rs-choices">
@@ -151,6 +151,7 @@ function ReportDetail({
           <Field label="What they are told" hint={SANCTION_STATEMENT_HINT}>
             <textarea
               value={statement}
+              maxLength={1000}
               onChange={(event) => setStatement(event.target.value)}
               required
             />
@@ -160,6 +161,7 @@ function ReportDetail({
               <input
                 type="number"
                 min={1}
+                max={8760}
                 value={durationHours}
                 onChange={(event) => setDurationHours(event.target.value)}
               />
@@ -170,6 +172,17 @@ function ReportDetail({
               Issue sanction
             </Button>
           </div>
+          <ConfirmDialog
+            open={confirming}
+            danger
+            title={`${choice?.label ?? 'Sanction'}: ${report.subjectName}?`}
+            description={`${choice?.effect ?? ''} ${
+              durationHours ? `It ends after ${durationHours} hours.` : 'It has no end date.'
+            } The account is told now.`}
+            confirmLabel="Issue it"
+            onClose={() => setConfirming(false)}
+            onConfirm={issue}
+          />
         </form>
       ) : null}
 
@@ -192,15 +205,24 @@ function ReportDetail({
                   onSubmit={(event) => {
                     event.preventDefault();
                     void run(
-                      () => liftSanction(accessToken, sanction.id, liftReason),
+                      () => liftSanction(accessToken, sanction.id, liftReasons[sanction.id] ?? ''),
                       'Sanction lifted. The account has been told.'
-                    ).then(onChanged);
+                    ).then(() => {
+                      // Read again either way: lifted here or by someone else,
+                      // it must stop showing as in force.
+                      void run(loadHistory);
+                      onChanged();
+                    });
                   }}
                 >
                   <Field label="Why it is ending early" hint={SANCTION_LIFT_HINT}>
                     <input
-                      value={liftReason}
-                      onChange={(event) => setLiftReason(event.target.value)}
+                      value={liftReasons[sanction.id] ?? ''}
+                      maxLength={500}
+                      onChange={(event) => {
+                        const reason = event.target.value;
+                        setLiftReasons((current) => ({ ...current, [sanction.id]: reason }));
+                      }}
                       required
                     />
                   </Field>
@@ -347,8 +369,10 @@ export function ModerationArea(context: AreaContext) {
   const [appeals, setAppeals] = useState<StaffAppeal[]>([]);
   const reload = () =>
     context.run(async () => {
-      setReports((await getReportQueue(context.accessToken)).data);
-      setAppeals((await getAppealQueue(context.accessToken)).data);
+      await Promise.all([
+        getReportQueue(context.accessToken).then(({ data }) => setReports(data)),
+        getAppealQueue(context.accessToken).then(({ data }) => setAppeals(data))
+      ]);
     });
   useAreaLoad(reload);
   return (

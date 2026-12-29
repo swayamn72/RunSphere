@@ -8,7 +8,11 @@ const readableStatus = (status: StaffReviewItem['status']) => status.replace('_'
 
 /** A rejection is the one state staff must act on; the others are still moving. */
 const statusTone = (status: StaffReviewItem['status']) =>
-  status === 'rejected' ? 'danger' : status === 'validating' ? 'info' : 'neutral';
+  status === 'rejected'
+    ? 'danger'
+    : status === 'validating' || status === 'flagged'
+      ? 'info'
+      : 'neutral';
 
 export const reviewNote = (item: StaffReviewItem): string =>
   item.rejectionReason ?? (item.validationErrors.join(', ') || 'Awaiting validation');

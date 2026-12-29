@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import type {
   IdentityResponse,
@@ -8,8 +8,10 @@ import type {
 } from '@runsphere/contracts';
 import { HOME_AREAS } from '@runsphere/domain';
 import type { MobileApiClient } from '../api-client';
-import { BackHeader, SettingsGroup } from '../components/primitives';
+import { Chevron } from '../components/Chevron';
+import { BackHeader, Setting, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
 import {
@@ -105,17 +107,16 @@ export function PrivacySettingsScreen({
   };
 
   const toggleRow = (toggle: ToggleCopy) => (
-    <View key={toggle.key} style={styles.setting}>
+    <View key={toggle.key} style={[styles.setting, styles.settingGap]}>
       <View style={styles.flexCopy}>
         <Text style={styles.rowTitle}>{toggle.label}</Text>
         <Text style={styles.rowDetail}>{toggle.help}</Text>
       </View>
-      <Switch
+      <ToggleSwitch
         accessibilityLabel={toggle.label}
         value={settings?.[toggle.key] ?? false}
         disabled={!settings}
         onValueChange={(value) => void change({ [toggle.key]: value })}
-        trackColor={{ false: tokens.border.subtle, true: tokens.status.success }}
       />
     </View>
   );
@@ -126,7 +127,11 @@ export function PrivacySettingsScreen({
     selected: T | undefined,
     onPick: (value: T) => void
   ) => (
-    <View style={styles.segmented} accessibilityRole="radiogroup" accessibilityLabel={label}>
+    <View
+      style={[styles.segmented, styles.flushBottom]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+    >
       {options.map((option) => {
         const active = option.value === selected;
         return (
@@ -136,9 +141,12 @@ export function PrivacySettingsScreen({
             accessibilityState={{ selected: active }}
             accessibilityLabel={`${label}: ${option.label}`}
             onPress={() => onPick(option.value)}
-            style={[styles.segment, active && styles.segmentActive]}
+            style={[styles.segment, styles.segmentFit, active && styles.segmentActive]}
           >
-            <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+            <Text
+              numberOfLines={1}
+              style={[styles.segmentText, active && styles.segmentTextActive]}
+            >
               {option.label}
             </Text>
           </Pressable>
@@ -151,10 +159,7 @@ export function PrivacySettingsScreen({
 
   return (
     <>
-      <BackHeader label="SETTINGS" onBack={onBack} />
-      <Text accessibilityRole="header" style={styles.formHeading}>
-        Privacy & visibility
-      </Text>
+      <BackHeader label="Privacy & visibility" onBack={onBack} prominent />
       {notice !== '' && (
         <Text accessibilityLiveRegion="polite" style={styles.settingsHint}>
           {notice}
@@ -162,8 +167,8 @@ export function PrivacySettingsScreen({
       )}
 
       <SettingsGroup title="You">
-        <View style={styles.settingStack}>
-          <Text style={styles.fieldLabel}>Username</Text>
+        <View style={styles.settingBlock}>
+          <Text style={styles.rowTitle}>Username</Text>
           <TextInput
             accessibilityLabel="Your username"
             autoCapitalize="none"
@@ -190,17 +195,21 @@ export function PrivacySettingsScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Choose your area"
+          accessibilityState={{ expanded: choosingArea }}
           onPress={() => setChoosingArea((open) => !open)}
-          style={styles.setting}
+          style={[styles.setting, styles.settingGap]}
         >
           <View style={styles.flexCopy}>
             <Text style={styles.rowTitle}>Your area</Text>
-            <Text style={styles.rowDetail}>A neighbourhood, never an address. Optional.</Text>
+            <Text style={styles.rowDetail}>Optional. Pick a neighbourhood, not your street.</Text>
           </View>
-          <Text style={styles.settingValue}>{identity?.homeArea ?? 'Not set'}</Text>
+          <View style={[styles.settingTrail, styles.settingTrailFit]}>
+            <Text style={styles.settingValue}>{identity?.homeArea ?? 'Not set'}</Text>
+            <Chevron direction="forward" size={16} color={tokens.text.secondary} />
+          </View>
         </Pressable>
         {choosingArea && (
-          <View style={styles.filterRow}>
+          <View style={[styles.settingBlock, styles.filterRow, styles.flushBottom]}>
             {identity?.homeArea ? (
               <Pressable
                 hitSlop={TEXT_TAP_SLOP}
@@ -233,7 +242,7 @@ export function PrivacySettingsScreen({
       </SettingsGroup>
 
       <SettingsGroup title="Who can see you">
-        <View style={styles.settingStack}>
+        <View style={styles.settingBlock}>
           <Text style={styles.rowTitle}>Profile</Text>
           {choice(
             'Profile',
@@ -246,7 +255,7 @@ export function PrivacySettingsScreen({
           ) : null}
         </View>
         {TOGGLES.discovery.map(toggleRow)}
-        <View style={styles.settingStack}>
+        <View style={styles.settingBlock}>
           <Text style={styles.rowTitle}>Who can send you friend requests</Text>
           {choice(
             'Friend requests',
@@ -258,7 +267,7 @@ export function PrivacySettingsScreen({
       </SettingsGroup>
 
       <SettingsGroup title="Your runs">
-        <View style={styles.settingStack}>
+        <View style={styles.settingBlock}>
           <Text style={styles.rowTitle}>Who can see your runs</Text>
           {choice(
             'Runs',
@@ -272,11 +281,7 @@ export function PrivacySettingsScreen({
         </View>
         {TOGGLES.runs.map(toggleRow)}
         {onOpenSafety ? (
-          <View style={styles.settingStack}>
-            <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onOpenSafety}>
-              <Text style={styles.link}>Privacy zones and safety contacts ›</Text>
-            </Pressable>
-          </View>
+          <Setting label="Privacy zones and safety contacts" onPress={onOpenSafety} />
         ) : null}
       </SettingsGroup>
 

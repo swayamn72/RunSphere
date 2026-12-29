@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import {
   createDatabase,
   defaultDatabaseUrl,
@@ -45,10 +46,47 @@ const register = async (email: string) => {
 };
 
 describePostgis('account erasure (ADR-0012)', () => {
+  it('anonymizes existing orphaned Turf records during migration', async () => {
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      const scope = `erased-${randomUUID()}`;
+      await client.query(
+        `INSERT INTO territory_claim_hall_of_fame
+         (record_type, scope, scope_key, value_sqm, account_id, display_name, season_month)
+         VALUES ('largest_claim', 'city', $1, 100, NULL, 'Former runner', '2026-12')`,
+        [scope]
+      );
+      const sql = await readFile(
+        new URL(
+          '../../../infra/postgres/migrations/077_anonymize_erased_turf_records.sql',
+          import.meta.url
+        ),
+        'utf8'
+      );
+      await client.query(sql);
+      const result = await client.query<{ display_name: string }>(
+        'SELECT display_name FROM territory_claim_hall_of_fame WHERE scope_key = $1',
+        [scope]
+      );
+      expect(result.rows[0]?.display_name).toBe('Deleted runner');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('requires the password, signs out everywhere, blocks sign-in, then erases', async () => {
     const email = `erase-${randomUUID()}@example.test`;
     const me = await register(email);
     const headers = { authorization: `Bearer ${me.accessToken}` };
+    const recordScope = `erasure-${randomUUID()}`;
+    await db.query(
+      `INSERT INTO territory_claim_hall_of_fame
+       (record_type, scope, scope_key, value_sqm, account_id, display_name, season_month)
+       VALUES ('largest_claim', 'city', $1, 100, $2, 'Erased runner', '2026-12')`,
+      [recordScope, me.accountId]
+    );
 
     // Personal data in a few places, including one keyed only by address.
     await db.query(
@@ -128,6 +166,12 @@ describePostgis('account erasure (ADR-0012)', () => {
       [me.accountId]
     );
     expect(tombstone.rows).toHaveLength(1);
+    const record = await db.query<{ account_id: string | null; display_name: string }>(
+      'SELECT account_id, display_name FROM territory_claim_hall_of_fame WHERE scope_key = $1',
+      [recordScope]
+    );
+    expect(record.rows).toEqual([{ account_id: null, display_name: 'Deleted runner' }]);
+    await db.query('DELETE FROM territory_claim_hall_of_fame WHERE scope_key = $1', [recordScope]);
   });
 });
 

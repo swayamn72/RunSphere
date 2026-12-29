@@ -15,21 +15,22 @@ import {
   ZONE_FILTERS,
   filterClaims,
   zoneFilterSummary,
+  turfCount,
   TIER_HINT,
   TURF_LEGEND,
   captureCelebration,
   claimableRunId,
   forgetSettledClaims,
   rememberSettledClaim,
+  settledClaimFor,
   clusterMarkers,
-  crewForAvatar,
   activeEvents,
   detailTierFor,
   spacedClaimAvatars,
   efficiencyLabel,
   eventFeatures,
   eventLine,
-  historyLine,
+  historyRow,
   leaderboardRows,
   recommendationLine,
   showsClusters,
@@ -39,6 +40,10 @@ import {
   SELF_COLOUR,
   TRUNCATED_NOTE,
   boundsFrom,
+  boundsContain,
+  claimsInBounds,
+  mapDataTier,
+  paddedClaimBounds,
   claimFeatures,
   claimMarkers,
   formatArea,
@@ -345,15 +350,6 @@ describe('activity blobs', () => {
   });
 });
 
-describe('avatars on the map', () => {
-  it('gives one person the same face every time', () => {
-    // There are no uploaded photos in this product; a cosmetic key maps to a
-    // crew mascot, and it has to be stable or the map is unreadable.
-    expect(crewForAvatar('orbit-04')).toBe(crewForAvatar('orbit-04'));
-    expect(['rho', 'mira', 'coda', 'bram']).toContain(crewForAvatar('orbit-04'));
-  });
-});
-
 describe('what a territory card says', () => {
   it('words the state a person can act on', () => {
     expect(statusLabel(claim())).toBe('Held');
@@ -380,7 +376,7 @@ describe('what a territory card says', () => {
 
   it('reads a line of the ground history', () => {
     expect(
-      historyLine({
+      historyRow({
         claimId: 'c1',
         owner: { id: RIVAL, displayName: 'Ravi', avatarKey: 'orbit-04', isSelf: false },
         durationSeconds: 900,
@@ -388,7 +384,7 @@ describe('what a territory card says', () => {
         claimedAt: '2026-09-01T05:00:00.000Z',
         releasedAt: '2026-09-04T05:00:00.000Z'
       })
-    ).toBe('Ravi — 15:00, held from 2026-09-01');
+    ).toEqual({ who: 'Ravi', time: '15:00', when: '1 Sep 2026 – 4 Sep 2026' });
   });
 });
 
@@ -667,6 +663,22 @@ describe('claimableRunId (B4)', () => {
     ).toBe('ghost');
   });
 
+  it('steps past a run from a file, which can’t claim, to the run behind it (ADR-0020)', () => {
+    expect(
+      claimableRunId([
+        { id: 'from-file', status: 'derived', source: 'file' },
+        { id: 'synced', status: 'derived', source: 'garmin' },
+        { id: 'recorded', status: 'derived' }
+      ])
+    ).toBe('synced');
+    expect(
+      claimableRunId([{ id: 'from-file', status: 'derived', source: 'file' }])
+    ).toBeUndefined();
+    expect(
+      claimableRunId([{ id: 'from-file', status: 'derived', source: 'file' }], 'from-file')
+    ).toBeUndefined();
+  });
+
   it('skips a run from a season that has ended (B32)', () => {
     const now = new Date('2026-12-04T06:00:00Z');
     expect(
@@ -720,7 +732,49 @@ describe('claimableRunId (B4)', () => {
     expect(claimableRunId(runs)).toBe('refused');
   });
 
-  it('offers no older run once one is from an ended season, not one at a time', () => {
+  it('settles a run only on answers that asking again cannot change', () => {
+    expect(settledClaimFor({ claimed: true })).toBe('already_claimed');
+    expect(settledClaimFor({ claimed: false, refusal: 'already_claimed' })).toBe('already_claimed');
+    expect(settledClaimFor({ claimed: false, refusal: 'season_ended' })).toBe('season_ended');
+    for (const refusal of [
+      'not_closed',
+      'too_few_points',
+      'too_small',
+      'too_large',
+      'no_duration',
+      'run_integrity'
+    ] as const)
+      expect(settledClaimFor({ claimed: false, refusal })).toBe('cannot_claim');
+    // A faster holder can lose their ground, and a private area can be removed.
+    expect(settledClaimFor({ claimed: false, refusal: 'slower_than_holder' })).toBeUndefined();
+    expect(settledClaimFor({ claimed: false, refusal: 'privacy_zone' })).toBeUndefined();
+    expect(settledClaimFor({ claimed: false })).toBeUndefined();
+  });
+
+  it('stops offering a run whose loop can never claim', () => {
+    const runs = [
+      { id: 'too-small', status: 'derived' },
+      { id: 'older', status: 'derived' }
+    ];
+    rememberSettledClaim('too-small', 'cannot_claim');
+    expect(claimableRunId(runs)).toBe('older');
+    expect(claimableRunId(runs, 'too-small')).toBeUndefined();
+    forgetSettledClaims();
+    expect(claimableRunId(runs)).toBe('too-small');
+  });
+
+  it('skips open routes and late uploads without hiding a completed loop', () => {
+    const runs = [
+      { id: 'open', status: 'derived', summary: { loopDetected: false } },
+      { id: 'late', status: 'derived', claimSeasonEnded: true },
+      { id: 'loop', status: 'derived', summary: { loopDetected: true } }
+    ];
+    expect(claimableRunId(runs)).toBe('loop');
+    expect(claimableRunId(runs, 'open')).toBeUndefined();
+    expect(claimableRunId(runs, 'loop')).toBe('loop');
+  });
+
+  it('remembers ended seasons per run despite out-of-order syncing', () => {
     const runs = [
       { id: 'newest', status: 'derived' },
       { id: 'ended', status: 'derived' },
@@ -729,7 +783,7 @@ describe('claimableRunId (B4)', () => {
     rememberSettledClaim('ended', 'season_ended');
     expect(claimableRunId(runs)).toBe('newest');
     rememberSettledClaim('newest', 'season_ended');
-    expect(claimableRunId(runs)).toBeUndefined();
+    expect(claimableRunId(runs)).toBe('older');
     forgetSettledClaims();
   });
 
@@ -745,7 +799,7 @@ describe('claimableRunId (B4)', () => {
 
 describe('rival target pace', () => {
   it('formats the confirmed pace per kilometre and omits an invalid target', () => {
-    expect(targetPaceLabel(2)).toBe('Target pace: 8:20/km');
+    expect(targetPaceLabel(2)).toBe('8:20/km');
     expect(targetPaceLabel(0)).toBeUndefined();
   });
 });
@@ -772,7 +826,7 @@ describe('claimFailureNotice (R5)', () => {
   });
 
   it('says why a refused claim was refused, in the server’s words', () => {
-    const freeRun = 'Free runs don’t claim ground. Start a Turf run to claim a loop.';
+    const freeRun = 'Free runs don’t claim ground. Start a run from Home to claim a loop.';
     expect(claimFailureNotice(new ApiFailure(403, freeRun))).toBe(freeRun);
     // Technical text never reaches the runner.
     expect(claimFailureNotice(new ApiFailure(403, 'Request to /v1/x failed (403).'))).toMatch(
@@ -806,5 +860,126 @@ describe('boundsAround (Map asks for ground before it has drawn)', () => {
     expect(box.east).toBe(180);
     expect(box.north).toBeLessThanOrEqual(85);
     expect(box.south).toBeGreaterThanOrEqual(-85);
+  });
+});
+
+describe('which data a zoom asks for', () => {
+  it('distinguishes a filtered view from a capped or complete count', () => {
+    expect(turfCount(1, 1, false)).toBe('1 zone');
+    expect(turfCount(0, 6, false)).toBe('0 of 6 zones');
+    expect(turfCount(400, 400, true)).toBe('400+ zones');
+  });
+
+  it('asks for clusters below 11, polygons below 15.5, and the cell grid from 15.5', () => {
+    expect(mapDataTier(10.999)).toBe('clusters');
+    expect(mapDataTier(11)).toBe('claims');
+    expect(mapDataTier(15.4999)).toBe('claims');
+    expect(mapDataTier(15.5)).toBe('grid');
+    expect(mapDataTier(18)).toBe('grid');
+  });
+});
+
+describe('the margin loaded around the screen', () => {
+  const view: TerritoryClaimBounds = { west: 72.8, south: 19, east: 72.96, north: 19.08 };
+
+  it('adds an eighth of the view on each side', () => {
+    const padded = paddedClaimBounds(view);
+    expect(padded.west).toBeCloseTo(72.78, 9);
+    expect(padded.east).toBeCloseTo(72.98, 9);
+    expect(padded.south).toBeCloseTo(18.99, 9);
+    expect(padded.north).toBeCloseTo(19.09, 9);
+  });
+
+  it('pads from the view alone, so a zoomed-in view asks for little extra', () => {
+    const street = { west: 72.88, south: 19.07, east: 72.884, north: 19.078 };
+    const padded = paddedClaimBounds(street);
+    expect(padded.east - padded.west).toBeCloseTo(0.005, 9);
+  });
+
+  it('sends the view as it is when padding would pass the two-degree limit', () => {
+    const wide = { west: 72, south: 18, east: 73.7, north: 19 };
+    expect(paddedClaimBounds(wide)).toBe(wide);
+    const tall = { west: 72, south: 18, east: 73, north: 19.7 };
+    expect(paddedClaimBounds(tall)).toBe(tall);
+  });
+
+  it('stays inside the coordinate limits', () => {
+    const edge = { west: 179.59, south: 89.6, east: 179.99, north: 89.99 };
+    const padded = paddedClaimBounds(edge);
+    expect(padded.east).toBe(180);
+    expect(padded.north).toBe(90);
+    expect(padded.west).toBeCloseTo(179.54, 9);
+  });
+
+  it('leaves a box it cannot pad safely alone', () => {
+    const wrapped = { west: 179.9, south: 19, east: -179.9, north: 19.1 };
+    expect(paddedClaimBounds(wrapped)).toBe(wrapped);
+    const offWorld = { west: -180.2, south: 19, east: -179.9, north: 19.1 };
+    expect(paddedClaimBounds(offWorld)).toBe(offWorld);
+  });
+
+  it('counts a view as loaded only when it lies wholly inside, edges included', () => {
+    const loaded = paddedClaimBounds(view);
+    expect(boundsContain(loaded, view)).toBe(true);
+    expect(boundsContain(loaded, loaded)).toBe(true);
+    expect(boundsContain(loaded, { ...view, east: loaded.east + 0.001 })).toBe(false);
+  });
+});
+
+describe('the claims in a view, picked out of a larger answer', () => {
+  const box = (west: number, south: number, east: number, north: number) => ({
+    west,
+    south,
+    east,
+    north
+  });
+
+  it('tests the loop as run, as the server does, not its centroid or held polygons', () => {
+    // Centroid and held polygons outside the view, the loop's corner inside it.
+    const edge = claim({
+      boundary: [
+        [72.89, 19.07],
+        [72.95, 19.07],
+        [72.95, 19.1]
+      ],
+      centroid: [72.93, 19.08],
+      heldPolygons: [
+        [
+          [
+            [72.92, 19.08],
+            [72.94, 19.08],
+            [72.94, 19.09],
+            [72.92, 19.08]
+          ]
+        ]
+      ]
+    });
+    expect(claimsInBounds([edge], box(72.85, 19.05, 72.9, 19.075))).toEqual([edge]);
+    expect(claimsInBounds([edge], box(72.85, 19.05, 72.88, 19.075))).toEqual([]);
+  });
+
+  it('counts a loop that only touches the edge, and keeps the server order', () => {
+    const first = claim({ id: 'first' });
+    const touching = claim({
+      id: 'touching',
+      boundary: [
+        [72.87, 19.07],
+        [72.8777, 19.07],
+        [72.8777, 19.075]
+      ]
+    });
+    const outside = claim({
+      id: 'outside',
+      boundary: [
+        [73, 19],
+        [73.01, 19],
+        [73.01, 19.01]
+      ]
+    });
+    expect(
+      claimsInBounds([first, outside, touching], box(72.8777, 19.075, 72.89, 19.08)).map(
+        ({ id }) => id
+      )
+    ).toEqual(['first', 'touching']);
   });
 });

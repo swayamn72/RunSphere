@@ -200,6 +200,206 @@ export const questStopRows = (
     passed: stopPassed(checkpoint, samples)
   }));
 
+interface PreparedQuestStop {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: QuestCheckpoint['kind'];
+  readonly points: readonly Xy[];
+  readonly lines: readonly (readonly Xy[])[];
+  readonly polygons: readonly (readonly (readonly Xy[])[])[];
+  /** Route probes are immutable quest geometry, prepared once per live run. */
+  readonly routeProbes: readonly {
+    readonly point: Xy;
+    readonly metres: number;
+    readonly group: number;
+  }[];
+  readonly routeLengths: readonly number[];
+  readonly project: (point: Lnglat) => Xy;
+}
+
+export interface QuestStopsProjection {
+  readonly stops: readonly PreparedQuestStop[];
+  readonly rows: readonly QuestStopRow[];
+  readonly passed: ReadonlySet<string>;
+  readonly previous?: Xy;
+}
+
+const prepareQuestStop = (
+  checkpoint: Pick<QuestCheckpoint, 'id' | 'title' | 'kind' | 'geometry'>
+): PreparedQuestStop | undefined => {
+  const geometry = shapes(checkpoint.geometry);
+  const origin = firstOf(geometry);
+  if (!origin) return undefined;
+  const project = projector(origin);
+  const lines = geometry.lines.map((line) => line.map(project));
+  const polygons = geometry.polygons.map((polygon) => polygon.map((ring) => ring.map(project)));
+  const routeProbes: { point: Xy; metres: number; group: number }[] = [];
+  const routeLengths: number[] = [];
+  if (checkpoint.kind === 'route')
+    for (const [group, line] of lines.entries()) {
+      let routeLength = 0;
+      for (let index = 1; index < line.length; index += 1) {
+        const a = line[index - 1]!;
+        const b = line[index]!;
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const steps = Math.max(1, Math.ceil(length / QUEST_STOP_RULE.routeStepMeters));
+        for (let step = 0; step < steps; step += 1)
+          routeProbes.push({
+            point: [
+              a[0] + ((step + 0.5) / steps) * (b[0] - a[0]),
+              a[1] + ((step + 0.5) / steps) * (b[1] - a[1])
+            ],
+            metres: length / steps,
+            group
+          });
+        routeLength += length;
+      }
+      routeLengths.push(routeLength);
+    }
+  return {
+    id: checkpoint.id,
+    title: checkpoint.title,
+    kind: checkpoint.kind,
+    points: geometry.points.map(project),
+    lines,
+    polygons,
+    routeProbes,
+    routeLengths,
+    project
+  };
+};
+
+/** Builds immutable checkpoint geometry once; later appends inspect only delta run segments. */
+export const createQuestStopsProjection = (
+  checkpoints: readonly Pick<QuestCheckpoint, 'id' | 'title' | 'kind' | 'geometry'>[]
+): QuestStopsProjection => {
+  const stops = checkpoints
+    .map(prepareQuestStop)
+    .filter((stop): stop is PreparedQuestStop => stop !== undefined);
+  return {
+    stops,
+    rows: checkpoints.map(({ id, title }) => ({ id, title, passed: false })),
+    passed: new Set()
+  };
+};
+
+const pointOrAreaPassed = (stop: PreparedQuestStop, point: Xy, previous?: Xy): boolean => {
+  const closeToRun = (target: Xy) =>
+    previous
+      ? segmentDistance(target, previous, point) <= QUEST_STOP_RULE.radiusMeters
+      : Math.hypot(target[0] - point[0], target[1] - point[1]) <= QUEST_STOP_RULE.radiusMeters;
+  if (stop.points.some(closeToRun)) return true;
+  if (stop.lines.some((line) => line.some(closeToRun))) return true;
+  return stop.polygons.some((polygon) => {
+    const outer = polygon[0] ?? [];
+    if (outer.length < 3) return false;
+    // Preserve the legacy predicate: a recorded point inside or near an edge.
+    if (insideRing(point, outer)) return true;
+    return outer.some(
+      (corner, index) =>
+        segmentDistance(point, corner, outer[(index + 1) % outer.length]!) <=
+        QUEST_STOP_RULE.radiusMeters
+    );
+  });
+};
+
+const newlyCoveredRouteMetres = (
+  stop: PreparedQuestStop,
+  point: Xy,
+  previous: Xy | undefined,
+  covered: ReadonlySet<number>
+): {
+  readonly added: readonly {
+    readonly index: number;
+    readonly group: number;
+    readonly metres: number;
+  }[];
+} => {
+  const added: { index: number; group: number; metres: number }[] = [];
+  for (let index = 0; index < stop.routeProbes.length; index += 1) {
+    if (covered.has(index)) continue;
+    const probe = stop.routeProbes[index]!;
+    const distance = previous
+      ? segmentDistance(probe.point, previous, point)
+      : Math.hypot(probe.point[0] - point[0], probe.point[1] - point[1]);
+    if (distance <= QUEST_STOP_RULE.radiusMeters) {
+      added.push({ index, group: probe.group, metres: probe.metres });
+    }
+  }
+  return { added };
+};
+
+/**
+ * Per-run incremental state. Weak samples are ignored but do not split a
+ * segment; an impossible sample is still quest-eligible when its accuracy is
+ * good, matching the server/display rule rather than the route-render rule.
+ */
+export interface IncrementalQuestStopsProjection extends QuestStopsProjection {
+  readonly coverage: ReadonlyMap<string, ReadonlySet<number>>;
+  readonly coverageMetres: ReadonlyMap<string, number>;
+  /** Each checkpoint has its own local projected plane. */
+  readonly previousByStop: ReadonlyMap<string, Xy>;
+}
+
+export const createIncrementalQuestStopsProjection = (
+  checkpoints: readonly Pick<QuestCheckpoint, 'id' | 'title' | 'kind' | 'geometry'>[]
+): IncrementalQuestStopsProjection => ({
+  ...createQuestStopsProjection(checkpoints),
+  coverage: new Map(),
+  coverageMetres: new Map(),
+  previousByStop: new Map()
+});
+
+export const appendQuestStopsProjection = (
+  projection: IncrementalQuestStopsProjection,
+  samples: readonly RecordedLocationSample[]
+): IncrementalQuestStopsProjection => {
+  let next = projection;
+  for (const sample of samples) {
+    if (sample.accuracy === null || sample.accuracy > QUEST_STOP_RULE.maximumAccuracyMeters)
+      continue;
+    const previousByStop = new Map(next.previousByStop);
+    const passed = new Set(next.passed);
+    const coverage = new Map(next.coverage);
+    const coverageMetres = new Map(next.coverageMetres);
+    for (const stop of next.stops) {
+      const point = stop.project([sample.longitude, sample.latitude]);
+      const previous = sample.segmentBreak ? undefined : previousByStop.get(stop.id);
+      if (!passed.has(stop.id)) {
+        if (stop.kind === 'route') {
+          const known = coverage.get(stop.id) ?? new Set<number>();
+          const added = newlyCoveredRouteMetres(stop, point, previous, known);
+          if (added.added.length) {
+            const nextCovered = new Set(known);
+            for (const entry of added.added) nextCovered.add(entry.index);
+            coverage.set(stop.id, nextCovered);
+            for (const entry of added.added) {
+              const key = `${stop.id}:${entry.group}`;
+              coverageMetres.set(key, (coverageMetres.get(key) ?? 0) + entry.metres);
+            }
+            if (
+              stop.routeLengths.some(
+                (length, group) =>
+                  length > 0 &&
+                  (coverageMetres.get(`${stop.id}:${group}`) ?? 0) >=
+                    QUEST_STOP_RULE.routeCoverage * length
+              )
+            )
+              passed.add(stop.id);
+          }
+        } else if (pointOrAreaPassed(stop, point, previous)) passed.add(stop.id);
+      }
+      previousByStop.set(stop.id, point);
+    }
+    const rows =
+      passed.size === next.passed.size
+        ? next.rows
+        : next.rows.map((row) => (passed.has(row.id) ? { ...row, passed: true } : row));
+    next = { ...next, previousByStop, passed, coverage, coverageMetres, rows };
+  }
+  return next;
+};
+
 /** One line over the list. Says what's left; never that the quest is done. */
 export const questStopsLine = (rows: readonly QuestStopRow[]): string => {
   const left = rows.filter((row) => !row.passed).length;

@@ -1,5 +1,6 @@
 import { seasonCountdown } from './home-progression-model';
 import { weekTitle } from './run-log-model';
+import { kolkataDate, TERRITORY_CAPTURE_NOTE } from '@runsphere/domain';
 import { radius, space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -21,10 +22,13 @@ import type {
 import type { MobileApiClient } from '../api-client';
 import { ApiFailure } from '../api-client';
 import { FriendsScreen } from './FriendsScreen';
+import type { RunnerSelection } from './RunnerProfileSheet';
 import { LoopCallout } from '../components/LoopCallout';
-import { LoopMascot } from '../components/Mascot';
 import { BackHeader, PrimaryButton } from '../components/primitives';
 import { TerritoryPanel } from './TerritoryPanel';
+import { SceneCard } from '../components/SceneCard';
+import { StandingsBoard } from '../components/StandingsBoard';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 import { SeasonHistory } from './SeasonHistory';
 import { useLoopGuidance } from '../components/useLoopGuidance';
 import type { LoopGuidanceCue } from '../loop-guidance';
@@ -46,15 +50,15 @@ import {
   COMPETITION_ENTRY_CONSEQUENCE,
   GLOBAL_BOARD_JOIN_CONSEQUENCE,
   TERRITORY_JOIN_CONSEQUENCE,
-  TERRITORY_NO_SEASON_MESSAGE,
   competitionFailureNotice,
   competitionProvisionalNotice,
   competitionRows,
   competitionStandingRows,
   currentCompetition,
+  eventAvailability,
   territoryFailureNotice,
   territorySeasonRow,
-  globalBoardEmptyMessage,
+  GLOBAL_BOARD_EMPTY,
   globalBoardRows,
   globalBoardState,
   globalDivisionLabel,
@@ -76,8 +80,6 @@ import {
 const OFFERED_MODES: readonly ChallengeMode[] = ['active_minutes', 'active_days'];
 const OFFERED_LENGTHS: readonly ChallengeLengthDays[] = [3, 7];
 const MAX_CONCURRENT_RESULTS = 3;
-
-const todayIso = (): string => new Date().toISOString().slice(0, 10);
 
 interface PlayData {
   readonly challenges: readonly ChallengeSummary[];
@@ -438,6 +440,10 @@ const SOCIAL_SEGMENTS = [
   { key: 'global', label: 'Global' },
   { key: 'nearby', label: 'Nearby' }
 ] as const;
+const CHALLENGE_TABS = [
+  { key: 'active', label: 'Active', accessibilityLabel: 'Active challenges' },
+  { key: 'completed', label: 'Completed', accessibilityLabel: 'Completed challenges' }
+] as const;
 type SocialSegment = (typeof SOCIAL_SEGMENTS)[number]['key'];
 
 export function PlayScreen({
@@ -445,7 +451,8 @@ export function PlayScreen({
   accountId,
   onSessionExpired,
   onBack,
-  initialScreen = 'play'
+  initialScreen = 'play',
+  onOpenRunner
 }: {
   api: MobileApiClient;
   accountId: string | undefined;
@@ -454,6 +461,7 @@ export function PlayScreen({
   onBack?: () => void;
   /** Opens straight onto friends when arriving from a friend-request notice. */
   initialScreen?: PlaySurface;
+  onOpenRunner?: (runner: RunnerSelection) => void;
 }) {
   const { tokens } = useAppTheme();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -489,9 +497,10 @@ export function PlayScreen({
   const [composing, setComposing] = useState(false);
 
   const groups = useMemo(() => groupChallenges(challenges), [challenges]);
-  const today = todayIso();
+  const today = kolkataDate(new Date());
   const available = useMemo(() => invitableFriends(friends, challenges), [friends, challenges]);
   const rows = standings ? standingRows(standings) : [];
+  const ownGlobalRank = globalBoard && globalSelfLabel(globalBoard);
   const globalRows = globalBoard ? globalBoardRows(globalBoard) : [];
   const seasonRow = territory?.season ? territorySeasonRow(territory.season) : undefined;
   const competitionCards = competitionRows(competitions);
@@ -521,6 +530,7 @@ export function PlayScreen({
     return (
       <FriendsScreen
         api={api}
+        onOpenRunner={onOpenRunner}
         onBack={() => {
           setScreen(initialScreen === 'friends' ? 'social' : initialScreen);
           reload();
@@ -552,10 +562,6 @@ export function PlayScreen({
             {groups.incoming.map((challenge) => (
               <View key={challenge.id} style={styles.card}>
                 <ChallengeHeading styles={styles} challenge={challenge} today={today} />
-                <Text style={styles.body}>
-                  {challenge.opponent.displayName} invited you to a {challenge.lengthDays}-day{' '}
-                  {CHALLENGE_MODE_LABEL[challenge.mode].toLowerCase()} challenge.
-                </Text>
                 <View style={styles.actionRow}>
                   <Pressable
                     accessibilityRole="button"
@@ -588,10 +594,7 @@ export function PlayScreen({
             {groups.active.map((challenge) => (
               <View key={challenge.id} style={styles.card}>
                 <ChallengeHeading styles={styles} challenge={challenge} today={today} />
-                <Text style={styles.body}>
-                  With {challenge.opponent.displayName}. Scores are counted once the challenge ends,
-                  so neither of you sees a running total.
-                </Text>
+                <Text style={styles.body}>Scores appear when the challenge ends.</Text>
               </View>
             ))}
           </Section>
@@ -604,10 +607,7 @@ export function PlayScreen({
             {groups.outgoing.map((challenge) => (
               <View key={challenge.id} style={styles.card}>
                 <ChallengeHeading styles={styles} challenge={challenge} today={today} />
-                <Text style={styles.body}>
-                  {challenge.opponent.displayName} has not answered yet. An invite expires after
-                  seven days.
-                </Text>
+                <Text style={styles.body}>Invites expire after 7 days.</Text>
               </View>
             ))}
           </Section>
@@ -631,20 +631,16 @@ export function PlayScreen({
             })}
           </Section>
 
-          {challengeState === 'empty' && !composing && (
-            <>
-              <View style={styles.guide}>
-                <LoopMascot variant="empty" accessibility={{ mode: 'decorative' }} size={48} />
-                <View style={styles.flexCopy}>
-                  <Text style={styles.body}>
-                    No challenges yet. Invite a friend to a short, pace-neutral challenge.
-                  </Text>
-                </View>
-              </View>
-              {guidance.cue === 'play-empty' && (
-                <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
-              )}
-            </>
+          {challengeTab === 'active' &&
+            challengeState === 'empty' &&
+            !composing &&
+            (guidance.cue === 'play-empty' ? (
+              <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />
+            ) : (
+              <Text style={styles.body}>No active challenges.</Text>
+            ))}
+          {challengeTab === 'completed' && !groups.finished.length && (
+            <Text style={styles.body}>No completed challenges.</Text>
           )}
         </>
       )}
@@ -694,7 +690,10 @@ export function PlayScreen({
       <Text accessibilityRole="header" style={styles.sectionTitle}>
         Friend standings
       </Text>
-      {standingsRemoteState === 'loading' && (
+      {/* Placeholders only on a first load: a refresh (coming back to the
+          tab) keeps the last standings on screen instead of stacking grey
+          rows above them for a moment. */}
+      {standingsRemoteState === 'loading' && !standings && (
         <View style={styles.friendBoardCard}>
           <View style={[styles.skeleton, styles.skeletonLine]} />
           <View style={[styles.skeleton, styles.skeletonLine]} />
@@ -705,22 +704,16 @@ export function PlayScreen({
       {standings && (
         <View style={styles.friendBoardCard}>
           <Text style={styles.weekLabel}>{weekTitle(standings.periodStart)} · Active minutes</Text>
-          {rows.map((row) => (
-            <View
-              key={row.accountId}
-              accessible
-              accessibilityLabel={row.accessibilityLabel}
-              style={[styles.standingRow, row.isSelf && styles.standingSelf]}
-            >
-              <Text style={styles.rank}>{row.rank}</Text>
-              <Text style={styles.standingName}>{row.nameLabel}</Text>
-              <Text style={styles.standingScore}>{row.minutesLabel}</Text>
-            </View>
-          ))}
-          {!rows.length && (
-            <Text style={styles.body}>Add a friend to see your weekly standings.</Text>
-          )}
+          <StandingsBoard rows={rows} />
         </View>
+      )}
+      {standings && rows.length <= 1 && (
+        <SceneCard
+          scene="friends"
+          title="Bring your crew"
+          body="Add a friend to see your weekly standings."
+          action={{ label: 'Add a friend', onPress: () => setScreen('friends') }}
+        />
       )}
       {standingsRemoteState === 'offline' && (
         <Unavailable
@@ -748,20 +741,23 @@ export function PlayScreen({
           Global board
         </Text>
       </View>
-      {globalBoardRemoteState === 'loading' && (
+      {globalBoardRemoteState === 'loading' && !globalBoard && (
         <View style={styles.card}>
           <View style={[styles.skeleton, styles.skeletonLine]} />
           <Text style={styles.helper}>Loading the global board.</Text>
         </View>
       )}
       {globalBoard && !globalBoard.participating && (
-        <View style={styles.card}>
-          <Text style={styles.helper}>{GLOBAL_BOARD_JOIN_CONSEQUENCE}</Text>
-          <PrimaryButton
-            label="Join the global board"
-            onPress={() =>
-              void setGlobalParticipating(true).then((failure) => setNotice(failure ?? ''))
-            }
+        <View style={styles.sceneGap}>
+          <SceneCard
+            scene="podium"
+            title="Run with everyone"
+            body={GLOBAL_BOARD_JOIN_CONSEQUENCE}
+            action={{
+              label: 'Join the global board',
+              onPress: () =>
+                void setGlobalParticipating(true).then((failure) => setNotice(failure ?? ''))
+            }}
           />
         </View>
       )}
@@ -771,28 +767,11 @@ export function PlayScreen({
             {weekTitle(globalBoard.periodStart)} · Active minutes
             {globalBoard.division ? ` · ${globalDivisionLabel(globalBoard.division)}` : ''}
           </Text>
-          {globalRows.map((row) => (
-            <View
-              key={row.accountId}
-              accessible
-              accessibilityLabel={row.accessibilityLabel}
-              style={[styles.standingRow, row.isSelf && styles.standingSelf]}
-            >
-              <Text style={styles.rank}>{row.rank}</Text>
-              <Text style={styles.standingName}>{row.nameLabel}</Text>
-              <Text style={styles.standingScore}>{row.minutesLabel}</Text>
-            </View>
-          ))}
-          {!globalRows.length && (
-            <Text style={styles.body}>{globalBoardEmptyMessage(globalBoard)}</Text>
+          <StandingsBoard rows={globalRows} />
+          {!globalRows.length && !ownGlobalRank && (
+            <Text style={styles.body}>{GLOBAL_BOARD_EMPTY}</Text>
           )}
-          {globalSelfLabel(globalBoard) && (
-            <Text style={styles.helper}>{globalSelfLabel(globalBoard)}</Text>
-          )}
-          <Text style={styles.helper}>
-            You are ranked in your division, which is decided by how many weeks you have been active
-            — never by pace, distance, or place.
-          </Text>
+          {ownGlobalRank && <Text style={styles.helper}>{ownGlobalRank}</Text>}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Leave the global board"
@@ -827,24 +806,18 @@ export function PlayScreen({
    * and any competition open in it. Grouped because all three answer the same
    * question - what is being contested near me right now.
    */
+  const eventsLoading = territoryRemoteState === 'loading' || competitionsRemoteState === 'loading';
+  const eventsNote = eventsLoading
+    ? 'Loading nearby events…'
+    : eventAvailability(territoryRemoteState === 'empty', competitionsRemoteState === 'empty');
+  const nothingNearby = territoryRemoteState === 'empty' && competitionsRemoteState === 'empty';
   const nearbyView = (
     <>
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Season
-        </Text>
-      </View>
-      {territoryRemoteState === 'loading' && (
-        <View style={styles.card}>
-          <View style={[styles.skeleton, styles.skeletonLine]} />
-          <Text style={styles.helper}>Loading the season.</Text>
-        </View>
-      )}
-      {territory && !territory.season && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>No season is running</Text>
-          <Text style={styles.body}>{TERRITORY_NO_SEASON_MESSAGE}</Text>
-          <Text style={styles.helper}>{territory.captureNote}</Text>
+      {territory?.season && (
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Season
+          </Text>
         </View>
       )}
       {territory?.season && seasonRow && (
@@ -863,11 +836,11 @@ export function PlayScreen({
           {!seasonRow.enrolled && seasonRow.canJoin ? (
             <Text style={styles.body}>{TERRITORY_JOIN_CONSEQUENCE}</Text>
           ) : null}
-          {/*
-            The note is shown to anybody looking at a season, joined or not:
-            the word "season" promises a map, and there is no map yet.
-          */}
-          <Text style={styles.helper}>{territory.captureNote}</Text>
+          <Text style={styles.helper}>
+            {territory.captureNote === TERRITORY_CAPTURE_NOTE
+              ? 'No location tracking, claims or rankings this season.'
+              : territory.captureNote}
+          </Text>
           {seasonRow.canJoin ? (
             <PrimaryButton
               label={seasonRow.enrolled ? 'Leave the season' : 'Take part'}
@@ -902,23 +875,10 @@ export function PlayScreen({
         />
       )}
 
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Competitions
-        </Text>
-      </View>
-      {competitionsRemoteState === 'loading' && (
-        <View style={styles.card}>
-          <View style={[styles.skeleton, styles.skeletonLine]} />
-          <Text style={styles.helper}>Loading competitions.</Text>
-        </View>
-      )}
-      {competitionsRemoteState === 'empty' && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>No competition is scheduled</Text>
-          <Text style={styles.body}>
-            Competitions are announced in advance with their window, eligibility, and rewards. There
-            is nothing to enter right now.
+      {competitionCards.length > 0 && (
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Competitions
           </Text>
         </View>
       )}
@@ -966,11 +926,7 @@ export function PlayScreen({
                   <Text style={styles.standingScore}>{entry.scoreLabel}</Text>
                 </View>
               ))}
-              {!competitionEntries.length && (
-                <Text style={styles.helper}>
-                  No entrant has counted minutes in this window yet.
-                </Text>
-              )}
+              {!competitionEntries.length && <Text style={styles.helper}>No scores yet.</Text>}
             </>
           )}
         </View>
@@ -991,7 +947,17 @@ export function PlayScreen({
           onAction={reload}
         />
       )}
-      <SeasonHistory api={api} styles={styles} />
+      <SeasonHistory api={api} />
+      {eventsNote && nothingNearby ? (
+        <View style={styles.sceneGap}>
+          <SceneCard scene="nearby" title="All quiet for now" body={eventsNote} />
+        </View>
+      ) : eventsNote ? (
+        <View style={styles.eventsNote}>
+          <NavigationIcon name="calendar" color={tokens.text.secondary} size={18} />
+          <Text style={[styles.flexCopy, styles.weekLabel]}>{eventsNote}</Text>
+        </View>
+      ) : null}
     </>
   );
 
@@ -1004,7 +970,7 @@ export function PlayScreen({
       {screen === 'play' ? (
         <>
           {onBack ? (
-            <BackHeader label="CHALLENGES" onBack={onBack} />
+            <BackHeader label="Challenges" onBack={onBack} prominent />
           ) : (
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -1012,29 +978,14 @@ export function PlayScreen({
               </Text>
             </View>
           )}
-          <Text style={styles.lead}>
-            Challenges count active minutes and active days. Never pace, speed, or where you went.
-          </Text>
-
           {/* Two windows, not two lists of the same thing: one is open and
               unscored, the other is finished and settled. */}
-          <View accessibilityRole="tablist" style={styles.segmented}>
-            {(['active', 'completed'] as const).map((tab) => (
-              <Pressable
-                key={tab}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: challengeTab === tab }}
-                accessibilityLabel={tab === 'active' ? 'Active challenges' : 'Completed challenges'}
-                onPress={() => setChallengeTab(tab)}
-                style={[styles.segment, challengeTab === tab && styles.segmentActive]}
-              >
-                <Text
-                  style={[styles.segmentText, challengeTab === tab && styles.segmentTextActive]}
-                >
-                  {tab === 'active' ? 'Active' : 'Completed'}
-                </Text>
-              </Pressable>
-            ))}
+          <View style={styles.tabGroup}>
+            <SegmentedTabs
+              tabs={CHALLENGE_TABS}
+              selected={challengeTab}
+              onChange={setChallengeTab}
+            />
           </View>
           {notice !== '' && (
             <View style={styles.noticeCard}>
@@ -1053,26 +1004,12 @@ export function PlayScreen({
             <Text style={styles.seasonLabel}>{seasonCountdown(new Date())}</Text>
           </View>
 
-          <View accessibilityRole="tablist" style={[styles.segmented, styles.socialSegments]}>
-            {SOCIAL_SEGMENTS.map((segment) => (
-              <Pressable
-                key={segment.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: socialSegment === segment.key }}
-                accessibilityLabel={segment.label}
-                onPress={() => setSocialSegment(segment.key)}
-                style={[styles.segment, socialSegment === segment.key && styles.segmentActive]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    socialSegment === segment.key && styles.segmentTextActive
-                  ]}
-                >
-                  {segment.label}
-                </Text>
-              </Pressable>
-            ))}
+          <View style={styles.tabGroup}>
+            <SegmentedTabs
+              tabs={SOCIAL_SEGMENTS}
+              selected={socialSegment}
+              onChange={setSocialSegment}
+            />
           </View>
           {notice !== '' && (
             <View style={styles.noticeCard}>
@@ -1203,10 +1140,7 @@ function ComposeChallenge({
       <Text style={styles.cardTitle}>Challenge a friend</Text>
       {!hasFriends && (
         <>
-          <Text style={styles.body}>
-            A challenge needs a mutual friend. Find them by username or share an invite link; they
-            choose whether to accept.
-          </Text>
+          <Text style={styles.body}>Search by username or share an invite link.</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Manage friends"
@@ -1218,7 +1152,7 @@ function ComposeChallenge({
         </>
       )}
       {hasFriends && !friends.length && (
-        <Text style={styles.body}>Every mutual friend already has a challenge open with you.</Text>
+        <Text style={styles.body}>You already have a challenge with each friend.</Text>
       )}
       {friends.length > 0 && (
         <>
@@ -1273,9 +1207,7 @@ function ComposeChallenge({
               </Pressable>
             ))}
           </View>
-          <Text style={styles.helper}>
-            The window starts when your friend accepts, so a slow reply costs them nothing.
-          </Text>
+          <Text style={styles.helper}>Starts when your friend accepts.</Text>
           <PrimaryButton
             label={saving ? 'Sending…' : 'Send invite'}
             disabled={saving || !friendId}
@@ -1341,28 +1273,8 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       marginBottom: space.lg
     },
     seasonLabel: { color: t.text.secondary, fontSize: 13 },
-    /** Two-or-three-way switch inside a recessed track, as on the shared sheet. */
-    segmented: {
-      backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.card,
-      flexDirection: 'row',
-      gap: space.xs,
-      marginBottom: 14,
-      marginTop: space.xs,
-      padding: space.xs
-    },
-    socialSegments: { marginTop: 0, marginBottom: space.md },
-    segment: {
-      alignItems: 'center',
-      borderRadius: radius.control,
-      flex: 1,
-      justifyContent: 'center',
-      minHeight: 44,
-      paddingHorizontal: space.xs
-    },
-    segmentActive: { backgroundColor: t.action.selected },
-    segmentText: { color: t.text.secondary, fontSize: 13, fontWeight: '700' },
-    segmentTextActive: { color: t.text.onSelected },
+    tabGroup: { marginBottom: space.md },
+    eventsNote: { flexDirection: 'row', gap: space.sm, alignItems: 'center', marginTop: space.lg },
     flexCopy: { flex: 1 },
     eyebrow: { color: t.status.success, fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
     title: {
@@ -1381,7 +1293,8 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       letterSpacing: 1.2,
       marginTop: space.xl
     },
-    sectionHeader: { marginTop: 26 },
+    sectionHeader: { marginTop: space.md },
+    sceneGap: { marginTop: space.md },
     sectionTitle: { color: t.text.primary, fontSize: 20, fontWeight: '700', lineHeight: 26 },
     manageFriends: {
       alignItems: 'center',
@@ -1406,7 +1319,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: 22,
+      borderRadius: radius.card,
       borderWidth: 1,
       marginTop: space.md,
       padding: space.lg

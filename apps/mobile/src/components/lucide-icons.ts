@@ -11,6 +11,12 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M5 12h14' } },
     { tag: 'path', attributes: { d: 'm12 5 7 7-7 7' } }
   ],
+  calendar: [
+    { tag: 'path', attributes: { d: 'M8 2v4' } },
+    { tag: 'path', attributes: { d: 'M16 2v4' } },
+    { tag: 'rect', attributes: { width: '18', height: '18', x: '3', y: '4', rx: '2' } },
+    { tag: 'path', attributes: { d: 'M3 10h18' } }
+  ],
   check: [{ tag: 'path', attributes: { d: 'M20 6 9 17l-5-5' } }],
   ellipsis: [
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '1' } },
@@ -41,6 +47,11 @@ export const lucideIcons = {
       }
     },
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '3' } }
+  ],
+  info: [
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '10' } },
+    { tag: 'path', attributes: { d: 'M12 16v-4' } },
+    { tag: 'path', attributes: { d: 'M12 8h.01' } }
   ],
   'land-plot': [
     { tag: 'path', attributes: { d: 'm12 8 6-3-6-3v10' } },

@@ -105,7 +105,15 @@ vi.mock('../components/primitives', async () => {
     PermissionCard: () => null
   };
 });
-vi.mock('./WelcomeScreen', () => ({ WelcomeScreen: () => null }));
+const welcome = vi.hoisted(() => ({
+  props: undefined as undefined | { onChange: (state: unknown) => void; onGetStarted: () => void }
+}));
+vi.mock('./WelcomeScreen', () => ({
+  WelcomeScreen: (props: NonNullable<typeof welcome.props>) => {
+    welcome.props = props;
+    return null;
+  }
+}));
 vi.mock('./AccountRecoveryScreen', () => ({ AccountRecoveryScreen: () => null }));
 vi.mock('./OnboardingSocialStep', () => ({ OnboardingSocialStep: () => null }));
 
@@ -133,7 +141,7 @@ const session = { accessToken: 'a', refreshToken: 'r', expiresInSeconds: 900 };
 const render = async (
   api: Record<string, unknown>,
   source: GoogleTokenSource,
-  initial = { ...initialOnboardingState, step: 'account' as const }
+  initial: OnboardingState = { ...initialOnboardingState, step: 'account' }
 ) => {
   let state: OnboardingState = initial;
   const onAuthenticated = vi.fn();
@@ -258,6 +266,22 @@ describe('Account forms', () => {
     expect(googleSignIn).toHaveBeenCalledWith({ idToken: 'google-token' });
     expect(onAuthenticated).toHaveBeenCalledWith(session);
     expect(state().step).toBe('privacy');
+  });
+
+  it('gives a new account the runner picked on the way in, and leaves an old one alone', async () => {
+    for (const created of [true, false]) {
+      const updateProfile = vi.fn(async () => ({}));
+      const googleSignIn = vi.fn(async () => ({ status: 'signed-in', session, created }));
+      const { renderer } = await render({ googleSignIn, updateProfile }, google(), {
+        ...initialOnboardingState
+      });
+      await act(async () => welcome.props!.onChange({ step: 'claimed', crew: 'coda' }));
+      await act(async () => welcome.props!.onGetStarted());
+      await pressGoogle(renderer);
+      if (created)
+        expect(updateProfile).toHaveBeenCalledWith({ cosmetic: { avatarKey: 'crew-coda' } });
+      else expect(updateProfile).not.toHaveBeenCalled();
+    }
   });
 
   it('asks a new Google account for its details, then creates it', async () => {

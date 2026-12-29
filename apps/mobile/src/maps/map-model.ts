@@ -82,16 +82,20 @@ export const enterFreePan = (camera: MapCameraState): MapCameraState => ({
  * next turn and a quest stop 200 m away. City zoom (11–12) put the whole of
  * Mumbai on screen and the runner was a dot.
  */
-export const FOLLOW_ZOOM = 16;
+export const FOLLOW_ZOOM = 17;
 
 /**
  * Start following you, closing in to street level if the map is further out.
  * A map that offers 3D starts tilted, the way the street looks ahead of you.
  */
-export const startFollowing = (camera: MapCameraState, tilt = false): MapCameraState => ({
+export const startFollowing = (
+  camera: MapCameraState,
+  tilt = false,
+  zoom = FOLLOW_ZOOM
+): MapCameraState => ({
   ...camera,
   mode: 'follow',
-  zoom: Math.max(camera.zoom, FOLLOW_ZOOM),
+  zoom: Math.max(camera.zoom, zoom),
   pitch: tilt ? TILT_PITCH : camera.pitch
 });
 
