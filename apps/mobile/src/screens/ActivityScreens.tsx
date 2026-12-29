@@ -97,7 +97,7 @@ import {
 import { ROUTE_GUIDE_CAPTION, routeGuideLayers, type RouteGuide } from './route-preview-model';
 import { ghostCard, ghostLayers, type GhostRun } from './ghost-race-model';
 import type { RunStart } from '../run-start';
-import type { QuestDetail } from '@runsphere/contracts';
+import type { ActivityMetrics, QuestDetail } from '@runsphere/contracts';
 import {
   canClaim,
   countedNext,
@@ -214,8 +214,10 @@ export function ActivityPreparation({
     activationStarted.current = true;
     cleanup();
     const now = new Date().toISOString();
-    const id = `activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
+      const id =
+        (await activityRecorder.safety.nextRecordingId(accountId)) ??
+        `activity-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       // Deliberate M1 deviation: preparation remains in-memory until the acquisition gate passes.
       // No pre-route row or acquisition fix can enter recovery/history; legacy rows are discarded at init.
       await activityRecorder.create({
@@ -511,7 +513,10 @@ export function ActivityRecording({
   onOpenMap?: (runId: string) => void;
   sync: ReturnType<typeof createActivitySyncCoordinator>;
   /** Sends this run's position to any safety share the runner has running. */
-  safetyShares?: Pick<SafetyShareSender, 'refresh' | 'observer'>;
+  safetyShares?: Pick<
+    SafetyShareSender,
+    'refresh' | 'observer' | 'tick' | 'status' | 'pause' | 'end'
+  >;
 }) {
   const styles = useAppStyles();
   const { reduceMotion } = useAppTheme();
@@ -744,12 +749,12 @@ export function ActivityRecording({
     if (recording) {
       // Which shares are running is read when recording starts or resumes, so a
       // share started on Safety before the run is picked up.
+      void safetyShares?.refresh(current.id, accountId);
       const observeSafety = safetyShares?.observer();
-      void safetyShares?.refresh();
       void runRecordingLocationAdapter
         .subscribe(async (sample) => {
           try {
-            observeSafety?.(sample);
+            if (!cancelled) observeSafety?.(sample);
             await activityRecorder.appendSample(current.id, accountId, sample);
             if (!cancelled) await refresh();
           } catch {
@@ -769,6 +774,7 @@ export function ActivityRecording({
     }
     return () => {
       cancelled = true;
+      if (recording) safetyShares?.pause(current.id, accountId);
       subscription?.remove();
     };
   }, [accountId, current.id, recording, refresh, safetyShares, showRefreshFailure]);
@@ -777,6 +783,7 @@ export function ActivityRecording({
     // The clock ticks every second; the heartbeat and reread stay at five.
     const clock = setInterval(() => setNow(Date.now()), 1_000);
     const interval = setInterval(() => {
+      safetyShares?.tick(current.id, accountId);
       void activityRecorder
         .heartbeat(current.id, accountId, new Date().toISOString())
         .then(() => refresh())
@@ -788,7 +795,7 @@ export function ActivityRecording({
       clearInterval(clock);
       clearInterval(interval);
     };
-  }, [accountId, current.id, recording, refresh, showRefreshFailure]);
+  }, [accountId, current.id, recording, refresh, safetyShares, showRefreshFailure]);
 
   // The saved state, not the one on screen: a point can turn 'resumed' into
   // 'active' after the last reread, and a transition from the wrong state is
@@ -808,7 +815,7 @@ export function ActivityRecording({
       return;
     }
     try {
-      await activityRecorder.transition(
+      const moved = await activityRecorder.transition(
         current.id,
         accountId,
         from,
@@ -816,6 +823,8 @@ export function ActivityRecording({
         new Date().toISOString(),
         to === 'paused' ? 'manual' : undefined
       );
+      if (moved && to === 'paused') safetyShares?.pause(current.id, accountId);
+      if (moved && to === 'discarded') safetyShares?.end(current.id, accountId);
     } catch {
       showActionFailure(to === 'paused' ? 'pause' : 'resume');
       return;
@@ -832,8 +841,15 @@ export function ActivityRecording({
       const at = new Date().toISOString();
       await activityRecorder.heartbeat(current.id, accountId, at);
       const from = await savedState();
-      if (canTransition(from, 'finishing'))
-        await activityRecorder.transition(current.id, accountId, from, 'finishing', at);
+      if (canTransition(from, 'finishing')) {
+        if (!(await activityRecorder.transition(current.id, accountId, from, 'finishing', at))) {
+          showActionFailure('finish');
+          return;
+        }
+      }
+      // SQLite queued the stop atomically with finishing. Invalidate the GPS
+      // observer now, even if saving the result below has to be retried.
+      safetyShares?.end(current.id, accountId);
       await activityRecorder.transition(
         current.id,
         accountId,
@@ -1082,6 +1098,7 @@ export function ActivityRecording({
       <LiveRunPanel
         state={current.state}
         gps={status}
+        safety={safetyShares?.status(current.id, accountId)}
         now={now}
         distanceMeters={current.distanceMeters}
         clockSeconds={clockSeconds}
@@ -1151,6 +1168,7 @@ export function ActivityDetail({
   const [detail, setDetail] = useState<ActivityDetail>();
   const [localSamples, setLocalSamples] = useState<RecordedLocationSample[]>([]);
   const [mapShown, setMapShown] = useState(false);
+  const [savedMetrics, setSavedMetrics] = useState<ActivityMetrics>();
   const [deleteState, setDeleteState] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const deleteInFlight = useRef(false);
   const mounted = useRef(true);
@@ -1173,8 +1191,8 @@ export function ActivityDetail({
   const loopFound = Boolean(claimRun && detail?.summary?.loopDetected);
   const sourceLabel = runSourceLabel(detail?.source, detail?.sourceDevice);
   const metricsPanel = useMemo(
-    () => runMetricsPanel(presentation, localSamples),
-    [presentation, localSamples]
+    () => runMetricsPanel(presentation, localSamples, savedMetrics),
+    [presentation, localSamples, savedMetrics]
   );
   // Only a counted run is shared, and with the route the server returns, so the
   // image never shows a part of the route the runner chose to hide.
@@ -1191,11 +1209,21 @@ export function ActivityDetail({
   );
 
   useEffect(() => {
+    setLocalSamples([]);
+    setSavedMetrics(undefined);
     if (current.serverOnly) return;
     let isMounted = true;
-    void activityRecorder.liveSamples(current.id, current.accountId).then((samples) => {
-      if (isMounted) setLocalSamples(samples);
-    });
+    void activityRecorder
+      .liveSamples(current.id, current.accountId)
+      .then(async (samples) => {
+        if (!isMounted) return;
+        if (samples.length) return setLocalSamples(samples);
+        const metrics = await activityRecorder.deviceMetrics(current.id, current.accountId);
+        if (isMounted) setSavedMetrics(metrics);
+      })
+      .catch(() => {
+        // The fetched summary can still render without a phone preview.
+      });
     return () => {
       isMounted = false;
     };

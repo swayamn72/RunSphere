@@ -6,6 +6,8 @@ const COMPETITION = 'competition-1';
 const ME = 'account-me';
 const RAVI = 'account-ravi';
 const ANA = 'account-ana';
+/** A sweep clock past the fixture's window, so no test depends on today's date. */
+const AFTER_CLOSE = new Date('2026-09-14T00:00:00.000Z');
 
 const rule = {
   dailyCapMinutes: 240,
@@ -35,6 +37,8 @@ const activity = (accountId: string, minutes: number, processedAt: string) => ({
 interface Stubs {
   ruleRows?: Record<string, unknown>[];
   due?: Record<string, unknown>[];
+  /** The row as read again under the lock; `[]` means it is gone. */
+  locked?: Record<string, unknown>[];
   participants?: { account_id: string }[];
   activities?: Record<string, unknown>[];
   /** `[]` makes a status claim find nothing, as a concurrent sweep would. */
@@ -46,6 +50,7 @@ const fakeDatabase = (stubs: Stubs = {}) => {
   const respond = (sql: string) => {
     if (sql.includes("kind = 'competition'"))
       return { rows: stubs.ruleRows ?? [{ definition: rule }] };
+    if (sql.includes('FOR UPDATE')) return { rows: stubs.locked ?? stubs.due ?? [competition()] };
     if (sql.includes('FROM competitions')) return { rows: stubs.due ?? [] };
     if (sql.includes('FROM competition_enrollments enrollment'))
       return { rows: stubs.participants ?? [] };
@@ -95,7 +100,7 @@ describe('closing a competition', () => {
       ]
     });
 
-    await expect(closeCompetition(database.db(), competition())).resolves.toBe(true);
+    await expect(closeCompetition(database.db(), competition(), AFTER_CLOSE)).resolves.toBe(true);
     // Equal scores share a rank and the next rank skips.
     expect(database.results()).toEqual([
       [COMPETITION, ME, 200, 1],
@@ -106,7 +111,7 @@ describe('closing a competition', () => {
 
   it('marks the competition closed in the same transaction as the result', async () => {
     const database = fakeDatabase({ participants: [{ account_id: ME }] });
-    await closeCompetition(database.db(), competition());
+    await closeCompetition(database.db(), competition(), AFTER_CLOSE);
 
     const order = database.statements.map((statement) => statement.sql);
     const claim = order.findIndex((sql) => sql.includes("status = 'closed'"));
@@ -119,15 +124,56 @@ describe('closing a competition', () => {
 
   it('writes nothing when another sweep already claimed it', async () => {
     const database = fakeDatabase({ participants: [{ account_id: ME }], claimed: [] });
-    await closeCompetition(database.db(), competition());
 
+    await expect(closeCompetition(database.db(), competition(), AFTER_CLOSE)).resolves.toBe(false);
     expect(database.results()).toEqual([]);
     expect(database.sql()).not.toContain('INSERT INTO notification_inbox');
   });
 
+  it('locks the competition before it reads who is entered, all on one connection', async () => {
+    const database = fakeDatabase({
+      participants: [{ account_id: ME }],
+      activities: [activity(ME, 90, '2026-09-08T05:00:00.000Z')]
+    });
+    await closeCompetition(database.db(), competition(), AFTER_CLOSE);
+
+    const order = database.statements.map((statement) => statement.sql);
+    const lock = order.findIndex((sql) => sql.includes('FOR UPDATE'));
+    const entrants = order.findIndex((sql) =>
+      sql.includes('FROM competition_enrollments enrollment')
+    );
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(entrants).toBeGreaterThan(lock);
+    expect(database.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['closed by another sweep', [competition({ status: 'closed', closed_at: AFTER_CLOSE })]],
+    ['cancelled', [competition({ status: 'cancelled' })]],
+    ['gone', []]
+  ])('trusts the locked row over the sweep when it is %s', async (_state, locked) => {
+    const database = fakeDatabase({ locked, participants: [{ account_id: ME }] });
+
+    await expect(closeCompetition(database.db(), competition(), AFTER_CLOSE)).resolves.toBe(false);
+    expect(database.updates()).toEqual([]);
+    expect(database.results()).toEqual([]);
+  });
+
+  it('closes at Kolkata midnight by the sweep clock, and not a moment before', async () => {
+    const early = fakeDatabase();
+    await expect(
+      closeCompetition(early.db(), competition(), new Date('2026-09-13T18:29:59.999Z'))
+    ).resolves.toBe(false);
+    expect(early.updates()).toEqual([]);
+
+    await expect(
+      closeCompetition(fakeDatabase().db(), competition(), new Date('2026-09-13T18:30:00.000Z'))
+    ).resolves.toBe(true);
+  });
+
   it('scores only participants who are still entered and still live', async () => {
     const database = fakeDatabase({ participants: [{ account_id: ME }] });
-    await closeCompetition(database.db(), competition());
+    await closeCompetition(database.db(), competition(), AFTER_CLOSE);
 
     const lookup = database.statements.find((statement) =>
       statement.sql.includes('FROM competition_enrollments enrollment')
@@ -139,14 +185,17 @@ describe('closing a competition', () => {
   it('closes an empty competition without inventing participants', async () => {
     const database = fakeDatabase({ participants: [] });
 
-    await expect(closeCompetition(database.db(), competition())).resolves.toBe(true);
+    await expect(closeCompetition(database.db(), competition(), AFTER_CLOSE)).resolves.toBe(true);
     expect(database.results()).toEqual([]);
     expect(database.sql()).not.toContain('FROM activity_submissions');
   });
 
   it('scores under the rule version the competition was announced with', async () => {
-    const database = fakeDatabase({ participants: [{ account_id: ME }] });
-    await closeCompetition(database.db(), competition({ rule_version: 4 }));
+    const database = fakeDatabase({
+      locked: [competition({ rule_version: 4 })],
+      participants: [{ account_id: ME }]
+    });
+    await closeCompetition(database.db(), competition(), AFTER_CLOSE);
 
     const lookup = database.statements.find((statement) =>
       statement.sql.includes("kind = 'competition'")
@@ -158,7 +207,7 @@ describe('closing a competition', () => {
   it('leaves the competition open when its rule can no longer be read', async () => {
     const database = fakeDatabase({ ruleRows: [], participants: [{ account_id: ME }] });
 
-    await expect(closeCompetition(database.db(), competition())).resolves.toBe(false);
+    await expect(closeCompetition(database.db(), competition(), AFTER_CLOSE)).resolves.toBe(false);
     expect(database.sql()).not.toContain('UPDATE competitions SET');
   });
 
@@ -167,7 +216,7 @@ describe('closing a competition', () => {
       participants: [{ account_id: ME }],
       activities: [activity(ME, 90, '2026-09-08T05:00:00.000Z')]
     });
-    await closeCompetition(database.db(), competition());
+    await closeCompetition(database.db(), competition(), AFTER_CLOSE);
 
     const notification = database.statements.find((statement) =>
       statement.sql.includes('INSERT INTO notification_inbox')
@@ -197,6 +246,18 @@ describe('the competition sweep', () => {
       processCompetitions(database.db(), new Date('2026-09-01T06:00:00.000Z'))
     ).resolves.toBe(0);
     expect(database.updates()).toEqual([]);
+  });
+
+  it('closes and scores an announced competition nobody opened in time', async () => {
+    const database = fakeDatabase({
+      due: [competition({ status: 'published' })],
+      participants: [{ account_id: ME }]
+    });
+
+    await expect(
+      processCompetitions(database.db(), new Date('2026-09-13T18:30:00.000Z'))
+    ).resolves.toBe(1);
+    expect(database.results()).toEqual([[COMPETITION, ME, 0, 1]]);
   });
 
   it('finalizes a closed competition once the dispute period elapses, rescoring nothing', async () => {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActivitySession } from '../activity-recorder-core.js';
 import { FREE_RUN } from '../run-start.js';
 import { haptic } from '../haptics';
+import { createSafetyShareSender } from '../safety-share-sender';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -13,9 +14,11 @@ const mocks = vi.hoisted(() => ({
   warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   runSubscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
+    safety: { nextRecordingId: vi.fn() },
     create: vi.fn(),
     get: vi.fn(),
     liveSamples: vi.fn(),
+    deviceMetrics: vi.fn(),
     liveSamplePage: vi.fn(),
     heartbeat: vi.fn(),
     transition: vi.fn(),
@@ -327,6 +330,18 @@ describe('activity render lifecycle regressions', () => {
   );
 
   it('finishes recording without changing hook order', async () => {
+    const safetyShares = {
+      refresh: vi.fn(),
+      observer: vi.fn(),
+      tick: vi.fn(),
+      pause: vi.fn(),
+      end: vi.fn(),
+      status: vi.fn(() => ({
+        label: 'Safety · Retrying update',
+        warning: true,
+        lastQueuedAtMs: new Date(2026, 11, 27, 7, 6).getTime()
+      }))
+    };
     let stored = { ...session };
     mocks.recorder.get.mockImplementation(async () => stored);
     mocks.recorder.transition.mockImplementation(async (_id, _account, _from, to) => {
@@ -344,12 +359,15 @@ describe('activity render lifecycle regressions', () => {
           accountId={session.accountId}
           onChange={vi.fn()}
           onExit={onExit}
+          safetyShares={safetyShares}
           sync={sync as never}
         />
       );
     });
     // Found by the name a screen reader announces, which stays stable when
     // the visible label changes.
+    expect(text(renderer)).toContain('Safety · Retrying update · Last upload 07:06');
+    expect(text(renderer)).toContain('500 m areas · At least 15 min behind');
     expect(renderer.root.findAllByProps({ accessibilityLabel: 'Finish' })).toHaveLength(0);
     await act(async () =>
       renderer.root
@@ -357,6 +375,10 @@ describe('activity render lifecycle regressions', () => {
         .find((node) => node.props['accessibilityLabel'] === 'Pause run')!
         .props.onPress()
     );
+    expect(safetyShares.refresh).toHaveBeenCalledWith(session.id, session.accountId);
+    expect(safetyShares.pause).toHaveBeenCalledWith(session.id, session.accountId);
+    expect(text(renderer)).toContain('Safety sharing paused');
+    expect(safetyShares.end).not.toHaveBeenCalled();
     const finish = renderer.root
       .findAllByType('Pressable' as React.ElementType)
       .find((node) => node.props['accessibilityLabel'] === 'Finish');
@@ -373,6 +395,7 @@ describe('activity render lifecycle regressions', () => {
     });
     expect(haptic).toHaveBeenCalledWith('commit');
 
+    expect(safetyShares.end).toHaveBeenCalledWith(session.id, session.accountId);
     expect(text(renderer)).toContain('Run done');
 
     // Discarding asks first: one tap on the link alone never throws a run away.
@@ -388,6 +411,59 @@ describe('activity render lifecycle regressions', () => {
     await act(async () => pressable('Discard this run').props.onPress());
     await act(async () => pressable('Discard the run for good').props.onPress());
     expect(onExit).toHaveBeenCalled();
+  });
+
+  it('recovers safety sharing on the heartbeat even with no second GPS fix', async () => {
+    vi.useFakeTimers({ now: Date.parse(session.updatedAt) });
+    onTestFinished(() => void vi.useRealTimers());
+    const api = {
+      listActiveSafetyShares: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue([
+          {
+            id: 's1',
+            recordingId: session.id,
+            status: 'active',
+            tileSizeMeters: 500,
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString()
+          }
+        ]),
+      sendSafetyShareUpdate: vi.fn().mockResolvedValue({ outcome: 'queued' })
+    };
+    const sender = createSafetyShareSender(api);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <ActivityRecording
+          session={session}
+          accountId={session.accountId}
+          onChange={vi.fn()}
+          onExit={vi.fn()}
+          safetyShares={sender}
+          sync={{ sync: vi.fn(), refresh: vi.fn(), delete: vi.fn(), syncPending: vi.fn() } as never}
+        />
+      );
+    });
+    await act(async () => {
+      await mocks.runSubscribe.mock.calls[0]![0]({
+        recordedAt: session.updatedAt,
+        latitude: 1,
+        longitude: 10,
+        accuracy: 8,
+        altitude: null
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(text(renderer)).toContain('Safety · Retrying contact check');
+    expect(api.sendSafetyShareUpdate).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(api.sendSafetyShareUpdate).toHaveBeenCalledOnce();
+    expect(text(renderer)).toContain('Safety · Last upload');
+    expect(text(renderer)).not.toContain('Retrying contact check');
+    await act(async () => renderer.unmount());
   });
 
   it('ticks the clock every second without drawing the map again', async () => {
@@ -1107,6 +1183,36 @@ describe('activity render lifecycle regressions', () => {
       renderer.root
         .findAllByType('Pressable' as React.ElementType)
         .find((node) => node.props['accessibilityLabel'] === 'Claim this turf');
+
+    it('shows saved splits without a raw map after the phone points expire', async () => {
+      mocks.recorder.deviceMetrics.mockResolvedValueOnce({
+        distanceMeters: 1200,
+        elapsedSeconds: 600,
+        movingPaceSecondsPerKm: 500,
+        fastestSplitKm: 1,
+        bestEfforts: [],
+        splits: [
+          {
+            km: 1,
+            distanceMeters: 1000,
+            movingSeconds: 500,
+            paceSecondsPerKm: 500,
+            elevationChangeMeters: null,
+            partial: false
+          }
+        ]
+      });
+      const renderer = await counted({
+        ...session,
+        state: 'processed',
+        remoteId: 'remote-1',
+        remoteStatus: 'derived'
+      });
+      expect(mocks.recorder.deviceMetrics).toHaveBeenCalledWith(session.id, session.accountId);
+      expect(text(renderer)).toContain('From your phone');
+      expect(text(renderer)).toContain('Km 1 · Best');
+      expect(renderer.root.findAllByType('MapSurface' as React.ElementType)).toHaveLength(0);
+    });
 
     it('offers to claim a counted Turf run on the Map, but not a counted Free run', async () => {
       const base = {

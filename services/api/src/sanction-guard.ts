@@ -57,7 +57,7 @@ interface SanctionStateRow {
  * a route pays a single round trip to know.
  */
 export const loadRestrictions = async (
-  database: Database,
+  database: Pick<Database, 'query'>,
   accountId: string,
   now: Date = new Date()
 ): Promise<AccountRestrictions> => {
@@ -79,6 +79,23 @@ export const loadRestrictions = async (
 };
 
 /**
+ * The words of a sharing refusal, or `undefined` when sharing is allowed. For
+ * a caller inside a transaction, which must not wait on a reply while it holds
+ * a lock; everything else uses `requireSharingAllowed`.
+ */
+export const sharingRefusal = async (
+  database: Pick<Database, 'query'>,
+  accountId: string
+): Promise<string | undefined> => {
+  const restrictions = await loadRestrictions(database, accountId);
+  if (!restrictions.sharingPaused) return undefined;
+  return (
+    restrictions.statement ??
+    'Sharing is paused on your account. Open your account settings to read the decision.'
+  );
+};
+
+/**
  * Guard for an act that publishes this account to other people: joining a
  * board, entering a contest, creating or joining a club, sending a friend
  * request.
@@ -95,12 +112,8 @@ export const requireSharingAllowed = async (
   reply: FastifyReply,
   accountId: string
 ): Promise<boolean> => {
-  const restrictions = await loadRestrictions(database, accountId);
-  if (!restrictions.sharingPaused) return true;
-  await reply.code(403).send({
-    message:
-      restrictions.statement ??
-      'Sharing is paused on your account. Open your account settings to read the decision.'
-  });
+  const message = await sharingRefusal(database, accountId);
+  if (message === undefined) return true;
+  await reply.code(403).send({ message });
   return false;
 };

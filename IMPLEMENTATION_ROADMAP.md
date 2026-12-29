@@ -2,6 +2,36 @@
 
 ## December release review
 
+- 2026-12-28 B130 ranks a competition's whole field, as the final result does, before hiding anyone
+  or cutting the standings to 500. Deploy the API to apply the fix. Showing your own rank above the
+  list needs an app build. Older apps keep working, and no database migration is needed.
+- 2026-12-28 B129 stops a runner who withdraws as a competition closes from being ranked or
+  notified. Deploy the API and worker together, away from a competition's closing midnight: the
+  fix only holds once both run it. No app build or database migration is needed.
+- 2026-12-28 B128 removes deleted watch runs from Profile at once after a Health Connect or Polar
+  disconnect, and reloads an open Profile after a Health Connect import. It needs an app build.
+  Check both disconnects on a phone, reopening Profile straight away, and an import with Profile
+  open. Imported runs appear once they've been checked and Profile refreshes.
+- 2026-12-28 B127 keeps late phone uploads in the week they were run in both run logs. Deploy the
+  API to apply the fix. No app build or database migration is needed.
+- 2026-12-28 B38 leaves short pauses out of a run's time and distance after upload. It applies to
+  runs started on the next app build. Check a 30-second pause on a phone, before and after upload.
+- 2026-12-28 B126 separates push revocation from credential cleanup. Queue schema 4 records
+  interrupted logouts. Check offline logout, restart and account switching on a shared phone.
+- 2026-12-28 B125 keeps Health Connect off after logout or account deletion, including when
+  an older read finishes later. Check sign-out during a watch import and reconnect on Android.
+- 2026-12-27 B124 retries safety updates during recording and shows the last confirmed queue
+  time, privacy gaps and failures. Release the API before the app so it can distinguish queued
+  areas from hidden ones. Check offline start, connection loss and recovery on two phones.
+- 2026-12-27 B123 binds safety sharing to one run. Migration `088` closes existing shares and
+  erases their areas. Coordinate the API and mobile update. Older apps cannot start new shares.
+  The revised notice (`2026-12-27`) requires renewed acceptance on release. Check offline finish
+  and a second run with two phones. See [ADR-0028](docs/adr/0028-one-run-safety-shares.md).
+- 2026-12-27 B122 applies the 30-day limit to confirmed runs on the phone. The next app build
+  cleans up existing installations. Check a device upgrade with an interrupted upload and an
+  older processed run before release.
+- 2026-12-27 B121 keeps hidden start times out of run log page tokens. Deploy the API to apply
+  the fix. No app build or database migration is needed.
 - 2026-12-22 full review: B113–B120 in `BUGS_AND_RISKS.md` (challenges could not be started, a dropped
   database connection stopped a service, and more). Needs migration `085` and an app build for B119 and B120.
 - TURFR 0.2.6 uses Android version code 10 for the next closed test (codes 8 and 9 were already used in Play Console). It adds the Profile's first-run empty states, steadier Social standings, the terms prompt fix (Community guidelines no longer signs you out), the GPS warm-up bar, hold feedback on Hold to unlock, a tidier Polar card and the iPhone fixes. Turf runs show held areas under the trail. The live privacy notice and signed bundle both use version `2026-12-16`. Before uploading, confirm Health Connect approval and Data safety answers and check the upgrade on a phone. See [Play submission](docs/play-store-submission.md).

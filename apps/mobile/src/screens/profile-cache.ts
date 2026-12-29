@@ -12,7 +12,7 @@ export function profileResource<T>(fetchValue: (previous: T | undefined) => Prom
   let value: T | undefined;
   let expiresAt = 0;
   let pending: Promise<T> | undefined;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(cleared: boolean) => void>();
 
   return {
     peek: () => value,
@@ -39,7 +39,7 @@ export function profileResource<T>(fetchValue: (previous: T | undefined) => Prom
       value = next;
       expiresAt = Date.now() + freshForMs;
     },
-    onInvalidate(listener: () => void) {
+    onInvalidate(listener: (cleared: boolean) => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -49,7 +49,7 @@ export function profileResource<T>(fetchValue: (previous: T | undefined) => Prom
       pending = undefined;
       expiresAt = 0;
       if (clear) value = undefined;
-      for (const notify of listeners) notify();
+      for (const notify of listeners) notify(clear);
     }
   };
 }
@@ -73,11 +73,17 @@ export function createProfileCache(api: MobileApiClient) {
     turf: profileResource(() => api.getTerritoryClaimSummary()),
     runs: {
       ...runs,
-      invalidate() {
-        runs.invalidate();
+      /** `clear` when watch runs were added or a source's runs deleted: open lists reload (B128). */
+      invalidate(clear = false) {
+        runs.invalidate(clear);
         // A deleted record must disappear from the chart and personal best too.
         training.invalidate(true);
-      }
+      },
+      /** Only for a clear: a single delete already takes its own card out of the list. */
+      onCleared: (listener: () => void) =>
+        runs.onInvalidate((cleared) => {
+          if (cleared) listener();
+        })
     }
   };
 }

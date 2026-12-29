@@ -55,15 +55,19 @@ describe('runLogViewFor (M9 9.14, ADR-0015)', () => {
 });
 
 describe('decodeCursor', () => {
-  it('reads back only well-formed cursors', () => {
-    const cursor = Buffer.from(
-      JSON.stringify(['2026-11-01T00:30:00.000Z', '00000000-0000-4000-8000-000000000001'])
-    ).toString('base64url');
-    expect(decodeCursor(cursor)).toEqual({
-      createdAt: '2026-11-01T00:30:00.000Z',
-      id: '00000000-0000-4000-8000-000000000001'
-    });
+  const id = '00000000-0000-4000-8000-000000000001';
+  const legacy = (value: string) =>
+    Buffer.from(JSON.stringify(['2026-11-01T00:30:00.000700Z', value])).toString('base64url');
+
+  it('uses only the run ID, including for pages loaded before the update', () => {
+    expect(decodeCursor(id)).toBe(id);
+    expect(decodeCursor(legacy(id))).toBe(id);
+  });
+
+  it('rejects malformed IDs before the database UUID cast', () => {
     expect(decodeCursor('nope')).toBeUndefined();
+    expect(decodeCursor('-'.repeat(36))).toBeUndefined();
+    expect(decodeCursor(legacy('-'.repeat(36)))).toBeUndefined();
     expect(decodeCursor(Buffer.from('["x","y"]').toString('base64url'))).toBeUndefined();
   });
 });

@@ -1,10 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { lightness, mockApi } from './mock-api';
 
 test.beforeEach(async ({ page }) => mockApi(page));
 
-const canvas = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+const canvas = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
 test.describe('theme (ADR-0016)', () => {
   test('is light by default, even on a dark device', async ({ page }) => {

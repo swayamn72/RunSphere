@@ -341,14 +341,16 @@ export const SafetyContactParamsSchema = Type.Object(
 export const SafetyShareRequestSchema = Type.Object(
   {
     safetyContactId: UuidSchema,
-    activityId: Type.Optional(UuidSchema),
-    durationMinutes: Type.Integer({ minimum: 15, maximum: 480 })
+    /** Reserved on this phone before recording, then used as the upload idempotency key. */
+    recordingId: UuidSchema,
+    durationMinutes: Type.Integer({ minimum: 15, maximum: 60 })
   },
   { ...Strict, $id: 'SafetyShareRequest' }
 );
 export const SafetyShareResponseSchema = Type.Object(
   {
     id: UuidSchema,
+    recordingId: UuidSchema,
     safetyContactId: UuidSchema,
     status: Type.Union([Type.Literal('active'), Type.Literal('revoked'), Type.Literal('expired')]),
     delayMinutes: Type.Literal(15),
@@ -384,13 +386,23 @@ export const SafetyShareParamsSchema = Type.Object(
   { shareId: UuidSchema },
   { ...Strict, $id: 'SafetyShareParams' }
 );
+export const SafetyRecordingParamsSchema = Type.Object(
+  { recordingId: UuidSchema },
+  { ...Strict, $id: 'SafetyRecordingParams' }
+);
 export const SafetyShareUpdateRequestSchema = Type.Object(
   {
+    recordingId: UuidSchema,
     latitude: Type.Number({ minimum: -90, maximum: 90 }),
     longitude: Type.Number({ minimum: -180, maximum: 180 }),
     observedAt: Type.String({ format: 'date-time' })
   },
   { ...Strict, $id: 'SafetyShareUpdateRequest' }
+);
+/** Owner only. A queued area is still subject to the delay and a later update. */
+export const SafetyShareUpdateResponseSchema = Type.Object(
+  { outcome: Type.Union([Type.Literal('queued'), Type.Literal('private-zone')]) },
+  { ...Strict, $id: 'SafetyShareUpdateResponse' }
 );
 export const SafetyShareReadResponseSchema = Type.Object(
   {
@@ -1009,17 +1021,20 @@ export const RunLogItemSchema = Type.Object(
 );
 export const RunLogQuerySchema = Type.Object(
   {
+    /** Includes cursors returned before the switch to run IDs. */
     cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
     /** A shorter page, such as your profile's first few runs; 20 without it. */
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RUN_LOG_PAGE_SIZE }))
   },
   { ...Strict, $id: 'RunLogQuery' }
 );
+/** Only the last run's ID may leave the server as a cursor, even for imported runs. */
+const RunLogCursorSchema = Type.Union([UuidSchema, Type.Null()]);
 export const RunLogResponseSchema = Type.Object(
   {
     data: Type.Array(RunLogItemSchema, { maxItems: RUN_LOG_PAGE_SIZE }),
     /** Pass back as `cursor` for the next page; null on the last one. */
-    nextCursor: Type.Union([Type.String(), Type.Null()])
+    nextCursor: RunLogCursorSchema
   },
   { $id: 'RunLogResponse' }
 );
@@ -1031,7 +1046,7 @@ export const ProfileRunsResponseSchema = Type.Object(
   {
     visible: Type.Boolean(),
     data: Type.Array(RunLogItemSchema, { maxItems: RUN_LOG_PAGE_SIZE }),
-    nextCursor: Type.Union([Type.String(), Type.Null()])
+    nextCursor: RunLogCursorSchema
   },
   { $id: 'ProfileRunsResponse' }
 );
@@ -1228,6 +1243,7 @@ export type EmailVerificationCompleteRequest = Static<
 export type SafetyShareRequest = Static<typeof SafetyShareRequestSchema>;
 export type SafetyShareResponse = Static<typeof SafetyShareResponseSchema>;
 export type SafetyShareUpdateRequest = Static<typeof SafetyShareUpdateRequestSchema>;
+export type SafetyShareUpdateResponse = Static<typeof SafetyShareUpdateResponseSchema>;
 export type SafetyShareReadResponse = Static<typeof SafetyShareReadResponseSchema>;
 export type AccountExportResponse = Static<typeof AccountExportResponseSchema>;
 export type AccountDeletionRequest = Static<typeof AccountDeletionRequestSchema>;

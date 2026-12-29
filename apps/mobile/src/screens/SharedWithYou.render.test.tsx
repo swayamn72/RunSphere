@@ -86,4 +86,33 @@ describe('shared with you (M3.6)', () => {
     await press(renderer, 'Open the approximate area for Maya in maps');
     expect(openUrl).toHaveBeenCalledWith(expect.stringMatching(/^geo:.*\(Approximate area\)$/));
   });
+
+  it('never opens a saved tile if access ends between check-in and the map tap', async () => {
+    const readDelayedSafetyShare = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'active',
+        delayMinutes: 15,
+        tileSizeMeters: 500,
+        updates: [{ tileX: 12, tileY: 14, observedAt: share.startedAt }]
+      })
+      .mockRejectedValueOnce(new Error('stopped'));
+    const openUrl = vi.fn();
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(
+        <SharedWithYou
+          openUrl={openUrl}
+          api={{
+            listReceivedSafetyShares: async () => [share],
+            readDelayedSafetyShare
+          }}
+        />
+      );
+    });
+    await press(renderer, 'Check in on Maya');
+    await press(renderer, 'Open the approximate area for Maya in maps');
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(texts(renderer)).not.toContain('Open approximate area');
+  });
 });

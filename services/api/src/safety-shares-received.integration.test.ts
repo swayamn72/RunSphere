@@ -14,6 +14,7 @@ import { buildApp } from './app.js';
  * list carries who and until when, never a location.
  */
 const enabled = postgisIntegrationEnabled();
+const recordingId = randomUUID();
 const describePostgis = enabled ? describe : describe.skip;
 const db = createDatabase(defaultDatabaseUrl(process.env));
 const app = buildApp({ db, authSecret: 'safety-received-integration-secret' });
@@ -88,7 +89,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     if (started.statusCode === 201) expect(await received(contact)).toEqual([]);
 
@@ -101,7 +102,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     expect(share.statusCode).toBe(201);
     const shareId = (share.json() as { id: string }).id;
@@ -142,9 +143,14 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     const shareId = (share.json() as { id: string }).id;
+    await db.query(
+      `INSERT INTO safety_share_updates
+      (share_session_id, tile_x, tile_y, observed_at, available_at) VALUES ($1, 1, 1, now(), now())`,
+      [shareId]
+    );
     await db.query(
       `UPDATE safety_share_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1`,
       [shareId]
@@ -157,6 +163,12 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       headers: as(contact)
     });
     expect(updates.statusCode).toBe(403);
+    // The worker's status transition must also erase stored tiles.
+    await db.query("UPDATE safety_share_sessions SET status = 'expired' WHERE id = $1", [shareId]);
+    expect(
+      (await db.query('SELECT id FROM safety_share_updates WHERE share_session_id = $1', [shareId]))
+        .rows
+    ).toEqual([]);
   });
 
   it('hides shares and their updates after either runner blocks the other', async () => {
@@ -180,7 +192,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
         method: 'POST',
         url: '/v1/safety-shares',
         headers: as(sharer),
-        payload: { safetyContactId: contactId, durationMinutes: 60 }
+        payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
       });
       expect(started.statusCode).toBe(201);
       const shareId = (started.json() as { id: string }).id;
@@ -190,12 +202,17 @@ describePostgis('safety shares sent to you (M3.6)', () => {
             method: 'POST',
             url: `/v1/safety-shares/${shareId}/updates`,
             headers: as(sharer),
-            payload: { latitude: 1, longitude: 10, observedAt: new Date().toISOString() }
+            payload: {
+              recordingId,
+              latitude: 1,
+              longitude: 10,
+              observedAt: new Date().toISOString()
+            }
           })
         ).statusCode
-      ).toBe(204);
+      ).toBe(200);
       await db.query(
-        `UPDATE safety_share_updates SET available_at = now() WHERE share_session_id = $1`,
+        `UPDATE safety_share_updates SET available_at = created_at WHERE share_session_id = $1`,
         [shareId]
       );
       expect(
@@ -225,7 +242,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
         method: 'POST',
         url: '/v1/safety-shares',
         headers: as(sharer),
-        payload: { safetyContactId: contactId, durationMinutes: 60 }
+        payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
       });
       expect(restart.statusCode).toBe(403);
 
@@ -271,7 +288,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     expect(share.statusCode).toBe(201);
     const shareId = (share.json() as { id: string }).id;
@@ -305,7 +322,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     const shareId = (share.json() as { id: string }).id;
     // Synthetic coordinates, nowhere in particular.
@@ -320,22 +337,29 @@ describePostgis('safety shares sent to you (M3.6)', () => {
         method: 'POST',
         url: `/v1/safety-shares/${shareId}/updates`,
         headers: as(sharer),
-        payload: { latitude, longitude, observedAt }
+        payload: { recordingId, latitude, longitude, observedAt }
       });
 
     // Inside the zone, and just outside it (within the 200 m reach).
-    expect((await update(1, 10, new Date(Date.now() - 60_000).toISOString())).statusCode).toBe(204);
-    expect((await update(1.0035, 10, new Date(Date.now() - 50_000).toISOString())).statusCode).toBe(
-      204
+    const hidden = { outcome: 'private-zone' };
+    expect((await update(1, 10, new Date(Date.now() - 60_000).toISOString())).json()).toEqual(
+      hidden
     );
-    // Well away from it.
-    expect((await update(1.05, 10, new Date(Date.now() - 40_000).toISOString())).statusCode).toBe(
-      204
+    expect((await update(1.0035, 10, new Date(Date.now() - 50_000).toISOString())).json()).toEqual(
+      hidden
     );
+    // Well away from it. Retrying the same fix after losing the response
+    // acknowledges the one stored tile without resetting its delay.
+    const observedAt = new Date(Date.now() - 40_000).toISOString();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const accepted = await update(1.05, 10, observedAt);
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json()).toEqual({ outcome: 'queued' });
+    }
     // ~420 m out, past any point-based reach, but in a tile that touches the
     // zone: the contact would still be shown the home tile, so it is dropped.
-    expect((await update(1.0038, 10, new Date(Date.now() - 30_000).toISOString())).statusCode).toBe(
-      204
+    expect((await update(1.0038, 10, new Date(Date.now() - 30_000).toISOString())).json()).toEqual(
+      hidden
     );
 
     const stored = await db.query<{ count: number }>(
@@ -358,7 +382,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     const shareId = (started.json() as { id: string }).id;
     for (const [latitude, age] of [
@@ -372,13 +396,14 @@ describePostgis('safety shares sent to you (M3.6)', () => {
             url: `/v1/safety-shares/${shareId}/updates`,
             headers: as(sharer),
             payload: {
+              recordingId,
               latitude,
               longitude: 10,
               observedAt: new Date(Date.now() - age).toISOString()
             }
           })
         ).statusCode
-      ).toBe(204);
+      ).toBe(200);
 
     await app.inject({
       method: 'POST',
@@ -387,7 +412,7 @@ describePostgis('safety shares sent to you (M3.6)', () => {
       payload: { name: 'Home', center: { latitude: 1, longitude: 10 } }
     });
     await db.query(
-      `UPDATE safety_share_updates SET available_at = now() - interval '1 second' WHERE share_session_id = $1`,
+      `UPDATE safety_share_updates SET available_at = created_at WHERE share_session_id = $1`,
       [shareId]
     );
     const response = await app.inject({
@@ -602,6 +627,93 @@ describePostgis('who can be invited, and declining', () => {
 });
 
 describePostgis('your own active shares', () => {
+  it('isolates two runs, stops every contact and never releases a delayed tile after finish', async () => {
+    const owner = await member('runsender');
+    const first = await member('firstfriend');
+    const second = await member('nextfriend');
+    const connect = async (who: Member) => {
+      const id = (await invite(owner, who.email)).json<{ id: string }>().id;
+      await app.inject({
+        method: 'POST',
+        url: `/v1/safety-contacts/${id}/accept`,
+        headers: as(who)
+      });
+      return id;
+    };
+    const contact = await connect(first);
+    const other = await connect(second);
+    const start = (safetyContactId: string, key?: string, durationMinutes = 60) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/safety-shares',
+        headers: as(owner),
+        payload: { safetyContactId, durationMinutes, recordingId: key }
+      });
+    const a = randomUUID();
+    const b = randomUUID();
+    expect((await start(contact)).statusCode).toBe(400);
+    expect((await start(contact, a, 61)).statusCode).toBe(400);
+    const session = await start(contact, a);
+    expect(session.json()).toMatchObject({ recordingId: a });
+    const id = session.json<{ id: string }>().id;
+    await start(other, a);
+    const next = (await start(contact, b)).json<{ id: string }>().id;
+    const update = (shareId: string, key: string, age = 0) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/safety-shares/${shareId}/updates`,
+        headers: as(owner),
+        payload: {
+          recordingId: key,
+          latitude: 1,
+          longitude: 10,
+          observedAt: new Date(Date.now() - age).toISOString()
+        }
+      });
+    const read = () =>
+      app.inject({ method: 'GET', url: `/v1/safety-shares/${id}/updates`, headers: as(first) });
+    const stop = (who: Member) =>
+      app.inject({
+        method: 'DELETE',
+        url: `/v1/safety-shares/recordings/${a}`,
+        headers: as(who)
+      });
+    const tiles = async (shareId: string) =>
+      (await db.query('SELECT id FROM safety_share_updates WHERE share_session_id = $1', [shareId]))
+        .rows;
+    expect((await update(id, b)).statusCode).toBe(404);
+    expect((await update(id, a, 960000)).statusCode).toBe(200);
+    await db.query(
+      `UPDATE safety_share_updates SET created_at = now() - interval '16 minutes',
+      available_at = now() - interval '1 minute' WHERE share_session_id = $1`,
+      [id]
+    );
+    // No later fix since the phone went offline. Waiting alone releases nothing.
+    expect((await read()).json()).toMatchObject({ updates: [] });
+    expect((await update(id, a)).statusCode).toBe(200);
+    expect((await read()).json<{ updates: unknown[] }>().updates).toHaveLength(1);
+    expect((await update(next, b)).statusCode).toBe(200);
+    await stop(first);
+    expect(await tiles(id)).toHaveLength(2);
+    expect((await stop(owner)).statusCode).toBe(204);
+    expect((await stop(owner)).statusCode).toBe(204);
+    expect((await read()).statusCode).toBe(403);
+    expect((await update(id, a)).statusCode).toBe(404);
+    expect(await tiles(id)).toHaveLength(0);
+    expect(await received(second)).toEqual([]);
+    expect((await received(first)).map((item) => item.id)).toEqual([next]);
+    expect(await tiles(next)).toHaveLength(1);
+    // Upload can beat a queued stop to the server.
+    await db.query(
+      `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint, source)
+      VALUES ($1, $2, 'run', 'safety-test', 'phone')`,
+      [owner.id, b]
+    );
+    expect(await received(first)).toEqual([]);
+    expect(await tiles(next)).toHaveLength(0);
+    expect((await start(contact, b)).statusCode).toBe(403);
+  });
+
   it('lists a running share for its sharer only, until it is stopped', async () => {
     const sharer = await member('actsharer');
     const contact = await member('actcontact');
@@ -615,7 +727,7 @@ describePostgis('your own active shares', () => {
       method: 'POST',
       url: '/v1/safety-shares',
       headers: as(sharer),
-      payload: { safetyContactId: contactId, durationMinutes: 60 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 60 }
     });
     const shareId = (share.json() as { id: string }).id;
     const active = async (who: Member) =>

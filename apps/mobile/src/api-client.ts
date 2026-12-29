@@ -111,6 +111,7 @@ import type {
   SafetyShareRequest,
   SafetyShareResponse,
   SafetyShareUpdateRequest,
+  SafetyShareUpdateResponse,
   TerritoryEnrollmentRequest,
   TerritoryClaimActivityResponse,
   TerritoryClaimBounds,
@@ -181,6 +182,8 @@ export interface ActivityPoint {
   heartRateBpm?: number;
   /** Android marked this fix as mock location (B100). Sent only when true. */
   mocked?: boolean;
+  /** First clear point after a pause: the step into it doesn't count (B38). Sent only when true. */
+  afterPause?: boolean;
 }
 export interface ActivityChunk {
   sequence: number;
@@ -542,26 +545,49 @@ export class MobileApiClient {
       body: {}
     });
   }
-  async startSafetyShare(share: SafetyShareRequest): Promise<SafetyShareResponse> {
-    return this.request('/v1/safety-shares', { method: 'POST', body: share });
+  async startSafetyShare(share: SafetyShareRequest, account: string): Promise<SafetyShareResponse> {
+    return this.request('/v1/safety-shares', { method: 'POST', body: share, account });
   }
   /** Your own shares still running, so stopping one works after leaving Safety. */
-  async listActiveSafetyShares(): Promise<readonly SafetyShareResponse[]> {
+  async listActiveSafetyShares(account: string): Promise<readonly SafetyShareResponse[]> {
     return (
-      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', { method: 'GET' })
+      await this.request<SafetyShareListResponse>('/v1/safety-shares/active', {
+        method: 'GET',
+        account
+      })
     ).data;
   }
   /** One position for a share. The server coarsens it to a tile and holds it back 15 minutes. */
-  async sendSafetyShareUpdate(id: string, update: SafetyShareUpdateRequest): Promise<void> {
-    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}/updates`, {
-      method: 'POST',
-      body: update,
-      empty: true
-    });
+  async sendSafetyShareUpdate(
+    id: string,
+    update: SafetyShareUpdateRequest,
+    account: string
+  ): Promise<SafetyShareUpdateResponse> {
+    const { body, status } = await this.requestWithStatus<SafetyShareUpdateResponse>(
+      `/v1/safety-shares/${encodeURIComponent(id)}/updates`,
+      { method: 'POST', account, body: update }
+    );
+    if (body?.outcome !== 'queued' && body?.outcome !== 'private-zone') {
+      throw new ApiFailure(status, 'Could not confirm this safety update.');
+    }
+    return body;
   }
-  async stopSafetyShare(id: string): Promise<void> {
-    await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {
+  async stopSafetyShare(id: string, account: string): Promise<void> {
+    try {
+      await this.request(`/v1/safety-shares/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        account,
+        empty: true
+      });
+    } catch (error) {
+      // Already stopped or expired since the last attempt.
+      if (!(error instanceof ApiFailure && error.status === 404)) throw error;
+    }
+  }
+  async stopSafetyRecording(id: string, account: string): Promise<void> {
+    await this.request(`/v1/safety-shares/recordings/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      account,
       empty: true
     });
   }
@@ -749,8 +775,11 @@ export class MobileApiClient {
    * it and chooses to (ADR-0020 decision 7). The server never takes `phone`
    * or `file` here, so runs recorded or added one by one can't go this way.
    */
-  async deleteRunsFromSource(source: ConnectedRunSource): Promise<SourceRunsDeleteResponse> {
-    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE' });
+  async deleteRunsFromSource(
+    source: ConnectedRunSource,
+    account: string
+  ): Promise<SourceRunsDeleteResponse> {
+    return this.request(`/v1/activity-sources/${source}/runs`, { method: 'DELETE', account });
   }
 
   /** Watch brands the runner can connect, or has (ADR-0020 step 5). */

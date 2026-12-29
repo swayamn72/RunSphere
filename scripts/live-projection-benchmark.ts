@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import type { Geometry, Position } from 'geojson';
+import type { Geometry } from 'geojson';
 import type { RecordedLocationSample } from '../apps/mobile/src/activity-recorder-core.ts';
 import { LIVE_SAMPLE_PAGE_SIZE } from '../apps/mobile/src/activity-recorder-core.ts';
 import {

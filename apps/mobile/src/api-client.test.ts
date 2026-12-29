@@ -121,6 +121,69 @@ describe('mobile API read reuse', () => {
       `${base}&grid=0`
     ]);
   });
+
+  describe('run log pages after the runs change (B128)', () => {
+    const setup = async () => {
+      const storage = createAuthStorage(new MemorySecureStore());
+      await storage.save({
+        ...session,
+        accessToken: `${btoa(JSON.stringify({ sub: 'account-1' }))}.signature`
+      });
+      const fetcher = vi.fn<typeof fetch>(async () =>
+        Response.json({ data: [], nextCursor: null })
+      );
+      const client = new MobileApiClient('https://api.runsphere.test', fetcher, storage);
+      return {
+        client,
+        fetcher,
+        reads: () => fetcher.mock.calls.filter(([, init]) => init?.method === 'GET').length,
+        readPages: () => Promise.all([client.getRunLog(undefined, 5), client.getRunLog('next')])
+      };
+    };
+
+    it.each<[string, (client: MobileApiClient) => Promise<unknown>]>([
+      ['Health Connect delete', (api) => api.deleteRunsFromSource('health_connect', 'account-1')],
+      ['Polar disconnect and delete', (api) => api.disconnectWearable('polar', 'delete')],
+      ['file import', (api) => api.importActivityFile(new Uint8Array([1]))],
+      ['watch run upload', (api) => api.finalizeActivity('run-1', [], 'account-1')]
+    ])('loads every page again after a %s, but not after a failed one', async (_name, change) => {
+      const { client, fetcher, reads, readPages } = await setup();
+      await readPages();
+      fetcher.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+      await expect(change(client)).rejects.toMatchObject({ status: 503 });
+      await readPages();
+      expect(reads()).toBe(2);
+      await change(client);
+      await readPages();
+      expect(reads()).toBe(4);
+    });
+
+    it('keeps the pages when Polar is disconnected and its runs stay', async () => {
+      const { client, reads, readPages } = await setup();
+      await readPages();
+      await client.disconnectWearable('polar', 'keep');
+      await readPages();
+      expect(reads()).toBe(2);
+    });
+
+    it('never reuses a read that started before the delete and answered after it', async () => {
+      const { client, fetcher, reads } = await setup();
+      let answer!: (response: Response) => void;
+      fetcher.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        })
+      );
+      const late = client.getRunLog(undefined, 5);
+      await vi.waitFor(() => expect(reads()).toBe(1));
+      await client.deleteRunsFromSource('health_connect', 'account-1');
+      await client.getRunLog(undefined, 5);
+      answer(Response.json({ data: [{ id: 'deleted' }], nextCursor: null }));
+      await late;
+      expect((await client.getRunLog(undefined, 5)).data).toEqual([]);
+      expect(reads()).toBe(2);
+    });
+  });
 });
 
 describe('mobile API auth client', () => {
@@ -411,10 +474,11 @@ const json = (payload: unknown, status = 200) =>
 
 /** Signed-in client that records every outbound call for boundary assertions. */
 const recordingClient = async (
-  responder: (call: RecordedCall) => Response
+  responder: (call: RecordedCall) => Response,
+  credentials = session
 ): Promise<{ client: MobileApiClient; calls: RecordedCall[] }> => {
   const storage = createAuthStorage(new MemorySecureStore());
-  await storage.save(session);
+  await storage.save(credentials);
   const calls: RecordedCall[] = [];
   const client = new MobileApiClient(
     'https://api.runsphere.test',
@@ -673,8 +737,11 @@ describe('mobile API non-JSON answers', () => {
   });
 
   it('still accepts a body-less 204 on an empty-response route', async () => {
-    const { client } = await recordingClient(() => new Response(null, { status: 204 }));
-    await expect(client.stopSafetyShare('share-1')).resolves.toBeUndefined();
+    const { client } = await recordingClient(() => new Response(null, { status: 204 }), {
+      ...session,
+      accessToken: `${globalThis.btoa(JSON.stringify({ sub: 'owner' }))}.signature`
+    });
+    await expect(client.stopSafetyShare('share-1', 'owner')).resolves.toBeUndefined();
   });
 });
 
@@ -911,6 +978,60 @@ describe('a run upload bound to its account', () => {
   });
   const chunk = { sequence: 0, points: [] };
 
+  it('requires an explicit safety update result for the current account', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(signedInAs('owner'));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ outcome: 'private-zone' }))
+      .mockResolvedValueOnce(Response.json({ outcome: 'queued' }));
+    const client = new MobileApiClient('https://api.runsphere.test', request, storage);
+    const send = (account = 'owner') =>
+      client.sendSafetyShareUpdate(
+        'share',
+        {
+          recordingId: 'one',
+          latitude: 1,
+          longitude: 10,
+          observedAt: '2026-12-27T00:00:00Z'
+        },
+        account
+      );
+    await expect(send('other')).rejects.toMatchObject({ kind: 'session-changed' });
+    expect(request).not.toHaveBeenCalled();
+    await expect(send()).rejects.toBeInstanceOf(ApiFailure);
+    await expect(send()).rejects.toBeInstanceOf(ApiFailure);
+    await expect(send()).resolves.toEqual({ outcome: 'private-zone' });
+    await expect(send()).resolves.toEqual({ outcome: 'queued' });
+  });
+
+  it('only sends safety stops for the signed-in account and accepts a repeated stop', async () => {
+    const storage = createAuthStorage(new MemorySecureStore());
+    await storage.save(signedInAs('owner'));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ message: 'Already ended' }, { status: 404 }));
+    const client = new MobileApiClient('https://api.runsphere.test', request, storage);
+    await expect(client.stopSafetyRecording('one', 'another')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    await expect(client.stopSafetyShare('share-1', 'another')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    expect(request).not.toHaveBeenCalled();
+    await client.stopSafetyRecording('one', 'owner');
+    expect(request).toHaveBeenCalledWith(
+      'https://api.runsphere.test/v1/safety-shares/recordings/one',
+      expect.objectContaining({ method: 'DELETE' })
+    );
+    await client.stopSafetyShare('share-1', 'owner');
+    await expect(client.stopSafetyShare('share-1', 'owner')).resolves.toBeUndefined();
+  });
+
   it('sends nothing as another account that signed in mid-upload', async () => {
     // Account A's points are already loaded when A signs out and B signs in.
     // Each request reads the current sign-in, so without the binding the rest
@@ -934,6 +1055,9 @@ describe('a run upload bound to its account', () => {
       client.createActivity('run', 'key-1', undefined, undefined, undefined, 'account-a')
     ).rejects.toBeInstanceOf(AuthFailure);
     await expect(client.deleteActivity('run-1', 'account-a')).rejects.toMatchObject({
+      kind: 'session-changed'
+    });
+    await expect(client.deleteRunsFromSource('health_connect', 'account-a')).rejects.toMatchObject({
       kind: 'session-changed'
     });
     expect(fetcher).toHaveBeenCalledTimes(1);

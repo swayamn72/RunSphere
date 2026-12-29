@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { SAFETY_SEND_INTERVAL_MS, shouldSendSample, tileKey } from './safety-share-sender-model';
+import {
+  retryAfterFailure,
+  SAFETY_SEND_INTERVAL_MS,
+  shouldSendSample,
+  tileKey,
+  type Retry
+} from './safety-share-sender-model';
 
 // Synthetic coordinates, nowhere in particular.
 const at = (latitude: number, recordedAt: string, accuracy: number | null = 8) => ({
@@ -12,6 +18,15 @@ const T0 = '2026-12-07T05:00:00.000Z';
 const later = (ms: number) => new Date(Date.parse(T0) + ms).toISOString();
 
 describe('when a run sends its position to a safety share', () => {
+  it('backs off consecutive failures to one attempt a minute', () => {
+    let retry: Retry | undefined;
+    for (const seconds of [5, 10, 20, 40, 60, 60]) {
+      const now: number = retry?.at ?? Date.parse(T0);
+      retry = retryAfterFailure(now, retry);
+      expect(retry.at - now).toBe(seconds * 1000);
+    }
+  });
+
   it('sends the first usable fix straight away', () => {
     expect(shouldSendSample({}, at(1, T0), 500)).toBe(true);
   });

@@ -13,7 +13,8 @@
 // courts from config, app labels corrected. Published (no longer a draft) for launch.
 // 2026-12-16: watch runs and heart rate from Health Connect and Polar (ADR-0020), the run
 // notification, map location, watch keys and disconnecting. Published for 0.2.3.
-// 2026-12-27: runs and heart rate from Apple Health on iPhone.
+// 2026-12-27: runs and heart rate from Apple Health on iPhone; one recording per safety share
+// and what happens when a stop is offline.
 export const LEGAL_POLICY_VERSION = '2026-12-27';
 
 export const LEGAL_PAGES = {

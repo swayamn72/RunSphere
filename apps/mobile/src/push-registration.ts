@@ -43,6 +43,8 @@ export interface PushRegistrationDependencies {
   api: PushRegistrationApi;
   source: PushTokenSource;
   store: PushRegistrationStore;
+  /** A new sign-in must claim the device even if the previous record survived logout. */
+  freshSignIn?: boolean;
 }
 
 export type PushRegistrationOutcome =
@@ -104,7 +106,12 @@ export const createPushRegistrationStore = (store: SecureKeyValueStore): PushReg
     await store.setItemAsync(registrationKey, JSON.stringify(record));
   },
   async clear() {
-    await store.deleteItemAsync(registrationKey);
+    try {
+      await store.deleteItemAsync(registrationKey);
+    } catch {
+      // Leave no address to mistake for a live registration on the next launch.
+      await store.setItemAsync(registrationKey, 'null');
+    }
   }
 });
 
@@ -116,7 +123,8 @@ export const createPushRegistrationStore = (store: SecureKeyValueStore): PushReg
 export const registerForPush = async ({
   api,
   source,
-  store
+  store,
+  freshSignIn = false
 }: PushRegistrationDependencies): Promise<PushRegistrationOutcome> => {
   const state = stateFor(store);
   const generation = state.generation;
@@ -130,7 +138,11 @@ export const registerForPush = async ({
   if (permission !== 'granted') {
     // A withdrawn permission must reach the server: otherwise it keeps sending
     // to an address the OS will never deliver to.
-    await revokePushRegistration({ api, store });
+    try {
+      await revokePushRegistration({ api, store });
+    } catch {
+      return 'failed';
+    }
     return permission === 'denied' ? 'permission-denied' : 'unavailable';
   }
 
@@ -142,11 +154,10 @@ export const registerForPush = async ({
   }
   if (!token) return 'unavailable';
 
-  const existing = await store.read();
-  if (state.generation !== generation) return 'unavailable';
-  if (existing?.token === token) return 'unchanged';
-
   try {
+    const existing = freshSignIn ? undefined : await store.read();
+    if (state.generation !== generation) return 'unavailable';
+    if (existing?.token === token) return 'unchanged';
     const device = await api.registerPushDevice(token);
     await writeRegistration(state, async () => {
       if (state.generation === generation) await store.save({ deviceId: device.id, token });
@@ -170,14 +181,16 @@ export const revokePushRegistration = async ({
   store
 }: Pick<PushRegistrationDependencies, 'api' | 'store'>): Promise<void> => {
   const state = stateFor(store);
-  state.generation++;
+  const generation = ++state.generation;
   await state.pendingWrite;
-  const existing = await store.read();
-  if (!existing) return;
   try {
+    const existing = await store.read();
+    if (!existing || state.generation !== generation) return;
     await api.revokePushDevice(existing.deviceId);
   } catch {
-    // Best-effort: the server also revokes a token the provider rejects.
+    // A failed local read or remote revoke still needs a local wipe.
   }
-  await writeRegistration(state, () => store.clear());
+  await writeRegistration(state, async () => {
+    if (state.generation === generation) await store.clear();
+  });
 };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { Text } from './src/components/Text';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
@@ -60,7 +60,8 @@ import { RunDetailScreen } from './src/screens/RunDetailScreen';
 import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-prompt-model';
 import { PrimaryButton } from './src/components/primitives';
 import { useAppStyles } from './src/components/styles';
-import { coordinateLogout } from './src/logout-coordinator';
+import { createSessionLogout } from './src/logout-coordinator';
+import { LogoutScreen } from './src/screens/LogoutScreen';
 import { setGuidanceStore } from './src/loop-guidance';
 import { persistentGuidanceStore } from './src/loop-guidance.native';
 import {
@@ -130,8 +131,32 @@ setGuidanceStore(persistentGuidanceStore);
 setTourStore(persistentTourStore);
 setTurfStoryStore(persistentTurfStoryStore);
 const apiClient = new MobileApiClient(undefined, fetch, authStorage);
+const sessionLogout = createSessionLogout({
+  api: apiClient,
+  auth: authStorage,
+  queue: activityQueue,
+  clearAccount: clearAccountOnPhone,
+  push: { revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore }) }
+});
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
-const safetyShareSender = createSafetyShareSender(apiClient);
+const safetyShareSender = createSafetyShareSender({
+  async listActiveSafetyShares(accountId, recordingId) {
+    // An ordinary offline run has no contacts to look up or warn about.
+    if (!(await activityRecorder.safety.hasRecording(accountId, recordingId))) return undefined;
+    const shares = await apiClient.listActiveSafetyShares(accountId);
+    const stopped = await activityRecorder.safety.suppressed(accountId);
+    return shares.filter((share) => !stopped.has(share.id) && !stopped.has(share.recordingId));
+  },
+  sendSafetyShareUpdate: (id, update, accountId) =>
+    apiClient.sendSafetyShareUpdate(id, update, accountId)
+});
+const recordingShares = {
+  ...safetyShareSender,
+  end(recordingId: string, accountId: string) {
+    safetyShareSender.end(recordingId, accountId);
+    void activityRecorder.safety.flush(accountId, apiClient);
+  }
+};
 const accountIdFromSession = (session: AuthSession): string => accountScopeFor(session);
 
 const BACKGROUND_SYNC_TASK = 'background-activity-sync';
@@ -143,11 +168,19 @@ if (TaskManager && BackgroundFetch) {
     TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
       const outcome = await runBackgroundSync({
         readAccountId: async () => {
+          await activityQueue.initialize();
+          if (await activityQueue.pendingLogout()) return undefined;
           const session = await authStorage.read();
           return session ? accountIdFromSession(session) : undefined;
         },
         openStore: () => activityRecorder.initialize(),
-        syncPending: (accountId) => activitySync.syncPending(accountId),
+        syncPending: async (accountId) => {
+          const [results] = await Promise.all([
+            activitySync.syncPending(accountId),
+            activityRecorder.safety.flush(accountId, apiClient)
+          ]);
+          return results;
+        },
         onError: (error) => console.error('Background sync failed:', error)
       });
       return outcome === 'new-data'
@@ -236,6 +269,21 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  // Undefined keeps the current screen. A null target preserves runs on expiry.
+  const [signOutTarget, setSignOutTarget] = useState<string | null>();
+  useEffect(() => {
+    if (!accountId) return;
+    const retry = () => void activityRecorder.safety.flush(accountId, apiClient);
+    retry();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') retry();
+    });
+    const timer = setInterval(retry, 30_000);
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [accountId]);
   const [runner, setRunner] = useState<RunnerSelection>();
   // Only the newest authenticated recovery may restore a local route.
   const recoveryAttempt = useRef(0);
@@ -256,7 +304,8 @@ function RunSphereApp() {
       })
       .catch(() => undefined);
   }, [activeTab, accountId, profileCache]);
-  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(), [profileCache]);
+  // Cleared, not just expired, so a run list already open loads again (B128).
+  const refreshRuns = useCallback(() => profileCache?.runs.invalidate(true), [profileCache]);
   // New watch runs on app open, for an account that connected Health Connect (ADR-0020 4c).
   useHealthConnectAutoSync({
     enabled: WEARABLES_ENABLED && onboarding.step === 'complete',
@@ -273,6 +322,20 @@ function RunSphereApp() {
   const [initializationState, setInitializationState] = useState<
     'loading' | 'ready' | 'storage-failure'
   >('loading');
+  // Native initialization runs only once per process. A phone can resume the
+  // same process days later, or keep the app open across a retention deadline.
+  useEffect(() => {
+    if (initializationState !== 'ready') return;
+    const sweep = () => void activityRecorder.purgeExpiredSamples();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sweep();
+    });
+    const timer = setInterval(sweep, 60 * 60 * 1_000);
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [initializationState]);
   const [selectedQuest, setSelectedQuest] = useState<QuestSummary>();
   /**
    * The surface open over the current tab, if any. One value rather than a
@@ -353,11 +416,12 @@ function RunSphereApp() {
    * which `gameplay.md` requires to happen in context — the context being an
    * account that now has an inbox, rather than a cold first launch.
    */
-  const claimPushAddress = useCallback(() => {
+  const claimPushAddress = useCallback((freshSignIn = false) => {
     void registerForPush({
       api: apiClient,
       source: nativePushTokenSource,
-      store: pushRegistrationStore
+      store: pushRegistrationStore,
+      freshSignIn
     });
   }, []);
   const restoreAccountRecording = useCallback(
@@ -394,6 +458,12 @@ function RunSphereApp() {
     void (async () => {
       try {
         await Promise.all([activityQueue.initialize(), activityRecorder.initialize()]);
+        // Never restore a session interrupted during sign-out.
+        const pending = await activityQueue.pendingLogout();
+        if (pending) {
+          if (mounted) setSignOutTarget(pending.clearAccountId);
+          return;
+        }
 
         if (BackgroundFetch) {
           try {
@@ -452,20 +522,17 @@ function RunSphereApp() {
     setStoryOpen(false);
     setAccountId(undefined);
     setRunner(undefined);
+    setSignOutTarget(undefined);
     dispatch({ type: 'logoutComplete' });
   }, []);
-  const expireSession = useCallback(() => {
-    void coordinateLogout({
-      api: apiClient,
-      auth: authStorage,
-      queue: activityQueue,
-      push: {
-        revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore })
-      },
-      ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {}),
-      clearRecorder: false
-    }).then(finishSession);
-  }, [accountId, finishSession]);
+  const signOut = useCallback((clearAccountId: string | null) => {
+    setSignOutTarget((current) => (current === undefined ? clearAccountId : current));
+    // Hide the account and stop starting work for it, including on a failed wipe.
+    recoveryAttempt.current++;
+    safetyShareSender.clear();
+    setAccountId(undefined);
+  }, []);
+  const expireSession = useCallback(() => signOut(null), [signOut]);
   // Agreeing to changed legal text: "Who sees your runs?" (M9 9.27) when the
   // text the account agreed to predates runs being visible, otherwise "We
   // updated our terms". Unknown never blocks the app.
@@ -518,6 +585,14 @@ function RunSphereApp() {
       }),
     [accountId]
   );
+  if (signOutTarget !== undefined)
+    return (
+      <LogoutScreen
+        clearAccountId={signOutTarget}
+        start={sessionLogout.start}
+        onComplete={finishSession}
+      />
+    );
   if (initializationState === 'loading') return <GlassScreen edges={['top']} />;
   if (initializationState === 'storage-failure')
     return (
@@ -600,7 +675,7 @@ function RunSphereApp() {
           void (async () => {
             const current = await authStorage.readCurrent();
             if (!current || accountIdFromSession(current) !== scope) return;
-            if (await restoreAccountRecording(scope, current)) claimPushAddress();
+            if (await restoreAccountRecording(scope, current)) claimPushAddress(true);
           })().catch(() => setInitializationState('storage-failure'));
         }}
       />
@@ -669,7 +744,7 @@ function RunSphereApp() {
         api={apiClient}
         session={recording}
         accountId={accountId}
-        safetyShares={safetyShareSender}
+        safetyShares={recordingShares}
         {...(routeGuide ? { guide: routeGuide } : {})}
         {...(questRun ? { quest: questRun } : {})}
         onOpenMap={(runId) => {
@@ -801,6 +876,7 @@ function RunSphereApp() {
           cache={profileCache}
           accountId={accountId}
           initialScreen={profileEntry}
+          onLogout={() => signOut(accountId ?? null)}
           onLogoutComplete={finishSession}
           onSessionExpired={expireSession}
           onReplayTour={() => setTour({ index: 0 })}

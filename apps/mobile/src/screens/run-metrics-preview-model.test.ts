@@ -119,6 +119,14 @@ describe('runMetricsPanel (M9 9.12)', () => {
     expect(runMetricsPanel(counted(), [])).toBeNull();
   });
 
+  it('prefers server metrics over saved splits and hides them for rejected or deleted runs', () => {
+    const saved = { ...serverMetrics, distanceMeters: 1_500 };
+    expect(runMetricsPanel(counted(), [], saved)?.metrics).toBe(saved);
+    expect(runMetricsPanel(counted(serverMetrics), [], saved)?.metrics).toBe(serverMetrics);
+    expect(runMetricsPanel({ state: 'rejected' }, [], saved)).toBeNull();
+    expect(runMetricsPanel({ state: 'deleted' }, [], saved)).toBeNull();
+  });
+
   it('shows nothing for a run that did not count or was deleted', () => {
     expect(runMetricsPanel({ state: 'rejected' }, samples)).toBeNull();
     expect(runMetricsPanel({ state: 'deleted' }, samples)).toBeNull();
@@ -140,6 +148,19 @@ describe('runMetricsPanel (M9 9.12)', () => {
   it('passes every fix to the shared function, as the upload does', () => {
     const points = metricsPointsFromSamples([{ ...samples[0]!, accuracy: null, altitude: null }]);
     expect(points[0]).toMatchObject({ accuracyMeters: null, altitudeMeters: null });
+  });
+
+  it('leaves the step into the first point after a pause out of time and distance (B38)', () => {
+    const paused = samples.map((sample, index) =>
+      index === 200 ? { ...sample, afterPause: true } : sample
+    );
+    const points = metricsPointsFromSamples(paused);
+    expect(points.flatMap((point, index) => (point.afterPause ? [index] : []))).toEqual([200]);
+    expect(points[0]).not.toHaveProperty('afterPause');
+    const before = runMetricsPanel({ state: 'pending' }, samples)!.metrics;
+    const after = runMetricsPanel({ state: 'pending' }, paused)!.metrics;
+    expect(before.activeSeconds - after.activeSeconds).toBe(1);
+    expect(after.distanceMeters).toBeLessThan(before.distanceMeters);
   });
 
   it('formats time and pace the way the result screen does', () => {

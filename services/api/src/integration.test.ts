@@ -331,11 +331,12 @@ describePostgis('M1 PostGIS activity flow', () => {
         })
       ).statusCode
     ).toBe(200);
+    const recordingId = randomUUID();
     const share = await app.inject({
       method: 'POST',
       url: '/v1/safety-shares',
       headers: { authorization: `Bearer ${owner.accessToken}` },
-      payload: { safetyContactId: contactId, durationMinutes: 15 }
+      payload: { safetyContactId: contactId, recordingId, durationMinutes: 15 }
     });
     expect(share.statusCode).toBe(201);
     const shareId = (share.json() as { id: string }).id;
@@ -346,13 +347,14 @@ describePostgis('M1 PostGIS activity flow', () => {
           url: `/v1/safety-shares/${shareId}/updates`,
           headers: { authorization: `Bearer ${owner.accessToken}` },
           payload: {
+            recordingId,
             latitude: 19.076,
             longitude: 72.8777,
             observedAt: '2999-01-01T00:00:00.000Z'
           }
         })
       ).statusCode
-    ).toBe(204);
+    ).toBe(200);
     const beforeDelay = await app.inject({
       method: 'GET',
       url: `/v1/safety-shares/${shareId}/updates`,
@@ -374,7 +376,7 @@ describePostgis('M1 PostGIS activity flow', () => {
       ).statusCode
     ).toBe(404);
     await db.query(
-      `UPDATE safety_share_updates SET available_at = now() - interval '1 second'
+      `UPDATE safety_share_updates SET available_at = created_at
        WHERE share_session_id = $1`,
       [shareId]
     );

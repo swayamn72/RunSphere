@@ -43,10 +43,13 @@ export function SharedWithYou({
     };
   }, [api]);
 
-  const check = async (id: string) => {
+  const check = async (id: string, open = false) => {
     try {
+      // The runner may have stopped since the last check. Never open a
+      // previously fetched tile without checking access again.
       const update = latestUpdate(await api.readDelayedSafetyShare(id));
       setChecked((current) => ({ ...current, [id]: update }));
+      if (open && update.kind === 'seen') await openUrl(approximateAreaUrl(update.centre));
     } catch (error) {
       setChecked((current) => ({ ...current, [id]: shareReadFailureMessage(error) }));
     }
@@ -78,7 +81,7 @@ export function SharedWithYou({
                     outlined
                     label="Open area"
                     accessibilityLabel={`Open the approximate area for ${share.sharerDisplayName} in maps`}
-                    onPress={() => void openUrl(approximateAreaUrl(result.centre))}
+                    onPress={() => void check(share.id, true)}
                   />
                 </View>
               )}

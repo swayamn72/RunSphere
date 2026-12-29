@@ -438,15 +438,16 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
   stream is keyed on recording or not. The quest countdown now ticks each second and starts at
   the first clear point, as the server times it.
 
-### B38 — A pause under 60 s counts as running time on the server (S3, server ready, app still open)
+### B38 — A pause of 60 s or less counted as running time on the server (S3, fixed 2026-12-28, needs an app build)
 
-- Pauses are not uploaded, so `validateTrace` and `computeRunMetrics` join the points either
-  side of a short pause (a wait at a signal) and count its time, and any distance moved, while
-  the live clock leaves it out. Moving time still drops a stationary pause.
-- The server side is done: a point can carry `afterPause`, and both functions skip the step into
-  it. File imports send it. The phone recorder doesn't yet, so its runs still behave as above.
-- What is left is a recorder schema flag, so a part-uploaded run's chunks keep
-  their checksums.
+- Pauses were not uploaded, so `validateTrace` and `computeRunMetrics` joined the points either
+  side of a short pause (a wait at a signal) and counted its time, and any distance moved, while
+  the phone's live totals left it out. Two 5 s stretches around a 30 s pause became 40 s.
+- Fix: the phone sends `afterPause` on the first clear point after a resume, including a
+  recovered run, and uses it in its own metrics. A resume now takes priority over the too-fast
+  check. Steps touching a weak point never count, so a weak first point needs no marker.
+- `upload_after_pause` is set when a run is created and stays off for runs already on the phone,
+  so their chunks and checksums don't change. Those runs still count short pauses.
 
 ### B39 — The live clock ran backwards on weak GPS and in tunnels (S2, fixed 2026-11-29, needs an app build)
 
@@ -1139,7 +1140,90 @@ and closing-loop pulses now redraw one layer instead of the whole screen.
 The 25-second limit ended when the headers arrived, so a connection lost during the body waited
 for good. The limit now covers the body.
 
-### B123 — Quiet hours and competition alerts were wrong in alert settings (S3, fixed 2026-12-22, needs an app build)
+### B121 — Run log pages revealed hidden start times (S2 privacy, fixed 2026-12-27)
+
+Even when a runner hid start times, the next page token included the exact start of a watch
+or file run if it ended the page. Both run logs now return only the last run's ID. PostgreSQL
+looks up its ordering time within that runner's log. Pages opened before the update still work
+because the API reads only the ID from older tokens.
+
+### B122 — Processed runs kept raw GPS and heart rate on the phone (S2 privacy, fixed 2026-12-27, needs an app build)
+
+Restarting the recorder left all points of a 50-day-old processed run in SQLite. The app now
+removes expired samples after a confirmed result, saves the splits for older runs and keeps
+unfinished uploads intact. See [ADR-0027](docs/adr/0027-phone-sample-retention.md).
+
+### B123 — Safety sharing could outlive a run (S2 privacy, fixed 2026-12-27, migration 088 and app build)
+
+An hour-long share could send a second run's locations and reveal more of the first run after
+it finished. Each share now belongs to one recording. Finishing or discarding queues a durable
+stop. The API checks the recording on every update and erases tiles on closure. A delayed area
+needs a later update from that run before a contact can read it. See
+[ADR-0028](docs/adr/0028-one-run-safety-shares.md) for offline behavior and rollout.
+
+### B124 — Safety updates could silently stop (S2, fixed 2026-12-27, API and app build)
+
+An earlier successful lookup prevented retries after a failed refresh. The phone now retries
+contact checks and individual updates after 5 to 60 seconds using GPS and the recorder heartbeat.
+It holds only the newest usable fix in memory and drops it after two minutes or on pause or end.
+The live screen warns about failures and stale updates. It shows the oldest last confirmation
+across active contacts and distinguishes an area hidden by a privacy zone. A queued area still
+needs the delay and a later update before it can appear. See [ADR-0028](docs/adr/0028-one-run-safety-shares.md).
+
+### B125 — Health Connect could restore consent after logout (S2 privacy, fixed 2026-12-28, needs an app build)
+
+Even an empty Health Connect read could finish after logout or account deletion and write
+`connected: true` again. Cleanup now invalidates pending reads, uploads and permission requests
+for that account and waits for outstanding local writes before removing the preference.
+A new sign-in starts independently. Disconnect still waits for an active sync before deleting
+imported runs, and that deletion is bound to the account that requested it.
+
+### B126 — Push storage failures could block logout (S2, fixed 2026-12-28, needs an app build)
+
+Push registration errors could prevent both remote logout and local credential removal.
+Settings and automatic expiry now attempt credential removal even if push or network calls
+fail. The app verifies the signed-out value and keeps account screens closed on failure.
+The encrypted queue records pending cleanup before logout and resumes it before session
+restoration. Background uploads skip pending sign-outs. Expiry keeps saved runs. A fresh
+sign-in claims the push address even if the previous registration could not be erased.
+
+### B127 — Late uploads split weeks in the run log (S3, fixed 2026-12-28)
+
+Phone runs were dated by when they started but ordered by when they uploaded. A run from
+19 December uploaded on the 23rd appeared above runs from the 22nd and 20th, so its week showed
+twice. Both run logs now order and page by the start time used for the date, with the run ID
+breaking ties. Page tokens still contain only the run ID (B121).
+
+### B128 — Deleted watch runs came back on Profile (S3, fixed 2026-12-28, needs an app build)
+
+Disconnecting Health Connect or Polar and deleting its runs left them in two phone caches, so
+Profile could show them again for over a minute. A successful bulk delete now drops every cached
+run page, the Profile's runs and its training totals, and ignores reads that started earlier. A
+run list already on screen reloads. Keeping the runs or a failed delete changes nothing. Health
+Connect imports that add runs, automatic or from "Get new runs", now reload Profile the same way.
+A run still being checked appears on a later refresh.
+
+### B129 — A runner could withdraw from a competition and still be ranked (S2, fixed 2026-12-28)
+
+The worker read the entrants before it closed a competition, so a withdrawal accepted in between
+was still scored and notified. Entering, withdrawing and closing now lock the same competition
+row, and the worker reads entrants, scores and notifies in that one transaction. Entry and
+withdrawal are refused from Kolkata midnight at the end of the last day, checked after any wait,
+even if the worker hasn't closed it yet. The API and worker must both be updated.
+
+### B130 — Large competitions could leave the leader off the standings (S3, fixed 2026-12-28)
+
+The API ranked an arbitrary 500 entrants. In a larger competition it could omit the winner or
+the runner viewing the standings. Live ranks could also change at closure because the worker
+counted entrants whose profiles were hidden.
+
+The API now reads runs for 1,000 entrants at a time and ranks the same field as the worker.
+Live and stored standings show the first 500 visible runners, using display name and account
+ID to order ties. Blocks, suspensions and pending account deletions hide profiles without
+renumbering ranks or taking up places in the list. The updated app shows a runner's own
+rank and score above the list when they fall outside it.
+
+### B131 — Quiet hours and competition alerts were wrong in alert settings (S3, fixed 2026-12-22, needs an app build)
 
 The quiet-hours boxes refused every half-typed time, so a time could not be edited by typing. The
 screen also said competition alerts were not available, though the worker announces a closed one.

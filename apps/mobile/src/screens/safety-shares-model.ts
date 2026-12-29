@@ -14,7 +14,7 @@ export const activeShareLabel = (
   contacts: readonly SafetyContactResponse[]
 ): string => {
   const contact = contacts.find((candidate) => candidate.id === share.safetyContactId);
-  return `Sharing with ${contact?.email ?? 'your contact'} until ${clock(share.expiresAt)}`;
+  return `One run with ${contact?.email ?? 'your contact'} · Ends by ${clock(share.expiresAt)}`;
 };
 
 /** Newest first, without the one that was just stopped or a duplicate of a new one. */

@@ -1,11 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { goTo, mockApi, signIn } from './mock-api';
 
 /**
  * The redesign changed no request. These specs submit each form and assert the
  * exact method, path and body the API receives.
  */
-const open = async (page: import('@playwright/test').Page, area: string) => {
+const open = async (page: Page, area: string) => {
   await page.goto('/');
   await signIn(page);
   await goTo(page, area);

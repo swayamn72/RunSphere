@@ -92,6 +92,11 @@ behalf.
 | App info and performance                                      | No                             | —                                                   | —                                                                                 | No crash reporting or analytics SDK is included.                                                                                                                                                                                                                                                        |
 | Photos, audio, contacts, messages, files, calendar, financial | No                             | —                                                   | —                                                                                 |                                                                                                                                                                                                                                                                                                         |
 
+For the phone copy, check the upgrade with a processed run over 30 days old and an unfinished
+upload. The first should keep its summary and lose its raw points when the updated app opens.
+The second must still upload. See [ADR-0027](adr/0027-phone-sample-retention.md) for when a
+phone can complete cleanup.
+
 ### Health apps declaration
 
 Answer: the app offers **Activity and fitness** features (records runs: distance, time, route) and
@@ -104,8 +109,9 @@ latest uploaded code and the approval status of both permissions in Play Console
 
 - Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
   short video of the connect flow (answers and shot list below).
-- The privacy notice covering watch data and heart rate (version `2026-12-16` or later) is live at
-  `/privacy`, and the bundle was built with the same `LEGAL_POLICY_VERSION`.
+- Verify the notice at `/privacy` and the bundle have the same `LEGAL_POLICY_VERSION`.
+  The next version (`2026-12-27`) adds one-run sharing and offline stops. Check the acceptance
+  prompt on upgrade and the [two-phone test](adr/0028-one-run-safety-shares.md).
 - The Data safety row above (heart rate under Health and fitness) is entered in the form.
 
 #### Draft answers for the Health Connect declaration (2026-12-06, still current)

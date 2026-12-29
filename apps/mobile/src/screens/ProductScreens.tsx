@@ -19,6 +19,8 @@ import { Pressable } from '../components/Pressable';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
+import { randomUUID } from 'expo-crypto';
+import { activityRecorder } from '../activity-recorder.native';
 import type {
   Sanction,
   PrivacyZoneResponse,
@@ -37,8 +39,6 @@ import { ColourThemePicker } from './ColourThemePicker';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
-import { coordinateLogout } from '../logout-coordinator';
-import { revokePushRegistration } from '../push-registration';
 import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
@@ -199,6 +199,7 @@ export function ProfileScreen({
   api,
   cache,
   accountId,
+  onLogout,
   onLogoutComplete,
   onSessionExpired,
   onReplayTour,
@@ -209,6 +210,7 @@ export function ProfileScreen({
   api: MobileApiClient;
   cache?: ProfileCache | undefined;
   accountId: string | undefined;
+  onLogout: () => void;
   onLogoutComplete: () => void;
   onSessionExpired: () => void;
   /** Starts the guided tour again (M9 9.21, 9.25). */
@@ -318,21 +320,7 @@ export function ProfileScreen({
         {
           text: 'Log out',
           style: 'destructive',
-          onPress: () =>
-            void coordinateLogout({
-              api,
-              auth: authStorage,
-              queue: activityQueue,
-              push: { revoke: () => revokePushRegistration({ api, store: pushRegistrationStore }) },
-              ...(accountId ? { recorder: { clear: () => clearAccountOnPhone(accountId) } } : {})
-            })
-              .then(onLogoutComplete)
-              .catch(() =>
-                Alert.alert(
-                  'Unable to log out',
-                  'TURFR could not clear all local account data. Please try again.'
-                )
-              )
+          onPress: onLogout
         }
       ]
     );
@@ -364,7 +352,8 @@ export function ProfileScreen({
         onSessionExpired={onSessionExpired}
       />
     );
-  if (screen === 'safety') return <SafetyScreen api={api} onBack={() => setScreen('settings')} />;
+  if (screen === 'safety' && accountId)
+    return <SafetyScreen api={api} accountId={accountId} onBack={() => setScreen('settings')} />;
   if (screen === 'change-email')
     return (
       <AccountRecoveryScreen
@@ -430,7 +419,7 @@ export function ProfileScreen({
         source={healthConnect}
         store={healthConnectStore}
         onBack={() => setScreen('settings')}
-        onRunsDeleted={() => resources.runs.invalidate()}
+        onRunsChanged={() => resources.runs.invalidate(true)}
       />
     );
   if (screen === 'clubs' && CLUBS_ENABLED)
@@ -598,6 +587,7 @@ export function ProfileScreen({
       <RunLogSection
         load={loadRunLog}
         initialPage={resources.runs.peek()}
+        onCleared={resources.runs.onCleared}
         owner
         preview
         flush
@@ -849,7 +839,15 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   );
 }
 
-function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void }) {
+function SafetyScreen({
+  api,
+  accountId,
+  onBack
+}: {
+  api: MobileApiClient;
+  accountId: string;
+  onBack: () => void;
+}) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
   const [section, setSection] = useState<'overview' | 'zones' | 'contacts' | 'permissions'>(
@@ -879,10 +877,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   useEffect(() => {
     // From the server, so a share started earlier can still be stopped here.
     void api
-      .listActiveSafetyShares()
+      .listActiveSafetyShares(accountId)
       .then(setActiveShares)
       .catch(() => undefined);
-  }, [api]);
+  }, [api, accountId]);
   const loadZones = useCallback(async () => {
     try {
       setZones(await api.listPrivacyZones());
@@ -947,12 +945,20 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   };
   const startShare = async (contact: SafetyContactResponse) => {
     try {
-      const share = await api.startSafetyShare({
-        safetyContactId: contact.id,
-        durationMinutes: 60
-      });
+      const recordingId = await activityRecorder.safety.reserve(
+        accountId,
+        randomUUID().toLowerCase()
+      );
+      const share = await api.startSafetyShare(
+        {
+          recordingId,
+          safetyContactId: contact.id,
+          durationMinutes: 60
+        },
+        accountId
+      );
       setActiveShares((current) => withShare(current, share));
-      setShareStatus('Sharing during runs for 60 min');
+      setShareStatus('Set for your next run on this phone');
     } catch (error) {
       Alert.alert(
         'Share unavailable',
@@ -962,7 +968,12 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
   };
   const stopShare = async (share: SafetyShareResponse) => {
     try {
-      await api.stopSafetyShare(share.id);
+      await activityRecorder.safety.stopShare(accountId, share.id);
+      const stopped = await activityRecorder.safety.flush(accountId, api);
+      if (!stopped) {
+        setShareStatus('Stop saved. We’ll try again when you’re online');
+        return;
+      }
       setActiveShares((current) => current.filter((item) => item.id !== share.id));
       setShareStatus('Sharing stopped');
     } catch (error) {
@@ -1087,7 +1098,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                     accessibilityRole="button"
                     onPress={() => void startShare(contact)}
                   >
-                    <Text style={styles.link}>Start sharing</Text>
+                    <Text style={styles.link}>Share next run</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -1097,8 +1108,10 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
               <View style={styles.flexCopy}>
                 <Text style={styles.noticeTitle}>Approximate location</Text>
                 <Text style={styles.noticeCopy}>
-                  {shareStatus}. Updates are delayed by at least 15 minutes and show an area at
-                  least 500 m across.
+                  {shareStatus}. Share one run on this phone. Sharing ends when you finish or 60
+                  minutes after you turn it on, whichever comes first. Updates are at least 15
+                  minutes late and show an area at least 500 m across. Offline, your contact may
+                  still see earlier updates until you reconnect or time runs out.
                 </Text>
               </View>
             </View>

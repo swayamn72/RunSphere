@@ -26,3 +26,5 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0024: Start from the run map](0024-run-map.md) — replaces the separate Map tab and countdown in ADR-0023
 - [ADR-0025: Bars follow the platform](0025-bars-follow-the-platform.md) — glass on iPhone, Material on Android; **the tab bar and card rules are replaced by ADR-0026**
 - [ADR-0026: Glass look, dark by default](0026-glass-look.md) — **amends ADR-0016** (dark default in the mobile app) and **ADR-0025** (one tab bar on both phones; glass cards)
+- [ADR-0027: Raw run samples on the phone](0027-phone-sample-retention.md)
+- [ADR-0028: One run per safety share](0028-one-run-safety-shares.md)

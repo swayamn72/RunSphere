@@ -56,6 +56,9 @@ describe('legal pages', () => {
     );
     expect(privacy).toContain('we keep only the fact that the check passed');
     expect(privacy).toContain('at least 500 m across');
+    expect(privacy).toContain('your next run on this phone');
+    expect(privacy).toContain('maximum of 60 minutes');
+    expect(privacy).toContain('until we receive the stop or the share expires');
     expect(privacy).toContain('Data Protection Board of India');
     // The app's own labels, so a runner can follow the steps.
     expect(privacy).toContain('tap Delete run');

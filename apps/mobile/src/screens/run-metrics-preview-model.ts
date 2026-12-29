@@ -82,7 +82,8 @@ export const metricsPointsFromSamples = (samples: readonly LocationSample[]): Ru
     longitude: sample.longitude,
     recordedAt: sample.recordedAt,
     accuracyMeters: sample.accuracy,
-    altitudeMeters: sample.altitude
+    altitudeMeters: sample.altitude,
+    ...(sample.afterPause === true ? { afterPause: true } : {})
   }));
 
 const two = (value: number) => Math.floor(value).toString().padStart(2, '0');
@@ -142,13 +143,14 @@ const panelFrom = (
 
 export const runMetricsPanel = (
   presentation: ActivityResultPresentation,
-  samples: readonly LocationSample[]
+  samples: readonly LocationSample[],
+  savedMetrics?: ActivityMetrics
 ): RunMetricsPanel | null => {
   if (presentation.state === 'rejected' || presentation.state === 'deleted') return null;
   if (presentation.state === 'validated' && presentation.detail.metrics)
     return panelFrom(presentation.detail.metrics, 'server', null);
-  if (samples.length < 2) return null;
-  const local = computeRunMetrics(metricsPointsFromSamples(samples));
+  if (!savedMetrics && samples.length < 2) return null;
+  const local = savedMetrics ?? computeRunMetrics(metricsPointsFromSamples(samples));
   return panelFrom(
     local,
     'device',

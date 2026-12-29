@@ -49,6 +49,7 @@ const parseSession = (raw: string): AuthSession | undefined => {
 
 export const createAuthStorage = (store: SecureKeyValueStore) => {
   let generation = 0;
+  let signedOut = false;
   let pending = Promise.resolve();
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
     const result = pending.then(operation);
@@ -61,6 +62,9 @@ export const createAuthStorage = (store: SecureKeyValueStore) => {
 
   const read = () =>
     enqueue(async (): Promise<AuthSession | undefined> => {
+      // A failed wipe must not hand the old credentials to a new request
+      // while the app waits for a retry.
+      if (signedOut) return undefined;
       const stored = await store.getItemAsync(sessionKey);
       // A signed-out tombstone must win even if deleting an old key failed.
       if (stored !== null) return parseSession(stored);
@@ -109,8 +113,11 @@ export const createAuthStorage = (store: SecureKeyValueStore) => {
       return session.generation === generation;
     },
     save(session: AuthSession): Promise<void> {
-      generation += 1;
-      return enqueue(() => write(session));
+      const started = ++generation;
+      return enqueue(async () => {
+        await write(session);
+        if (generation === started) signedOut = false;
+      });
     },
     // A rotation keeps the same sign-in generation. A pending save or clear
     // invalidates it before it can write to SecureStore.
@@ -123,10 +130,13 @@ export const createAuthStorage = (store: SecureKeyValueStore) => {
     },
     clear(): Promise<void> {
       generation += 1;
+      signedOut = true;
       return enqueue(async () => {
         // Keep an invalid canonical value instead of deleting it. Otherwise a
         // failed legacy-key deletion can resurrect old credentials on restart.
         await store.setItemAsync(sessionKey, 'null');
+        if ((await store.getItemAsync(sessionKey)) !== 'null')
+          throw new Error('Could not confirm session removal.');
         await removeLegacy();
       });
     }

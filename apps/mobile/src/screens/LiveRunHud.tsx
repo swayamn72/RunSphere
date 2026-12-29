@@ -7,6 +7,7 @@ import type { RecordingState } from '../activity-recorder-core';
 import { FloatingSurface } from '../components/FloatingSurface';
 import { GlowBackdrop } from '../components/GlowBackdrop';
 import { HeroFill } from '../components/HeroFill';
+import type { SafetyShareStatus } from '../safety-share-sender-model';
 import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { useAppStyles } from '../components/styles';
@@ -244,6 +245,7 @@ function Metric({
 export interface LiveRunPanelProps {
   readonly state: RecordingState;
   readonly gps: LiveGpsStatus;
+  readonly safety?: SafetyShareStatus | undefined;
   readonly now: number;
   readonly distanceMeters: number;
   readonly clockSeconds: number;
@@ -276,6 +278,7 @@ export function LiveRunPanel(props: LiveRunPanelProps) {
 function LiveRunPanelBody({
   state,
   gps,
+  safety,
   now,
   distanceMeters,
   clockSeconds,
@@ -328,6 +331,11 @@ function LiveRunPanelBody({
   const controlHeight = stopped ? 56 : 64;
   const distance = (distanceMeters / 1_000).toFixed(2);
   const gpsWarning = gps.state !== 'strong' && gps.state !== 'paused';
+  const lastQueued =
+    safety?.lastQueuedAtMs === undefined ? undefined : new Date(safety.lastQueuedAtMs);
+  const queuedTime = lastQueued
+    ? ` · Last upload ${String(lastQueued.getHours()).padStart(2, '0')}:${String(lastQueued.getMinutes()).padStart(2, '0')}`
+    : '';
 
   return (
     <Animated.View {...panelLayout} style={styles.liveOverlay}>
@@ -360,6 +368,23 @@ function LiveRunPanelBody({
                 {`${formatLastClear(gps.lastUsableAt, now)}. Head for open sky and keep TURFR open.`}
               </Text>
             ) : null}
+          </View>
+        ) : null}
+
+        {safety ? (
+          <View>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.noticeTitle,
+                safety.warning && !stopped ? { color: tokens.status.warning } : null
+              ]}
+            >
+              {`${stopped && !safety.ended ? 'Safety sharing paused' : safety.label}${queuedTime}`}
+            </Text>
+            {safety.ended ? null : (
+              <Text style={styles.noticeCopy}>500 m areas · At least 15 min behind</Text>
+            )}
           </View>
         ) : null}
 

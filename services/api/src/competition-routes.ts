@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ActivityAuthorizationHeadersSchema,
+  COMPETITION_STANDINGS_PAGE_SIZE,
   CompetitionCreateRequestSchema,
   CompetitionEnrollmentRequestSchema,
   CompetitionListResponseSchema,
@@ -17,7 +18,7 @@ import {
   type CompetitionSummary,
   type Profile
 } from '@runsphere/contracts';
-import type { Database } from '@runsphere/db';
+import { withTransaction, type Database } from '@runsphere/db';
 import {
   canOperateCompetitions,
   challengeModeScore,
@@ -27,12 +28,13 @@ import {
   competitionEnrollmentOpen,
   competitionRanking,
   competitionResultsProvisional,
+  kolkataDateStart,
   parseChallengeRule,
   type ChallengeRule
 } from '@runsphere/domain';
 import { verifyAccessToken } from './auth.js';
 import { ACTIVITY_SCORING_TIME } from './progression-core.js';
-import { notSharingSuspended, requireSharingAllowed } from './sanction-guard.js';
+import { notSharingSuspended, sharingRefusal } from './sanction-guard.js';
 import { staffRoles } from './staff-roles.js';
 
 /**
@@ -53,6 +55,9 @@ export interface CompetitionRouteDeps {
   authSecret: string;
 }
 
+/** The pool, or one transaction's client. */
+type Queryable = Pick<Database, 'query'>;
+
 const DEFAULT_COSMETIC: Profile['cosmetic'] = { avatarKey: 'default' };
 const DEFAULT_DISPUTE_PERIOD_HOURS = 48;
 
@@ -70,7 +75,7 @@ const requireAccount = (
 };
 
 const audit = (
-  database: Database,
+  database: Queryable,
   accountId: string,
   eventType: string,
   resourceId: string,
@@ -134,8 +139,13 @@ const summaryFrom = (
   };
 };
 
-const COMPETITION_COLUMNS = `id, title, mode, status, period_start, period_end,
-  min_prior_active_weeks, rewards, dispute_period_hours, rule_version, created_at, closed_at`;
+/**
+ * The dates are read as text: the driver turns a `date` into local midnight,
+ * which is the day before on a host east of UTC.
+ */
+const COMPETITION_COLUMNS = `id, title, mode, status, period_start::text AS period_start,
+  period_end::text AS period_end, min_prior_active_weeks, rewards, dispute_period_hours,
+  rule_version, created_at, closed_at`;
 
 const loadCompetition = async (
   database: Database,
@@ -148,8 +158,24 @@ const loadCompetition = async (
   return result.rows[0];
 };
 
+/**
+ * One competition, locked until the transaction ends. `closeCompetition` in
+ * the worker takes the same row lock, so an entry or withdrawal lands wholly
+ * before the scoring or is refused after it (B129).
+ */
+const lockCompetition = async (
+  client: Queryable,
+  competitionId: string
+): Promise<CompetitionRow | undefined> => {
+  const result = await client.query<CompetitionRow>(
+    `SELECT ${COMPETITION_COLUMNS} FROM competitions WHERE id = $1 FOR UPDATE`,
+    [competitionId]
+  );
+  return result.rows[0];
+};
+
 const enrollmentCounts = async (
-  database: Database,
+  database: Queryable,
   competitionId: string,
   accountId: string
 ): Promise<{ participantCount: number; enrolled: boolean }> => {
@@ -171,7 +197,7 @@ const enrollmentCounts = async (
  * to published eligibility. A count of weeks, never a score, a pace, or a
  * place, and the same band the global board's divisions use.
  */
-const priorActiveWeeks = async (database: Database, accountId: string): Promise<number> => {
+const priorActiveWeeks = async (database: Queryable, accountId: string): Promise<number> => {
   const result = await database.query<{ weeks: string }>(
     `SELECT count(DISTINCT date_trunc('week', ${ACTIVITY_SCORING_TIME} AT TIME ZONE 'Asia/Kolkata'))::text
        AS weeks
@@ -207,6 +233,148 @@ const loadActiveCompetitionRule = async (
   return { version: row.version, rule: parseChallengeRule(row.definition) };
 };
 
+/** How many entrants' runs one query reads, so a huge field is never loaded at once. */
+const SCORING_BATCH_SIZE = 1000;
+
+/**
+ * Everybody competition `$1` scores. This must stay the field `closeCompetition`
+ * in the worker reads: a suspended or leaving runner still holds a rank there,
+ * so dropping them here would move everyone's rank when it closes (B130).
+ */
+const SCORED_ENTRANTS = `SELECT enrollment.account_id
+  FROM competition_enrollments enrollment
+  JOIN accounts account ON account.id = enrollment.account_id AND account.deleted_at IS NULL
+  WHERE enrollment.competition_id = $1 AND enrollment.withdrawn_at IS NULL
+  ORDER BY enrollment.account_id`;
+
+/**
+ * The page reader `$2` sees of a field that is already ranked: the first 500
+ * entrants visible to them, plus their own row wherever it falls (B130).
+ *
+ * Suspended, leaving and blocked runners are hidden here and only here, so
+ * each leaves a gap in the ranks. They go before the cut, so they never take a
+ * visible runner's place on the page. Equal ranks are listed by name, then
+ * account id, so the cut is the same on every read.
+ */
+const standingsPage = (ranked: string): string =>
+  `WITH visible AS (
+     SELECT enrollment.account_id, account.profile_visibility AS activity_visibility,
+       profile.display_name, profile.cosmetic, ranked.score, ranked.rank,
+       (row_number() OVER (ORDER BY ranked.rank, coalesce(profile.display_name, ''),
+         enrollment.account_id))::int AS place
+     FROM competition_enrollments enrollment
+     JOIN accounts account ON account.id = enrollment.account_id
+       AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
+     JOIN ${ranked} ON ranked.account_id = enrollment.account_id
+     LEFT JOIN profiles profile ON profile.account_id = enrollment.account_id
+     WHERE enrollment.competition_id = $1 AND enrollment.withdrawn_at IS NULL
+       AND ${notSharingSuspended('enrollment.account_id')}
+       AND NOT EXISTS (SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
+         AND ((block.blocker_account_id = $2 AND block.blocked_account_id = enrollment.account_id)
+           OR (block.blocker_account_id = enrollment.account_id AND block.blocked_account_id = $2)))
+   )
+   SELECT account_id, activity_visibility, display_name, cosmetic, score, rank, place
+   FROM visible WHERE place <= ${COMPETITION_STANDINGS_PAGE_SIZE} OR account_id = $2
+   ORDER BY place`;
+
+const LIVE_STANDINGS_PAGE = standingsPage(
+  'unnest($3::uuid[], $4::int[], $5::int[]) AS ranked(account_id, score, rank)'
+);
+const STORED_STANDINGS_PAGE = standingsPage(
+  '(SELECT account_id, score, rank FROM competition_results WHERE competition_id = $1) ranked'
+);
+
+interface StandingRow {
+  account_id: string;
+  activity_visibility: 'private' | 'followers';
+  display_name: string | null;
+  cosmetic: unknown;
+  score: number;
+  rank: number;
+  /** Position in the reader's own list, unlike `rank`, which everybody shares. */
+  place: number;
+}
+
+const standingFrom = (row: StandingRow, accountId: string): CompetitionStanding => ({
+  profile: {
+    id: row.account_id,
+    displayName: row.display_name ?? 'RunSphere member',
+    cosmetic: (row.cosmetic as Profile['cosmetic']) ?? DEFAULT_COSMETIC,
+    activityVisibility: row.activity_visibility
+  },
+  rank: row.rank,
+  score: row.score,
+  isSelf: row.account_id === accountId
+});
+
+/**
+ * Every scored entrant's score and rank right now, by the field, the rule and
+ * the functions the worker closes the competition with. Runs are read a batch
+ * of entrants at a time; ranking waits for the whole field.
+ */
+const rankLiveField = async (
+  database: Database,
+  competition: CompetitionRow,
+  rule: ChallengeRule
+): Promise<{ accountIds: string[]; scores: number[]; ranks: number[] }> => {
+  const entrants = await database.query<{ account_id: string }>(SCORED_ENTRANTS, [competition.id]);
+  const entrantIds = entrants.rows.map((row) => row.account_id);
+  const periodStart = asDateString(competition.period_start);
+  const lengthDays = Math.round(
+    (kolkataDateStart(asDateString(competition.period_end)).getTime() -
+      kolkataDateStart(periodStart).getTime()) /
+      86_400_000
+  );
+  const window = challengeWindow(periodStart, lengthDays);
+
+  const scored: { accountId: string; score: number }[] = [];
+  for (let start = 0; start < entrantIds.length; start += SCORING_BATCH_SIZE) {
+    const batch = entrantIds.slice(start, start + SCORING_BATCH_SIZE);
+    const activities = await database.query<{
+      account_id: string;
+      active_duration_seconds: number;
+      scored_at: Date;
+    }>(
+      `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
+       FROM activity_submissions submission
+       JOIN activity_validation_outputs output ON output.activity_id = submission.id
+       WHERE submission.account_id = ANY($1::uuid[])
+         AND submission.status = 'derived'
+         AND submission.deleted_at IS NULL
+         AND ${ACTIVITY_SCORING_TIME} >= $2
+         AND ${ACTIVITY_SCORING_TIME} < $3`,
+      [batch, window.periodStart, window.periodEnd]
+    );
+    const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
+    for (const row of activities.rows) {
+      const bucket = byAccount.get(row.account_id) ?? [];
+      bucket.push({ activeDurationSeconds: row.active_duration_seconds, endedAt: row.scored_at });
+      byAccount.set(row.account_id, bucket);
+    }
+    for (const accountId of batch)
+      scored.push({
+        accountId,
+        score: challengeModeScore(
+          competition.mode,
+          window,
+          byAccount.get(accountId) ?? [],
+          // No quest completion is recorded anywhere, which is why no rule
+          // enables that mode and this list is never the scoring input.
+          [],
+          rule.dailyCapMinutes,
+          rule.minMinutesPerActiveDay
+        )
+      });
+  }
+  scored.sort((left, right) => right.score - left.score);
+  const scores = scored.map((entry) => entry.score);
+  return {
+    accountIds: scored.map((entry) => entry.accountId),
+    scores,
+    ranks: competitionRanking(scores)
+  };
+};
+
 export const registerCompetitionRoutes = ({
   routes,
   database,
@@ -238,7 +406,8 @@ export const registerCompetitionRoutes = ({
 
       const competitions = await database.query<CompetitionRow & CompetitionCountRow>(
         `SELECT competition.id, competition.title, competition.mode, competition.status,
-           competition.period_start, competition.period_end, competition.min_prior_active_weeks,
+           competition.period_start::text AS period_start,
+           competition.period_end::text AS period_end, competition.min_prior_active_weeks,
            competition.rewards, competition.dispute_period_hours, competition.rule_version,
            competition.created_at, competition.closed_at,
            count(enrollment.account_id) FILTER (WHERE enrollment.withdrawn_at IS NULL)::text
@@ -309,48 +478,64 @@ export const registerCompetitionRoutes = ({
       const accountId = requireAccount(request, reply, authSecret);
       if (!accountId) return;
 
-      const competition = await loadCompetition(database, request.params.competitionId);
-      // A draft has not been announced, so to everyone but its author it does
-      // not exist yet.
-      if (!competition || competition.status === 'draft')
-        return reply.code(404).send({ message: 'Competition not found' });
-      if (!competitionEnrollmentOpen(competition.status))
-        return reply.code(409).send({ message: 'That competition is not open for entry' });
-
-      const weeks = await priorActiveWeeks(database, accountId);
-      const eligible = competitionEligible(weeks, competition.min_prior_active_weeks);
-      if (request.body.enrolled && !eligible)
-        return reply.code(403).send({
-          message: `This competition is for accounts with at least ${competition.min_prior_active_weeks} earlier active weeks`
-        });
-
-      // Entering publishes a score to the other entrants, so a paused account
-      // cannot; withdrawing is never guarded.
-      if (request.body.enrolled && !(await requireSharingAllowed(database, reply, accountId)))
-        return;
-      if (request.body.enrolled) {
-        await database.query(
-          `INSERT INTO competition_enrollments (competition_id, account_id)
-           VALUES ($1, $2)
-           ON CONFLICT (competition_id, account_id)
-           DO UPDATE SET withdrawn_at = NULL, enrolled_at = now()`,
-          [competition.id, accountId]
-        );
-      } else {
-        await database.query(
-          `UPDATE competition_enrollments SET withdrawn_at = now()
-           WHERE competition_id = $1 AND account_id = $2 AND withdrawn_at IS NULL`,
-          [competition.id, accountId]
-        );
-      }
-      await audit(
+      // The answer is only sent once this has committed.
+      const outcome = await withTransaction(
         database,
-        accountId,
-        request.body.enrolled ? 'competition.entered' : 'competition.withdrawn',
-        competition.id
+        async (
+          client
+        ): Promise<
+          { refused: 403 | 404 | 409; message: string } | { summary: CompetitionSummary }
+        > => {
+          const competition = await lockCompetition(client, request.params.competitionId);
+          // A draft has not been announced, so to everyone but its author it does
+          // not exist yet.
+          if (!competition || competition.status === 'draft')
+            return { refused: 404, message: 'Competition not found' };
+          // The clock is read after the lock, not from the transaction's `now()`:
+          // the wait for the lock may have crossed the deadline.
+          const closesAt = kolkataDateStart(asDateString(competition.period_end));
+          if (!competitionEnrollmentOpen(competition.status) || new Date() >= closesAt)
+            return { refused: 409, message: 'That competition is not open for entry' };
+
+          const weeks = await priorActiveWeeks(client, accountId);
+          const eligible = competitionEligible(weeks, competition.min_prior_active_weeks);
+          if (request.body.enrolled) {
+            if (!eligible)
+              return {
+                refused: 403,
+                message: `This competition is for accounts with at least ${competition.min_prior_active_weeks} earlier active weeks`
+              };
+            // Entering publishes a score to the other entrants, so a paused account
+            // cannot; withdrawing is never guarded.
+            const paused = await sharingRefusal(client, accountId);
+            if (paused !== undefined) return { refused: 403, message: paused };
+            await client.query(
+              `INSERT INTO competition_enrollments (competition_id, account_id)
+               VALUES ($1, $2)
+               ON CONFLICT (competition_id, account_id)
+               DO UPDATE SET withdrawn_at = NULL, enrolled_at = now()`,
+              [competition.id, accountId]
+            );
+          } else {
+            await client.query(
+              `UPDATE competition_enrollments SET withdrawn_at = now()
+               WHERE competition_id = $1 AND account_id = $2 AND withdrawn_at IS NULL`,
+              [competition.id, accountId]
+            );
+          }
+          await audit(
+            client,
+            accountId,
+            request.body.enrolled ? 'competition.entered' : 'competition.withdrawn',
+            competition.id
+          );
+          const counts = await enrollmentCounts(client, competition.id, accountId);
+          return { summary: summaryFrom(competition, counts, eligible) };
+        }
       );
-      const counts = await enrollmentCounts(database, competition.id, accountId);
-      return summaryFrom(competition, counts, eligible);
+      if ('refused' in outcome)
+        return reply.code(outcome.refused).send({ message: outcome.message });
+      return outcome.summary;
     }
   );
 
@@ -363,6 +548,10 @@ export const registerCompetitionRoutes = ({
    * read and never recomputed, and `provisional` says out loud that the
    * dispute period is still running, so a result is never presented as final
    * before it is (ADR-0006).
+   *
+   * Everybody scored is ranked, then hidden runners are dropped and the list
+   * is cut to 500, live or stored (B130). A reader past the cut gets their own
+   * rank and score as `me`; one whose sharing is paused gets neither.
    */
   routes.get<{ Params: CompetitionParams }>(
     '/v1/competitions/:competitionId/standings',
@@ -407,144 +596,40 @@ export const registerCompetitionRoutes = ({
         return response;
       }
 
-      const participants = await database.query<{
-        account_id: string;
-        display_name: string | null;
-        cosmetic: unknown;
-        activity_visibility: 'private' | 'followers';
-        blocked_either_way: boolean;
-        stored_score: number | null;
-        stored_rank: number | null;
-      }>(
-        `SELECT enrollment.account_id, profile.display_name, profile.cosmetic,
-           account.profile_visibility AS activity_visibility,
-           EXISTS (SELECT 1 FROM blocks block WHERE block.revoked_at IS NULL
-             AND ((block.blocker_account_id = $2 AND block.blocked_account_id = enrollment.account_id)
-               OR (block.blocker_account_id = enrollment.account_id AND block.blocked_account_id = $2)))
-             AS blocked_either_way,
-           result.score AS stored_score, result.rank AS stored_rank
-         FROM competition_enrollments enrollment
-         JOIN accounts account ON account.id = enrollment.account_id
-           AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL
-         LEFT JOIN profiles profile ON profile.account_id = enrollment.account_id
-         LEFT JOIN competition_results result
-           ON result.competition_id = enrollment.competition_id
-           AND result.account_id = enrollment.account_id
-         WHERE enrollment.competition_id = $1 AND enrollment.withdrawn_at IS NULL
-           AND ${notSharingSuspended('enrollment.account_id')}
-         LIMIT 500`,
-        [competition.id, accountId]
-      );
-      // A block hides two accounts from each other here as everywhere else.
-      const visible = participants.rows.filter(
-        (row) => row.account_id === accountId || !row.blocked_either_way
-      );
-      const profileOf = (row: (typeof visible)[number]): Profile => ({
-        id: row.account_id,
-        displayName: row.display_name ?? 'RunSphere member',
-        cosmetic: (row.cosmetic as Profile['cosmetic']) ?? DEFAULT_COSMETIC,
-        activityVisibility: row.activity_visibility
-      });
-
-      if (!live) {
+      let rows: StandingRow[] = [];
+      if (live) {
+        const rule = await loadCompetitionRule(database, competition.rule_version);
+        if (rule) {
+          const field = await rankLiveField(database, competition, rule);
+          const page = await database.query<StandingRow>(LIVE_STANDINGS_PAGE, [
+            competition.id,
+            accountId,
+            field.accountIds,
+            field.scores,
+            field.ranks
+          ]);
+          rows = page.rows;
+        }
+      } else {
         // Closed, finalized, or cancelled: whatever was stored is what is
         // shown, and a cancelled event simply has nothing stored.
-        const entries: CompetitionStanding[] = visible
-          .filter((row) => row.stored_score !== null && row.stored_rank !== null)
-          .map((row) => ({
-            profile: profileOf(row),
-            rank: row.stored_rank!,
-            score: row.stored_score!,
-            isSelf: row.account_id === accountId
-          }))
-          .sort(
-            (left, right) =>
-              left.rank - right.rank ||
-              left.profile.displayName.localeCompare(right.profile.displayName)
-          );
-        const response: CompetitionStandingsResponse = {
-          competition: summary,
-          live,
-          provisional,
-          entries
-        };
-        return response;
+        const page = await database.query<StandingRow>(STORED_STANDINGS_PAGE, [
+          competition.id,
+          accountId
+        ]);
+        rows = page.rows;
       }
 
-      const rule = await loadCompetitionRule(database, competition.rule_version);
-      if (!rule || !visible.length) {
-        const response: CompetitionStandingsResponse = {
-          competition: summary,
-          live,
-          provisional,
-          entries: []
-        };
-        return response;
-      }
-
-      const periodStart = asDateString(competition.period_start);
-      const lengthDays = Math.round(
-        (new Date(`${asDateString(competition.period_end)}T00:00:00.000Z`).getTime() -
-          new Date(`${periodStart}T00:00:00.000Z`).getTime()) /
-          86_400_000
-      );
-      const window = challengeWindow(periodStart, lengthDays);
-      const activities = await database.query<{
-        account_id: string;
-        active_duration_seconds: number;
-        scored_at: Date;
-      }>(
-        `SELECT submission.account_id, output.active_duration_seconds, ${ACTIVITY_SCORING_TIME} AS scored_at
-         FROM activity_submissions submission
-         JOIN activity_validation_outputs output ON output.activity_id = submission.id
-         WHERE submission.account_id = ANY($1::uuid[])
-           AND submission.status = 'derived'
-           AND submission.deleted_at IS NULL
-           AND ${ACTIVITY_SCORING_TIME} >= $2
-           AND ${ACTIVITY_SCORING_TIME} < $3`,
-        [visible.map((row) => row.account_id), window.periodStart, window.periodEnd]
-      );
-      const byAccount = new Map<string, { activeDurationSeconds: number; endedAt: Date }[]>();
-      for (const row of activities.rows) {
-        const bucket = byAccount.get(row.account_id) ?? [];
-        bucket.push({
-          activeDurationSeconds: row.active_duration_seconds,
-          endedAt: row.scored_at
-        });
-        byAccount.set(row.account_id, bucket);
-      }
-
-      const scored = visible
-        .map((row) => ({
-          row,
-          score: challengeModeScore(
-            competition.mode,
-            window,
-            byAccount.get(row.account_id) ?? [],
-            // No quest completion is recorded anywhere, which is why no rule
-            // enables that mode and this list is never the scoring input.
-            [],
-            rule.dailyCapMinutes,
-            rule.minMinutesPerActiveDay
-          )
-        }))
-        .sort(
-          (left, right) =>
-            right.score - left.score ||
-            (left.row.display_name ?? '').localeCompare(right.row.display_name ?? '') ||
-            left.row.account_id.localeCompare(right.row.account_id)
-        );
-      const ranks = competitionRanking(scored.map((entry) => entry.score));
+      // Only the reader's own row can come back from past the end of the page.
+      const beyondPage = rows.find((row) => row.place > COMPETITION_STANDINGS_PAGE_SIZE);
       const response: CompetitionStandingsResponse = {
         competition: summary,
         live,
         provisional,
-        entries: scored.map((entry, index) => ({
-          profile: profileOf(entry.row),
-          rank: ranks[index]!,
-          score: entry.score,
-          isSelf: entry.row.account_id === accountId
-        }))
+        ...(beyondPage ? { me: { rank: beyondPage.rank, score: beyondPage.score } } : {}),
+        entries: rows
+          .filter((row) => row.place <= COMPETITION_STANDINGS_PAGE_SIZE)
+          .map((row) => standingFrom(row, accountId))
       };
       return response;
     }

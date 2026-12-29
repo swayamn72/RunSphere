@@ -57,6 +57,48 @@ describe('profile cache', () => {
     expect((await cache.training.load()).best5kSeconds).toBeNull();
   });
 
+  it('drops runs and training at once on a bulk delete, whatever answers late (B128)', async () => {
+    const page = (id: string) => ({ data: [{ id }], nextCursor: null });
+    let answer!: (value: unknown) => void;
+    const getRunLog = vi
+      .fn()
+      .mockResolvedValueOnce(page('watch'))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+      )
+      .mockResolvedValueOnce(page('phone'));
+    const getProfileTraining = vi.fn(async () => ({ weeks: [], best5kSeconds: 1500 }));
+    const cache = createProfileCache({
+      getRunLog,
+      getProfileTraining
+    } as unknown as MobileApiClient);
+    const cleared = vi.fn();
+    const stop = cache.runs.onCleared(cleared);
+    await Promise.all([cache.runs.load(), cache.training.load()]);
+
+    // A claim or a single delete refreshes behind what is showing.
+    cache.runs.invalidate();
+    expect(cache.runs.peek()).toEqual(page('watch'));
+    expect(cleared).not.toHaveBeenCalled();
+
+    const late = cache.runs.load();
+    await vi.waitFor(() => expect(getRunLog).toHaveBeenCalledTimes(2));
+    cache.runs.invalidate(true);
+    expect(cleared).toHaveBeenCalledOnce();
+    expect(cache.runs.peek()).toBeUndefined();
+    expect(cache.training.peek()).toBeUndefined();
+    answer(page('watch'));
+    await late;
+    expect(cache.runs.peek()).toBeUndefined();
+    await expect(cache.runs.load()).resolves.toEqual(page('phone'));
+
+    stop();
+    cache.runs.invalidate(true);
+    expect(cleared).toHaveBeenCalledOnce();
+  });
+
   it('opens your runs on the latest five, leaving the rest to "Show more"', async () => {
     const getRunLog = vi.fn(async () => ({ data: [], nextCursor: null }));
     const cache = createProfileCache({ getRunLog } as unknown as MobileApiClient);

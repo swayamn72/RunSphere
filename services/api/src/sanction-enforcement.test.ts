@@ -65,8 +65,9 @@ const fakeDatabase = (stubs: Stubs = {}) => {
             title: 'September steady week',
             mode: 'active_minutes',
             status: 'published',
-            period_start: '2026-09-07',
-            period_end: '2026-09-14',
+            // Far ahead: entry and withdrawal are refused once the window ends.
+            period_start: '2999-09-07',
+            period_end: '2999-09-14',
             min_prior_active_weeks: 0,
             rewards: '',
             dispute_period_hours: 48,

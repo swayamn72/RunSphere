@@ -4,6 +4,7 @@ import { activeShareLabel, withShare } from './safety-shares-model';
 
 const share = (id: string): SafetyShareResponse => ({
   id,
+  recordingId: 'one-run',
   safetyContactId: 'c1',
   status: 'active',
   delayMinutes: 15,
@@ -17,8 +18,8 @@ describe('your running safety shares', () => {
       activeShareLabel(share('s1'), [
         { id: 'c1', email: 'friend@example.test', status: 'accepted' }
       ])
-    ).toMatch(/^Sharing with friend@example\.test until \d\d:\d\d$/);
-    expect(activeShareLabel(share('s1'), [])).toMatch(/^Sharing with your contact until/);
+    ).toMatch(/^One run with friend@example\.test · Ends by \d\d:\d\d$/);
+    expect(activeShareLabel(share('s1'), [])).toMatch(/^One run with your contact · Ends by/);
   });
 
   it('puts a new share first without repeating one', () => {
