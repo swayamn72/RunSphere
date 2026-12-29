@@ -485,6 +485,8 @@ export const recommendationLine = (recommendation: TerritoryRecommendation): str
 export interface CaptureCelebration {
   headline: string;
   detail: string;
+  /** What the run holds now, shown counting up. Absent if the claim didn't come back. */
+  areaSqm?: number;
   accessibilityLabel: string;
 }
 
@@ -497,10 +499,15 @@ export const captureCelebration = (
   const time = claim ? formatLoopTime(claim.durationSeconds) : '';
   const detail = claim
     ? takenOverCount > 0
-      ? `${area} · ${time} · beat ${takenOverCount === 1 ? 'the holder' : `${takenOverCount} holders`}`
-      : `${area} · ${time} · nobody held it before you`
+      ? `${time} · beat ${takenOverCount === 1 ? 'the holder' : `${takenOverCount} holders`}`
+      : `${time} · nobody held it before you`
     : '';
-  return { headline, detail, accessibilityLabel: `${headline}. ${detail}` };
+  return {
+    headline,
+    detail,
+    ...(claim ? { areaSqm: claim.areaSqm } : {}),
+    accessibilityLabel: claim ? `${headline}. ${area}. ${detail}` : headline
+  };
 };
 
 /** One leaderboard row, worded for a person rather than for a schema. */

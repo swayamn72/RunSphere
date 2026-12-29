@@ -40,6 +40,9 @@ interface QuestDetailProps {
   onStart: (start: RunStart) => void;
 }
 
+/** How far the panel rides up over the map. The map credit stays above it. */
+const PANEL_OVERLAP = 28;
+
 export function QuestDetailScreen(props: QuestDetailProps) {
   // The panel under the map is glass; the map itself stays solid.
   return (
@@ -96,6 +99,7 @@ function QuestDetailBody({ api, quest, onBack, onStart }: QuestDetailProps) {
           accessibilityLabel={`Map of ${quest.title} with its stops`}
           localLayers={layers}
           world
+          coveredBottom={PANEL_OVERLAP}
           {...(from ? { initialCenter: from } : {})}
           {...(bounds
             ? { fitBounds: { bounds, padding: 48, duration: reduceMotion ? 0 : 400 } }
@@ -223,7 +227,7 @@ const styles = StyleSheet.create({
   panel: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    marginTop: -28,
+    marginTop: -PANEL_OVERLAP,
     maxHeight: '64%'
   },
   panelScroll: { flexGrow: 0, flexShrink: 1 },

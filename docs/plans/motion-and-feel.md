@@ -8,6 +8,18 @@ Fits with: ADR-0016 / ADR-0017 (design system, theme), `docs/plans/frontend-reco
 Motion tokens already exist: `motion = { fast: 120, base: 200, slow: 320 }` in `packages/ui`, and the
 reduce-motion flag `useAppTheme().reduceMotion`. Reanimated 4 is installed.
 
+## Celebration moments (2026-12-22, needs a device check)
+
+Two moments get more than the ground rules above allow elsewhere. Both wait for the server's answer,
+play once, block nothing, and are skipped under reduce motion.
+
+- **Run counted** (`run-finish-model.ts`): the route draws itself, then distance and time count up, within 1.5 s.
+- **Turf claimed** (`maps/ClaimSpread.tsx`): your colour grows over the new ground, covering a beaten holder's,
+  while the area counts up. Ground off the screen is brought into view first.
+
+`CountUp` is for moments like these, never lists or the live run. Next, if these feel right on a phone:
+achievement reveals and moving up a board.
+
 ## Audit: what the app already does
 
 | #   | Tip                                                              | Status in `apps/mobile` today                                                                                                                                                                                                                                    |
@@ -114,7 +126,8 @@ reduce-motion flag `useAppTheme().reduceMotion`. Reanimated 4 is installed.
 ## Out of scope
 
 - Admin console (`apps/admin`): this pass is mobile only.
-- Map camera / Turf animations: they have their own rules (ADR-0017) and the pulse already in `TurfScreen`.
+- Map camera / Turf animations, except the claim moment above: they have their own rules (ADR-0017) and the
+  pulse already in `TurfScreen`.
 - Tip 10 of the video (it was held back).
 
 ## Order and effort

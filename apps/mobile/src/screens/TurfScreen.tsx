@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
+import { CountUp } from '../components/CountUp';
 import { MaskReveal } from '../components/MaskReveal';
 import {
   Camera,
@@ -53,6 +54,8 @@ import {
   hasTurfWorldStyle,
   loadTurfWorldStyle
 } from '../maps/turf-world-style-cache';
+import { ClaimSpread } from '../maps/ClaimSpread';
+import { SPREAD_MS, SPREAD_SETTLE_MS } from '../maps/claim-spread-model';
 import { PulsingLineLayer } from '../maps/PulsingLineLayer';
 import { useTurfPosition } from '../maps/use-turf-position';
 import { CrewAvatar } from '../components/CrewMascot';
@@ -75,6 +78,7 @@ import { ghostRaceHint } from './run-mode-model';
 import { CLAIM_PUBLISHES_NOTICE, FIRST_CLAIM_PRIVACY_PROMPT } from '@runsphere/domain';
 import {
   TIER_HINT,
+  formatArea,
   formatTurfPoints,
   isContested,
   activeEvents,
@@ -222,6 +226,7 @@ const PITCH_NORTH_REACH = 1.8;
 const TILT_PITCH = 52;
 /** How long the switch between 2D and 3D takes: long enough to see the street rise. */
 const TILT_MS = 650;
+const MOVE_TO_AREA_MS = 450;
 
 export function TurfScreen({
   api,
@@ -373,6 +378,31 @@ export function TurfScreen({
   const [recommendationNote, setRecommendationNote] = useState('');
   const [notEnoughRuns, setNotEnoughRuns] = useState(false);
   const [celebration, setCelebration] = useState<CaptureCelebration>();
+  /**
+   * Ground claimed a moment ago. While it spreads, the map keeps the claims it
+   * had before (`before`), so a holder just beaten is still there to be covered.
+   * After that it stands in until the next read brings the new map.
+   */
+  const [spread, setSpread] = useState<{
+    claim: TerritoryClaim;
+    before: readonly TerritoryClaim[];
+    playing: boolean;
+    startsAt: number;
+  }>();
+  // Timed here and not in the layer: zooming out takes the layer away, and the
+  // map must not be left on the earlier claims.
+  useEffect(() => {
+    if (!spread?.playing) return;
+    const timer = setTimeout(
+      () => setSpread((now) => now && { ...now, playing: false }),
+      Math.max(0, spread.startsAt + SPREAD_MS + SPREAD_SETTLE_MS - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [spread]);
+  const latestClaims = useRef(claims);
+  useEffect(() => {
+    latestClaims.current = claims;
+  }, [claims]);
   const [showDetail, setShowDetail] = useState(false);
   const [privacyPrompt, setPrivacyPrompt] = useState(false);
   const [events, setEvents] = useState<readonly TerritoryEvent[]>(restored?.events ?? []);
@@ -730,7 +760,18 @@ export function TurfScreen({
    * still counts everything in the viewport, so a filter that hides every zone
    * reads as a filter rather than as empty ground.
    */
-  const visibleClaims = useMemo(() => filterClaims(claims, zoneFilter), [claims, zoneFilter]);
+  const drawnClaims = spread?.playing ? spread.before : claims;
+  const visibleClaims = useMemo(
+    () => filterClaims(drawnClaims, zoneFilter),
+    [drawnClaims, zoneFilter]
+  );
+  const spreadClaim =
+    spread && !clustered && (spread.playing || claims === spread.before) ? spread.claim : undefined;
+  const spreadGround = useMemo(
+    () =>
+      spreadClaim ? claimFeatures(filterClaims([spreadClaim], zoneFilter)).features[0] : undefined,
+    [spreadClaim, zoneFilter]
+  );
   const features = useMemo(
     () => claimFeatures(clustered ? [] : visibleClaims),
     [visibleClaims, clustered]
@@ -839,7 +880,21 @@ export function TurfScreen({
       zoom,
       pitch: 0,
       bearing: 0,
-      duration: reduceMotion ? 0 : 450
+      duration: reduceMotion ? 0 : MOVE_TO_AREA_MS
+    });
+  };
+
+  /** Claimed ground off the screen, or too far out to see, is brought into view first. */
+  const showSpread = (claim: TerritoryClaim) => {
+    const inView =
+      viewportTier.current !== 'clusters' &&
+      Boolean(lastBounds.current && claimsInBounds([claim], lastBounds.current).length);
+    if (!inView) moveToArea(claim.centroid);
+    setSpread({
+      claim,
+      before: latestClaims.current,
+      playing: !reduceMotion,
+      startsAt: Date.now() + (inView ? 0 : MOVE_TO_AREA_MS)
     });
   };
 
@@ -1048,6 +1103,17 @@ export function TurfScreen({
                   }}
                 />
               </GeoJSONSource>
+              {spread && spreadClaim && spreadGround && (
+                <ClaimSpread
+                  key={spreadClaim.id}
+                  ground={spreadGround.geometry}
+                  centre={spreadClaim.centroid}
+                  colour={spreadGround.properties.colour}
+                  casing={day ? world.map.casing : undefined}
+                  playing={spread.playing}
+                  startsAt={spread.startsAt}
+                />
+              )}
               {showGrid && (
                 <GeoJSONSource id="turf-held-grid" data={gridFeatures}>
                   <Layer
@@ -1567,7 +1633,17 @@ export function TurfScreen({
                   style={styles.celebration}
                 >
                   <Text style={styles.celebrationHeadline}>{celebration.headline}</Text>
-                  <Text style={styles.celebrationDetail}>{celebration.detail}</Text>
+                  {celebration.areaSqm === undefined ? null : (
+                    <CountUp
+                      value={celebration.areaSqm}
+                      format={formatArea}
+                      durationMs={SPREAD_MS}
+                      style={styles.celebrationArea}
+                    />
+                  )}
+                  {celebration.detail ? (
+                    <Text style={styles.celebrationDetail}>{celebration.detail}</Text>
+                  ) : null}
                   {privacyPrompt ? (
                     <Text style={styles.celebrationDetail}>{FIRST_CLAIM_PRIVACY_PROMPT}</Text>
                   ) : null}
@@ -1743,6 +1819,7 @@ export function TurfScreen({
                         onClaimed?.();
                         setIntelRevision((revision) => revision + 1);
                         setCelebration(captureCelebration(result.claim, result.takenOverCount));
+                        if (result.claim) showSpread(result.claim);
                         // Said once, the moment it becomes true, rather than
                         // inferred from where somebody lives.
                         if (result.isFirstClaim) setPrivacyPrompt(true);
@@ -1883,6 +1960,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     rowSelf: { backgroundColor: tokens.background.surfaceInset },
     rank: { color: tokens.text.primary, fontSize: 14, fontWeight: '700', minWidth: 34 },
     celebrationHeadline: { color: tokens.text.primary, fontSize: 17, fontWeight: '700' },
+    celebrationArea: { color: tokens.text.primary, fontSize: 24, fontWeight: '700' },
     celebrationDetail: { color: tokens.text.primary, fontSize: 14, lineHeight: 20 },
     heading: { flexShrink: 1, paddingVertical: space.xxs },
     mapTitle: { flexShrink: 1, paddingHorizontal: space.md, minWidth: 90 },

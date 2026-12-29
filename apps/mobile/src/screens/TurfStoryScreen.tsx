@@ -326,7 +326,7 @@ export function TurfStoryScreen({
             onPress={back}
             style={styles.roundButton}
           >
-            <Chevron direction="back" color={tokens.text.onPaper} />
+            <Chevron direction="back" color={tokens.text.primary} />
           </Pressable>
         )}
         <Pressable

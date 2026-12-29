@@ -3,6 +3,7 @@ import { useWindowDimensions, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { space } from '@runsphere/ui';
 import { useAppStyles } from '../components/styles';
+import { CountUp } from '../components/CountUp';
 import { Text } from '../components/Text';
 import { DELETE_CONFIRM, type StatCell, type SplitRow } from './run-detail-layout-model';
 
@@ -25,7 +26,17 @@ export function RunStatGrid({ cells, note }: { cells: readonly StatCell[]; note?
           accessible
           accessibilityLabel={`${cell.label}, ${cell.value}`}
         >
-          <StatValue value={cell.value} />
+          {cell.count ? (
+            <CountUp
+              value={cell.count.to}
+              format={cell.count.format}
+              delayMs={cell.count.delayMs}
+              durationMs={cell.count.durationMs}
+              render={(shown) => <StatValue value={shown} />}
+            />
+          ) : (
+            <StatValue value={cell.value} />
+          )}
           <Text style={[styles.metricCellLabel, styles.runStatLabel]}>{cell.label}</Text>
         </View>
       ))}

@@ -296,7 +296,7 @@ export function RunReplayScreen({
           onPress={onClose}
           style={styles.round}
         >
-          <Chevron direction="back" color={tokens.text.onPaper} />
+          <Chevron direction="back" color={tokens.text.primary} />
         </Pressable>
         <View style={styles.stats} accessible accessibilityRole="summary">
           <View style={styles.stat}>
