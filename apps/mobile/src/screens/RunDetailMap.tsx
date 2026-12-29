@@ -3,6 +3,7 @@ import type { FeatureCollection, GeoJsonProperties, Geometry } from 'geojson';
 import { MapSurface } from '../maps/MapSurface';
 import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 import { gameWorldFor } from '../theme/game-world';
+import { useAppTheme } from '../theme/theme';
 import {
   FIT_PADDING,
   FRAME_MS,
@@ -53,12 +54,13 @@ export function RunDetailMap({
   const [fraction, setFraction] = useState(reduceMotion ? 1 : 0);
   const timer = useRef<ReturnType<typeof setInterval>>(undefined);
   const bounds = useMemo(() => routeBounds(lines), [lines]);
+  const world = gameWorldFor(scheme, useAppTheme().colourTheme);
   const stops = useMemo(
     () =>
       paceSeries && paceSeries.length > 1
-        ? paceStops(paceSeries, gameWorldFor(scheme).route.quick, gameWorldFor(scheme).route.easy)
+        ? paceStops(paceSeries, world.route.quick, world.route.easy)
         : undefined,
-    [paceSeries, scheme]
+    [paceSeries, world]
   );
 
   useEffect(() => {

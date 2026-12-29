@@ -4,6 +4,7 @@ import type { ProgressionSummary } from '@runsphere/contracts';
 import { darkTokens, space } from '@runsphere/ui';
 import { progressionPresentation } from '../screens/home-progression-model';
 import { XP_INFO_COPY } from '../screens/profile-overview-model';
+import { useAppTheme } from '../theme/theme';
 import { gameWorld, type GameWorldPalette } from '../theme/game-world';
 
 export function ProgressionBadge({
@@ -16,6 +17,7 @@ export function ProgressionBadge({
   /** The map's glass for the theme showing; the badge sits on a day or night map (ADR-0017). */
   hud?: GameWorldPalette['hud'];
 }) {
+  const { tokens } = useAppTheme();
   if (!summary) return null;
   const { level, totalXpLabel } = progressionPresentation(summary, undefined);
   const label = level ? `${level.levelLabel} · ${totalXpLabel}` : totalXpLabel;
@@ -40,7 +42,9 @@ export function ProgressionBadge({
           accessibilityValue={{ min: 0, max: 100, now: progress }}
           style={[styles.track, turf && { backgroundColor: hud.track }]}
         >
-          <View style={[styles.fill, { width: `${progress}%` }]} />
+          <View
+            style={{ backgroundColor: tokens.brand.lime, height: '100%', width: `${progress}%` }}
+          />
         </View>
       )}
     </Pressable>
@@ -66,6 +70,5 @@ const styles = StyleSheet.create({
     height: 3,
     marginTop: space.xs,
     overflow: 'hidden'
-  },
-  fill: { backgroundColor: darkTokens.action.primary, height: '100%' }
+  }
 });

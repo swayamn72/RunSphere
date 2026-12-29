@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { radius, space } from '@runsphere/ui';
 import { RunnerAvatar } from '../screens/RunnerIdentity';
 import { useAppTheme } from '../theme/theme';
+import { HeroFill } from './HeroFill';
 import { Text } from './Text';
 
 export interface BoardRow {
@@ -51,6 +52,7 @@ export function StandingsBoard({ rows }: { rows: readonly BoardRow[] }) {
                 <View
                   style={[styles.step, { height: STEP_HEIGHT[at] }, at === 0 && styles.stepFirst]}
                 >
+                  {at === 0 && <HeroFill />}
                   <Text
                     maxFontSizeMultiplier={1.2}
                     style={[styles.stepRank, at === 0 && styles.stepRankFirst]}
@@ -99,7 +101,8 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       backgroundColor: t.background.surfaceInset,
       borderTopLeftRadius: radius.control,
       borderTopRightRadius: radius.control,
-      justifyContent: 'center'
+      justifyContent: 'center',
+      overflow: 'hidden'
     },
     stepFirst: { backgroundColor: t.brand.lime },
     stepRank: { color: t.text.primary, fontSize: 20, fontWeight: '700' },
@@ -114,7 +117,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       paddingHorizontal: space.sm,
       paddingVertical: space.sm
     },
-    // Your own row is lime-tinted, the same "yours" fill the map uses.
+    // Your own row is tinted with the theme colour, the same "yours" fill the map uses.
     rowSelf: { backgroundColor: t.zone.ownedFill },
     rank: {
       color: t.text.secondary,

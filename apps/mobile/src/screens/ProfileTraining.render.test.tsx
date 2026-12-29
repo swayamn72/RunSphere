@@ -36,6 +36,8 @@ vi.mock('../theme/theme', async () => {
   return { useAppTheme: () => themeMock(scheme.current).useAppTheme() };
 });
 
+vi.mock('../components/HeroFill', () => ({ HeroFill: () => null }));
+
 const { ProfileTraining } = await import('./ProfileTraining');
 
 const view: ProfileTrainingView = {

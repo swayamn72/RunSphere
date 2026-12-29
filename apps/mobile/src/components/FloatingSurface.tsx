@@ -9,7 +9,7 @@ export type FloatingSurfaceProps = ViewProps & {
 };
 
 /** Material map buttons are rounded squares; iPhone's are circles (ADR-0025). */
-export const floatingCorner: number = radius.card;
+export const floatingCorner: number = radius.sheet;
 
 /** Android: a solid raised surface over a map. */
 export function FloatingSurface({

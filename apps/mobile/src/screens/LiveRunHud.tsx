@@ -4,11 +4,13 @@ import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { motion, radius, space, typeScale } from '@runsphere/ui';
 import type { RecordingState } from '../activity-recorder-core';
 import { FloatingSurface } from '../components/FloatingSurface';
+import { GlowBackdrop } from '../components/GlowBackdrop';
+import { HeroFill } from '../components/HeroFill';
 import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';
-import { useAppTheme } from '../theme/theme';
+import { SurfaceScope, useAppTheme } from '../theme/theme';
 import type { GhostCard } from './ghost-race-model';
 import {
   formatLastClear,
@@ -261,7 +263,16 @@ export interface LiveRunPanelProps {
   readonly onFinish: () => void;
 }
 
-export function LiveRunPanel({
+/** Glass over the map, with its own glow (ADR-0026). The map stays solid. */
+export function LiveRunPanel(props: LiveRunPanelProps) {
+  return (
+    <SurfaceScope glass>
+      <LiveRunPanelBody {...props} />
+    </SurfaceScope>
+  );
+}
+
+function LiveRunPanelBody({
   state,
   gps,
   now,
@@ -309,7 +320,8 @@ export function LiveRunPanel({
     flex: 1,
     flexDirection: 'row',
     gap: space.sm,
-    justifyContent: 'center'
+    justifyContent: 'center',
+    overflow: 'hidden'
   } as const;
   const primaryLabel = { fontSize: typeScale.subheading.size, fontWeight: '700' } as const;
   const controlHeight = stopped ? 56 : 64;
@@ -318,6 +330,7 @@ export function LiveRunPanel({
 
   return (
     <Animated.View {...panelLayout} style={styles.liveOverlay}>
+      <GlowBackdrop />
       {/* Swipe anywhere above the buttons, or tap the handle. */}
       <View {...(locked ? {} : drag.panHandlers)} style={{ gap: space.sm }}>
         {locked ? null : (
@@ -455,6 +468,7 @@ export function LiveRunPanel({
                 (pressed || busy) && styles.buttonPressed
               ]}
             >
+              <HeroFill />
               <View style={{ flexDirection: 'row', gap: 5 }}>
                 <View style={{ backgroundColor: ink, borderRadius: 1, height: 18, width: 5 }} />
                 <View style={{ backgroundColor: ink, borderRadius: 1, height: 18, width: 5 }} />
@@ -481,6 +495,7 @@ export function LiveRunPanel({
                 (pressed || busy) && styles.buttonPressed
               ]}
             >
+              <HeroFill />
               <NavigationIcon name="run" color={ink} size={20} />
               <Text
                 numberOfLines={1}

@@ -3,6 +3,7 @@ import { radius } from '@runsphere/ui';
 import { Text } from '../components/Text';
 import { Marker } from '@maplibre/maplibre-react-native';
 import { gameWorld } from '../theme/game-world';
+import { useGameWorld } from '../theme/use-game-world';
 import type { QuestStop } from './quest-map-model';
 
 /**
@@ -17,6 +18,7 @@ export function QuestStopMarkers({
   stops: readonly QuestStop[];
   passed?: ReadonlySet<string>;
 }) {
+  const { quest } = useGameWorld();
   return (
     <>
       {stops.map((stop) => {
@@ -26,7 +28,7 @@ export function QuestStopMarkers({
             <View
               accessible
               accessibilityLabel={`Stop ${stop.number}: ${stop.title}${done ? ', passed' : ''}`}
-              style={[styles.pin, done && styles.passed]}
+              style={[styles.pin, done && { backgroundColor: quest.passed }]}
             >
               <Text style={styles.number} allowFontScaling={false}>
                 {done ? '✓' : stop.number}
@@ -50,6 +52,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 32
   },
-  passed: { backgroundColor: gameWorld.quest.passed },
   number: { color: gameWorld.quest.ink, fontSize: 15, fontWeight: '700' }
 });

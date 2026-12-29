@@ -47,7 +47,7 @@ export function SegmentedTabs<Key extends string>({
       accessibilityRole="tablist"
       style={{
         backgroundColor: tokens.background.surfaceInset,
-        borderRadius: radius.card,
+        borderRadius: radius.pill,
         padding: space.xs
       }}
     >
@@ -65,7 +65,7 @@ export function SegmentedTabs<Key extends string>({
                 bottom: 0,
                 left: 0,
                 width: cellWidth,
-                borderRadius: radius.control,
+                borderRadius: radius.pill,
                 backgroundColor: tokens.action.selected
               },
               glide
@@ -90,7 +90,7 @@ export function SegmentedTabs<Key extends string>({
                 flex: 1,
                 minHeight: 44,
                 paddingHorizontal: space.xs,
-                borderRadius: radius.control,
+                borderRadius: radius.pill,
                 backgroundColor: active && !sliding ? tokens.action.selected : 'transparent'
               }}
             >

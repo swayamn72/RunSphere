@@ -139,8 +139,8 @@ Ghost Race entry points are deferred until after the first launch. Quest runs st
   list and selection tick per phone (ADR-0025). Not yet checked on a phone.
 - ✅ 2026-12-26 — Four welcome steps before sign-up: why you run, pick your runner, a practice loop, and the
   claim. The picked runner becomes the new account's picture. Not yet checked on a phone.
-- 🟡 2026-12-29 — Glass redesign (ADR-0026). Done: the shared tab bar, Home, and dark by default. Next: the
-  other screens, one at a time. Not yet checked on a phone.
+- 🟡 2026-12-29 — Glass redesign (ADR-0026). Done: every screen in glass, dark by default, one tab bar, and
+  six colour themes in Settings (Grape by default). Open: check it on a phone.
 - ✅ 2026-12-26 — New Home layout, weekday dots, and a tab bar that follows the platform (ADR-0025). Not yet
   checked on a phone.
 - ✅ 2026-12-26 — New crew mascots, and runners pick one (or their initials) as their picture. Not yet

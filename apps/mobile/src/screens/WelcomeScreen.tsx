@@ -299,7 +299,7 @@ const createStyles = (t: SemanticTokens) =>
     bubble: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexShrink: 1,
       padding: space.lg
@@ -320,7 +320,7 @@ const createStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 2
     },
     chosen: { backgroundColor: t.zone.ownedFill, borderColor: t.text.accent },

@@ -32,14 +32,7 @@ export function KeyboardSafe({ children }: { children: React.ReactNode }) {
 }
 
 /** Scrolling tab screens own their scroll view and reserve the visible tab bar. */
-export function TabScrollShell({
-  children,
-  glass = false
-}: {
-  children: React.ReactNode;
-  /** The screen sits on `GlowBackdrop`, so nothing is painted over it. */
-  glass?: boolean;
-}) {
+export function TabScrollShell({ children }: { children: React.ReactNode }) {
   const { tokens } = useAppTheme();
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollView>(null);
@@ -68,7 +61,7 @@ export function TabScrollShell({
         contentContainerStyle={[
           styles.tabContent,
           {
-            backgroundColor: glass ? 'transparent' : tokens.background.canvas,
+            backgroundColor: tokens.background.canvas,
             paddingBottom: dockClearance(insets.bottom) + space.lg
           }
         ]}

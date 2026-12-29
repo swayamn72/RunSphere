@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, space, typeScale } from '@runsphere/ui';
 import { FloatingSurface } from '../components/FloatingSurface';
+import { GlowPanel } from '../components/GlowPanel';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
 import { MapSurface } from '../maps/MapSurface';
@@ -48,18 +49,18 @@ export function RunMapScreen(props: Props) {
         localLayers={layers}
         tilt
         compactControls
+        coveredBottom={OVERLAP}
         {...(center ? { initialCenter: center, liveCenter: center, initialFollow: true } : {})}
         {...(recenterRequest ? { recenterRequest } : {})}
         recenterEnabled={!preparing || Boolean(center)}
         onRequestRecenter={() => void recenter()}
       />
       {props.preparation ? (
-        <ScrollView
-          style={[styles.progress, { backgroundColor: tokens.background.surface }]}
-          contentContainerStyle={styles.panel}
-        >
-          <ActivityPreparation {...props.preparation} onFix={setFix} />
-        </ScrollView>
+        <GlowPanel style={[styles.sheet, styles.progress]}>
+          <ScrollView contentContainerStyle={styles.panel}>
+            <ActivityPreparation {...props.preparation} onFix={setFix} />
+          </ScrollView>
+        </GlowPanel>
       ) : (
         <>
           <FloatingSurface corner={radius.pill} style={styles.turf}>
@@ -74,20 +75,23 @@ export function RunMapScreen(props: Props) {
               <Text style={[styles.turfLabel, { color: tokens.text.primary }]}>Turf</Text>
             </Pressable>
           </FloatingSurface>
-          <View style={[styles.panel, { paddingBottom: dockClearance(insets.bottom) }]}>
+          <GlowPanel
+            style={[styles.sheet, styles.panel, { paddingBottom: dockClearance(insets.bottom) }]}
+          >
             {locateFailed && !center ? (
               <Text accessibilityLiveRegion="polite" style={{ color: tokens.text.secondary }}>
                 Turn on location and allow access to see where you are.
               </Text>
             ) : null}
             <HomeStartButton onPress={props.onStart} />
-          </View>
+          </GlowPanel>
         </>
       )}
     </View>
   );
 }
 
+const OVERLAP = 28;
 const styles = StyleSheet.create({
   root: { flex: 1 },
   turf: { position: 'absolute', top: space.md, left: space.md },
@@ -100,5 +104,11 @@ const styles = StyleSheet.create({
   },
   turfLabel: { fontWeight: '700', fontSize: typeScale.body.size },
   progress: { flexGrow: 0, maxHeight: '60%' },
-  panel: { padding: space.lg, gap: space.md }
+  // Rides up over the map, like the live run's panel.
+  sheet: {
+    borderTopLeftRadius: OVERLAP,
+    borderTopRightRadius: OVERLAP,
+    marginTop: -OVERLAP
+  },
+  panel: { gap: space.md, padding: space.lg }
 });

@@ -398,34 +398,34 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     },
     roundButton: {
       alignItems: 'center',
-      backgroundColor: tokens.background.paper,
+      backgroundColor: tokens.background.surface,
       borderRadius: radius.pill,
       height: 48,
       justifyContent: 'center',
       width: 48
     },
-    roundButtonText: { color: tokens.text.onPaper, fontSize: 28, lineHeight: 34 },
+    roundButtonText: { color: tokens.text.primary, fontSize: 28, lineHeight: 34 },
     skip: {
       alignItems: 'center',
-      backgroundColor: tokens.background.paper,
+      backgroundColor: tokens.background.surface,
       borderRadius: radius.pill,
       justifyContent: 'center',
       marginLeft: 'auto',
       minHeight: 48,
       paddingHorizontal: space.lg
     },
-    skipText: { color: tokens.text.onPaper, fontSize: 15, fontWeight: '600' },
+    skipText: { color: tokens.text.primary, fontSize: 15, fontWeight: '600' },
     card: {
-      backgroundColor: tokens.background.paper,
-      borderColor: tokens.border.paper,
-      borderRadius: radius.card,
+      backgroundColor: tokens.background.surface,
+      borderColor: tokens.border.subtle,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       marginTop: space.md,
       padding: space.xl
     },
     progress: { flexDirection: 'row', gap: space.xs, marginBottom: space.md },
     progressBar: {
-      backgroundColor: tokens.border.paper,
+      backgroundColor: tokens.border.subtle,
       borderRadius: 2,
       height: 4,
       width: 22
@@ -438,8 +438,8 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       letterSpacing: 0.8,
       marginBottom: space.xs
     },
-    title: { color: tokens.text.onPaper, fontSize: 28, fontWeight: '700', lineHeight: 34 },
-    body: { color: tokens.text.onPaperMuted, fontSize: 15, lineHeight: 22, marginTop: space.sm },
+    title: { color: tokens.text.primary, fontSize: 28, fontWeight: '700', lineHeight: 34 },
+    body: { color: tokens.text.secondary, fontSize: 15, lineHeight: 22, marginTop: space.sm },
     bottom: {
       bottom: 0,
       gap: space.md,
@@ -451,12 +451,12 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     counter: {
       alignItems: 'center',
       alignSelf: 'center',
-      backgroundColor: tokens.background.paper,
-      borderRadius: radius.card,
+      backgroundColor: tokens.background.surface,
+      borderRadius: radius.sheet,
       paddingHorizontal: space.xl,
       paddingVertical: space.md
     },
-    counterValue: { color: tokens.text.onPaper, fontSize: 24, fontWeight: '700' },
+    counterValue: { color: tokens.text.primary, fontSize: 24, fontWeight: '700' },
     counterLabel: {
       color: tokens.text.accent,
       fontSize: 11,
@@ -470,7 +470,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       paddingVertical: space.xxs
     },
     pinYou: { backgroundColor: tokens.zone.owned, borderColor: tokens.text.onAccent },
-    pinRival: { backgroundColor: tokens.background.paper, borderColor: tokens.zone.rival },
+    pinRival: { backgroundColor: tokens.background.surface, borderColor: tokens.zone.rival },
     pinYouText: { color: tokens.text.onAccent, fontSize: 12, fontWeight: '700' },
-    pinRivalText: { color: tokens.text.onPaper, fontSize: 12, fontWeight: '700' }
+    pinRivalText: { color: tokens.text.primary, fontSize: 12, fontWeight: '700' }
   });

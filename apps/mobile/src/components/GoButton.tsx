@@ -2,12 +2,13 @@ import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { radius, space } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
+import { HeroFill } from './HeroFill';
 import { NavigationIcon } from './NavigationIcon';
 import { Text } from './Text';
 
 /**
- * The lime button, kept for setting off and claiming (ADR-0025). Everything
- * else uses `PrimaryButton`.
+ * The gradient button in the runner's colour theme, kept for setting off and
+ * claiming (ADR-0025, ADR-0026). Everything else uses `PrimaryButton`.
  */
 export function GoButton({
   label,
@@ -38,6 +39,7 @@ export function GoButton({
         pressed && styles.pressed
       ]}
     >
+      {!disabled && <HeroFill />}
       {icon && <NavigationIcon name={icon} color={ink} size={26} />}
       <Text style={[styles.label, { color: ink }]}>{label}</Text>
     </Pressable>

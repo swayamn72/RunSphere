@@ -12,7 +12,7 @@ import { AppState, Pressable, StyleSheet, View, type AppStateStatus } from 'reac
 import { FloatingButton } from '../components/FloatingButton';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
-import { useAppTheme } from '../theme/theme';
+import { SurfaceScope, useAppTheme } from '../theme/theme';
 import { LocalGeoJsonLayers, type LocalGeoJsonLayer } from './LocalGeoJsonLayers';
 import { mapProductCopy, resolveMapRenderPlan } from './map-config';
 import { gameWorldFor } from '../theme/game-world';
@@ -105,7 +105,17 @@ export interface MapSurfaceProps {
  * A privacy-safe base primitive. It does not request location, issue product
  * network requests, or place local GeoJSON in provider traffic.
  */
-export function MapSurface({
+export function MapSurface(props: MapSurfaceProps) {
+  // A map and its controls stay solid wherever they sit (ADR-0026): see-through
+  // buttons can't be read over streets.
+  return (
+    <SurfaceScope glass={false}>
+      <SolidMap {...props} />
+    </SurfaceScope>
+  );
+}
+
+function SolidMap({
   localLayers = [],
   recenterRequest,
   recenterEnabled,
@@ -130,7 +140,7 @@ export function MapSurface({
   world = true,
   tilt = initialFollow
 }: MapSurfaceProps) {
-  const { tokens, reduceMotion, colorScheme } = useAppTheme();
+  const { tokens, reduceMotion, colorScheme, colourTheme } = useAppTheme();
   const buildings = useMapBuildings();
   const providerConfig = useMemo(() => resolveMapRenderPlan(), []);
   const [lifecycle, setLifecycle] = useState<MapLifecycleState>(
@@ -298,9 +308,10 @@ export function MapSurface({
         // eases the street up into 3D once it starts.
         { ...startView, zoom: initialFollowZoom, pitch: camera.pitch }
       : startView;
+  const palette = gameWorldFor(colorScheme, colourTheme);
   const mapKey = `${mapInstance}-${worldStyle ? `world-${colorScheme}-${buildings ? '3d' : 'flat'}` : 'provider'}`;
   const cover = useMapLoadingCover(mapKey);
-  const groundColour = world ? gameWorldFor(colorScheme).map.night : tokens.background.surfaceInset;
+  const groundColour = world ? palette.map.night : tokens.background.surfaceInset;
 
   return (
     <View
@@ -342,11 +353,7 @@ export function MapSurface({
           onRegionDidChange={onRegionChanged}
         >
           <Camera ref={cameraRef} initialViewState={initialViewState} />
-          <LocalGeoJsonLayers
-            layers={localLayers}
-            tokens={tokens}
-            world={gameWorldFor(colorScheme)}
-          />
+          <LocalGeoJsonLayers layers={localLayers} tokens={tokens} world={palette} />
           {children}
         </Map>
       ) : (
@@ -516,7 +523,7 @@ const styles = StyleSheet.create({
   fallbackDetail: { fontSize: 14, lineHeight: 20, marginTop: 6, textAlign: 'center' },
   retry: {
     alignItems: 'center',
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     borderWidth: 1,
     justifyContent: 'center',
     marginTop: space.lg,

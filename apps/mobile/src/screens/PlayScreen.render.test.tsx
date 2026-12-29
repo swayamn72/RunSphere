@@ -653,7 +653,7 @@ describe('scheduled competitions', () => {
 
     expect(rendered).toContain('September steady week');
     expect(rendered).toContain('Announced');
-    expect(rendered).toContain('2026-09-07 to 2026-09-14');
+    expect(rendered).toContain('Mon 7 Sep to Mon 14 Sep');
     expect(rendered).toContain('12 entrants');
     expect(rendered).toContain('Rewards: A cosmetic badge');
     expect(rendered).toContain('full competition, even if you join late');

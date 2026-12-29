@@ -68,6 +68,9 @@ vi.mock('../components/Text', async () => {
 vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
+vi.mock('../components/GlassScreen', () => ({
+  GlassScreen: ({ children }: { children: React.ReactNode }) => children
+}));
 vi.mock('../theme/theme', () => ({
   useAppTheme: () => ({
     colorScheme: 'light',

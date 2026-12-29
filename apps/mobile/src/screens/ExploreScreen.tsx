@@ -267,7 +267,7 @@ function QuestCatalog({
           onPress={() => onSelectQuest(quest)}
           style={[
             styles.card,
-            { backgroundColor: tokens.background.surfaceInset, borderColor: tokens.border.subtle }
+            { backgroundColor: tokens.background.surface, borderColor: tokens.border.subtle }
           ]}
         >
           <View style={styles.cardHeader}>
@@ -356,14 +356,14 @@ const styles = StyleSheet.create({
   filtersScroll: { flexGrow: 0, marginHorizontal: -space.xl, marginTop: space.xs },
   cardChevron: { bottom: space.lg, position: 'absolute', right: space.lg },
   filter: {
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     borderWidth: 1,
     minHeight: 40,
     justifyContent: 'center',
     paddingHorizontal: space.md
   },
   cards: { gap: space.sm },
-  card: { borderRadius: radius.card, borderWidth: 1, minHeight: 96, padding: 14 },
+  card: { borderRadius: radius.sheet, borderWidth: 1, minHeight: 96, padding: 14 },
   cardHeader: {
     alignItems: 'flex-start',
     flexDirection: 'row',
@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
   sheetState: { gap: space.sm, paddingVertical: space.sm },
   actionButton: {
     alignSelf: 'flex-start',
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     justifyContent: 'center',
     minHeight: 48,
     paddingHorizontal: space.lg

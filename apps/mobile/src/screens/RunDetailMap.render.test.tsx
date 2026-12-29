@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 vi.mock('../maps/MapSurface', async () => {
   const React = await import('react');
   return {

@@ -1,9 +1,10 @@
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { type SemanticTokens, radius, space } from '@runsphere/ui';
 import { CrewAvatar } from '../components/CrewMascot';
 import { GlassCard } from '../components/GlassCard';
+import { HeroFill } from '../components/HeroFill';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { PixelLabel } from '../components/PixelLabel';
 import { Text } from '../components/Text';
@@ -255,18 +256,7 @@ export function HomeTurfCard({
   const action = onReviewLoop ? 'Claim your loop' : 'View map';
   return (
     <View style={styles.hero}>
-      <View pointerEvents="none" style={styles.heroArt}>
-        <Svg width="100%" height="100%" accessible={false}>
-          <Defs>
-            <LinearGradient id="home-hero" x1="0" y1="0" x2="1" y2="0.6">
-              {hero.stops.map((color, index) => (
-                <Stop key={color} offset={index / (hero.stops.length - 1)} stopColor={color} />
-              ))}
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#home-hero)" />
-        </Svg>
-      </View>
+      <HeroFill />
       {/* Decorative illustration, independent of the runner's actual claims. */}
       <View pointerEvents="none" style={styles.heroCells}>
         <Svg
@@ -520,7 +510,6 @@ const createStyles = (tokens: SemanticTokens, { card, hero, button }: GlassPalet
       overflow: 'hidden',
       padding: space.xl
     },
-    heroArt: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
     heroCells: { bottom: 0, position: 'absolute', right: 0, top: 0, width: '55%' },
     heroTitle: { color: hero.ink, fontSize: 28, fontWeight: '700' },
     heroPoints: {

@@ -9,7 +9,8 @@ import { QuestProgressCard } from './QuestProgressCard';
 import { QuestStopMarkers } from './QuestStopMarkers';
 import { MapSurface } from '../maps/MapSurface';
 import { Chevron } from '../components/Chevron';
-import { useAppTheme } from '../theme/theme';
+import { GlowPanel } from '../components/GlowPanel';
+import { SurfaceScope, useAppTheme } from '../theme/theme';
 import { gameWorld } from '../theme/game-world';
 import { detailStateFor, shouldDrawSelectedGeometry, type QuestDetailState } from './explore-model';
 import {
@@ -30,18 +31,24 @@ import type { RunStart } from '../run-start';
  * tab or a quest in the list. Detail loads exactly once for that quest; the
  * catalog is never preloaded.
  */
-export function QuestDetailScreen({
-  api,
-  quest,
-  onBack,
-  onStart
-}: {
+interface QuestDetailProps {
   api: MobileApiClient;
   quest: QuestSummary;
   onBack: () => void;
   /** Called with a quest run for this quest; only offered once it's taken on. */
   onStart: (start: RunStart) => void;
-}) {
+}
+
+export function QuestDetailScreen(props: QuestDetailProps) {
+  // The panel under the map is glass; the map itself stays solid.
+  return (
+    <SurfaceScope glass>
+      <QuestDetailBody {...props} />
+    </SurfaceScope>
+  );
+}
+
+function QuestDetailBody({ api, quest, onBack, onStart }: QuestDetailProps) {
   const { tokens, reduceMotion } = useAppTheme();
   // Sample quests (preview mode) have no account behind them to take on or run.
   const sample = useMemo(
@@ -105,48 +112,42 @@ export function QuestDetailScreen({
           <Chevron direction="back" color={tokens.map.controlText} />
         </Pressable>
       </View>
-      <ScrollView
-        style={[styles.panel, { backgroundColor: tokens.background.canvas }]}
-        contentContainerStyle={styles.panelContent}
-      >
-        <Text style={[styles.eyebrow, { color: tokens.text.secondary }]}>QUEST</Text>
-        <Text accessibilityRole="header" style={[styles.title, { color: tokens.text.primary }]}>
-          {quest.title}
-        </Text>
-        <Text style={[styles.facts, { color: tokens.text.secondary }]}>
-          {(quest.distanceMeters / 1000).toFixed(1)} km · {quest.estimatedActiveMinutes} min ·{' '}
-          {quest.checkpointCount} {quest.checkpointCount === 1 ? 'stop' : 'stops'}
-        </Text>
-        {timeLimit ? (
-          <Text style={[styles.copy, { color: tokens.text.primary }]}>{timeLimit}</Text>
-        ) : null}
-        <StopList quest={quest} stops={stops} state={state} />
-        {sample ? (
-          <Text style={[styles.copy, { color: tokens.text.secondary }]}>
-            Sample quest. Pick a real one from the quest list to run it.
+      <GlowPanel style={styles.panel}>
+        <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panelContent}>
+          <Text style={[styles.eyebrow, { color: tokens.text.secondary }]}>QUEST</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: tokens.text.primary }]}>
+            {quest.title}
           </Text>
-        ) : (
-          <>
-            <QuestProgressCard api={api} questId={quest.id} onProgress={setProgress} />
-            {!start && progress && progress !== 'taken' && (
-              <Text style={[styles.copy, { color: tokens.text.secondary }]}>
-                {QUEST_START_HINT[progress]}
-              </Text>
-            )}
-          </>
-        )}
-      </ScrollView>
-      {/* Pinned, so the one action stays in the thumb zone however long the stop list is. */}
-      {!sample && start ? (
-        <View
-          style={[
-            styles.footer,
-            { backgroundColor: tokens.background.canvas, borderTopColor: tokens.border.subtle }
-          ]}
-        >
-          <PrimaryButton label="Start this quest" onPress={() => onStart(start)} />
-        </View>
-      ) : null}
+          <Text style={[styles.facts, { color: tokens.text.secondary }]}>
+            {(quest.distanceMeters / 1000).toFixed(1)} km · {quest.estimatedActiveMinutes} min ·{' '}
+            {quest.checkpointCount} {quest.checkpointCount === 1 ? 'stop' : 'stops'}
+          </Text>
+          {timeLimit ? (
+            <Text style={[styles.copy, { color: tokens.text.primary }]}>{timeLimit}</Text>
+          ) : null}
+          <StopList quest={quest} stops={stops} state={state} />
+          {sample ? (
+            <Text style={[styles.copy, { color: tokens.text.secondary }]}>
+              Sample quest. Pick a real one from the quest list to run it.
+            </Text>
+          ) : (
+            <>
+              <QuestProgressCard api={api} questId={quest.id} onProgress={setProgress} />
+              {!start && progress && progress !== 'taken' && (
+                <Text style={[styles.copy, { color: tokens.text.secondary }]}>
+                  {QUEST_START_HINT[progress]}
+                </Text>
+              )}
+            </>
+          )}
+        </ScrollView>
+        {/* Pinned, so the one action stays in the thumb zone however long the stop list is. */}
+        {!sample && start ? (
+          <View style={[styles.footer, { borderTopColor: tokens.border.subtle }]}>
+            <PrimaryButton label="Start this quest" onPress={() => onStart(start)} />
+          </View>
+        ) : null}
+      </GlowPanel>
     </View>
   );
 }
@@ -218,7 +219,14 @@ const styles = StyleSheet.create({
     width: 44
   },
   backText: { fontSize: 28, fontWeight: '500', lineHeight: 34 },
-  panel: { flexGrow: 0, maxHeight: '52%' },
+  // Rides up over the map, so its corners show map and not the page.
+  panel: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -28,
+    maxHeight: '64%'
+  },
+  panelScroll: { flexGrow: 0, flexShrink: 1 },
   footer: { borderTopWidth: 1, paddingBottom: space.xl, paddingHorizontal: space.xl },
   panelContent: { gap: 10, padding: space.xl, paddingBottom: space.xxl },
   eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },

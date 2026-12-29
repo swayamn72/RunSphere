@@ -111,8 +111,12 @@ import { TurfScreen } from './src/screens/TurfScreen';
 import { prefetchTurfWorldStyle } from './src/maps/turf-world-style-cache';
 import { TurfTabRetention } from './src/maps/TurfTabRetention';
 import { QuestDetailScreen } from './src/screens/QuestDetailScreen';
-import { ForceTheme, ThemeProvider, useAppTheme } from './src/theme/theme';
-import { persistentThemePreferenceStore } from './src/theme/theme-preference.native';
+import { GlassScreen } from './src/components/GlassScreen';
+import { ForceTheme, SurfaceScope, ThemeProvider } from './src/theme/theme';
+import {
+  persistentColourThemeStore,
+  persistentThemePreferenceStore
+} from './src/theme/theme-preference.native';
 import { loadDeviceMapPreferences } from './src/maps/map-preferences-device.native';
 import { WEARABLES_ENABLED } from './src/launch-features';
 import { clearAccountOnPhone } from './src/account-on-phone';
@@ -198,7 +202,10 @@ export default function App() {
   }, []);
   return (
     <SafeAreaProvider>
-      <ThemeProvider store={persistentThemePreferenceStore}>
+      <ThemeProvider
+        store={persistentThemePreferenceStore}
+        colourStore={persistentColourThemeStore}
+      >
         <RunSphereApp />
       </ThemeProvider>
     </SafeAreaProvider>
@@ -206,7 +213,6 @@ export default function App() {
 }
 
 function RunSphereApp() {
-  const { tokens } = useAppTheme();
   const styles = useAppStyles();
   const [onboarding, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
   const [activeTab, setActiveTab] = useState<Tab>(landingTab);
@@ -512,19 +518,10 @@ function RunSphereApp() {
       }),
     [accountId]
   );
-  if (initializationState === 'loading')
-    return (
-      <SafeAreaView
-        edges={['top']}
-        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
-      />
-    );
+  if (initializationState === 'loading') return <GlassScreen edges={['top']} />;
   if (initializationState === 'storage-failure')
     return (
-      <SafeAreaView
-        edges={['top']}
-        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
-      >
+      <GlassScreen edges={['top']}>
         <View style={styles.loading}>
           <Text style={styles.onboardingTitle}>Secure storage unavailable</Text>
           <Text style={styles.lead}>
@@ -533,29 +530,24 @@ function RunSphereApp() {
           </Text>
           <PrimaryButton label="Try again" onPress={retryStorage} />
         </View>
-      </SafeAreaView>
+      </GlassScreen>
     );
   // Before sign-in matters: Health Connect may open this for someone signed out.
   if (healthPermissionsShown)
     return (
-      <SafeAreaView style={styles.screen}>
+      <GlassScreen>
         <FocusedScrollShell>
           <HealthPermissionsInfo
             privacyUrl={apiClient.legalPageUrl('privacy')}
             onClose={() => setHealthPermissionsShown(false)}
           />
         </FocusedScrollShell>
-      </SafeAreaView>
+      </GlassScreen>
     );
   // `Onboarding` advances to complete immediately after authentication; wait
   // for its account-scoped recorder recovery rather than exposing a new run.
   if (accountRecoveryPending(onboarding.step === 'complete', accountId))
-    return (
-      <SafeAreaView
-        edges={['top']}
-        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
-      />
-    );
+    return <GlassScreen edges={['top']} />;
   if (
     showInviteSheet({
       pendingInvite,
@@ -567,7 +559,7 @@ function RunSphereApp() {
     pendingInvite
   )
     return (
-      <SafeAreaView style={styles.screen}>
+      <GlassScreen>
         <FocusedScrollShell>
           <InviteAcceptSheet
             api={apiClient}
@@ -575,15 +567,10 @@ function RunSphereApp() {
             onClose={() => setPendingInvite(undefined)}
           />
         </FocusedScrollShell>
-      </SafeAreaView>
+      </GlassScreen>
     );
   if (onboarding.step === 'complete' && accountId && legalPrompt === 'checking')
-    return (
-      <SafeAreaView
-        edges={['top']}
-        style={[styles.screen, { backgroundColor: tokens.background.canvas }]}
-      />
-    );
+    return <GlassScreen edges={['top']} />;
   if (
     onboarding.step === 'complete' &&
     accountId &&
@@ -591,7 +578,7 @@ function RunSphereApp() {
     legalPrompt !== 'checking'
   )
     return (
-      <SafeAreaView style={styles.screen}>
+      <GlassScreen>
         <FocusedScrollShell>
           <RunsSharingPrompt
             api={apiClient}
@@ -600,7 +587,7 @@ function RunSphereApp() {
             onSignOut={expireSession}
           />
         </FocusedScrollShell>
-      </SafeAreaView>
+      </GlassScreen>
     );
   if (onboarding.step !== 'complete')
     return (
@@ -831,8 +818,8 @@ function RunSphereApp() {
     );
 
   const mapShown = content === MAP_SLOT;
-  // Screens move to glass one at a time (ADR-0026). Home is the first.
-  const glass = shell === 'tab-scroll' && activeTab === 'Home';
+  // Glass everywhere except over a map, where panels must stay solid (ADR-0026).
+  const glass = !mapShown && (shell === 'tab-scroll' || shell === 'focused-scroll');
 
   return (
     <ForceTheme>
@@ -897,15 +884,17 @@ function RunSphereApp() {
                 </View>
               </TurfTabRetention>
             ) : null}
-            {mapShown ? null : shell === 'tab-scroll' ? (
-              <TabScrollShell glass={glass}>{content}</TabScrollShell>
-            ) : shell === 'tab-map' || shell === 'focused-map' ? (
-              <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
-            ) : shell === 'focused-scroll' ? (
-              <FocusedScrollShell>{content}</FocusedScrollShell>
-            ) : (
-              <FocusedFlexShell>{content}</FocusedFlexShell>
-            )}
+            <SurfaceScope glass={glass}>
+              {mapShown ? null : shell === 'tab-scroll' ? (
+                <TabScrollShell>{content}</TabScrollShell>
+              ) : shell === 'tab-map' || shell === 'focused-map' ? (
+                <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
+              ) : shell === 'focused-scroll' ? (
+                <FocusedScrollShell>{content}</FocusedScrollShell>
+              ) : (
+                <FocusedFlexShell>{content}</FocusedFlexShell>
+              )}
+            </SurfaceScope>
             {isTabBarVisible(shell) && (
               <TabBar
                 activeTab={activeTab}

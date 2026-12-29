@@ -128,7 +128,8 @@ export function PrimaryButton({
             styles.primaryText,
             styles.primaryCenteredLabel,
             compact && styles.connectionButtonText,
-            compact && outlined && styles.connectionButtonOutlinedText
+            compact && outlined && styles.connectionButtonOutlinedText,
+            disabled && { color: tokens.text.disabled }
           ]}
         >
           {confirmed ? confirmedLabel : (displayLabel ?? label)}
@@ -137,7 +138,7 @@ export function PrimaryButton({
           <View style={styles.primaryArrow}>
             <AnimatedIconSwap
               name={confirmed ? 'check' : 'arrow-right'}
-              color={tokens.text.onAccent}
+              color={disabled ? tokens.text.disabled : tokens.text.onAccent}
               size={20}
             />
           </View>

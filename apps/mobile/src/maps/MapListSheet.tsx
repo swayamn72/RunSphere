@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: space.sm },
   button: {
     alignItems: 'center',
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     borderWidth: 1,
     justifyContent: 'center',
     minHeight: 48,

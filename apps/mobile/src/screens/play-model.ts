@@ -12,6 +12,7 @@ import type {
 import { competitionEnrollmentOpen } from '@runsphere/domain';
 import { AuthFailure } from '../auth-failure';
 import { ApiFailure } from '../api-client';
+import { dayLabel } from './run-log-model';
 
 /**
  * Challenges and Community presentation. Every score shown here is copied
@@ -309,7 +310,7 @@ export const competitionRows = (
 ): readonly CompetitionRow[] =>
   competitions.map((competition) => {
     const statusLabel = COMPETITION_STATUS_LABEL[competition.status];
-    const windowLabel = `${competition.periodStart} to ${competition.periodEnd}`;
+    const windowLabel = `${dayLabel(competition.periodStart)} to ${dayLabel(competition.periodEnd)}`;
     const participantLabel = competitionParticipantLabel(competition.participantCount);
     // The band is stated whether or not the reader clears it: an eligibility
     // rule that only appears when it excludes you reads as a rejection.

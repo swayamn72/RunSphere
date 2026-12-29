@@ -1300,7 +1300,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexDirection: 'row',
       gap: space.md,
@@ -1312,14 +1312,14 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     friendBoardCard: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       padding: space.md
     },
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       marginTop: space.md,
       padding: space.lg
@@ -1350,7 +1350,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     acceptButton: {
       alignItems: 'center',
       backgroundColor: t.action.primary,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       flex: 1,
       justifyContent: 'center',
       minHeight: 48,
@@ -1361,7 +1361,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flex: 1,
       justifyContent: 'center',
@@ -1392,7 +1392,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       justifyContent: 'center',
       minHeight: 48,
@@ -1440,7 +1440,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     unavailable: { marginTop: space.md, minHeight: 64 },
     noticeCard: {
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       marginTop: space.md,
       padding: space.md
     },

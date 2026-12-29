@@ -2,25 +2,28 @@ import { useCallback, useEffect, useMemo, useState, createContext, useContext } 
 import type React from 'react';
 import { AccessibilityInfo, Appearance, View, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { darkTokens, type SemanticTokens } from '@runsphere/ui';
+import type { SemanticTokens } from '@runsphere/ui';
+import { defaultColourTheme, themeTokens, type ColourTheme } from './colour-themes';
 import {
   defaultThemePreference,
   nativeSchemeFor,
   resolveColorScheme,
   statusBarStyleFor,
-  tokensFor,
   type AppColorScheme,
   type ThemePreference
 } from './theme-state';
-import type { ThemePreferenceStore } from './theme-preference-model';
+import type { ColourThemeStore, ThemePreferenceStore } from './theme-preference-model';
 import { loadInterFonts } from './inter-fonts';
 import { setInterReady } from './font-state';
 
+export type { ColourTheme } from './colour-themes';
 export type { AppColorScheme, ThemePreference } from './theme-state';
 
 export interface ThemeValue {
   readonly colorScheme: AppColorScheme;
   readonly tokens: SemanticTokens;
+  readonly colourTheme: ColourTheme;
+  readonly setColourTheme: (theme: ColourTheme) => void;
   readonly reduceMotion: boolean;
   /** What the runner picked; `colorScheme` is what that resolves to now. */
   readonly preference: ThemePreference;
@@ -40,13 +43,16 @@ const ThemeContext = createContext<ThemeValue | undefined>(undefined);
  */
 export function ThemeProvider({
   children,
-  store
+  store,
+  colourStore
 }: {
   children: React.ReactNode;
   store?: ThemePreferenceStore;
+  colourStore?: ColourThemeStore;
 }) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [preference, setPreferenceState] = useState<ThemePreference>(defaultThemePreference);
+  const [colourTheme, setColourThemeState] = useState<ColourTheme>(defaultColourTheme);
   const [fontsReady, setFontsReady] = useState(false);
   const [settled, setSettled] = useState(false);
   const systemScheme = useColorScheme();
@@ -70,11 +76,13 @@ export function ThemeProvider({
     let active = true;
     void Promise.all([
       store ? store.load() : Promise.resolve(defaultThemePreference),
-      loadInterFonts()
+      loadInterFonts(),
+      colourStore ? colourStore.load() : Promise.resolve(defaultColourTheme)
     ])
-      .then(([saved, loaded]) => {
+      .then(([saved, loaded, colour]) => {
         if (!active) return;
         setPreferenceState(saved);
+        setColourThemeState(colour);
         // Before the first themed frame, so every Text draws in Inter from the start.
         setInterReady(loaded);
         setFontsReady(loaded);
@@ -86,7 +94,7 @@ export function ThemeProvider({
     return () => {
       active = false;
     };
-  }, [store]);
+  }, [store, colourStore]);
 
   // Native pickers, the keyboard and system dialogs follow the app's choice,
   // not the phone's, unless the runner chose "Match phone".
@@ -103,20 +111,33 @@ export function ThemeProvider({
     [store]
   );
 
+  const setColourTheme = useCallback(
+    (next: ColourTheme) => {
+      setColourThemeState(next);
+      void colourStore?.save(next).catch(() => undefined);
+    },
+    [colourStore]
+  );
+
   const colorScheme = resolveColorScheme(preference, systemScheme);
   const value = useMemo<ThemeValue>(
     () => ({
       colorScheme,
-      tokens: tokensFor(colorScheme),
+      tokens: themeTokens(colorScheme, colourTheme).solid,
+      colourTheme,
+      setColourTheme,
       reduceMotion,
       preference,
       setPreference,
       fontsReady
     }),
-    [colorScheme, reduceMotion, preference, setPreference, fontsReady]
+    [colorScheme, colourTheme, setColourTheme, reduceMotion, preference, setPreference, fontsReady]
   );
 
-  if (!settled) return <View style={{ flex: 1, backgroundColor: darkTokens.background.canvas }} />;
+  if (!settled) {
+    const { canvas } = themeTokens('dark', defaultColourTheme).solid.background;
+    return <View style={{ flex: 1, backgroundColor: canvas }} />;
+  }
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
@@ -143,7 +164,11 @@ export function ForceTheme({
   const parent = useAppTheme();
   const resolved = scheme ?? parent.colorScheme;
   const value = useMemo<ThemeValue>(
-    () => ({ ...parent, colorScheme: resolved, tokens: tokensFor(resolved) }),
+    () => ({
+      ...parent,
+      colorScheme: resolved,
+      tokens: themeTokens(resolved, parent.colourTheme).solid
+    }),
     [parent, resolved]
   );
   return (
@@ -152,4 +177,18 @@ export function ForceTheme({
       {children}
     </ThemeContext.Provider>
   );
+}
+
+/**
+ * Draws its children in glass or solid. Glass is for screens over
+ * `GlowBackdrop`; solid is for sheets, overlays and anything over a map. Stays
+ * mounted either way, so switching never remounts what it covers.
+ */
+export function SurfaceScope({ glass, children }: { glass: boolean; children: React.ReactNode }) {
+  const parent = useAppTheme();
+  const value = useMemo<ThemeValue>(() => {
+    const variant = themeTokens(parent.colorScheme, parent.colourTheme);
+    return { ...parent, tokens: glass ? variant.glass : variant.solid };
+  }, [parent, glass]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

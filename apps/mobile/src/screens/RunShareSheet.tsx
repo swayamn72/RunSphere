@@ -19,7 +19,7 @@ import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';
 import { TurfrMark } from '../components/TurfrMark';
 import { failureMessage } from '../failure-copy';
-import { gameWorld } from '../theme/game-world';
+import { gameWorldFor } from '../theme/game-world';
 import {
   SHARE_CARD_HEIGHT,
   SHARE_CARD_WIDTH,
@@ -158,24 +158,25 @@ export function RunShareSheet({
 }
 
 /**
- * The card itself, at a fixed size and in the dark game-world colours whatever
- * the phone's theme, so the image is the same on every phone.
+ * The card itself, at a fixed size and in the dark map colours whether the
+ * app is light or dark, with the route in the runner's colour theme.
  */
 export function ShareCardFace({ card }: { card: RunShareCard }) {
+  const world = gameWorldFor('dark', useAppTheme().colourTheme);
   return (
-    <View style={[local.card, { backgroundColor: gameWorld.map.night }]}>
+    <View style={[local.card, { backgroundColor: world.map.night }]}>
       <View style={local.header}>
         <View style={local.wordmark}>
-          <TurfrMark color={gameWorld.route.quick} />
-          <Text allowFontScaling={false} style={[local.brand, { color: gameWorld.hud.text }]}>
+          <TurfrMark color={world.route.quick} />
+          <Text allowFontScaling={false} style={[local.brand, { color: world.hud.text }]}>
             TURFR
           </Text>
         </View>
-        <Text allowFontScaling={false} style={[local.date, { color: gameWorld.hud.textSoft }]}>
+        <Text allowFontScaling={false} style={[local.date, { color: world.hud.textSoft }]}>
           {card.dateLabel}
         </Text>
       </View>
-      <Text allowFontScaling={false} style={[local.title, { color: gameWorld.hud.text }]}>
+      <Text allowFontScaling={false} style={[local.title, { color: world.hud.text }]}>
         {card.title}
       </Text>
       <View style={local.route}>
@@ -183,7 +184,7 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
           <Svg width={SHARE_ROUTE_SIZE} height={SHARE_ROUTE_SIZE}>
             <Path
               d={card.route.path}
-              stroke={gameWorld.route.quick}
+              stroke={world.route.quick}
               strokeWidth={4}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -193,16 +194,16 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
               cx={card.route.start[0]}
               cy={card.route.start[1]}
               r={6}
-              fill={gameWorld.route.start}
-              stroke={gameWorld.route.markerRim}
+              fill={world.route.start}
+              stroke={world.route.markerRim}
               strokeWidth={2}
             />
             <Circle
               cx={card.route.finish[0]}
               cy={card.route.finish[1]}
               r={6}
-              fill={gameWorld.route.finish}
-              stroke={gameWorld.route.markerRim}
+              fill={world.route.finish}
+              stroke={world.route.markerRim}
               strokeWidth={2}
             />
           </Svg>
@@ -211,13 +212,10 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
       <View style={local.stats}>
         {card.stats.map((stat) => (
           <View key={stat.label} style={local.stat}>
-            <Text allowFontScaling={false} style={[local.statValue, { color: gameWorld.hud.text }]}>
+            <Text allowFontScaling={false} style={[local.statValue, { color: world.hud.text }]}>
               {stat.value}
             </Text>
-            <Text
-              allowFontScaling={false}
-              style={[local.statLabel, { color: gameWorld.hud.textSoft }]}
-            >
+            <Text allowFontScaling={false} style={[local.statLabel, { color: world.hud.textSoft }]}>
               {stat.label}
             </Text>
           </View>
@@ -231,7 +229,7 @@ const local: Record<string, ViewStyle | TextStyle> = {
   backdrop: { alignItems: 'center', flexGrow: 1, justifyContent: 'center', padding: space.lg },
   actions: { alignSelf: 'stretch', gap: space.sm, marginTop: space.lg },
   card: {
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     height: SHARE_CARD_HEIGHT,
     overflow: 'hidden',
     padding: space.xl,

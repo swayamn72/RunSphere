@@ -1,4 +1,5 @@
 import type React from 'react';
+import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
@@ -19,10 +20,19 @@ import Animated, {
 } from 'react-native-reanimated';
 import { radius, space, springs, type SemanticTokens } from '@runsphere/ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppTheme } from '../theme/theme';
+import { SurfaceScope, useAppTheme } from '../theme/theme';
 import { followDrag, shouldCloseOnDrag, startsCloseDrag } from './drag-model';
 import { sheetMotion } from './motion';
 import { Text } from './Text';
+
+/** Solid even over a glass screen, so what is behind never shows through the words. */
+export function BottomSheet(props: ComponentProps<typeof SolidSheet>) {
+  return (
+    <SurfaceScope glass={false}>
+      <SolidSheet {...props} />
+    </SurfaceScope>
+  );
+}
 
 /**
  * The one sheet for choices, confirmations and short explanations: a handle,
@@ -39,7 +49,7 @@ import { Text } from './Text';
  * lightens; let go far enough (or flick) and it closes, otherwise it settles
  * back. Dragging up stretches a little and springs back (tip 4).
  */
-export function BottomSheet({
+function SolidSheet({
   visible,
   title,
   onClose,

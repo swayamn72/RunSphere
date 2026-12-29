@@ -71,6 +71,7 @@ import { claimableRunId } from './territory-claim-model';
 import { FloatingButton } from '../components/FloatingButton';
 import { GoButton } from '../components/GoButton';
 import { NavigationIcon } from '../components/NavigationIcon';
+import { GlowBackdrop } from '../components/GlowBackdrop';
 import { SHEET_OVERLAP, useAppStyles } from '../components/styles';
 import { useAppTheme } from '../theme/theme';
 import { MapSurface } from '../maps/MapSurface';
@@ -1330,6 +1331,7 @@ export function ActivityDetail({
         onShown={setMapShown}
       />
       <View style={[styles.runDetailActions, mapShown && styles.resultSheet]}>
+        {mapShown && <GlowBackdrop />}
         <View style={styles.resultHeader}>
           <Text
             accessibilityRole="header"

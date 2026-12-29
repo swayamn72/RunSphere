@@ -20,7 +20,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { springs } from '@runsphere/ui';
 import { followDrag } from '../components/drag-model';
-import { useAppTheme } from '../theme/theme';
+import { GlowBackdrop } from '../components/GlowBackdrop';
+import { SurfaceScope, useAppTheme } from '../theme/theme';
 import {
   OPEN_SPRING,
   radiusAt,
@@ -195,7 +196,10 @@ export function RunDetailProvider({
           ]}
           accessibilityViewIsModal
         >
-          {renderDetail({ run, close, dragHandlers: drag.panHandlers, progress, reduceMotion })}
+          <GlowBackdrop />
+          <SurfaceScope glass>
+            {renderDetail({ run, close, dragHandlers: drag.panHandlers, progress, reduceMotion })}
+          </SurfaceScope>
         </Animated.View>
       ) : null}
     </OpenRunContext.Provider>

@@ -1,5 +1,3 @@
-import { semanticTokens, type SemanticTokens } from '@runsphere/ui';
-
 /** What is on screen. Dark is the default appearance (ADR-0026). */
 export type AppColorScheme = 'light' | 'dark';
 
@@ -25,8 +23,6 @@ export const resolveColorScheme = (
   if (preference === 'system') return system === 'dark' ? 'dark' : 'light';
   return preference;
 };
-
-export const tokensFor = (scheme: AppColorScheme): SemanticTokens => semanticTokens[scheme];
 
 /** Light icons on a dark canvas and the reverse. */
 export const statusBarStyleFor = (scheme: AppColorScheme): 'light' | 'dark' =>

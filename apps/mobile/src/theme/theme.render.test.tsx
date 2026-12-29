@@ -5,7 +5,7 @@ import React from 'react';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { darkTokens, lightTokens } from '@runsphere/ui';
+import { themeTokens } from './colour-themes.js';
 
 const setColorScheme = vi.fn();
 let systemScheme: 'light' | 'dark' | null = 'dark';
@@ -81,7 +81,7 @@ describe('theme provider', () => {
       </ThemeProvider>
     );
     expect(latest().colorScheme).toBe('light');
-    expect(latest().tokens).toBe(lightTokens);
+    expect(latest().tokens).toBe(themeTokens('light', 'grape').solid);
     expect(setColorScheme).toHaveBeenLastCalledWith('light');
   });
 
@@ -98,7 +98,7 @@ describe('theme provider', () => {
     );
     expect(seen).toHaveLength(0);
     expect(byName(renderer, 'View')[0]!.props.style).toMatchObject({
-      backgroundColor: darkTokens.background.canvas
+      backgroundColor: themeTokens('dark', 'grape').solid.background.canvas
     });
     await act(async () => release('dark'));
     expect(latest().colorScheme).toBe('dark');
@@ -175,7 +175,7 @@ describe('force theme', () => {
     );
     const renderer = await mount(tree('dark'));
     expect(latest().colorScheme).toBe('dark');
-    expect(latest().tokens).toBe(darkTokens);
+    expect(latest().tokens).toBe(themeTokens('dark', 'grape').solid);
     expect(byName(renderer, 'StatusBar')[0]!.props.style).toBe('light');
 
     await act(async () => renderer.update(tree()));

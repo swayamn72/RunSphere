@@ -6,8 +6,7 @@ import {
   defaultThemePreference,
   nativeSchemeFor,
   resolveColorScheme,
-  statusBarStyleFor,
-  tokensFor
+  statusBarStyleFor
 } from './theme-state.js';
 import { gameWorld, gameWorldDay } from './game-world.js';
 
@@ -77,8 +76,6 @@ describe('dark-default theme (ADR-0026)', () => {
     expect(nativeSchemeFor('system')).toBe('unspecified');
     expect(statusBarStyleFor('dark')).toBe('light');
     expect(statusBarStyleFor('light')).toBe('dark');
-    expect(tokensFor('light')).toBe(lightTokens);
-    expect(tokensFor('dark')).toBe(darkTokens);
   });
 
   it('meets named critical contrast-pair minimums', () => {

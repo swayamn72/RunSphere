@@ -125,7 +125,7 @@ function HeldPace({ claim, dismiss }: { claim: TerritoryClaim; dismiss: () => vo
       ? tokens.zone.owned
       : tokens.zone.rival;
   return (
-    <FloatingSurface corner={radius.card} style={styles.pace}>
+    <FloatingSurface corner={radius.sheet} style={styles.pace}>
       <View style={[styles.swatch, { backgroundColor: colour }]} />
       <View accessibilityLiveRegion="polite" style={styles.copy}>
         <Text numberOfLines={1} style={[styles.label, { color: tokens.text.primary }]}>
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     paddingLeft: space.md,
     maxWidth: '100%'
   },

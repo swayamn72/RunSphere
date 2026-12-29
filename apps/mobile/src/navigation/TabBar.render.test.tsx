@@ -2,7 +2,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { contrastRatio } from '@runsphere/ui';
-import { glassPalettes } from '../theme/glass.js';
+import { glassFor } from '../theme/glass.js';
 import { tutorialTargets } from '../tutorial-targets.js';
 import type { Tab } from './types.js';
 
@@ -103,7 +103,7 @@ describe('bottom bar', () => {
     async (scheme) => {
       theme.scheme = scheme;
       const { root, run } = await render('Run');
-      const { bar } = glassPalettes[scheme];
+      const { bar } = glassFor(scheme, 'lime');
       const pills = hosts(root, 'View').filter((view) =>
         [view.props.style].flat(3).some((style) => style && style.backgroundColor === bar.selected)
       );

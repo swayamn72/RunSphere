@@ -59,8 +59,13 @@ vi.mock('../location-adapter', () => ({
 const theme = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
 vi.mock('../theme/theme', async () => {
   const { themeMock } = await import('../theme/theme-mock.js');
-  return { useAppTheme: () => themeMock(theme.scheme).useAppTheme() };
+  return {
+    useAppTheme: () => themeMock(theme.scheme).useAppTheme(),
+    SurfaceScope: ({ children }: { children: React.ReactNode }) => children
+  };
 });
+vi.mock('../components/HeroFill', () => ({ HeroFill: () => null }));
+vi.mock('../components/GlowBackdrop', () => ({ GlowBackdrop: () => null }));
 vi.mock('../components/BottomSheet', () => ({ BottomSheet: () => null }));
 vi.mock('../components/LoopCallout', () => ({ LoopCallout: () => null }));
 vi.mock('../components/primitives', () => ({ PrimaryButton: () => null, Stat: () => null }));
@@ -300,7 +305,7 @@ describe('the live run’s controls', () => {
   });
 
   it.each(['light', 'dark'] as const)(
-    'draws Pause in brand lime and readable Finish text in %s',
+    'draws Pause in the accent and readable Finish text in %s',
     async (scheme) => {
       theme.scheme = scheme;
       const renderer = await open();

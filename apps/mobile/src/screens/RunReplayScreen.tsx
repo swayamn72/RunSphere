@@ -329,29 +329,29 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     top: { gap: space.md },
     round: {
       alignItems: 'center',
-      backgroundColor: tokens.background.paper,
+      backgroundColor: tokens.background.surface,
       borderRadius: radius.pill,
       height: 48,
       justifyContent: 'center',
       width: 48
     },
-    roundText: { color: tokens.text.onPaper, fontSize: 24, fontWeight: '600' },
+    roundText: { color: tokens.text.primary, fontSize: 24, fontWeight: '600' },
     stats: {
-      backgroundColor: tokens.background.paper,
-      borderRadius: radius.card,
+      backgroundColor: tokens.background.surface,
+      borderRadius: radius.sheet,
       flexDirection: 'row',
       justifyContent: 'space-around',
       paddingVertical: space.md
     },
     stat: { alignItems: 'center' },
     statValue: {
-      color: tokens.text.onPaper,
+      color: tokens.text.primary,
       fontSize: 24,
       fontVariant: ['tabular-nums'],
       fontWeight: '700'
     },
     statLabel: {
-      color: tokens.text.onPaperMuted,
+      color: tokens.text.secondary,
       fontSize: 11,
       fontWeight: '600',
       letterSpacing: 0.8

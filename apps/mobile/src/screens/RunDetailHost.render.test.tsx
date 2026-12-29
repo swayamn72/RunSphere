@@ -39,8 +39,10 @@ vi.mock('react-native', async () => {
   };
 });
 vi.mock('../theme/theme', () => ({
-  useAppTheme: () => ({ tokens: { background: { canvas: 'canvas' } }, reduceMotion: false })
+  useAppTheme: () => ({ tokens: { background: { canvas: 'canvas' } }, reduceMotion: false }),
+  SurfaceScope: ({ children }: { children: React.ReactNode }) => children
 }));
+vi.mock('../components/GlowBackdrop', () => ({ GlowBackdrop: () => null }));
 
 const { RunDetailProvider, useOpenRun } = await import('./RunDetailHost.js');
 

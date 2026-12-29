@@ -115,7 +115,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     title: { color: tokens.text.primary, fontSize: 15, fontWeight: '700' },
     body: { color: tokens.text.primary, fontSize: 14, lineHeight: 20 },
     helper: { color: tokens.text.secondary, fontSize: 13, lineHeight: 18 },
-    map: { borderRadius: radius.card, height: 240, overflow: 'hidden' },
+    map: { borderRadius: radius.sheet, height: 240, overflow: 'hidden' },
     row: {
       alignItems: 'center',
       borderTopColor: tokens.border.subtle,

@@ -32,6 +32,7 @@ import { clearAccountOnPhone } from '../account-on-phone';
 import { authStorage } from '../auth-storage.native';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../components/primitives';
 import { AppearanceSettings } from './AppearanceSettings';
+import { ColourThemePicker } from './ColourThemePicker';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
@@ -425,6 +426,7 @@ export function ProfileScreen({
   const settingsView = (
     <>
       <AppearanceSettings />
+      <ColourThemePicker />
       <HapticsSetting />
       <SettingsGroup title="Account">
         <Setting
@@ -988,7 +990,7 @@ function SafetyScreen({ api, onBack }: { api: MobileApiClient; onBack: () => voi
                     : state === 'offline'
                       ? 'Unavailable'
                       : contacts.length
-                        ? `${contacts.length} contacts`
+                        ? `${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`
                         : 'No contacts yet'
               }
               onPress={() => setSection('contacts')}

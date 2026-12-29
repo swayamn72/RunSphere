@@ -1,11 +1,11 @@
+import { colourThemeSpecs, defaultColourTheme, type ColourTheme } from './colour-themes';
 import type { AppColorScheme } from './theme-state';
 
 /**
- * The glass look (ADR-0026): soft colour glows behind translucent cards, one
- * bright gradient card per screen, and the floating tab bar. Mobile only, so it
- * sits beside the shared roles like `game-world.ts` does. Alpha is part of each
- * colour: cards are tinted, never blurred live, which keeps scrolling smooth on
- * cheaper Android phones.
+ * The parts of the glass look (ADR-0026) that are not shared roles: the glows,
+ * the one gradient card, the floating tab bar and the main button. Alpha is
+ * part of each colour: cards are tinted, never blurred live, which keeps
+ * scrolling smooth on cheaper Android phones.
  */
 export interface GlassPalette {
   /** Two glows at the top of the screen, drawn over the canvas. */
@@ -16,7 +16,6 @@ export interface GlassPalette {
     readonly divider: string;
     /** Behind today, and anything else picked out inside a card. */
     readonly selected: string;
-    /** Muted text on a card. Lighter than `text.secondary`: the glow shows through. */
     readonly textMuted: string;
     readonly track: string;
   };
@@ -37,41 +36,55 @@ export interface GlassPalette {
   readonly button: { readonly fill: string; readonly ink: string };
 }
 
-const hero: GlassPalette['hero'] = {
-  stops: ['#CFF53F', '#A4F5D0', '#DDA6FF'],
+const heroInk = {
   ink: '#101010',
-  inkMuted: '#2B3022',
+  inkMuted: '#2B2B2B',
   onInk: '#FFFFFF',
   line: '#10101033'
 };
 
-export const glassPalettes: Readonly<Record<AppColorScheme, GlassPalette>> = {
-  dark: {
-    glow: { start: '#566E10', end: '#5B3A8C', opacity: 0.6 },
-    card: {
-      fill: '#FFFFFF14',
-      border: '#FFFFFF29',
-      divider: '#FFFFFF24',
-      selected: '#FFFFFF24',
-      textMuted: '#D9D7D1',
-      track: '#FFFFFF24'
-    },
-    hero,
-    bar: { fill: '#1A1C1FF2', border: '#FFFFFF29', selected: '#FFFFFF33', icon: '#FFFFFF' },
-    button: { fill: '#FFFFFF', ink: '#141414' }
-  },
-  light: {
-    glow: { start: '#D5F58A', end: '#DCC4FF', opacity: 0.85 },
-    card: {
-      fill: '#FFFFFFB8',
-      border: '#FFFFFF',
-      divider: '#1414141F',
-      selected: '#1414141A',
-      textMuted: '#4A4843',
-      track: '#1414141A'
-    },
-    hero,
-    bar: { fill: '#FFFFFFF2', border: '#1414141A', selected: '#1414141A', icon: '#141414' },
-    button: { fill: '#141414', ink: '#FFFFFF' }
-  }
+const build = (scheme: AppColorScheme, theme: ColourTheme): GlassPalette => {
+  const { glow, hero } = colourThemeSpecs[theme];
+  const [start, end] = glow[scheme];
+  return scheme === 'dark'
+    ? {
+        glow: { start, end, opacity: 0.6 },
+        card: {
+          fill: '#FFFFFF14',
+          border: '#FFFFFF29',
+          divider: '#FFFFFF24',
+          selected: '#FFFFFF24',
+          textMuted: '#D9D7D1',
+          track: '#FFFFFF24'
+        },
+        hero: { stops: hero, ...heroInk },
+        bar: { fill: '#1A1C1FF2', border: '#FFFFFF29', selected: '#FFFFFF33', icon: '#FFFFFF' },
+        button: { fill: '#FFFFFF', ink: '#141414' }
+      }
+    : {
+        glow: { start, end, opacity: 0.85 },
+        card: {
+          fill: '#FFFFFFB8',
+          border: '#FFFFFF',
+          divider: '#1414141F',
+          selected: '#1414141A',
+          textMuted: '#4A4843',
+          track: '#1414141A'
+        },
+        hero: { stops: hero, ...heroInk },
+        bar: { fill: '#FFFFFFF2', border: '#1414141A', selected: '#1414141A', icon: '#141414' },
+        button: { fill: '#141414', ink: '#FFFFFF' }
+      };
+};
+
+const built = new Map<string, GlassPalette>();
+
+export const glassFor = (
+  scheme: AppColorScheme,
+  theme: ColourTheme = defaultColourTheme
+): GlassPalette => {
+  const key = `${scheme}|${theme}`;
+  const palette = built.get(key) ?? build(scheme, theme);
+  built.set(key, palette);
+  return palette;
 };

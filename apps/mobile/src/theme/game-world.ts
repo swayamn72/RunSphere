@@ -1,4 +1,5 @@
 import { appPalette } from '@runsphere/ui';
+import { colourThemeSpecs, type ColourTheme } from './colour-themes';
 
 /**
  * The Turf game-world palette, night version: the dark basemap, the full-screen HUD,
@@ -158,5 +159,37 @@ export const gameWorldDay: GameWorldPalette = {
   action: gameWorld.action
 };
 
-export const gameWorldFor = (scheme: 'light' | 'dark'): GameWorldPalette =>
-  scheme === 'light' ? gameWorldDay : gameWorld;
+const themed = new Map<string, GameWorldPalette>();
+
+/** The map palette for a theme: the same ground, with your things in its colour. */
+export const gameWorldFor = (
+  scheme: 'light' | 'dark',
+  theme: ColourTheme = 'lime'
+): GameWorldPalette => {
+  const base: GameWorldPalette = scheme === 'light' ? gameWorldDay : gameWorld;
+  if (theme === 'lime') return base;
+  const key = `${scheme}|${theme}`;
+  const known = themed.get(key);
+  if (known) return known;
+  const { accent, deep, returning, zones } = colourThemeSpecs[theme];
+  // Fills keep the accent; lines and dots over light ground need the deep one.
+  const line = scheme === 'light' ? deep : accent;
+  const palette: GameWorldPalette = {
+    ...base,
+    loop: { ready: line, returning: returning?.[scheme] ?? base.loop.returning },
+    route: {
+      ...base.route,
+      quick: line,
+      start: line,
+      head: scheme === 'light' ? deep : '#FFFFFF',
+      // Slow stretches must not look like quick ones.
+      ...(zones ? { easy: scheme === 'light' ? '#2A5DB0' : zones.rival } : {})
+    },
+    hud: { ...base.hud, progress: accent },
+    orb: { ...base.orb, fill: accent, glow: accent, rim: '#FFFFFF' },
+    player: { ...base.player, radar: line + '24', radarRing: line, coreRing: line },
+    quest: { ...base.quest, passed: accent }
+  };
+  themed.set(key, palette);
+  return palette;
+};

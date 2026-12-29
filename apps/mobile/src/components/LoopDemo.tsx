@@ -182,7 +182,7 @@ export function LoopDemo({
 const styles = StyleSheet.create({
   map: {
     aspectRatio: LOOP_MAP.width / LOOP_MAP.height,
-    borderRadius: radius.card,
+    borderRadius: radius.sheet,
     borderWidth: 1,
     overflow: 'hidden',
     width: '100%'

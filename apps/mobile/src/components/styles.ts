@@ -49,7 +49,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       marginBottom: space.md,
       padding: space.lg
@@ -196,9 +196,9 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     statTile: {
-      backgroundColor: t.background.paper,
-      borderColor: t.border.paper,
-      borderRadius: radius.control,
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexGrow: 1,
       flexBasis: '46%',
@@ -206,21 +206,19 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     statTileHead: { alignItems: 'center', flexDirection: 'row', gap: 9 },
     statTileLabel: {
-      color: t.text.onPaperMuted,
+      color: t.text.secondary,
       fontSize: 11,
       fontWeight: '700',
       letterSpacing: 0.4
     },
     statTileValue: {
       fontVariant: ['tabular-nums'],
-      color: t.text.onPaper,
+      color: t.text.primary,
       fontSize: 20,
       fontWeight: '700',
       letterSpacing: -0.6,
       marginTop: space.sm
     },
-    // Profile's level and Turf cards sit on `surface`, not paper: `onPaperMuted`
-    // read ~1.9:1 there in dark. Same colour as before in light.
     statTileSuffix: { color: t.text.secondary, fontSize: 12, fontWeight: '700' },
 
     /* ---------------------------------------------------------------- *
@@ -364,7 +362,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     primaryButton: {
       alignItems: 'center',
       backgroundColor: t.action.primary,
-      borderRadius: radius.card,
+      borderRadius: 28,
       flexDirection: 'row',
       gap: space.sm,
       justifyContent: 'center',
@@ -551,7 +549,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     formPanel: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       padding: space.lg
     },
@@ -730,7 +728,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexDirection: 'row',
       marginBottom: 10,
@@ -744,7 +742,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexDirection: 'row',
       marginTop: space.xs,
@@ -761,13 +759,13 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: 15
     },
     friendSearch: { gap: space.sm, marginBottom: space.md },
-    friendSearchField: { borderRadius: radius.card, minHeight: 50, paddingRight: space.xs },
+    friendSearchField: { borderRadius: radius.sheet, minHeight: 50, paddingRight: space.xs },
     clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     runnerResults: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
       borderWidth: 1,
-      borderRadius: radius.card
+      borderRadius: radius.sheet
     },
     friendRow: {
       flexDirection: 'row',
@@ -801,7 +799,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       gap: space.sm,
       marginTop: space.sm
     },
-    friendRequestAccept: { borderRadius: radius.control, marginTop: 0, minHeight: 44 },
+    friendRequestAccept: { borderRadius: radius.pill, marginTop: 0, minHeight: 44 },
     friendRowAction: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.xs },
     moreButton: { alignItems: 'center', minWidth: 48 },
     friendEmpty: { color: t.text.secondary, fontSize: 14, padding: space.lg, paddingTop: space.sm },
@@ -994,7 +992,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     runDetailRouteArea: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       justifyContent: 'center',
       overflow: 'hidden'
     },
@@ -1011,7 +1009,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     runResultCard: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       padding: 14
     },
@@ -1046,7 +1044,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     resultClose: { left: space.md, position: 'absolute', top: space.md },
     /** The results sheet, over the map's bottom edge. */
     resultSheet: {
-      backgroundColor: t.background.canvas,
+      overflow: 'hidden',
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       marginHorizontal: -space.xl,
@@ -1066,15 +1064,15 @@ export const createAppStyles = (t: SemanticTokens) =>
     runAnalysisCard: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       padding: space.md
     },
     runSectionTitle: { color: t.text.primary, fontSize: 17, fontWeight: '700' },
     runAnalysisDivider: { borderTopColor: t.border.subtle, borderTopWidth: 1 },
     runDetailActions: { gap: space.sm },
-    runDetailShare: { borderRadius: radius.control, marginTop: 0 },
-    runDetailReplay: { borderRadius: radius.control },
+    runDetailShare: { marginTop: 0 },
+    runDetailReplay: { borderRadius: radius.pill },
     runDeleteArea: { borderTopColor: t.border.subtle, borderTopWidth: 1, paddingTop: space.sm },
     runDeleteAction: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 48 },
     runDeleteText: { color: t.text.danger, fontSize: 14, fontWeight: '600' },
@@ -1092,7 +1090,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.control,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexDirection: 'row',
       gap: space.md,
@@ -1271,7 +1269,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 2,
       flexBasis: '30%',
       flexGrow: 1,
@@ -1318,7 +1316,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     profileLevelCard: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       gap: space.md,
       padding: space.lg
@@ -1368,7 +1366,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     achievementSummary: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       gap: space.md,
       padding: space.lg
@@ -1377,7 +1375,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexDirection: 'row',
       gap: space.sm,
@@ -1396,7 +1394,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flexDirection: 'row',
       gap: space.lg,
@@ -1462,7 +1460,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     settingsGroup: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       marginBottom: space.lg,
       overflow: 'hidden'
@@ -1475,8 +1473,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingTop: space.lg
     },
     appearanceBody: { padding: space.lg, paddingTop: space.md },
-    appearanceTrack: { borderRadius: radius.control, marginBottom: 0 },
-    appearanceOption: { borderRadius: radius.chip, minHeight: 44, paddingHorizontal: space.xs },
+    appearanceTrack: { borderRadius: radius.pill, marginBottom: 0 },
+    appearanceOption: { borderRadius: radius.pill, minHeight: 44, paddingHorizontal: space.xs },
     appearanceLabel: { textAlign: 'center' },
     appearanceSelected: { backgroundColor: t.action.selected },
     appearanceSelectedLabel: { color: t.text.onSelected },
@@ -1536,7 +1534,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     recordCard: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       marginTop: space.md,
       padding: 18
@@ -1575,6 +1573,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       gap: space.sm,
       // Rides up over the map, so its corners show map and not the page.
       marginTop: -SHEET_OVERLAP,
+      overflow: 'hidden',
       padding: 18,
       paddingBottom: space.lg
     },
@@ -1626,7 +1625,7 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     resultStats: {
       backgroundColor: t.background.surfaceInset,
-      borderRadius: radius.control,
+      borderRadius: radius.sheet,
       flexDirection: 'row',
       marginBottom: 10,
       marginTop: space.sm,
@@ -1676,7 +1675,7 @@ export const createAppStyles = (t: SemanticTokens) =>
      * ---------------------------------------------------------------- */
 
     routePreviewMap: {
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       height: 250,
       marginBottom: 14,
       overflow: 'hidden'

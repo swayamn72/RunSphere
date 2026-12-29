@@ -112,7 +112,6 @@ import {
   takeoverLine,
   targetPaceLabel,
   worthRefetching,
-  SELF_COLOUR,
   ZONE_FILTERS,
   filterClaims,
   zoneFilterSummary,
@@ -121,6 +120,7 @@ import {
   claimFailureNotice
 } from './territory-claim-model';
 import type { GameWorldPalette } from '../theme/game-world';
+import { themedZoneColour, zoneColourExpression } from '../theme/colour-themes';
 import { useGameWorld } from '../theme/use-game-world';
 import { MapLoadingCover, useMapLoadingCover } from '../maps/MapLoadingCover';
 import { shouldShowTurfStory } from './turf-story-model';
@@ -221,8 +221,6 @@ const PITCH_NORTH_REACH = 1.8;
 const TILT_PITCH = 52;
 /** How long the switch between 2D and 3D takes: long enough to see the street rise. */
 const TILT_MS = 650;
-/** The ring around a cluster that contains any of the reader's own ground. */
-const SELF_RING = SELF_COLOUR;
 
 export function TurfScreen({
   api,
@@ -970,12 +968,16 @@ export function TurfScreen({
                 <Layer
                   id="turf-events-fill"
                   type="fill"
-                  paint={{ 'fill-color': SELF_RING, 'fill-opacity': 0.08 }}
+                  paint={{ 'fill-color': tokens.zone.owned, 'fill-opacity': 0.08 }}
                 />
                 <Layer
                   id="turf-events-outline"
                   type="line"
-                  paint={{ 'line-color': SELF_RING, 'line-width': 2, 'line-dasharray': [2, 2] }}
+                  paint={{
+                    'line-color': tokens.zone.owned,
+                    'line-width': 2,
+                    'line-dasharray': [2, 2]
+                  }}
                 />
               </GeoJSONSource>
 
@@ -998,7 +1000,7 @@ export function TurfScreen({
                   id="turf-claims-fill"
                   type="fill"
                   paint={{
-                    'fill-color': ['get', 'colour'],
+                    'fill-color': zoneColourExpression(tokens.zone) as never,
                     'fill-opacity': [
                       'case',
                       ['==', ['get', 'claimId'], selected ?? ''],
@@ -1025,7 +1027,7 @@ export function TurfScreen({
                   id="turf-claims-outline"
                   type="line"
                   paint={{
-                    'line-color': ['get', 'colour'],
+                    'line-color': zoneColourExpression(tokens.zone) as never,
                     'line-width': 2.5,
                     'line-opacity': 0.9
                   }}
@@ -1039,7 +1041,7 @@ export function TurfScreen({
                   dim={0.25}
                   filter={['==', ['get', 'colour'], CONTESTED_COLOUR]}
                   paint={{
-                    'line-color': CONTESTED_COLOUR,
+                    'line-color': tokens.zone.neutral,
                     'line-width': 5,
                     'line-blur': 2
                   }}
@@ -1051,7 +1053,7 @@ export function TurfScreen({
                     id="turf-held-grid-lines"
                     type="line"
                     paint={{
-                      'line-color': ['get', 'colour'],
+                      'line-color': zoneColourExpression(tokens.zone) as never,
                       'line-opacity': 0.26,
                       'line-width': 0.75
                     }}
@@ -1077,7 +1079,7 @@ export function TurfScreen({
                         width: bubble.size,
                         height: bubble.size,
                         borderRadius: bubble.size / 2,
-                        borderColor: bubble.includesSelf ? SELF_RING : tokens.border.strong
+                        borderColor: bubble.includesSelf ? tokens.zone.owned : tokens.border.strong
                       }
                     ]}
                   >
@@ -1113,7 +1115,12 @@ export function TurfScreen({
                     this map and the map issues no request of its own.
                   */}
                     {avatarIds?.has(marker.claimId) ? (
-                      <View style={[styles.pin, { borderColor: marker.colour }]}>
+                      <View
+                        style={[
+                          styles.pin,
+                          { borderColor: themedZoneColour(marker.colour, tokens.zone) }
+                        ]}
+                      >
                         <CrewAvatar character={crewForAvatar(marker.avatarKey)} size={34} />
                       </View>
                     ) : (
@@ -1121,7 +1128,7 @@ export function TurfScreen({
                         style={[
                           styles.ownerDot,
                           zoom < 13 && styles.cityDot,
-                          { backgroundColor: marker.colour }
+                          { backgroundColor: themedZoneColour(marker.colour, tokens.zone) }
                         ]}
                       />
                     )}
@@ -1218,7 +1225,12 @@ export function TurfScreen({
                       style={[styles.filterChip, active && styles.filterChipActive]}
                     >
                       {entry.colour ? (
-                        <View style={[styles.filterDot, { backgroundColor: entry.colour }]} />
+                        <View
+                          style={[
+                            styles.filterDot,
+                            { backgroundColor: themedZoneColour(entry.colour, tokens.zone) }
+                          ]}
+                        />
                       ) : null}
                       <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
                         {entry.shortLabel}
@@ -1394,7 +1406,12 @@ export function TurfScreen({
             >
               {TURF_LEGEND.map((entry) => (
                 <View key={entry.label} style={styles.legendItem}>
-                  <View style={[styles.legendSwatch, { backgroundColor: entry.colour }]} />
+                  <View
+                    style={[
+                      styles.legendSwatch,
+                      { backgroundColor: themedZoneColour(entry.colour, tokens.zone) }
+                    ]}
+                  />
                   <Text style={styles.helper}>{entry.label}</Text>
                 </View>
               ))}
@@ -1826,8 +1843,8 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     bubbleText: { color: tokens.text.primary, fontSize: 14, fontWeight: '700' },
     celebration: {
       backgroundColor: tokens.background.surfaceInset,
-      borderColor: SELF_RING,
-      borderRadius: radius.card,
+      borderColor: tokens.zone.owned,
+      borderRadius: radius.sheet,
       borderWidth: 2,
       gap: space.xs,
       padding: 14
@@ -1907,7 +1924,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
       alignItems: 'center',
       backgroundColor: world.player.core,
       borderColor: world.player.coreRing,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 2,
       height: 32,
       justifyContent: 'center',
@@ -2011,7 +2028,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens'], world: G
     primary: {
       alignItems: 'center',
       backgroundColor: tokens.action.primary,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       justifyContent: 'center',
       minHeight: 48,
       marginTop: space.xs

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type React from 'react';
 import { AppState, Linking, Pressable, ScrollView, View } from 'react-native';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { GlassScreen } from '../components/GlassScreen';
 import { Text, TextInput } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
@@ -47,20 +47,31 @@ import { TEXT_TAP_SLOP } from '../components/touch';
 type AccountField = keyof ReturnType<typeof accountFieldProblems>;
 type AccountUpdate = Extract<Parameters<typeof onboardingReducer>[1], { type: 'updateAccount' }>;
 
-export function Onboarding({
-  state,
-  dispatch,
-  api,
-  onAuthenticated,
-  google = googleTokens
-}: {
+interface OnboardingProps {
   state: typeof initialOnboardingState;
   api: MobileApiClient;
   /** Where Google ID tokens come from; the native SDK unless a test says otherwise. */
   google?: GoogleTokenSource;
   dispatch: React.Dispatch<Parameters<typeof onboardingReducer>[1]>;
   onAuthenticated: (session: Awaited<ReturnType<MobileApiClient['login']>>) => void;
-}) {
+}
+
+export function Onboarding(props: OnboardingProps) {
+  return (
+    <GlassScreen>
+      <OnboardingSteps {...props} />
+    </GlassScreen>
+  );
+}
+
+/** Inside the glass screen, so its own styles come out in glass too. */
+function OnboardingSteps({
+  state,
+  dispatch,
+  api,
+  onAuthenticated,
+  google = googleTokens
+}: OnboardingProps) {
   const styles = useAppStyles();
   const { colorScheme, tokens } = useAppTheme();
   const [loading, setLoading] = useState(false);
@@ -413,7 +424,7 @@ export function Onboarding({
   ) : null;
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <>
       <StatusBar style={statusBarStyleFor(colorScheme)} />
       <KeyboardSafe>
         <ScrollView
@@ -693,6 +704,6 @@ export function Onboarding({
           )}
         </ScrollView>
       </KeyboardSafe>
-    </SafeAreaView>
+    </>
   );
 }

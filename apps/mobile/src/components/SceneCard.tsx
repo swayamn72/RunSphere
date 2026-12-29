@@ -56,7 +56,7 @@ const createStyles = (t: ReturnType<typeof useAppTheme>['tokens']) =>
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       overflow: 'hidden'
     },

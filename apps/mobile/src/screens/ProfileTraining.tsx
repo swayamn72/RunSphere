@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { radius, space, type SemanticTokens } from '@runsphere/ui';
+import { HeroFill } from '../components/HeroFill';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Skeleton } from '../components/Skeleton';
 import { Text } from '../components/Text';
@@ -226,6 +227,7 @@ export function ProfileTraining({
           }
           style={[styles.tile, styles.turfTile]}
         >
+          <HeroFill />
           <NavigationIcon name="flag" color={tokens.text.onSelected} size={24} />
           <Text style={[styles.caption, styles.onLime]}>Turf points</Text>
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.tileValue, styles.onLime]}>
@@ -387,7 +389,7 @@ const createStyles = (t: SemanticTokens) => {
     card: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       gap: space.md,
       padding: space.lg
@@ -493,14 +495,14 @@ const createStyles = (t: SemanticTokens) => {
     tile: {
       backgroundColor: t.background.surface,
       borderColor: t.border.subtle,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       flex: 1,
       gap: space.xs,
       minWidth: 0,
       padding: space.lg
     },
-    turfTile: { backgroundColor: t.brand.lime, borderColor: t.brand.lime },
+    turfTile: { backgroundColor: t.brand.lime, borderWidth: 0, overflow: 'hidden', padding: 17 },
     onLime: { color: t.text.onSelected },
     tileEmpty: { color: t.text.secondary, fontSize: 15, fontWeight: '600', marginTop: space.xs },
     tileValue: {

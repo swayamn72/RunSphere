@@ -153,7 +153,9 @@ export function TerritoryDetailScreen({
                     styles.dot,
                     {
                       backgroundColor: entry.owner
-                        ? ownerColour(entry.owner.id, entry.owner.isSelf)
+                        ? entry.owner.isSelf
+                          ? tokens.zone.owned
+                          : ownerColour(entry.owner.id)
                         : tokens.border.strong
                     }
                   ]}
@@ -198,7 +200,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
       backgroundColor: tokens.background.surface,
       borderColor: tokens.border.subtle,
       borderWidth: 1,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       paddingHorizontal: space.md
     },
     holder: { paddingVertical: space.lg },
@@ -207,7 +209,7 @@ const createStyles = (tokens: ReturnType<typeof useAppTheme>['tokens']) =>
     button: {
       alignItems: 'center',
       backgroundColor: tokens.action.primary,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       justifyContent: 'center',
       minHeight: 52
     },

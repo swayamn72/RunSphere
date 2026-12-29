@@ -3,6 +3,7 @@ import type { FeatureCollection, GeoJsonProperties, Geometry, Position } from 'g
 import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import type { SemanticTokens } from '@runsphere/ui';
 import { decimateCoordinates } from './map-model';
+import { zoneColourExpression } from '../theme/colour-themes';
 import { gameWorld, type GameWorldPalette } from '../theme/game-world';
 import { PulsingLineLayer } from './PulsingLineLayer';
 
@@ -139,7 +140,7 @@ const RendererLayer = memo(
             beforeId={outline}
             type="fill"
             paint={{
-              'fill-color': ['get', 'colour'],
+              'fill-color': zoneColourExpression(tokens.zone) as never,
               'fill-opacity': [
                 'case',
                 ['==', ['get', 'claimId'], layer.selectedClaimId ?? ''],
@@ -154,12 +155,7 @@ const RendererLayer = memo(
             type="line"
             layout={{ 'line-join': 'round' }}
             paint={{
-              'line-color': [
-                'case',
-                ['==', ['get', 'colour'], tokens.zone.owned],
-                world.loop.ready,
-                ['get', 'colour']
-              ],
+              'line-color': zoneColourExpression(tokens.zone, world.loop.ready) as never,
               'line-width': 2,
               'line-opacity': 0.9
             }}

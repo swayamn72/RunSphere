@@ -370,7 +370,7 @@ describe('scheduled competitions', () => {
     const [row] = competitionRows([summary()]);
 
     expect(row?.statusLabel).toBe('Announced');
-    expect(row?.windowLabel).toBe('2026-09-07 to 2026-09-14');
+    expect(row?.windowLabel).toBe('Mon 7 Sep to Mon 14 Sep');
     expect(row?.participantLabel).toBe('12 entrants');
     expect(row?.rewardsLabel).toBe('A cosmetic badge');
     expect(row?.canEnter).toBe(true);

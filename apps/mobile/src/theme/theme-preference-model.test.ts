@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createThemePreferenceStore, type PreferenceStorage } from './theme-preference-model';
+import {
+  createColourThemeStore,
+  createThemePreferenceStore,
+  type PreferenceStorage
+} from './theme-preference-model';
 
 const fakeStorage = (
   initial?: string | null,
@@ -37,5 +41,19 @@ describe('theme preference store', () => {
   it('falls back to dark for an unknown value or an unreadable store', async () => {
     expect(await createThemePreferenceStore(fakeStorage('sepia')).load()).toBe('dark');
     expect(await createThemePreferenceStore(fakeStorage('light', true)).load()).toBe('dark');
+  });
+});
+
+describe('colour theme store', () => {
+  it('is Grape until the runner picks, then keeps the pick', async () => {
+    const storage = fakeStorage();
+    expect(await createColourThemeStore(storage).load()).toBe('grape');
+    await createColourThemeStore(storage).save('ocean');
+    expect(await createColourThemeStore(storage).load()).toBe('ocean');
+  });
+
+  it('falls back to Grape for an unknown value or an unreadable store', async () => {
+    expect(await createColourThemeStore(fakeStorage('sepia')).load()).toBe('grape');
+    expect(await createColourThemeStore(fakeStorage('ocean', true)).load()).toBe('grape');
   });
 });

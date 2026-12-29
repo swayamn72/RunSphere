@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { darkTokens as night, radius, space, type SemanticTokens } from '@runsphere/ui';
+import { radius, space, type SemanticTokens } from '@runsphere/ui';
 import { useAppTheme } from '../theme/theme';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { Text } from '../components/Text';
@@ -74,7 +74,7 @@ export function SeasonHistory({ api }: { api: Api }) {
       {hall !== null && (
         <View style={styles.hall}>
           <View style={styles.heading}>
-            <NavigationIcon name="trophy" size={24} color={night.text.accent} />
+            <NavigationIcon name="trophy" size={24} color={tokens.text.accent} />
             <Text accessibilityRole="header" style={styles.hallTitle}>
               Hall of Fame
             </Text>
@@ -171,12 +171,13 @@ export function SeasonHistory({ api }: { api: Api }) {
 
 const historyStyles = (t: SemanticTokens) =>
   StyleSheet.create({
-    // The same night surface as the Turf score on Home.
     hall: {
-      backgroundColor: night.background.surface,
-      borderRadius: radius.card,
+      backgroundColor: t.background.surface,
+      borderColor: t.border.subtle,
+      borderRadius: radius.sheet,
+      borderWidth: 1,
       paddingHorizontal: space.lg,
-      marginTop: space.xs
+      marginTop: space.md
     },
     heading: {
       flexDirection: 'row',
@@ -186,16 +187,16 @@ const historyStyles = (t: SemanticTokens) =>
       rowGap: space.xs,
       paddingVertical: space.lg
     },
-    hallTitle: { color: night.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
+    hallTitle: { color: t.text.primary, fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
     placeholder: {
-      backgroundColor: night.border.subtle,
+      backgroundColor: t.border.subtle,
       height: 14,
       borderRadius: radius.chip,
       marginVertical: 3
     },
-    place: { color: night.text.secondary, marginLeft: 'auto', fontSize: 13, fontWeight: '500' },
+    place: { color: t.text.secondary, marginLeft: 'auto', fontSize: 13, fontWeight: '500' },
     emptyHall: {
-      color: night.text.secondary,
+      color: t.text.secondary,
       fontSize: 14,
       lineHeight: 20,
       paddingBottom: space.lg
@@ -206,17 +207,17 @@ const historyStyles = (t: SemanticTokens) =>
       alignItems: 'center',
       columnGap: space.md,
       rowGap: space.sm,
-      borderTopColor: night.border.subtle,
+      borderTopColor: t.border.subtle,
       borderTopWidth: 1,
       paddingVertical: space.lg
     },
     recordCopy: { flexGrow: 1, flexBasis: 160, gap: space.xxs },
-    category: { color: night.text.primary, fontSize: 15, fontWeight: '700', lineHeight: 21 },
-    holder: { color: night.text.primary, fontSize: 14, lineHeight: 20 },
-    date: { color: night.text.secondary, fontSize: 12, lineHeight: 17 },
+    category: { color: t.text.primary, fontSize: 15, fontWeight: '700', lineHeight: 21 },
+    holder: { color: t.text.primary, fontSize: 14, lineHeight: 20 },
+    date: { color: t.text.secondary, fontSize: 12, lineHeight: 17 },
     score: { alignItems: 'flex-end', marginLeft: 'auto', maxWidth: '100%' },
     points: {
-      color: night.text.accent,
+      color: t.text.accent,
       fontSize: 24,
       fontWeight: '700',
       fontVariant: ['tabular-nums'],
@@ -232,7 +233,7 @@ const historyStyles = (t: SemanticTokens) =>
     },
     list: {
       backgroundColor: t.background.surface,
-      borderRadius: radius.card,
+      borderRadius: radius.sheet,
       borderWidth: 1,
       borderColor: t.border.subtle,
       paddingHorizontal: space.lg
