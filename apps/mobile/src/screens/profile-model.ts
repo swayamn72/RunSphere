@@ -1,3 +1,4 @@
+import { OBJECTIONABLE_NAME_MESSAGE, containsObjectionableText } from '@runsphere/domain';
 import { ApiFailure } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 
@@ -45,5 +46,7 @@ export const validateDisplayName = (
   if (!displayName) return { ok: false, message: 'Enter a name your friends will recognise.' };
   if (displayName.length > DISPLAY_NAME_MAX)
     return { ok: false, message: `Keep it to ${DISPLAY_NAME_MAX} characters or fewer.` };
+  if (containsObjectionableText(displayName))
+    return { ok: false, message: OBJECTIONABLE_NAME_MESSAGE };
   return { ok: true, displayName };
 };

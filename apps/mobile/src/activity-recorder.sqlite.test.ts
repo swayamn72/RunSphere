@@ -955,4 +955,42 @@ describe('bounded committed live pages', () => {
     const final = await recorder.liveSamplePage(ID, ACCOUNT, second.at(-1)!.recordedAt);
     expect(final).toEqual([]);
   });
+
+  it('marks the first point after a pause for upload, so the server skips that step', async () => {
+    const { recorder } = sqliteRecorder();
+    await recorder.initialize();
+    await recorder.create({
+      id: ID,
+      accountId: ACCOUNT,
+      movementType: 'run',
+      state: 'active',
+      startedAt: at(0),
+      updatedAt: at(0),
+      lastHeartbeatAt: at(0)
+    });
+    await recorder.appendSample(ID, ACCOUNT, fix(5));
+    await recorder.appendSample(ID, ACCOUNT, fix(10));
+    // Paused for 20 s, well inside the 60 s the server would otherwise bridge.
+    await recorder.transition(ID, ACCOUNT, 'active', 'paused', at(11), 'manual');
+    await recorder.transition(ID, ACCOUNT, 'paused', 'resumed', at(31));
+    await recorder.appendSample(ID, ACCOUNT, fix(32));
+    await recorder.appendSample(ID, ACCOUNT, fix(37));
+
+    const samples = await recorder.samples(ID, ACCOUNT);
+
+    expect(samples.map((sample) => sample.afterPause ?? false)).toEqual([
+      false,
+      false,
+      true,
+      false
+    ]);
+    const session = (await recorder.get(ID, ACCOUNT))!;
+    // The upload and the screens read different lists; both must agree with the
+    // recorder (a result screen once showed the paused step as distance).
+    for (const list of [samples, await recorder.liveSamples(ID, ACCOUNT)]) {
+      const metrics = computeRunMetrics(metricsPointsFromSamples(list));
+      expect(metrics.distanceMeters).toBeCloseTo(session.distanceMeters, 0);
+      expect(metrics.activeSeconds).toBeCloseTo(session.durationSeconds, 0);
+    }
+  });
 });

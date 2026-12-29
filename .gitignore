@@ -11,6 +11,7 @@ ios/Pods/
 .env
 .env.*
 !.env.example
+!.env.remote.example
 *.log
 *.tsbuildinfo
 .DS_Store

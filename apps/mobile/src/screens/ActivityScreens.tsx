@@ -124,6 +124,9 @@ import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-mod
  */
 const NO_GPS_SIGNAL = "Couldn't find a clear GPS signal.";
 
+const POINT_NOT_SAVED =
+  "A GPS point couldn't be saved. Check your phone has free space; your earlier route is safe.";
+
 export function ActivityPreparation({
   accountId,
   start,
@@ -758,7 +761,8 @@ export function ActivityRecording({
             await activityRecorder.appendSample(current.id, accountId, sample);
             if (!cancelled) await refresh();
           } catch {
-            if (!cancelled) showRefreshFailure();
+            // A full or locked database must say so, not drop points in silence.
+            if (!cancelled && mounted.current) setSubscriptionError(POINT_NOT_SAVED);
           }
         })
         .then((next) => {

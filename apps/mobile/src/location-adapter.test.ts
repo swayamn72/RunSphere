@@ -12,7 +12,7 @@ vi.hoisted(() => {
 });
 
 vi.mock('expo-location', () => ({
-  Accuracy: { High: 5 },
+  Accuracy: { High: 4, Highest: 5 },
   ActivityType: { Fitness: 3 },
   ...location
 }));

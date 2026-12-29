@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
-import { Text } from './src/components/Text';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
 import { acceptsAccountRecovery, accountRecoveryPending } from './src/account-recovery-model';
 import { activityRecorder } from './src/activity-recorder.native';
+import { LocalDataLockedError } from './src/encrypted-sqlite.native';
+import { StorageRecovery } from './src/components/StorageRecovery';
 import type { ActivitySession } from './src/activity-recorder-core';
 import type { QuestDetail, QuestSummary } from '@runsphere/contracts';
 import type { AuthSession, StoredAuthSession } from './src/auth-storage-core';
@@ -58,7 +59,6 @@ import { RunDetailProvider } from './src/screens/RunDetailHost';
 import { RunnerProfileSheet, type RunnerSelection } from './src/screens/RunnerProfileSheet';
 import { RunDetailScreen } from './src/screens/RunDetailScreen';
 import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-prompt-model';
-import { PrimaryButton } from './src/components/primitives';
 import { useAppStyles } from './src/components/styles';
 import { createSessionLogout } from './src/logout-coordinator';
 import { LogoutScreen } from './src/screens/LogoutScreen';
@@ -88,6 +88,7 @@ import {
   activityFlowReducer,
   activityOriginReturn,
   initialActivityRoute,
+  mayInterrupt,
   routeOrigin,
   type FocusedSurface
 } from './src/activity-flow';
@@ -382,6 +383,8 @@ function RunSphereApp() {
     'profile' | 'notifications' | 'settings' | 'privacy'
   >('profile');
   const [storageAttempt, retryStorage] = useReducer((attempt: number) => attempt + 1, 0);
+  /** This phone's key can't open the saved run data, so retrying won't help. */
+  const [storageLocked, setStorageLocked] = useState(false);
   /**
    * A friend's invite link, opened from outside the app. Kept until the reader
    * is signed in, so a link opened before sign-up still works afterwards.
@@ -497,7 +500,10 @@ function RunSphereApp() {
         dispatch({ type: 'restoreSession' });
       } catch (error) {
         console.error('Unable to initialize encrypted activity storage', error);
-        if (mounted) setInitializationState('storage-failure');
+        if (mounted) {
+          setStorageLocked(error instanceof LocalDataLockedError);
+          setInitializationState('storage-failure');
+        }
       } finally {
         if (mounted)
           setInitializationState((state) => (state === 'storage-failure' ? state : 'ready'));
@@ -597,16 +603,20 @@ function RunSphereApp() {
   if (initializationState === 'storage-failure')
     return (
       <GlassScreen edges={['top']}>
-        <View style={styles.loading}>
-          <Text style={styles.onboardingTitle}>Secure storage unavailable</Text>
-          <Text style={styles.lead}>
-            TURFR could not unlock encrypted activity data. Recording stays disabled to protect your
-            local data.
-          </Text>
-          <PrimaryButton label="Try again" onPress={retryStorage} />
-        </View>
+        <StorageRecovery
+          canStartFresh={storageLocked}
+          onRetry={retryStorage}
+          onStartFresh={async () => {
+            await activityRecorder.eraseLocalData();
+            await activityQueue.eraseLocalData();
+            retryStorage();
+          }}
+        />
       </GlassScreen>
     );
+  // An invite or changed terms waits while a run is being set up or recorded:
+  // taking over the screen would stop the run's GPS.
+  const interruptible = mayInterrupt(activityRoute, recording?.state);
   // Before sign-in matters: Health Connect may open this for someone signed out.
   if (healthPermissionsShown)
     return (
@@ -631,7 +641,8 @@ function RunSphereApp() {
       recordingRun: Boolean(recording)
     }) &&
     accountId &&
-    pendingInvite
+    pendingInvite &&
+    interruptible
   )
     return (
       <GlassScreen>
@@ -644,13 +655,14 @@ function RunSphereApp() {
         </FocusedScrollShell>
       </GlassScreen>
     );
-  if (onboarding.step === 'complete' && accountId && legalPrompt === 'checking')
+  if (onboarding.step === 'complete' && accountId && legalPrompt === 'checking' && interruptible)
     return <GlassScreen edges={['top']} />;
   if (
     onboarding.step === 'complete' &&
     accountId &&
     legalPrompt !== 'none' &&
-    legalPrompt !== 'checking'
+    legalPrompt !== 'checking' &&
+    interruptible
   )
     return (
       <GlassScreen>

@@ -113,6 +113,8 @@ export const friendRows = (friends: readonly Profile[]): readonly FriendRow[] =>
 
 export interface RequestRow {
   readonly id: string;
+  /** Who sent it, so they can be reported or blocked without accepting first. */
+  readonly accountId: string;
   readonly nameLabel: string;
   readonly accessibilityLabel: string;
 }
@@ -120,6 +122,7 @@ export interface RequestRow {
 export const requestRows = (requests: readonly FriendRequest[]): readonly RequestRow[] =>
   answerableRequests(requests).map((request) => ({
     id: request.id,
+    accountId: request.counterpartProfile.id,
     nameLabel: nameOf(request.counterpartProfile),
     accessibilityLabel: `${nameOf(request.counterpartProfile)} sent you a friend request.`
   }));

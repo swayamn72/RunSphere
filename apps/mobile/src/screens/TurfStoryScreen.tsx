@@ -3,6 +3,7 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { Chevron } from '../components/Chevron';
 import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MapCreditLabel } from '../maps/MapCredit';
 import {
   Camera,
   GeoJSONSource,
@@ -80,6 +81,8 @@ export function TurfStoryScreen({
   onStartRun?: () => void;
 }) {
   const { tokens, reduceMotion, colorScheme } = useAppTheme();
+  // The story covers the whole window, so it keeps its own controls clear of
+  // the status bar, the home indicator and a landscape notch.
   const insets = useSafeAreaInsets();
   const world = useGameWorld();
   const buildings = useMapBuildings();
@@ -382,6 +385,7 @@ export function TurfStoryScreen({
             <Text style={styles.counterLabel}>{frame.counter.label}</Text>
           </View>
         ) : null}
+        <MapCreditLabel style={{ alignSelf: 'center' }} />
         <PrimaryButton
           label={last ? (onStartRun ? 'Start a run' : 'Done') : 'Next'}
           onPress={() => (last ? (onStartRun ?? onDone)() : setIndex(index + 1))}

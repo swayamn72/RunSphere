@@ -9,6 +9,8 @@ import type { NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { haptic } from '../haptics';
 
+const platform = vi.hoisted(() => ({ OS: 'android' }));
+
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -19,7 +21,7 @@ vi.mock('react-native', async () => {
     BackHandler: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles },
-    Platform: { OS: 'android' },
+    Platform: platform,
     Switch: native('Switch'),
     Text: native('Text'),
     TextInput: native('TextInput'),
@@ -273,5 +275,18 @@ describe('Alert settings screen', () => {
     );
 
     expect(text(renderer)).toContain('Couldn’t save notification settings');
+  });
+
+  it('offers only what works on iPhone, where push is held back', async () => {
+    platform.OS = 'ios';
+    try {
+      const renderer = await render(stubApi());
+      expect(byLabel(renderer, 'Push alerts')).toHaveLength(0);
+      expect(byLabel(renderer, 'Quiet hours')).toHaveLength(0);
+      expect(byLabel(renderer, 'Challenges')).toHaveLength(0);
+      expect(byLabel(renderer, 'Product news').length).toBeGreaterThan(0);
+    } finally {
+      platform.OS = 'android';
+    }
   });
 });

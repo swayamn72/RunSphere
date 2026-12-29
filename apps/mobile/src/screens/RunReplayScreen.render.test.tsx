@@ -113,6 +113,20 @@ describe('run replay', () => {
     await act(async () =>
       (map.props as { onDidFinishLoadingStyle: () => void }).onDidFinishLoadingStyle()
     );
+    // A style can load before the native map has a size: nothing to fit into yet.
+    expect(fitBounds).not.toHaveBeenCalled();
+    const [mapSizer] = renderer.root.findAll(
+      (node) => typeof (node.props as { onLayout?: unknown }).onLayout === 'function'
+    );
+    await act(async () =>
+      (mapSizer!.props as { onLayout: (event: unknown) => void }).onLayout({
+        nativeEvent: { layout: { width: 390, height: 844 } }
+      })
+    );
+    expect(fitBounds).not.toHaveBeenCalled();
+    await act(async () =>
+      (map.props as { onDidFinishRenderingFrame: () => void }).onDidFinishRenderingFrame()
+    );
     expect(fitBounds).toHaveBeenCalledWith(expect.anything(), {
       padding: { top: 197, right: 36, bottom: 129, left: 36 },
       duration: 0

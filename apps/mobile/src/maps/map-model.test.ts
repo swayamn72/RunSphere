@@ -8,6 +8,7 @@ import {
   startingView,
   startFollowing,
   FOLLOW_ZOOM,
+  hasRoomFor,
   recenterMap,
   resetCompass,
   shouldAnimateCamera,
@@ -32,12 +33,19 @@ describe('map interaction models', () => {
 
   it('synchronizes zoom and bearing from native camera events', () => {
     expect(
-      applyNativeCameraState(
-        { ...initialMapCameraState, mode: 'follow' },
-        { zoom: 15.5, bearing: 90 },
-        false
-      )
-    ).toEqual({ mode: 'follow', zoom: 15.5, bearing: 90, pitch: 0 });
+      applyNativeCameraState(initialMapCameraState, { zoom: 15.5, bearing: 90 }, false)
+    ).toEqual({ mode: 'free-pan', zoom: 15.5, bearing: 90, pitch: 0 });
+  });
+
+  it('keeps street level when the opening city view is reported after following starts', () => {
+    const following = startFollowing(initialMapCameraState);
+
+    expect(applyNativeCameraState(following, { zoom: 11, bearing: 0 }, false)).toEqual({
+      mode: 'follow',
+      zoom: FOLLOW_ZOOM,
+      bearing: 0,
+      pitch: 0
+    });
   });
 
   it('keeps reduced-motion camera updates immediate without changing camera mode', () => {
@@ -121,5 +129,20 @@ describe('following you on a run', () => {
       30
     );
     expect(cameraView(tilted)).toEqual({ zoom: FOLLOW_ZOOM, bearing: 0, pitch: TILT_PITCH });
+  });
+});
+
+describe('room to fit bounds', () => {
+  const padding = { top: 40, right: 40, bottom: 40, left: 40 };
+
+  it('has none before the view is measured, or when the padding fills it', () => {
+    expect(hasRoomFor(undefined, padding)).toBe(false);
+    expect(hasRoomFor({ width: 0, height: 0 }, padding)).toBe(false);
+    expect(hasRoomFor({ width: 360, height: 80 }, padding)).toBe(false);
+    expect(hasRoomFor({ width: 80, height: 240 }, padding)).toBe(false);
+  });
+
+  it('has room once both sides are larger than their padding', () => {
+    expect(hasRoomFor({ width: 360, height: 240 }, padding)).toBe(true);
   });
 });

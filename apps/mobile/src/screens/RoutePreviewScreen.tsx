@@ -1,3 +1,4 @@
+import { space } from '@runsphere/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FAILURE_COPY } from '../failure-copy';
 import * as Location from 'expo-location';
@@ -30,6 +31,7 @@ import {
   type RoutePreviewCard,
   type RoutePreviewState
 } from './route-preview-model';
+import { routeBounds } from './route-draw-model';
 import { slopFor, TEXT_TAP_SLOP } from '../components/touch';
 
 /**
@@ -164,6 +166,10 @@ export function RoutePreviewScreen({
   }, [card, onPreviewChange, state]);
   const layers = useMemo(() => (card ? routePreviewLayers(card.suggestion) : []), [card]);
   const centre = useMemo(() => (card ? loopCentre(card.suggestion) : undefined), [card]);
+  const bounds = useMemo(
+    () => (card ? routeBounds([card.suggestion.path as [number, number][]]) : undefined),
+    [card]
+  );
 
   const step = (direction: 'up' | 'down') => {
     const from = target ?? MIN_TARGET_METRES;
@@ -261,9 +267,13 @@ export function RoutePreviewScreen({
           {card ? (
             <View style={styles.routePreviewMap} importantForAccessibility="no-hide-descendants">
               <MapSurface
+                // Remounted per route, so each one is fitted when it shows.
+                key={card.suggestion.id}
                 localLayers={layers}
                 accessibilityLabel={`Preview of ${card.suggestion.name}, ${card.distanceLabel}.`}
-                showAttribution={false}
+                // The whole loop fills the card; zoom buttons would cover it.
+                {...(bounds ? { fitBounds: { bounds, padding: space.xxxl, duration: 0 } } : {})}
+                showControls={false}
                 {...(centre ? { initialCenter: [centre[0], centre[1]] } : {})}
               />
             </View>

@@ -192,6 +192,7 @@ export function FriendsScreen({
     api,
     onSessionExpired
   );
+  const [searchReset, setSearchReset] = useState(0);
   const [notice, setNotice] = useState('');
   const [searching, setSearching] = useState(false);
   /**
@@ -276,7 +277,23 @@ export function FriendsScreen({
         </SettingsGroup>
       )}
 
-      <RunnerSearch api={api} onOpenProfile={onOpenRunner} onSearching={setSearching} />
+      <RunnerSearch
+        key={searchReset}
+        api={api}
+        onOpenProfile={
+          onOpenRunner &&
+          ((runner) =>
+            onOpenRunner({
+              ...runner,
+              onBlocked: () => {
+                reload();
+                // Results already on screen would still offer to add them.
+                setSearchReset((reset) => reset + 1);
+              }
+            }))
+        }
+        onSearching={setSearching}
+      />
 
       {!searching && !friendList.length && (state === 'ready' || state === 'empty') && (
         <SceneCard

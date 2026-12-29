@@ -826,6 +826,121 @@ retries and concurrent manual syncs. Older runs can still be reconciled by achie
 
 The PostGIS run passed 222 API tests and 60 worker tests.
 
+<!-- The iOS release audit below was first numbered B41-B62 on the iOS branch, and its commit
+     messages cite those numbers. They are B132-B153 here (+91), past main's B53-B131, so every ID
+     in this file is unique. -->
+
+### B132 — iOS builds closed at launch on iOS 27 (S1, fixed 2026-11-29)
+
+- Reproduced: a Release build made with Xcode 27.2 exited within a second, "UIScene life cycle
+  is required for apps built with this SDK". iOS 26.5 ran the same SDK build.
+- Fix: Expo 57.0.34 with `ios.enableSceneSupport`. `ios-release-config.test.ts` checks the
+  committed `Info.plist`; the fixed build launches on the iOS 27.0 Simulator.
+
+### B133 — An invite link during a run stopped GPS (S2, fixed 2026-11-29)
+
+- The invite and changed-terms sheets replaced the run screen, which owns the location stream.
+  The clock kept going. Fix: they wait until the run is finished (`mayInterrupt`).
+
+### B134 — Runs were recorded at about 10 m accuracy on iOS (S2, fixed 2026-11-29)
+
+- `Accuracy.High` is `NearestTenMeters` on iOS. Recording and warm-up now ask for `Highest`.
+  Check distance and battery on an iPhone.
+
+### B135 — "Save Image" on a shared run had no photo permission text (S2, fixed 2026-11-29)
+
+- iOS closes an app that saves to Photos without `NSPhotoLibraryAddUsageDescription`. Found by
+  reading the config, not reproduced.
+
+### B136 — Blocking was only possible for friends and didn't hide names on Turf (S2, fixed 2026-11-29)
+
+- Block is now on runner profiles and friend requests. A blocked runner, either way round, shows
+  as "Runner" on the map, claim history, takeovers and territory boards (`runner-relations.ts`).
+
+### B137 — Display names and club names weren't filtered (S2, fixed 2026-11-29)
+
+- Only usernames were. `content-filter.ts` now checks all three, in the app and the API. Names
+  saved before this are unchanged; Report covers them.
+
+### B138 — iOS push could never arrive (S3, held back 2026-11-29, open)
+
+- The app sent an APNs token labelled `android`, and the worker sends through FCM. iOS now asks
+  for no permission and hides push settings (`IOS_PUSH_ENABLED`). Needs an APNs sender or the
+  Firebase iOS SDK.
+
+### B139 — The iOS workflow failed on every run (S3, fixed 2026-11-29, unverified until pushed)
+
+- It compared `ios/` straight after prebuild, before `pod install` had rewritten the plist and
+  privacy manifest, and CocoaPods ids never compare equal. It now installs first, compares the
+  config-derived files and runs on macOS 26 (Xcode 26, as uploads require).
+
+### B140 — A Release build could ship pointing at this machine (S2, fixed 2026-11-29)
+
+- An Xcode Archive reads `apps/mobile/.env` (`http://localhost:3001`). A Release build now stops
+  without a public HTTPS address.
+
+### B141 — A restored iPhone was stuck on "Secure storage unavailable" (S2, fixed 2026-11-29)
+
+- A backup restores the encrypted database but not its Keychain key, and "Try again" could never
+  work. Reproduced on the Simulator. The screen now offers to start fresh, after a second tap.
+
+### B142 — "Browse running routes" left the app stuck (S1, fixed 2026-11-29)
+
+- The mode picker was drawn ahead of the routes screen while the tab bar was hidden, so there
+  was no way out. Found on the Simulator.
+
+### B143 — The live map stayed at city zoom (S2, fixed 2026-11-29)
+
+- The map's opening view report overwrote the street-level zoom set when following started.
+
+### B144 — The OpenStreetMap credit was hidden or missing (S2, fixed 2026-11-29)
+
+- Under the live run panel, and absent from the Turf map, story, replay, quest and route maps.
+  The map data licence requires it.
+
+### B145 — The result screen misled (S3, fixed 2026-11-29)
+
+- It never rechecked a run being verified, showed the route as a dot, and its on-device preview
+  counted paused steps. The story's Back and Skip also sat under the status bar.
+
+### B146 — Friends screen misstated privacy; stale copy (S2, fixed 2026-11-29)
+
+- "Nobody sees your route" while friends see counted runs by default (ADR-0015). Also email-only
+  friend instructions, a hardcoded "Season 1" and Android wording on iPhone.
+
+### B147 — Erasing anyone who signed a route or model promotion failed forever (S1, fixed 2026-11-29)
+
+- The CHECKs on `curated_routes` and `ml_models` required the signer that erasure empties.
+  Reproduced on the Simulator. Migration 065 keeps the signer mandatory at publish and promotion
+  time only.
+
+### B148 — A dropped database connection killed the API or worker (S2, fixed 2026-11-29)
+
+- The pool had no `error` listener. Seen when the test database restarted under the worker.
+
+### B149 — A saved route could open off screen behind a map error (S2, fixed 2026-12-01)
+
+- A cached map style loads before the native map has a size, so the camera fit failed and the
+  starting view stayed. Intermittent; reproduced on the Simulator on the result and replay screens.
+  A fit now waits for the map's first drawn frame, and leaves room for the map credit.
+
+### B150 — Your own standings row was unreadable in dark theme (S3, fixed 2026-12-01)
+
+- A see-through lime replaced the row's paper, leaving ink text on a dark card. It now uses the
+  opaque `zone.ownedOnPaper`.
+
+### B151 — "End run" was unreadable in light theme (S2, fixed 2026-12-01)
+
+- The label used the primary text colour, which is near black on light, over deep red.
+
+### B152 — Settings said the maps stay dark (S4, fixed 2026-12-01)
+
+- Maps and the live run have followed the theme since ADR-0017.
+
+### B153 — The location step's artwork was invisible in light theme (S4, fixed 2026-12-01)
+
+- Near-black shapes on the dark map panel. They are lime in both themes now.
+
 ### Integration run (2026-11-20, isolated `runsphere_test` database, `CI=true`)
 
 All migrations apply cleanly. **Every PostGIS suite passes with nothing skipped**: API 568/568,

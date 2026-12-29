@@ -47,25 +47,53 @@ No Firebase config is committed (see `app.config.ts`). Without `google-services.
 
 The activity recorder enables SQLCipher through the Expo SQLite plugin, so regenerate Android before assembling after this setting changes; SQLCipher affects every Expo SQLite database in the app, and each must set its key before any access.
 
+## Using the deployed backend (the iOS default)
+
+iOS runs against the deployed API (Railway, `docs/deploy-railway.md`). Android and plain
+`expo start` keep using `apps/mobile/.env` and the API on this machine.
+
+```sh
+cp apps/mobile/.env.remote.example apps/mobile/.env.remote   # once; then set the API domain
+pnpm --filter @runsphere/mobile remote:check                 # settings, /health and /ready
+pnpm --filter @runsphere/mobile ios                          # build and run in the Simulator
+pnpm --filter @runsphere/mobile ios --device                 # on a connected iPhone (real GPS)
+pnpm --filter @runsphere/mobile ios:release                  # Release configuration
+pnpm --filter @runsphere/mobile start:ios                    # only Metro, for an installed build
+pnpm --filter @runsphere/mobile ios:local                    # opt out: the local API
+```
+
+`.env.remote` is untracked. A live run requires HTTPS, stops if the API isn't healthy or another
+Metro is running, and forces synthetic location and sample dashboard data **off**, whatever `.env`
+says. The deployed backend holds real accounts: anything you create there is real, so use a test
+account, and move development to a staging environment once one exists. Delete the app from the
+device before the first live run if it was signed in to a local API.
+
+The Simulator has no GPS: any location it reports is one you set in it. Record real runs on an
+iPhone. Builds made from Xcode's own Run button or by EAS don't read `.env.remote`; EAS takes the
+same values from its `preview` and `production` environments (above).
+
 ## iOS
 
 `ios/` is generated from `app.config.ts` by `pnpm prebuild:ios` and committed, like `android/`. Unlike Android it carries **no hand-edits**, so prebuild is safe to re-run and the `iOS` workflow fails if the committed project drifts from the config. Run it whenever Expo native settings change, then `pod install` in `ios/`.
 
-Requirements: macOS, Xcode 16+ (built with 27.2), CocoaPods, and an Apple Developer account for devices and TestFlight.
+Requirements: macOS, Xcode 26+ (built with 27.2), CocoaPods, and an Apple Developer account for devices and TestFlight. Submission steps: [docs/ios-app-store.md](../../docs/ios-app-store.md).
 
 ```sh
 pnpm --filter @runsphere/mobile prebuild:ios      # regenerate ios/ (only after config changes)
 cd apps/mobile/ios && pod install
-pnpm --filter @runsphere/mobile ios               # build and run in the Simulator
+pnpm --filter @runsphere/mobile ios               # build and run, against the deployed API
 pnpm --filter @runsphere/mobile ios:build:simulator   # CLI build, no signing (what CI runs)
 ```
 
 - **Bundle id** `com.runsphere.app`, iOS 16.4+, iPhone only, dark by default with an optional light theme (ADR-0026; maps follow the theme, ADR-0017).
 - **Background recording:** the `location` background mode (When-In-Use permission, no "Always") is the iOS counterpart of Android's foreground service. `NSMotionUsageDescription` is stripped on purpose; nothing reads motion data.
-- **Push:** `GoogleService-Info.plist` is optional and untracked; `app.config.ts` omits it when absent, same as `google-services.json`. APNs also needs the Push Notifications capability and an APNs key uploaded to Firebase/EAS.
-- **Signing and release:** `eas build -p ios --profile production`, then `eas submit -p ios`. Set `ascAppId` in `eas.json` first. Free Apple IDs cannot use the location background mode on devices reliably; use a paid team.
+- **Scenes:** `expo-build-properties` sets `ios.enableSceneSupport`; without it a build made with the iOS 27 SDK closes at launch. Remove the flag when moving to Expo SDK 58. After any native or Expo upgrade, launch on the newest iOS Simulator.
+- **Push:** held back on iOS (`IOS_PUSH_ENABLED` in `src/launch-features.ts`): the app asks for nothing, because it only has an APNs token and the worker only sends through FCM.
+- **Release builds** stop with an error unless `EXPO_PUBLIC_API_BASE_URL` is a public HTTPS address.
+- **Signing and release:** `eas build -p ios --profile production`, then `eas submit -p ios` (it asks for the App Store Connect app the first time). Free Apple IDs cannot use the location background mode on devices reliably; use a paid team.
+- **Simulator builds need signing** for the keychain: with `CODE_SIGNING_ALLOWED=NO` the app opens on "Secure storage unavailable". `ios:build:simulator` is a compile check only.
 - **On your own iPhone from Windows (free Apple ID):** run the `iOS device build (unsigned)` workflow (needs the repo variable `IOS_API_BASE_URL`), download the `TURFR-unsigned-ipa` artifact, and install it with Sideloadly signed by your Apple ID. Then trust the developer in Settings → General → VPN & Device Management and turn on Developer Mode. Apple expires free installs after 7 days; reinstall to renew. Push notifications and Google sign-in are off in this build.
-- **Not yet verified on hardware:** run recording with the screen locked, SQLCipher, biometric prompt and push delivery. Check these on a physical iPhone before TestFlight.
+- **Not yet verified on hardware:** run recording with the screen locked, GPS accuracy, SQLCipher, the biometric prompt and Apple Health with real watch runs. Check these on a physical iPhone (list in docs/ios-app-store.md).
 
 ## Prerequisites
 

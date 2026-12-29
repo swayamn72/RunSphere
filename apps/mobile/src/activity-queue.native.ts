@@ -1,25 +1,29 @@
-import * as SQLite from 'expo-sqlite';
 import { createActivityQueue } from './activity-queue-core';
-import { prepareEncryptedDatabase } from './encrypted-sqlite.native';
+import { openResettableDatabase } from './resettable-database.native';
 
-const database = SQLite.openDatabaseSync('runsphere-activity-queue.db');
-const queue = createActivityQueue(database);
+const store = openResettableDatabase(
+  'runsphere-activity-queue.db',
+  'runsphere.activity-queue.sqlcipher-key.v1'
+);
+const queue = createActivityQueue(store.database);
 
-/** Durable metadata queue protected by its own Keystore-backed SQLCipher key. */
+/** Durable metadata queue protected by its own Keystore/Keychain-backed SQLCipher key. */
 let initialization: Promise<void> | undefined;
 
 export const activityQueue = {
   ...queue,
   initialize(): Promise<void> {
-    initialization ??= prepareEncryptedDatabase(
-      database,
-      'runsphere.activity-queue.sqlcipher-key.v1'
-    )
+    initialization ??= store
+      .prepare()
       .then(() => queue.initialize())
       .catch((error: unknown) => {
         initialization = undefined;
         throw error;
       });
     return initialization;
+  },
+  async eraseLocalData(): Promise<void> {
+    await store.erase();
+    initialization = undefined;
   }
 };

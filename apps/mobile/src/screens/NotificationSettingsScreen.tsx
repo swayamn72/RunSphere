@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, Platform, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import type { NotificationPreferences } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { pushSupportedOn } from '../launch-features';
 import { Text, TextInput } from '../components/Text';
 import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
@@ -130,70 +131,77 @@ export function NotificationSettingsScreen({
 
       {edited && (
         <>
-          <SettingsGroup title="Tell me about">
-            {NOTIFICATION_CATEGORY_ORDER.map((category) => (
-              <SwitchRow
-                key={category}
-                label={NOTIFICATION_CATEGORY_LABEL[category]}
-                hint={NOTIFICATION_CATEGORY_HINT[category]}
-                value={edited.categories[category] === true}
-                onChange={() => setEdited(toggleCategory(edited, category))}
-              />
-            ))}
-          </SettingsGroup>
+          {pushSupportedOn(Platform.OS) && (
+            <>
+              <SettingsGroup title="Tell me about">
+                {NOTIFICATION_CATEGORY_ORDER.map((category) => (
+                  <SwitchRow
+                    key={category}
+                    label={NOTIFICATION_CATEGORY_LABEL[category]}
+                    hint={NOTIFICATION_CATEGORY_HINT[category]}
+                    value={edited.categories[category] === true}
+                    onChange={() => setEdited(toggleCategory(edited, category))}
+                  />
+                ))}
+              </SettingsGroup>
 
-          <SettingsGroup title="On this phone">
-            <SwitchRow
-              label="Push alerts"
-              hint={PUSH_UNAVAILABLE_HINT}
-              value={edited.channels.push}
-              onChange={(next) => setEdited(setPushEnabled(edited, next))}
-            />
-            <SwitchRow
-              label="Quiet hours"
-              hint={
-                edited.quietHours
-                  ? `${quietHoursSummary(edited)}. Push alerts wait; your inbox still updates.`
-                  : 'Off'
-              }
-              value={edited.quietHours !== undefined}
-              onChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
-            />
-            {edited.quietHours && (
-              <View style={styles.settingBlock}>
-                <View style={styles.fieldPair}>
-                  <DraftField
-                    label="From"
-                    accessibilityLabel="Quiet hours start, 24 hour clock"
-                    value={edited.quietHours.start}
-                    accepts={isClockTime}
-                    onAccept={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
-                  />
-                  <DraftField
-                    label="Until"
-                    accessibilityLabel="Quiet hours end, 24 hour clock"
-                    value={edited.quietHours.end}
-                    accepts={isClockTime}
-                    onAccept={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
-                  />
-                </View>
-              </View>
-            )}
-            <View style={styles.settingBlock}>
-              <View style={styles.fieldPair}>
-                <DraftField
-                  label="Daily push limit, 1 to 200"
-                  accessibilityLabel="Daily push limit"
-                  numeric
-                  value={String(edited.maxPerDay)}
-                  accepts={(value) => parseDailyCap(value) !== undefined}
-                  onAccept={(value) =>
-                    setEdited({ ...edited, maxPerDay: parseDailyCap(value) ?? edited.maxPerDay })
-                  }
+              <SettingsGroup title="On this phone">
+                <SwitchRow
+                  label="Push alerts"
+                  hint={PUSH_UNAVAILABLE_HINT}
+                  value={edited.channels.push}
+                  onChange={(next) => setEdited(setPushEnabled(edited, next))}
                 />
-              </View>
-            </View>
-          </SettingsGroup>
+                <SwitchRow
+                  label="Quiet hours"
+                  hint={
+                    edited.quietHours
+                      ? `${quietHoursSummary(edited)}. Push alerts wait; your inbox still updates.`
+                      : 'Off'
+                  }
+                  value={edited.quietHours !== undefined}
+                  onChange={(next) => setEdited(setQuietHoursEnabled(edited, next))}
+                />
+                {edited.quietHours && (
+                  <View style={styles.settingBlock}>
+                    <View style={styles.fieldPair}>
+                      <DraftField
+                        label="From"
+                        accessibilityLabel="Quiet hours start, 24 hour clock"
+                        value={edited.quietHours.start}
+                        accepts={isClockTime}
+                        onAccept={(value) => setEdited(setQuietHoursEdge(edited, 'start', value))}
+                      />
+                      <DraftField
+                        label="Until"
+                        accessibilityLabel="Quiet hours end, 24 hour clock"
+                        value={edited.quietHours.end}
+                        accepts={isClockTime}
+                        onAccept={(value) => setEdited(setQuietHoursEdge(edited, 'end', value))}
+                      />
+                    </View>
+                  </View>
+                )}
+                <View style={styles.settingBlock}>
+                  <View style={styles.fieldPair}>
+                    <DraftField
+                      label="Daily push limit, 1 to 200"
+                      accessibilityLabel="Daily push limit"
+                      numeric
+                      value={String(edited.maxPerDay)}
+                      accepts={(value) => parseDailyCap(value) !== undefined}
+                      onAccept={(value) =>
+                        setEdited({
+                          ...edited,
+                          maxPerDay: parseDailyCap(value) ?? edited.maxPerDay
+                        })
+                      }
+                    />
+                  </View>
+                </View>
+              </SettingsGroup>
+            </>
+          )}
 
           <SettingsGroup title="Email">
             <SwitchRow

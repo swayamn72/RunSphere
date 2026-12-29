@@ -3,7 +3,7 @@ import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, ScrollView, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { GlassScreen } from '../components/GlassScreen';
@@ -282,6 +282,14 @@ function OnboardingSteps({
     return permission;
   }, [dispatch]);
   const requestLocation = async () => {
+    try {
+      await askForLocation();
+    } catch {
+      // The prompt couldn't be shown: the next screen still offers a way in.
+      dispatch({ type: 'setLocation', status: 'denied' });
+    }
+  };
+  const askForLocation = async () => {
     const currentPermission = await Location.getForegroundPermissionsAsync();
     const currentStatus = getLocationPermissionState(currentPermission);
 
@@ -632,13 +640,17 @@ function OnboardingSteps({
               <PermissionCard
                 icon="⌖"
                 title="Precise location"
-                detail="Used while you run to record your route. Sent only to check saved runs."
-                badge="Required"
+                detail="While you run; encrypted on your phone and sent only to check a saved run"
+                badge="For runs"
               />
               <PermissionCard
                 icon="⌁"
                 title="Track with the screen off"
-                detail="A notification stays visible until you pause or finish."
+                detail={
+                  Platform.OS === 'ios'
+                    ? 'During a run, TURFR keeps recording with your screen locked, and your phone shows it’s using your location. It stops when you pause or finish.'
+                    : 'During a run, a notification shows while TURFR records with your screen locked. It stops when you pause or finish.'
+                }
                 badge="During runs"
               />
               <View style={styles.privacyRow}>
@@ -657,8 +669,11 @@ function OnboardingSteps({
               <Text style={styles.privateNote}>
                 You can browse without location. Run maps and nearby quests need location access.
               </Text>
+              {/* App Review 5.1.1(iv): the button before the system's own
+                  prompt says Continue, not Allow, and leads to it. Declining
+                  there still leads into the app. */}
               {state.location !== 'granted' ? (
-                <PrimaryButton label="Allow location" onPress={() => void requestLocation()} />
+                <PrimaryButton label="Continue" onPress={() => void requestLocation()} />
               ) : (
                 <>
                   <PrimaryButton label="Continue to TURFR" onPress={finishOnboarding} />
@@ -680,12 +695,12 @@ function OnboardingSteps({
               <StepHeader step="Location" onBack={() => dispatch({ type: 'back' })} />
               <FormHeading branded title="You can keep browsing" />
               <Text style={styles.lead}>
-                Turn on location for run maps and nearby quests. We only ask for optional background
-                access if you track with the screen off.
+                Without location, TURFR can’t map your runs or show nearby quests. You can turn it
+                on whenever you want to run.
               </Text>
               {state.location === 'blocked' && (
                 <Text style={styles.privateNote}>
-                  Location is disabled for TURFR. Enable it in Android Settings, then return here.
+                  Location is off for TURFR. Turn it on in Settings, then come back.
                 </Text>
               )}
               <PrimaryButton

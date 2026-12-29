@@ -12,6 +12,8 @@ import { RunnerAvatar, RunnerRelationship } from './RunnerIdentity';
 import { useAppTheme } from '../theme/theme';
 import { ReportPanel } from '../components/ReportPanel';
 import { REPORT_CONSEQUENCE_HINT } from './moderation-model';
+import { BLOCK_CONSEQUENCE_HINT, blockFailureNotice } from './friends-model';
+import { TEXT_TAP_SLOP } from '../components/touch';
 import { failureMessage } from '../failure-copy';
 import { RunLogSection } from './RunLogSection';
 import { useOpenRun } from './RunDetailHost';
@@ -21,7 +23,11 @@ export interface RunnerSelection {
   username: string;
   /** The search list stays mounted. Reflect changes even if the sheet closes mid-request. */
   onRequestChange?: (profile: PublicProfile) => void;
+  /** After a block, so the screen that opened the sheet stops showing them. */
+  onBlocked?: () => void;
 }
+
+export const BLOCKED_NOTICE = 'Blocked. You can undo this from Blocked accounts in Friends.';
 
 /** Why a profile can't be shown: hidden and missing read the same (ADR-0014). */
 export const profileUnavailableMessage = (error: unknown): string =>
@@ -37,11 +43,12 @@ export function RunnerProfileSheet({
   api,
   username,
   onRequestChange,
+  onBlocked,
   onClose
 }: RunnerSelection & {
   api: Pick<
     MobileApiClient,
-    'getRunnerProfile' | 'getRunnerRuns' | 'sendFriendRequest' | 'fileReport'
+    'getRunnerProfile' | 'getRunnerRuns' | 'sendFriendRequest' | 'fileReport' | 'blockAccount'
   >;
   onClose: () => void;
 }) {
@@ -51,6 +58,7 @@ export function RunnerProfileSheet({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
   const [visible, setVisible] = useState(true);
   const close = useCallback(() => setVisible(false), []);
   useEffect(() => {
@@ -100,6 +108,25 @@ export function RunnerProfileSheet({
       setProfile((current) => (current?.id === before.id ? before : current));
       onRequestChange?.(before);
       setNotice(addFailureMessage(error));
+    }
+    setBusy(false);
+  };
+
+  /**
+   * Blocking from the place a name was seen (App Review guideline 1.2), not
+   * only from the friends list. What was shown of them goes at once.
+   */
+  const block = async () => {
+    if (!profile) return;
+    setBusy(true);
+    try {
+      await api.blockAccount({ accountId: profile.id });
+      setProfile(undefined);
+      setConfirmingBlock(false);
+      setNotice(BLOCKED_NOTICE);
+      onBlocked?.();
+    } catch (error) {
+      setNotice(blockFailureNotice(error));
     }
     setBusy(false);
   };
@@ -181,6 +208,41 @@ export function RunnerProfileSheet({
               </Pressable>
             )}
           </View>
+          {profile.relationship !== 'self' &&
+            (confirmingBlock ? (
+              <View style={styles.settingStack}>
+                <Text style={styles.rowDetail}>{BLOCK_CONSEQUENCE_HINT}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Confirm blocking @${profile.username}`}
+                  disabled={busy}
+                  hitSlop={TEXT_TAP_SLOP}
+                  onPress={() => void block()}
+                >
+                  <Text style={[styles.textButton, styles.destructive]}>
+                    {`Block @${profile.username}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel blocking"
+                  hitSlop={TEXT_TAP_SLOP}
+                  onPress={() => setConfirmingBlock(false)}
+                >
+                  <Text style={styles.textButton}>Cancel</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Block @${profile.username}`}
+                accessibilityHint={BLOCK_CONSEQUENCE_HINT}
+                hitSlop={TEXT_TAP_SLOP}
+                onPress={() => setConfirmingBlock(true)}
+              >
+                <Text style={[styles.textButton, styles.destructive]}>Block</Text>
+              </Pressable>
+            ))}
           <RunLogSection
             load={loadRuns}
             owner={profile.relationship === 'self'}

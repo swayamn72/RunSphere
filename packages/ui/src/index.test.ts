@@ -131,6 +131,11 @@ describe('contrast (WCAG 2.2 AA)', () => {
     );
   });
 
+  it.each(schemes)('%s: a destructive button label reads on its fill', (_name, t) => {
+    for (const fill of [t.action.danger, t.action.dangerPressed])
+      expect(contrastRatio(t.text.onDanger, fill)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('lime is a fill on light, never text', () => {
     expect(contrastRatio(appPalette.accent, lightTokens.background.canvas)).toBeLessThan(2);
     expect(lightTokens.text.accent).not.toBe(appPalette.accent);

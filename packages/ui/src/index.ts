@@ -194,8 +194,8 @@ export const darkTokens: SemanticTokens = {
 /**
  * The default appearance (ADR-0016). Primary actions are near-black with paper
  * text; lime marks what is yours or selected and always carries ink. Map-drawn
- * roles (zone, route, checkpoint, map, mascot) are shared with dark on purpose:
- * the Turf map and the live run stay dark in both themes.
+ * roles (zone, route, checkpoint, map, mascot) are shared with dark; the day
+ * basemap has its own palette (`gameWorldDay`, ADR-0017).
  */
 export const lightTokens: SemanticTokens = {
   background: {

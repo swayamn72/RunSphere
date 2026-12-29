@@ -20,6 +20,7 @@ import { gameWorldFor } from '../theme/game-world';
 import { MapLoadingCover, useMapLoadingCover } from './MapLoadingCover';
 import { MapCredit } from './MapCredit';
 import { useMapBuildings } from './map-preferences';
+import { useDeferredFit } from './use-deferred-fit';
 import {
   cachedTurfWorldStyle,
   hasTurfWorldStyle,
@@ -102,6 +103,9 @@ export interface MapSurfaceProps {
   readonly tilt?: boolean;
 }
 
+/** Height of the one-line map credit and the margin under it. */
+const CREDIT_CLEARANCE = space.xxl;
+
 /**
  * A privacy-safe base primitive. It does not request location, issue product
  * network requests, or place local GeoJSON in provider traffic.
@@ -151,6 +155,7 @@ function SolidMap({
   const cameraMode = useRef(initialMapCameraState.mode);
   const [mapInstance, setMapInstance] = useState(0);
   const cameraRef = useRef<CameraRef>(null);
+  const { onLayout, onFrame, requestFit } = useDeferredFit();
   const appliedRecenterRequest = useRef<number | undefined>(undefined);
   const providerUrl = providerConfig.kind === 'provider' ? providerConfig.provider.styleUrl : '';
   // The style comes from the session cache shared with the Turf map: one
@@ -316,6 +321,7 @@ function SolidMap({
 
   return (
     <View
+      onLayout={onLayout}
       style={[
         styles.root,
         (compactControls || !showControls) && { minHeight: 0 },
@@ -338,14 +344,18 @@ function SolidMap({
             cover.markDrawn();
             setLifecycle((current) => transitionMapLifecycle(current, 'style-loaded'));
             if (fitBounds) {
-              const pad = fitBounds.padding;
-              cameraRef.current?.fitBounds(fitBounds.bounds, {
-                padding: { top: pad, right: pad, bottom: pad, left: pad },
-                duration: fitBounds.duration
-              });
+              const { bounds, duration, padding: pad } = fitBounds;
+              // The credit sits over the bottom edge; the route must not run under it.
+              const bottom = showAttribution ? pad + CREDIT_CLEARANCE : pad;
+              const padding = { top: pad, right: pad, bottom, left: pad };
+              requestFit(padding, () =>
+                cameraRef.current?.fitBounds(bounds, { padding, duration })
+              );
             }
             onStyleReady?.();
           }}
+          onDidFinishRenderingFrame={onFrame}
+          onDidFinishRenderingFrameFully={onFrame}
           onDidFailLoadingMap={() => {
             // A world style that won't load falls back to the provider's own.
             if (worldStyle) setStyleFailed(true);

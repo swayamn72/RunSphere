@@ -61,6 +61,7 @@ import { TurfHolder, TurfStats } from './TurfSummary';
 import { TerritoryDetailScreen } from './TerritoryDetailScreen';
 import { GhostRaceSheet } from './GhostRaceSheet';
 import type { RunnerSelection } from './RunnerProfileSheet';
+import { MapCredit } from '../maps/MapCredit';
 import { seasonDaysLeft } from './home-progression-model';
 import {
   dashboardPreviewEnabled,
@@ -1243,6 +1244,14 @@ export function TurfScreen({
           )}
         </View>
 
+        {renderPlan.kind === 'provider' && !mapInfoOpen && (
+          // The native credit is off on this map; OpenStreetMap's licence still
+          // needs one on screen (B144).
+          <MapCredit
+            credit={renderPlan.provider.attribution}
+            bottom={dockOffset + (sheetOpen ? sheetHeight + space.md : 0) + space.sm}
+          />
+        )}
         {providerUrl && !mapInfoOpen && (
           // Thumb zone, just above whatever is open at the bottom.
           <View
@@ -1580,7 +1589,21 @@ export function TurfScreen({
 
             {chosen ? (
               <View style={styles.card}>
-                <TurfHolder claim={chosen} onOpenRunner={onOpenRunner}>
+                <TurfHolder
+                  claim={chosen}
+                  onOpenRunner={
+                    onOpenRunner &&
+                    ((runner) =>
+                      onOpenRunner({
+                        ...runner,
+                        // The map stops naming them once it's read again.
+                        onBlocked: () => {
+                          if (lastBounds.current)
+                            void loadClaims(lastBounds.current, viewportTier.current === 'grid');
+                        }
+                      }))
+                  }
+                >
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Close claim details"

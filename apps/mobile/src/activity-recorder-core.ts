@@ -811,6 +811,8 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
     },
     /** Legacy unbounded read for non-live callers (upload/recovery keep every sample). */
     async liveSamples(id: string, accountId: string): Promise<RecordedLocationSample[]> {
+      const session = await this.get(id, accountId);
+      if (!session) return [];
       return committedRead(async () => {
         const rows = await database.getAllAsync<RecordedLocationSample>(
           `SELECT sample.recorded_at AS recordedAt, sample.latitude, sample.longitude, sample.accuracy,
@@ -824,7 +826,15 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
           id,
           accountId
         );
-        return rows.map((row) => ({ ...row, segmentBreak: Boolean(row.segmentBreak) }));
+        // The result screen measures these, so it must skip paused steps as the
+        // server does (B38).
+        return rows.map((row) => ({
+          ...row,
+          segmentBreak: Boolean(row.segmentBreak),
+          ...(session.uploadsAfterPause && row.disposition === 'resume-anchor'
+            ? { afterPause: true }
+            : {})
+        }));
       });
     },
     /** A bounded, account-owned page for the live screen's incremental projection. */

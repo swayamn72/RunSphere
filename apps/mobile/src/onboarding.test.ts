@@ -28,6 +28,14 @@ describe('onboarding state machine', () => {
     expect(accountFieldProblems({ ...draft, password: '😀'.repeat(256) }).password).toBeUndefined();
   });
 
+  it('refuses an offensive display name before the account is made', () => {
+    const draft = { ...initialOnboardingState, accountMode: 'register' as const, name: 'sh1t' };
+
+    expect(accountFieldProblems(draft, '2026-11-21').name).toBe(
+      "That name isn't allowed. Try another."
+    );
+  });
+
   it('requires a valid password, an adult date of birth, a username and a name to register', () => {
     expect(canSubmitAccount(initialOnboardingState)).toBe(false);
 

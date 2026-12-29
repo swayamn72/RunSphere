@@ -11,6 +11,7 @@
 // 2026-11-22b: others may see your runs and routes per your settings (M9 9.26, ADR-0015).
 // 2026-11-26: friend board and Ghost Races named, what the export covers, processors and
 // courts from config, app labels corrected. Published (no longer a draft) for launch.
+// 2026-11-29: covers iPhone as well as Android, and says what run verification keeps.
 // 2026-12-16: watch runs and heart rate from Health Connect and Polar (ADR-0020), the run
 // notification, map location, watch keys and disconnecting. Published for 0.2.3.
 // 2026-12-27: runs and heart rate from Apple Health on iPhone; one recording per safety share
