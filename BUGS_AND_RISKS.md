@@ -28,6 +28,11 @@ private and mixed choices across Back and Continue.
 Sign-up now keeps the choices and offers a retry until the write succeeds. A change to trimming
 alone no longer marks the audience review complete. Covered by mobile and PostGIS tests.
 
+### B156 — Declining location skipped the route privacy save (S1 privacy, fixed 2026-12-30)
+
+Every exit from the location step now waits for an enabled trim setting, including after denial.
+A failure offers retry. Leaving the switch off preserves existing account settings.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

@@ -51,6 +51,11 @@ vi.mock('react-native-svg', async () => {
 });
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-location', () => ({
+  requestForegroundPermissionsAsync: async () => ({
+    granted: false,
+    canAskAgain: true,
+    status: 'denied'
+  }),
   getForegroundPermissionsAsync: async () => ({
     granted: false,
     canAskAgain: true,
@@ -92,7 +97,7 @@ vi.mock('../components/primitives', async () => {
       label,
       accessibilityLabel,
       onPress,
-      disabled
+      disabled = false
     }: {
       label: string;
       accessibilityLabel?: string;
@@ -311,6 +316,58 @@ describe('Who can see you, through Back from the location step', () => {
     expect(radios().some((radio) => radio.props.disabled)).toBe(false);
     expect(byLabel(renderer, 'Continue')[0]!.props.disabled).toBe(false);
   });
+});
+
+describe('Hiding start and finish on the last step', () => {
+  const skip = async (renderer: ReactTestRenderer) => {
+    const button = renderer.root.find(
+      (node) =>
+        (node.type as unknown) === 'Pressable' &&
+        node.props.children?.props?.children === 'Continue without location'
+    );
+    await act(async () => button.props.onPress());
+  };
+
+  it('waits for confirmation after location is denied, and retries only the trim write', async () => {
+    const savePrivacySettings = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({});
+    const { renderer, state } = await render({ savePrivacySettings }, google(false), {
+      ...initialOnboardingState,
+      step: 'privacy',
+      hideStartFinish: true
+    });
+    await submitAccount(renderer, 'Continue');
+    expect(state().step).toBe('location-denied');
+    await skip(renderer);
+    expect(state().step).toBe('location-denied');
+    expect(texts(renderer).join(' ')).toContain('couldn’t confirm');
+    await submitAccount(renderer, 'Try again');
+    expect(state().step).toBe('complete');
+    expect(savePrivacySettings.mock.calls).toEqual([
+      [{ trimStartFinish: true }],
+      [{ trimStartFinish: true }]
+    ]);
+  });
+
+  it.each([true, false])(
+    'skipping location writes only an enabled choice (%s)',
+    async (hideStartFinish) => {
+      const savePrivacySettings = vi.fn().mockResolvedValue({});
+      const { renderer, state } = await render({ savePrivacySettings }, google(false), {
+        ...initialOnboardingState,
+        step: 'privacy',
+        accountMode: 'login',
+        hideStartFinish
+      });
+      await skip(renderer);
+      expect(state().step).toBe('complete');
+      expect(savePrivacySettings.mock.calls).toEqual(
+        hideStartFinish ? [[{ trimStartFinish: true }]] : []
+      );
+    }
+  );
 });
 
 describe('Account forms', () => {

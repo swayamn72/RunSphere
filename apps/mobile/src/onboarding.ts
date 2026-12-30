@@ -89,7 +89,6 @@ export type OnboardingAction =
    */
   | { type: 'locationChecked'; status: LocationStatus }
   | { type: 'retryLocation' }
-  | { type: 'continueWithoutLocation' }
   | { type: 'finish' }
   | { type: 'logoutComplete' }
   | { type: 'back' };
@@ -244,7 +243,6 @@ export const onboardingReducer = (
       return state.location === action.status ? state : { ...state, location: action.status };
     case 'retryLocation':
       return { ...state, location: 'idle', step: 'privacy' };
-    case 'continueWithoutLocation':
     case 'finish':
       return { ...state, step: 'complete' };
     case 'logoutComplete':

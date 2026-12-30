@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { AppState, Linking, ScrollView, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
@@ -105,15 +105,24 @@ function OnboardingSteps({
     runsReach(socialChoices.profile, socialChoices.runs) === 'only_me';
   const legal = legalLinks((page) => api.legalPageUrl(page));
 
-  /**
-   * The start/finish switch used to stay on the phone and do nothing (M9 9.0).
-   * The server defaults it off (ADR-0015), so only turning it on needs saving;
-   * saving otherwise would also mark the privacy settings as reviewed, which
-   * hides the one-time review prompt from an existing account signing in.
-   */
-  const finishOnboarding = () => {
-    if (state.hideStartFinish)
-      void api.savePrivacySettings({ trimStartFinish: true }).catch(() => undefined);
+  // A returning runner's switch starts off even if their saved preference is on.
+  // Never overwrite that preference just because they skipped location.
+  const savingEnds = useRef(false);
+  const [endSave, setEndSave] = useState<'idle' | 'saving' | 'failed'>('idle');
+  const finishOnboarding = async () => {
+    if (savingEnds.current) return;
+    if (state.hideStartFinish) {
+      savingEnds.current = true;
+      setEndSave('saving');
+      try {
+        await api.savePrivacySettings({ trimStartFinish: true });
+      } catch {
+        setEndSave('failed');
+        return;
+      } finally {
+        savingEnds.current = false;
+      }
+    }
     dispatch({ type: 'finish' });
   };
   const [authNotice, setAuthNotice] = useState<string>();
@@ -634,7 +643,21 @@ function OnboardingSteps({
               }}
             />
           )}
-          {state.step === 'privacy' && (
+          {endSave === 'saving' && (
+            <Text accessibilityLiveRegion="polite" style={styles.lead}>
+              Saving your choice…
+            </Text>
+          )}
+          {endSave === 'failed' && (
+            <>
+              <StepHeader step="Location" onBack={() => setEndSave('idle')} />
+              <Text accessibilityLiveRegion="assertive" style={styles.lead}>
+                We couldn’t confirm that your start and finish are hidden. Try again.
+              </Text>
+              <PrimaryButton label="Try again" onPress={() => void finishOnboarding()} />
+            </>
+          )}
+          {state.step === 'privacy' && endSave === 'idle' && (
             <OnboardingLocationStep
               step={state.accountMode === 'login' ? 'Step 2 of 2' : 'Step 3 of 3'}
               hideEnds={state.hideStartFinish}
@@ -643,12 +666,12 @@ function OnboardingSteps({
               onHideEnds={(value) => dispatch({ type: 'setHideStartFinish', value })}
               onBack={() => dispatch({ type: 'back' })}
               onContinue={() =>
-                state.location === 'granted' ? finishOnboarding() : void requestLocation()
+                state.location === 'granted' ? void finishOnboarding() : void requestLocation()
               }
-              onSkip={finishOnboarding}
+              onSkip={() => void finishOnboarding()}
             />
           )}
-          {state.step === 'location-denied' && (
+          {state.step === 'location-denied' && endSave === 'idle' && (
             <>
               <StepHeader step="Location" onBack={() => dispatch({ type: 'back' })} />
               <FormHeading branded title="You can keep browsing" />
@@ -670,7 +693,7 @@ function OnboardingSteps({
               <Pressable
                 hitSlop={TEXT_TAP_SLOP}
                 accessibilityRole="button"
-                onPress={() => dispatch({ type: 'continueWithoutLocation' })}
+                onPress={() => void finishOnboarding()}
               >
                 <Text style={styles.textButton}>Continue without location</Text>
               </Pressable>
