@@ -20,6 +20,7 @@ vi.mock('react-native', async () => {
     Pressable: native('Pressable'),
     Text: native('Text'),
     View: native('View'),
+    StyleSheet: { create: <T,>(sheet: T) => sheet },
     Linking: { openURL: vi.fn(async () => undefined) }
   };
 });
@@ -30,16 +31,20 @@ vi.mock('../components/Text', async () => {
       React.createElement('Text', props, children as React.ReactNode)
   };
 });
-vi.mock('../components/styles', () => ({
-  useAppStyles: () => new Proxy({}, { get: () => ({}) })
-}));
+vi.mock('../components/Icon', () => ({ Icon: () => null }));
+vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
+vi.mock('../theme/theme', async () => {
+  const { darkTokens } = await import('@runsphere/ui');
+  return { useAppTheme: () => ({ tokens: darkTokens }) };
+});
+vi.mock('../theme/use-glass', async () => {
+  const { glassFor } = await import('../theme/glass');
+  return { useGlass: () => glassFor('dark', 'grape') };
+});
 vi.mock('../components/primitives', async () => {
   const React = await import('react');
   return {
     BackHeader: ({ label }: { label: string }) => React.createElement('Header', { label }),
-    SettingsGroup: ({ title, children }: { title: string; children: React.ReactNode }) =>
-      React.createElement('Group', { title }, children),
-    Setting: (props: Record<string, unknown>) => React.createElement('Setting', props),
     PrimaryButton: (props: Record<string, unknown>) => React.createElement('Primary', props)
   };
 });
@@ -120,7 +125,8 @@ const mount = async (
 const connectButtons = (renderer: ReactTestRenderer) =>
   renderer.root.findAll(
     (node) =>
-      (node.type as unknown) === 'Primary' && node.props.label === 'Connect to Health Connect'
+      (node.type as unknown) === 'Primary' &&
+      node.props.accessibilityLabel === 'Connect to Health Connect'
   );
 
 const texts = (renderer: ReactTestRenderer) =>
@@ -130,7 +136,9 @@ const texts = (renderer: ReactTestRenderer) =>
 
 const press = async (renderer: ReactTestRenderer, type: string, label: string) => {
   const node = renderer.root.find(
-    (candidate) => candidate.type === type && candidate.props.label === label
+    (candidate) =>
+      candidate.type === type &&
+      (candidate.props.accessibilityLabel ?? candidate.props.label) === label
   );
   await act(async () => {
     (node.props.onPress as () => void)();
@@ -149,10 +157,7 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     expect(health.requestAccess).toHaveBeenCalledTimes(1);
     expect(api.createSyncedActivity).toHaveBeenCalledTimes(1);
     expect(texts(renderer)).toContain('Added 1 run.');
-    const status = renderer.root.find(
-      (node) => (node.type as unknown) === 'Setting' && node.props.label === 'Connected'
-    );
-    expect(status.props.value).toMatch(/^Last checked /);
+    expect(texts(renderer).some((line) => /^Connected · Last checked /.test(line))).toBe(true);
   });
 
   it('refreshes the run lists only when a sync added runs (B128)', async () => {
@@ -173,8 +178,8 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     store.deleteItemAsync = store.setItemAsync = async () => {
       throw new Error('storage');
     };
-    await press(renderer, 'Setting', 'Disconnect');
-    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Health Connect');
+    await press(renderer, 'Primary', 'Delete runs and disconnect');
     expect(onRunsChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -196,7 +201,8 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     expect(
       renderer.root.findAll(
         (node) =>
-          (node.type as unknown) === 'Primary' && node.props.label === 'Connect to Health Connect'
+          (node.type as unknown) === 'Primary' &&
+          node.props.accessibilityLabel === 'Connect to Health Connect'
       )
     ).toHaveLength(0);
   });
@@ -208,18 +214,14 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     // Apple never says it was refused, so an empty answer says where to look.
     expect(texts(renderer)).toContain('No new runs.');
     expect(texts(renderer).some((line) => line.startsWith('Missing a run?'))).toBe(true);
-    await press(renderer, 'Setting', 'Disconnect');
+    await press(renderer, 'Primary', 'Disconnect Apple Health');
     expect(texts(renderer)).toContain('Keep runs from Apple Health?');
     expect(JSON.stringify(renderer.toJSON())).not.toMatch(/Health Connect|Android|Play Store/);
   });
 
   it('leaves Health Connect out on a phone that can never have it (iPhone)', async () => {
     const renderer = await mount(source({ supported: false }));
-    expect(
-      renderer.root.findAll(
-        (node) => (node.type as unknown) === 'Group' && node.props.title === 'Health Connect'
-      )
-    ).toHaveLength(0);
+    expect(texts(renderer)).not.toContain('Health Connect');
     expect(texts(renderer).some((line) => line.includes('Play Store'))).toBe(false);
   });
 
@@ -227,10 +229,10 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     const health = source();
     const renderer = await mount(health);
     await press(renderer, 'Primary', 'Connect to Health Connect');
-    await press(renderer, 'Setting', 'Disconnect');
+    await press(renderer, 'Primary', 'Disconnect Health Connect');
     expect(health.disconnect).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain('Keep runs from Health Connect?');
-    await press(renderer, 'Setting', 'Cancel');
+    await press(renderer, 'Primary', 'Cancel');
     expect(health.disconnect).not.toHaveBeenCalled();
     expect(texts(renderer)).not.toContain('Keep runs from Health Connect?');
     expect(connectButtons(renderer)).toHaveLength(0);
@@ -243,8 +245,8 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     const renderer = await mount(health, memoryStore(), onRunsChanged);
     await press(renderer, 'Primary', 'Connect to Health Connect');
     onRunsChanged.mockClear();
-    await press(renderer, 'Setting', 'Disconnect');
-    await press(renderer, 'Setting', 'Keep runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Health Connect');
+    await press(renderer, 'Primary', 'Keep runs and disconnect');
     expect(onRunsChanged).not.toHaveBeenCalled();
     expect(health.disconnect).toHaveBeenCalled();
     expect(api.deleteRunsFromSource).not.toHaveBeenCalled();
@@ -258,8 +260,8 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     const renderer = await mount(health, memoryStore(), onRunsChanged);
     await press(renderer, 'Primary', 'Connect to Health Connect');
     onRunsChanged.mockClear();
-    await press(renderer, 'Setting', 'Disconnect');
-    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Health Connect');
+    await press(renderer, 'Primary', 'Delete runs and disconnect');
     expect(api.deleteRunsFromSource).toHaveBeenCalledWith('health_connect', 'account-1');
     expect(health.disconnect).toHaveBeenCalled();
     expect(onRunsChanged).toHaveBeenCalledTimes(1);
@@ -274,8 +276,8 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     const renderer = await mount(health, memoryStore(), onRunsChanged);
     await press(renderer, 'Primary', 'Connect to Health Connect');
     onRunsChanged.mockClear();
-    await press(renderer, 'Setting', 'Disconnect');
-    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Health Connect');
+    await press(renderer, 'Primary', 'Delete runs and disconnect');
     expect(health.disconnect).not.toHaveBeenCalled();
     expect(onRunsChanged).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain('Still connected. Couldn’t delete runs. Try again.');

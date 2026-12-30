@@ -49,6 +49,7 @@ export function PrimaryButton({
   confirmedLabel = 'Saved',
   compact = false,
   outlined = false,
+  destructive = false,
   displayLabel
 }: {
   label: string;
@@ -68,6 +69,8 @@ export function PrimaryButton({
   confirmedLabel?: string;
   compact?: boolean;
   outlined?: boolean;
+  /** Red words, on an outlined button only. */
+  destructive?: boolean;
   displayLabel?: string;
 }) {
   const styles = useAppStyles();
@@ -108,6 +111,7 @@ export function PrimaryButton({
             styles.primaryCenteredLabel,
             compact && styles.connectionButtonText,
             compact && outlined && styles.connectionButtonOutlinedText,
+            compact && outlined && destructive && styles.destructive,
             disabled && { color: tokens.text.disabled }
           ]}
         >

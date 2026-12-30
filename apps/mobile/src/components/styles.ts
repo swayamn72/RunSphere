@@ -1410,22 +1410,6 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     connectionButtonText: { fontSize: 14 },
     connectionButtonOutlinedText: { color: t.text.primary },
-    connectionRow: { flexDirection: 'row', alignItems: 'center', padding: space.lg, gap: space.md },
-    connectionCopy: { flex: 1 },
-    connectionDescription: {
-      color: t.text.secondary,
-      fontSize: 12,
-      lineHeight: 17,
-      marginTop: space.xs
-    },
-    connectionStatus: { color: t.text.secondary, fontSize: 12, lineHeight: 17, marginTop: 6 },
-    connectionSection: {
-      color: t.text.secondary,
-      fontSize: 15,
-      fontWeight: '700',
-      marginBottom: space.md,
-      marginTop: space.md
-    },
     settingsGroup: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,

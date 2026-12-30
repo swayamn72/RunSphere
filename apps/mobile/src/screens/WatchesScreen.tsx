@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
+import { space, typeScale } from '@runsphere/ui';
 import type { MobileApiClient } from '../api-client';
-import { BackHeader, PrimaryButton, Setting, SettingsGroup } from '../components/primitives';
-import { useAppStyles } from '../components/styles';
+import { GlassCard } from '../components/GlassCard';
+import { Icon } from '../components/Icon';
+import { BackHeader } from '../components/primitives';
 import { Text } from '../components/Text';
+import { TurfrMark } from '../components/TurfrMark';
 import { failureMessage } from '../failure-copy';
 import type { HealthConnectAvailability, HealthConnectSource } from '../health-connect-model';
 import {
@@ -14,19 +17,18 @@ import {
   type DisconnectRuns,
   type SyncStore
 } from '../health-connect-sync';
+import { useAppTheme } from '../theme/theme';
+import { useGlass } from '../theme/use-glass';
+import { ConnectionCard } from './ConnectionCard';
 import {
-  CANCEL_LABEL,
+  CONNECT_LABEL,
   DELETE_RUNS_FAILED,
-  DELETE_RUNS_LABEL,
-  DELETING_RUNS_LABEL,
-  DISCONNECT_DELETE_HINT,
-  DISCONNECT_LABEL,
-  KEEP_RUNS_LABEL,
   GETTING_RUNS_LABEL,
   GET_RUNS_FAILED,
   GET_RUNS_LABEL,
   HEALTH_CONNECT_PLAY_URL,
   OPEN_PLAY_STORE,
+  WATCHES_HERO,
   WATCHES_INTRO,
   WATCHES_TITLE,
   WATCHES_TURF,
@@ -34,9 +36,8 @@ import {
   connectHint,
   connectLabel,
   connectNotice,
-  disconnectQuestion,
+  connectedDetail,
   disconnectedNote,
-  lastCheckedLabel,
   resultLines,
   storeName
 } from './watches-model';
@@ -75,7 +76,7 @@ export function WatchesScreen({
   brandReturns?: BrandReturnInbox;
   openUrl?: (url: string) => Promise<unknown>;
 }) {
-  const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [availability, setAvailability] = useState<HealthConnectAvailability>();
   const [connected, setConnected] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>();
@@ -131,6 +132,43 @@ export function WatchesScreen({
     await getRuns(false);
   };
 
+  /** Buttons for where things stand: nothing until the phone has answered. */
+  const buttons = () => {
+    if (availability === undefined) return {};
+    if (unavailable)
+      return source.kind === 'apple_health'
+        ? {}
+        : {
+            action: {
+              label: OPEN_PLAY_STORE,
+              onPress: () => void Linking.openURL(HEALTH_CONNECT_PLAY_URL).catch(() => undefined)
+            }
+          };
+    if (!connected)
+      return {
+        connect: {
+          label: CONNECT_LABEL,
+          accessibilityLabel: connectLabel(source.kind),
+          onPress: () => void connect()
+        }
+      };
+    return {
+      action: {
+        label: busy ? GETTING_RUNS_LABEL : GET_RUNS_LABEL,
+        accessibilityLabel: GET_RUNS_LABEL,
+        onPress: () => void getRuns(true)
+      },
+      disconnect: {
+        choosing,
+        deleting,
+        onAsk: () => setChoosing(true),
+        onCancel: () => setChoosing(false),
+        onKeep: () => void disconnect('keep'),
+        onDelete: () => void disconnect('delete')
+      }
+    };
+  };
+
   const disconnect = async (runs: DisconnectRuns) => {
     setBusy(true);
     setDeleting(runs === 'delete');
@@ -165,91 +203,90 @@ export function WatchesScreen({
   return (
     <View>
       <BackHeader label={WATCHES_TITLE} onBack={onBack} prominent />
-      <Text style={styles.settingsHint}>{WATCHES_INTRO}</Text>
+      <Hero />
       {source.supported === false ? null : (
-        <>
-          <SettingsGroup title={storeName(source.kind)}>
-            {availability === undefined ? null : unavailable ? (
-              <>
-                <Text style={styles.settingsHint}>{unavailable}</Text>
-                {source.kind === 'apple_health' ? null : (
-                  <Setting
-                    label={OPEN_PLAY_STORE}
-                    onPress={() =>
-                      void Linking.openURL(HEALTH_CONNECT_PLAY_URL).catch(() => undefined)
-                    }
-                  />
-                )}
-              </>
-            ) : connected ? (
-              <>
-                <Setting label="Connected" value={lastCheckedLabel(lastSyncedAt)} />
-                <PrimaryButton
-                  label={busy ? GETTING_RUNS_LABEL : GET_RUNS_LABEL}
-                  accessibilityLabel={GET_RUNS_LABEL}
-                  disabled={busy}
-                  onPress={() => void getRuns(true)}
-                />
-                {choosing ? (
-                  <>
-                    <Text style={styles.settingsHint}>{disconnectQuestion(source.kind)}</Text>
-                    <Text style={styles.settingsHint}>{DISCONNECT_DELETE_HINT}</Text>
-                    <Setting
-                      label={KEEP_RUNS_LABEL}
-                      disabled={busy}
-                      onPress={() => void disconnect('keep')}
-                    />
-                    <Setting
-                      label={deleting ? DELETING_RUNS_LABEL : DELETE_RUNS_LABEL}
-                      destructive
-                      disabled={busy}
-                      onPress={() => void disconnect('delete')}
-                    />
-                    <Setting
-                      label={CANCEL_LABEL}
-                      disabled={busy}
-                      onPress={() => setChoosing(false)}
-                    />
-                  </>
-                ) : (
-                  <Setting
-                    label={DISCONNECT_LABEL}
-                    destructive
-                    disabled={busy}
-                    onPress={() => setChoosing(true)}
-                  />
-                )}
-              </>
-            ) : (
-              <View style={styles.connectionRow}>
-                <View style={styles.connectionCopy}>
-                  <Text style={styles.connectionDescription}>{connectHint(source.kind)}</Text>
-                </View>
-                <PrimaryButton
-                  label={connectLabel(source.kind)}
-                  displayLabel="Connect"
-                  compact
-                  outlined
-                  disabled={busy}
-                  onPress={() => void connect()}
-                />
-              </View>
-            )}
-          </SettingsGroup>
-        </>
+        <ConnectionCard
+          icon="heart-pulse"
+          name={storeName(source.kind)}
+          detail={connected ? connectedDetail(lastSyncedAt) : connectHint(source.kind)}
+          connected={connected}
+          busy={busy}
+          notes={unavailable ? [unavailable] : lines}
+          {...buttons()}
+        />
       )}
-      {lines.map((line) => (
-        <Text key={line} accessibilityLiveRegion="polite" style={styles.settingsHint}>
-          {line}
-        </Text>
-      ))}
       <WatchBrands
         api={api}
         {...(brandReturns ? { brandReturns } : {})}
         {...(openUrl ? { openUrl } : {})}
         {...(onRunsChanged ? { onRunsDeleted: onRunsChanged } : {})}
       />
-      <Text style={styles.settingsHint}>{WATCHES_TURF}</Text>
+      <View style={styles.tip}>
+        <Icon name="flag" size={20} color={tokens.text.accent} />
+        <Text style={[styles.tipText, { color: tokens.text.secondary }]}>{WATCHES_TURF}</Text>
+      </View>
     </View>
   );
 }
+
+/** A watch handing over to TURFR, then what comes in and who sees it. */
+function Hero() {
+  const { tokens } = useAppTheme();
+  const { card } = useGlass();
+  return (
+    <GlassCard style={styles.hero}>
+      <View style={styles.link}>
+        <View style={[styles.watch, { backgroundColor: card.selected }]}>
+          <Icon name="watch" size={28} color={tokens.text.primary} />
+        </View>
+        {[0, 1, 2].map((dot) => (
+          <View key={dot} style={[styles.dot, { backgroundColor: tokens.text.accent }]} />
+        ))}
+        <TurfrMark size={HERO_TILE} />
+      </View>
+      <Text accessibilityRole="header" style={[styles.heroTitle, { color: tokens.text.primary }]}>
+        {WATCHES_HERO}
+      </Text>
+      <Text style={[styles.heroText, { color: tokens.text.secondary }]}>{WATCHES_INTRO}</Text>
+    </GlassCard>
+  );
+}
+
+const HERO_TILE = 56;
+const styles = StyleSheet.create({
+  hero: { alignItems: 'center', marginBottom: space.xl, padding: space.xl },
+  link: { alignItems: 'center', flexDirection: 'row', gap: space.sm, marginBottom: space.lg },
+  watch: {
+    alignItems: 'center',
+    // The logo's own corner, so the two tiles match.
+    borderRadius: HERO_TILE * 0.225,
+    height: HERO_TILE,
+    justifyContent: 'center',
+    width: HERO_TILE
+  },
+  dot: { borderRadius: 3, height: 6, width: 6 },
+  heroTitle: {
+    fontSize: typeScale.heading.size,
+    fontWeight: '700',
+    lineHeight: typeScale.heading.lineHeight,
+    textAlign: 'center'
+  },
+  heroText: {
+    fontSize: typeScale.bodySmall.size,
+    lineHeight: typeScale.bodySmall.lineHeight,
+    marginTop: space.sm,
+    textAlign: 'center'
+  },
+  tip: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: space.md,
+    marginTop: space.sm,
+    paddingHorizontal: space.lg
+  },
+  tipText: {
+    flex: 1,
+    fontSize: typeScale.bodySmall.size,
+    lineHeight: typeScale.bodySmall.lineHeight
+  }
+});

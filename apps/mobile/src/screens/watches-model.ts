@@ -9,6 +9,7 @@ import type { ConnectOutcome, SyncSummary } from '../health-connect-sync';
  */
 export const WATCHES_TITLE = 'Devices & connections';
 // Shared disclosure before either sign-in, including Polar (agreement 3.1.2).
+export const WATCHES_HERO = 'Add runs from your watch';
 export const WATCHES_INTRO =
   'TURFR imports your watch runs, routes and heart rate. Only you can see your heart rate. Disconnect anytime.';
 export const WATCHES_TURF = 'Add a watch run within 3 days to claim its loop.';
@@ -17,14 +18,14 @@ export const storeName = (kind: PhoneHealthSource | undefined): string =>
   kind === 'apple_health' ? 'Apple Health' : 'Health Connect';
 export const connectLabel = (kind: PhoneHealthSource | undefined): string =>
   `Connect to ${storeName(kind)}`;
+export const CONNECT_LABEL = 'Connect';
 export const connectHint = (kind: PhoneHealthSource | undefined): string =>
   kind === 'apple_health' ? 'Add runs from your Apple Watch' : 'Add runs from your other apps';
 export const GET_RUNS_LABEL = 'Get new runs';
 export const GETTING_RUNS_LABEL = 'Getting runs…';
 export const DISCONNECT_LABEL = 'Disconnect';
 // Disconnecting asks what happens to the runs already added (ADR-0020 decision 7).
-export const disconnectQuestion = (kind: PhoneHealthSource | undefined): string =>
-  `Keep runs from ${storeName(kind)}?`;
+export const disconnectQuestion = (name: string): string => `Keep runs from ${name}?`;
 export const DISCONNECT_DELETE_HINT =
   'Delete them and you lose the ground they claimed. Connecting again won’t bring them back.';
 export const KEEP_RUNS_LABEL = 'Keep runs and disconnect';
@@ -96,6 +97,10 @@ export const resultLines = (summary: SyncSummary, kind?: PhoneHealthSource): str
     lines.push(CHECK_APPLE_HEALTH);
   return lines;
 };
+
+/** Under the name once connected, as the watch brands say it. */
+export const connectedDetail = (at: string | undefined, now: Date = new Date()): string =>
+  `Connected · ${lastCheckedLabel(at, now)}`;
 
 /** "Last checked 07:42", "Last checked 3 Dec", or not yet. */
 export const lastCheckedLabel = (at: string | undefined, now: Date = new Date()): string => {
