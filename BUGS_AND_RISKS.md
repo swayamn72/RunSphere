@@ -48,6 +48,11 @@ map bounds. The URL redactor also covers compass bounds and cursors. Check proxy
 After confirmed deletion the app uses the pending logout marker and retries local cleanup. It
 waits for all stores and never resubmits deletion. Session expiry still preserves unsent runs.
 
+### B160 — Apple Health missed older workouts after late access (S2, fixed 2026-12-30)
+
+An empty first Apple read keeps the 30-day window. Missing routes hold the cursor until they
+arrive or age out. Pending Apple routes stay separate from Android permission requests.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

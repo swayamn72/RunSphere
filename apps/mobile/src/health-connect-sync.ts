@@ -20,7 +20,10 @@ import {
 
 export interface HealthConnectState {
   readonly connected: boolean;
-  /** When the last full sync finished. */
+  /**
+   * How far syncing has got, which sets the next window. Earlier than the last
+   * sync while a run waits for its route; absent until Apple Health shows a run.
+   */
   readonly lastSyncedAt?: string;
   /** Health Connect ids already settled (sent, or never sendable), still in the window. */
   readonly settled: readonly string[];
@@ -265,6 +268,8 @@ const runSync = async (
   requireCurrent(work);
   const settled = new Set(state.settled);
   const needRoute: HealthConnectSession[] = [];
+  // Runs the next window must still reach: Android's asks, and Apple's late routes.
+  const waiting: HealthConnectSession[] = [];
   let added = 0;
   let skipped = 0;
   let stopped = false;
@@ -275,8 +280,9 @@ const runSync = async (
       route = await source.requestRoute(session.id).catch(() => ({ kind: 'none' as const }));
       requireCurrent(work);
       // A watch can send the route after the run, and Apple doesn't say when
-      // routes were refused, so this run is looked at again while in the window.
+      // routes were refused, so this run is looked at again for up to 30 days.
       if (!session.treadmill && (route.kind !== 'route' || route.points.length < 2)) {
+        waiting.push(session);
         skipped += 1;
         continue;
       }
@@ -287,6 +293,7 @@ const runSync = async (
     }
     if (route.kind === 'ask') {
       needRoute.push(session);
+      waiting.push(session);
       continue;
     }
     // ADR-0020: a run with no route can't go through the GPS checks yet.
@@ -313,7 +320,11 @@ const runSync = async (
   }
   // Keep only ids the next window can still see, so the list stays short.
   const seen = new Set(sessions.map((session) => session.id));
-  const synced = stopped ? state.lastSyncedAt : syncedThrough(now, needRoute);
+  // Apple answers a refused read with no runs, not an error. Until a first run
+  // is seen, keep reading 30 days so access allowed later still finds them.
+  const nothingYet =
+    sourceKind(source) === 'apple_health' && !state.lastSyncedAt && sessions.length === 0;
+  const synced = stopped || nothingYet ? state.lastSyncedAt : syncedThrough(now, waiting);
   await saveState(store, work, {
     connected: true,
     ...(synced ? { lastSyncedAt: synced } : {}),

@@ -503,6 +503,103 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     expect(window.from.getTime()).toBeLessThanOrEqual(Date.parse(old.startTime));
   });
 
+  describe('Apple Health runs that turn up late', () => {
+    const later = { kind: 'later' } as const;
+    const old = run('old', {
+      startTime: '2026-11-20T05:00:00.000Z',
+      endTime: '2026-11-20T05:30:00.000Z',
+      route: later
+    });
+    const recent = run('recent', { route: later });
+    const nextDay = new Date('2026-12-05T05:00:00.000Z');
+    const dayAfter = new Date('2026-12-06T05:00:00.000Z');
+
+    /** Answers only runs that started in the window, as the phone does. */
+    const windowedSource = (
+      sessions: HealthConnectSession[],
+      kind: 'apple_health' | 'health_connect' = 'apple_health'
+    ) => ({
+      ...fakeSource([]),
+      kind,
+      runningSessions: vi.fn(async (from: Date, to: Date) =>
+        sessions.filter((session) => {
+          const start = Date.parse(session.startTime);
+          return start >= from.getTime() && start <= to.getTime();
+        })
+      )
+    });
+
+    it.each([
+      ['missing', async (): Promise<HealthConnectRoute> => ({ kind: 'none' })],
+      ['incomplete', async () => route(1)],
+      [
+        'failed',
+        async (): Promise<HealthConnectRoute> => {
+          throw new Error('route read failed');
+        }
+      ]
+    ])('adds a 14-day-old run once its %s route is there', async (_reason, firstAnswer) => {
+      const store = memoryStore();
+      await connected(store);
+      const api = fakeApi();
+      const source = windowedSource([old, recent]);
+      let arrived = false;
+      source.requestRoute = vi.fn(async (id: string) =>
+        id === 'old' && !arrived ? firstAnswer() : route()
+      );
+      const options = { api, source, store, accountId };
+
+      const first = await syncHealthConnect({ ...options, now });
+      expect(first).toMatchObject({ added: 1, skipped: 1, needRoute: [] });
+
+      arrived = true;
+      expect((await syncHealthConnect({ ...options, now: nextDay })).added).toBe(1);
+      expect((await syncHealthConnect({ ...options, now: dayAfter })).added).toBe(0);
+      const sent = api.createSyncedActivity.mock.calls.map(([input]) => input.sourceActivityId);
+      expect(sent).toEqual(['recent', 'old']);
+      // With nothing waiting, the window is back to 3 days before the last sync.
+      expect(source.runningSessions.mock.calls[2]?.[0].toISOString()).toBe(
+        '2026-12-02T05:00:00.000Z'
+      );
+    });
+
+    it('stops looking for a route once the run is over 30 days old', async () => {
+      const store = memoryStore();
+      await connected(store);
+      const source = windowedSource([old]);
+      source.requestRoute = vi.fn(async (): Promise<HealthConnectRoute> => ({ kind: 'none' }));
+      const options = { api: fakeApi(), source, store, accountId };
+      await syncHealthConnect({ ...options, now });
+      await syncHealthConnect({ ...options, now: new Date('2026-12-21T05:00:00.000Z') });
+      expect(source.requestRoute).toHaveBeenCalledTimes(1);
+      expect((await loadHealthConnectState(store, accountId)).lastSyncedAt).toBe(
+        '2026-12-21T05:00:00.000Z'
+      );
+    });
+
+    it('adds a 14-day-old run when access is allowed after an empty first read', async () => {
+      const store = memoryStore();
+      await connected(store);
+      const api = fakeApi();
+      const sessions: HealthConnectSession[] = [];
+      const options = { api, source: windowedSource(sessions), store, accountId };
+      expect((await syncHealthConnect({ ...options, now })).added).toBe(0);
+
+      sessions.push(old);
+      expect((await syncHealthConnect({ ...options, now: nextDay })).added).toBe(1);
+      expect((await syncHealthConnect({ ...options, now: dayAfter })).added).toBe(0);
+      expect(api.createSyncedActivity).toHaveBeenCalledTimes(1);
+    });
+
+    it('still moves on after an empty first read of Health Connect', async () => {
+      const store = memoryStore();
+      await connected(store);
+      const source = windowedSource([], 'health_connect');
+      await syncHealthConnect({ api: fakeApi(), source, store, accountId, now });
+      expect((await loadHealthConnectState(store, accountId)).lastSyncedAt).toBe(now.toISOString());
+    });
+  });
+
   it('reads 30 days on the first sync, then from 3 days before the last one', () => {
     expect(syncWindow({ connected: true, settled: [] }, now).from.toISOString()).toBe(
       '2026-11-04T05:00:00.000Z'
