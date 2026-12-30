@@ -2,6 +2,16 @@
 
 ## December release review
 
+- 2026-12-30 B154–B169 cover sign-up privacy, hiding home, device cleanup, Apple Health,
+  watch sync, Home and map previews. Release the API before the app so Home can use live
+  claim bounds. Check onboarding offline, restart after deletion, weak GPS and a delayed
+  route grant on a phone. Check the tour, Weekly goals and Start against
+  [ADR-0032](docs/adr/0032-home-navigation-and-held-ground.md).
+- 2026-12-30 B170–B179 cover the scheduler, admin deadlines, batched cleanup and scoring,
+  worker delivery, challenge retries, boards, local uploads and hidden maps. No database
+  migration is required. See [challenge recovery](docs/audit-remediation.md#recover-a-failed-challenge-score)
+  for an exhausted scoring job. Check provider latency and edge access logs on rollout.
+
 - 2026-12-28 B130 ranks a competition's whole field, as the final result does, before hiding anyone
   or cutting the standings to 500. Deploy the API to apply the fix. Showing your own rank above the
   list needs an app build. Older apps keep working, and no database migration is needed.
