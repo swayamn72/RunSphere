@@ -78,7 +78,7 @@ export function WatchesScreen({
   const styles = useAppStyles();
   const [availability, setAvailability] = useState<HealthConnectAvailability>();
   const [connected, setConnected] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string>();
+  const [lastCheckedAt, setLastCheckedAt] = useState<string>();
   const [busy, setBusy] = useState(false);
   /** Disconnect was tapped: the keep-or-delete choice is showing. */
   const [choosing, setChoosing] = useState(false);
@@ -92,7 +92,7 @@ export function WatchesScreen({
     ]);
     setAvailability(found);
     setConnected(state.connected);
-    setLastSyncedAt(state.lastSyncedAt);
+    setLastCheckedAt(state.lastCheckedAt);
   }, [accountId, source, store]);
 
   useEffect(() => {
@@ -183,7 +183,7 @@ export function WatchesScreen({
               </>
             ) : connected ? (
               <>
-                <Setting label="Connected" value={lastCheckedLabel(lastSyncedAt)} />
+                <Setting label="Connected" value={lastCheckedLabel(lastCheckedAt)} />
                 <PrimaryButton
                   label={busy ? GETTING_RUNS_LABEL : GET_RUNS_LABEL}
                   accessibilityLabel={GET_RUNS_LABEL}

@@ -7,8 +7,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectedRunSource } from '@runsphere/contracts';
 import type { HealthConnectSource } from '../health-connect-model';
-import type { SyncStore } from '../health-connect-sync';
-import { GET_RUNS_LABEL } from './watches-model';
+import { saveHealthConnectState, type SyncStore } from '../health-connect-sync';
+import { GET_RUNS_LABEL, lastCheckedLabel } from './watches-model';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -128,6 +128,11 @@ const texts = (renderer: ReactTestRenderer) =>
     .findAll((node) => (node.type as unknown) === 'Text')
     .map((node) => [node.props.children].flat().join(''));
 
+const connectedValue = (renderer: ReactTestRenderer): unknown =>
+  renderer.root.find(
+    (node) => (node.type as unknown) === 'Setting' && node.props.label === 'Connected'
+  ).props.value;
+
 const press = async (renderer: ReactTestRenderer, type: string, label: string) => {
   const node = renderer.root.find(
     (candidate) => candidate.type === type && candidate.props.label === label
@@ -149,10 +154,20 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     expect(health.requestAccess).toHaveBeenCalledTimes(1);
     expect(api.createSyncedActivity).toHaveBeenCalledTimes(1);
     expect(texts(renderer)).toContain('Added 1 run.');
-    const status = renderer.root.find(
-      (node) => (node.type as unknown) === 'Setting' && node.props.label === 'Connected'
-    );
-    expect(status.props.value).toMatch(/^Last checked /);
+    expect(connectedValue(renderer)).toMatch(/^Last checked /);
+  });
+
+  it('shows the last check, not how far back a waiting run holds the window', async () => {
+    const store = memoryStore();
+    const lastCheckedAt = '2026-12-04T05:00:00.000Z';
+    await saveHealthConnectState(store, 'account-1', {
+      connected: true,
+      settled: [],
+      lastSyncedAt: '2026-11-23T05:00:00.000Z',
+      lastCheckedAt
+    });
+    const renderer = await mount(source(), store);
+    expect(connectedValue(renderer)).toBe(lastCheckedLabel(lastCheckedAt));
   });
 
   it('refreshes the run lists only when a sync added runs (B128)', async () => {
@@ -207,6 +222,7 @@ describe('Watches and devices (ADR-0020 4c)', () => {
     await press(renderer, 'Primary', 'Connect to Apple Health');
     // Apple never says it was refused, so an empty answer says where to look.
     expect(texts(renderer)).toContain('No new runs.');
+    expect(connectedValue(renderer)).toMatch(/^Last checked /);
     expect(texts(renderer).some((line) => line.startsWith('Missing a run?'))).toBe(true);
     await press(renderer, 'Setting', 'Disconnect');
     expect(texts(renderer)).toContain('Keep runs from Apple Health?');

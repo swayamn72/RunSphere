@@ -25,6 +25,8 @@ export interface HealthConnectState {
    * sync while a run waits for its route; absent until Apple Health shows a run.
    */
   readonly lastSyncedAt?: string;
+  /** When a sync last got through, even with no runs. For showing only, never the window. */
+  readonly lastCheckedAt?: string;
   /** Health Connect ids already settled (sent, or never sendable), still in the window. */
   readonly settled: readonly string[];
 }
@@ -44,6 +46,8 @@ const DISCONNECTED: HealthConnectState = { connected: false, settled: [] };
 interface AccountWork {
   readonly accountId: string;
   sync?: Promise<SyncSummary>;
+  /** The runner's tap, running or waiting for a quiet sync. More taps share it. */
+  asking?: Promise<SyncSummary>;
   writes: Promise<void>;
   clearing?: Promise<void>;
   disconnecting?: boolean;
@@ -76,9 +80,12 @@ export const loadHealthConnectState = async (
     const raw = await store.getItemAsync(stateKey(accountId));
     if (!raw) return DISCONNECTED;
     const parsed = JSON.parse(raw) as Partial<HealthConnectState>;
+    // Older installs kept only the cursor, the best answer until the next sync.
+    const checked = parsed.lastCheckedAt ?? parsed.lastSyncedAt;
     return {
       connected: parsed.connected === true,
       ...(typeof parsed.lastSyncedAt === 'string' ? { lastSyncedAt: parsed.lastSyncedAt } : {}),
+      ...(typeof checked === 'string' ? { lastCheckedAt: checked } : {}),
       settled: Array.isArray(parsed.settled)
         ? parsed.settled.filter((id): id is string => typeof id === 'string')
         : []
@@ -234,11 +241,40 @@ export interface SyncOptions {
 
 /**
  * Sends this account's new Health Connect runs. One sync at a time per
- * account: opening the app and tapping "Sync now" share it.
+ * account: opening the app and tapping "Sync now" share it. A tap that joins a
+ * quiet sync still gets to ask about routes once that one is done.
  */
 export const syncHealthConnect = (options: SyncOptions): Promise<SyncSummary> => {
   const work = workFor(options.accountId);
   if (work.clearing || work.disconnecting) return Promise.resolve(NOTHING);
+  if (!options.askForRoutes) return startSync(options, work);
+  work.asking ??= (
+    work.sync ? askAfter(work.sync, options, work) : startSync(options, work)
+  ).finally(() => {
+    delete work.asking;
+  });
+  return work.asking;
+};
+
+/** Syncs again only if the quiet sync left a route to ask about; its runs are settled by then. */
+const askAfter = async (
+  quiet: Promise<SyncSummary>,
+  options: SyncOptions,
+  work: AccountWork
+): Promise<SyncSummary> => {
+  const before = await quiet;
+  if (work.clearing) return NOTHING;
+  if (work.disconnecting || before.stopped || before.needRoute.length === 0) return before;
+  const after = await startSync(options, work);
+  if (work.clearing) return NOTHING;
+  return {
+    ...after,
+    added: before.added + after.added,
+    skipped: before.skipped + after.skipped
+  };
+};
+
+const startSync = (options: SyncOptions, work: AccountWork): Promise<SyncSummary> => {
   work.sync ??= runSync(options, work)
     .catch((error: unknown) => {
       if (work.clearing) return NOTHING;
@@ -325,9 +361,11 @@ const runSync = async (
   const nothingYet =
     sourceKind(source) === 'apple_health' && !state.lastSyncedAt && sessions.length === 0;
   const synced = stopped || nothingYet ? state.lastSyncedAt : syncedThrough(now, waiting);
+  const checked = stopped ? state.lastCheckedAt : now.toISOString();
   await saveState(store, work, {
     connected: true,
     ...(synced ? { lastSyncedAt: synced } : {}),
+    ...(checked ? { lastCheckedAt: checked } : {}),
     settled: [...settled].filter((id) => seen.has(id))
   });
   if (work.clearing) return NOTHING;

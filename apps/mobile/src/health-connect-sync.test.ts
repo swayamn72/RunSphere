@@ -443,6 +443,119 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
     expect(tapped).toMatchObject({ added: 1, needRoute: [] });
   });
 
+  describe('a tap that joins a quiet sync', () => {
+    /** A quiet sync held at its read, with two taps already waiting on it. */
+    const joined = async (sessions: HealthConnectSession[]) => {
+      const store = memoryStore();
+      await connected(store);
+      const api = fakeApi();
+      const source = fakeSource(sessions);
+      const paused = gate();
+      vi.mocked(source.runningSessions).mockImplementationOnce(async () => {
+        await paused.wait;
+        return sessions;
+      });
+      const options = { api, source, store, accountId, now };
+      const quiet = syncHealthConnect(options);
+      await vi.waitFor(() => expect(source.runningSessions).toHaveBeenCalledOnce());
+      const tap = syncHealthConnect({ ...options, askForRoutes: true });
+      expect(syncHealthConnect({ ...options, askForRoutes: true })).toBe(tap);
+      expect(syncHealthConnect(options)).toBe(quiet);
+      return { store, api, source, options, paused, quiet, tap };
+    };
+    const ask = { kind: 'ask' } as const;
+    const nothing = { added: 0, needRoute: [], skipped: 0 };
+
+    it('asks once after it, sends each run once and counts them all', async () => {
+      const { api, source, paused, quiet, tap } = await joined([
+        run('a'),
+        run('indoor', { treadmill: true }),
+        run('b', { route: ask })
+      ]);
+      paused.release();
+      const first = await quiet;
+      expect(first).toMatchObject({ added: 1, skipped: 1 });
+      expect(first.needRoute.map((session) => session.id)).toEqual(['b']);
+      expect(await tap).toEqual({ added: 2, needRoute: [], skipped: 1 });
+      expect(source.requestRoute).toHaveBeenCalledOnce();
+      expect(source.requestRoute).toHaveBeenCalledWith('b');
+      const sent = api.createSyncedActivity.mock.calls.map(([input]) => input.sourceActivityId);
+      expect(sent).toEqual(['a', 'b']);
+    });
+
+    it('reads nothing again when no route needs asking about', async () => {
+      const { source, paused, quiet, tap } = await joined([run('a')]);
+      paused.release();
+      expect(await tap).toEqual(await quiet);
+      expect(source.runningSessions).toHaveBeenCalledOnce();
+      expect(source.requestRoute).not.toHaveBeenCalled();
+    });
+
+    it('does not ask after a lost connection', async () => {
+      const { api, source, paused, tap } = await joined([run('b', { route: ask }), run('a')]);
+      api.createSyncedActivity.mockRejectedValueOnce(new TypeError('offline'));
+      paused.release();
+      expect(await tap).toMatchObject({ added: 0, stopped: 'offline' });
+      expect(source.requestRoute).not.toHaveBeenCalled();
+    });
+
+    it('never asks once the runner has logged out', async () => {
+      const { store, source, paused, tap } = await joined([run('b', { route: ask })]);
+      await clearHealthConnectState(store, accountId);
+      paused.release();
+      expect(await tap).toEqual(nothing);
+      expect(source.requestRoute).not.toHaveBeenCalled();
+      expect(store.items.size).toBe(0);
+    });
+
+    it('drops the answer if the runner logs out while Android is asking', async () => {
+      const { store, api, source, paused, tap } = await joined([run('b', { route: ask })]);
+      const sheet = gate();
+      vi.mocked(source.requestRoute).mockImplementationOnce(async () => {
+        await sheet.wait;
+        return route();
+      });
+      paused.release();
+      await vi.waitFor(() => expect(source.requestRoute).toHaveBeenCalledOnce());
+      await clearHealthConnectState(store, accountId);
+      sheet.release();
+      expect(await tap).toEqual(nothing);
+      expect(api.createSyncedActivity).not.toHaveBeenCalled();
+      expect(store.items.size).toBe(0);
+    });
+
+    it('never asks once the runner is disconnecting', async () => {
+      const { store, source, paused, tap } = await joined([run('b', { route: ask })]);
+      const disconnect = disconnectHealthConnect({
+        api: deleteApi(),
+        source,
+        store,
+        accountId,
+        runs: 'keep'
+      });
+      paused.release();
+      await Promise.all([tap, disconnect]);
+      expect(source.requestRoute).not.toHaveBeenCalled();
+      expect(source.runningSessions).toHaveBeenCalledOnce();
+      expect(store.items.size).toBe(0);
+    });
+  });
+
+  it('keeps the last check from an older install until a sync gets through', async () => {
+    const store = memoryStore();
+    const lastSyncedAt = '2026-12-03T05:00:00.000Z';
+    await saveHealthConnectState(store, accountId, { connected: true, settled: [], lastSyncedAt });
+    expect((await loadHealthConnectState(store, accountId)).lastCheckedAt).toBe(lastSyncedAt);
+
+    const api = fakeApi();
+    api.createSyncedActivity.mockRejectedValueOnce(new TypeError('offline'));
+    const options = { api, source: fakeSource([run('a')]), store, accountId, now };
+    await syncHealthConnect(options);
+    expect((await loadHealthConnectState(store, accountId)).lastCheckedAt).toBe(lastSyncedAt);
+    await syncHealthConnect(options);
+    expect((await loadHealthConnectState(store, accountId)).lastCheckedAt).toBe(now.toISOString());
+  });
+
   it('stops on a lost connection and tries the rest next time', async () => {
     const store = memoryStore();
     await connected(store);
@@ -561,6 +674,28 @@ describe('Health Connect sync (ADR-0020 4c)', () => {
       expect(source.runningSessions.mock.calls[2]?.[0].toISOString()).toBe(
         '2026-12-02T05:00:00.000Z'
       );
+    });
+
+    it('records the check while a late route holds the window back', async () => {
+      const store = memoryStore();
+      await connected(store);
+      const source = windowedSource([old]);
+      source.requestRoute = vi.fn(async (): Promise<HealthConnectRoute> => ({ kind: 'none' }));
+      await syncHealthConnect({ api: fakeApi(), source, store, accountId, now });
+      expect(await loadHealthConnectState(store, accountId)).toMatchObject({
+        lastSyncedAt: '2026-11-23T05:00:00.000Z',
+        lastCheckedAt: now.toISOString()
+      });
+    });
+
+    it('records the check after an empty read, without moving the window', async () => {
+      const store = memoryStore();
+      await connected(store);
+      const source = windowedSource([]);
+      await syncHealthConnect({ api: fakeApi(), source, store, accountId, now });
+      const state = await loadHealthConnectState(store, accountId);
+      expect(state.lastCheckedAt).toBe(now.toISOString());
+      expect(state.lastSyncedAt).toBeUndefined();
     });
 
     it('stops looking for a route once the run is over 30 days old', async () => {
