@@ -21,7 +21,7 @@ type Props =
   | {
       preparation: ComponentProps<typeof ActivityPreparation>;
       /** Asks about hiding home before the start (ADR-0029). */
-      homeZone?: Pick<HomeZoneGate, 'api' | 'store'>;
+      homeZone?: Pick<HomeZoneGate, 'api' | 'store' | 'onZonesChanged'>;
     };
 
 /** One street map across browsing and GPS acquisition. Only Start mounts the recorder gate. */

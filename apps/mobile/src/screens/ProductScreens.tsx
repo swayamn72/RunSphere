@@ -383,7 +383,14 @@ export function ProfileScreen({
       />
     );
   if (screen === 'safety' && accountId)
-    return <SafetyScreen api={api} accountId={accountId} onBack={() => setScreen('settings')} />;
+    return (
+      <SafetyScreen
+        api={api}
+        accountId={accountId}
+        onZonesChanged={() => resources.runs.invalidate(true)}
+        onBack={() => setScreen('settings')}
+      />
+    );
   if (screen === 'change-email')
     return (
       <AccountRecoveryScreen
@@ -952,10 +959,12 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
 function SafetyScreen({
   api,
   accountId,
+  onZonesChanged,
   onBack
 }: {
   api: MobileApiClient;
   accountId: string;
+  onZonesChanged: () => void;
   onBack: () => void;
 }) {
   const styles = useAppStyles();
@@ -1014,6 +1023,7 @@ function SafetyScreen({
   const removeZone = async (zone: PrivacyZoneResponse) => {
     try {
       await api.deletePrivacyZone(zone.id);
+      onZonesChanged();
       setZones((current) => current.filter((candidate) => candidate.id !== zone.id));
       setZoneStatus(`${zone.name} removed. New runs will show there.`);
     } catch (error) {
@@ -1040,6 +1050,7 @@ function SafetyScreen({
         name: zoneName.trim() || 'Saved place',
         center
       });
+      onZonesChanged();
       if (zonesLoaded) setZones((current) => [zone, ...current]);
       else await loadZones();
       setZoneStatus(

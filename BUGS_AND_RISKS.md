@@ -63,6 +63,11 @@ suppress the first-run invitation. Earlier responses cannot replace a later refr
 The summary excludes prior seasons, deleted runs and monthly expiry. A PostGIS test checks
 those cases alongside a real takeover.
 
+### B163 — Privacy-zone changes left old previews cached (S2, fixed 2026-12-30)
+
+Saving or removing a zone clears run pages and invalidates the profile resources. The first-run
+home question also invalidates those previews. A failed write preserves the cache.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

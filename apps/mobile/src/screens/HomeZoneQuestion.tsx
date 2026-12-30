@@ -21,12 +21,12 @@ import {
   type HomeZoneStore
 } from '../home-zone-model';
 import { getRecordingLocationPermissionState } from '../location-permission';
-
 import { currentZonePosition } from '../zone-position';
 
 export interface HomeZoneGate {
   api: Pick<MobileApiClient, 'listPrivacyZones' | 'createPrivacyZone'>;
   store: HomeZoneStore;
+  onZonesChanged?: () => void;
   accountId: string;
   onCancel: () => void;
 }
@@ -40,6 +40,7 @@ export interface HomeZoneGate {
 export function HomeZoneQuestion({
   api,
   store,
+  onZonesChanged,
   accountId,
   onCancel,
   children
@@ -90,6 +91,7 @@ export function HomeZoneQuestion({
         if (!mounted.current) return;
         if (center) {
           await api.createPrivacyZone({ name: 'Home', center });
+          onZonesChanged?.();
           await store.save(accountId, HOME_ZONE_MAX_ASKS);
         } else {
           problem = HOME_ZONE_WEAK_FIX;

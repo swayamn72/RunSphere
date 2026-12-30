@@ -31,6 +31,8 @@ const readPolicies: ReadonlyArray<{
 
 /** Writes that add, remove or claim runs. A source's bulk delete counts as one run's does (B128). */
 const runWrites: readonly RegExp[] = [
+  // A fresh run log clips even old routes against the current zones.
+  /^\/v1\/privacy-zones(?:\/[^/]+)?$/,
   /^\/v1\/activities\/[^/]+(?:\/finalize)?$/,
   /^\/v1\/activity-sources\/[^/]+\/runs$/,
   /^\/v1\/wearables\/[^/?]+\?runs=delete$/,

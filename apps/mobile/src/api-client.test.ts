@@ -142,6 +142,11 @@ describe('mobile API read reuse', () => {
     };
 
     it.each<[string, (client: MobileApiClient) => Promise<unknown>]>([
+      [
+        'zone creation',
+        (api) => api.createPrivacyZone({ name: 'Home', center: { latitude: 1, longitude: 2 } })
+      ],
+      ['zone removal', (api) => api.deletePrivacyZone('zone-1')],
       ['Health Connect delete', (api) => api.deleteRunsFromSource('health_connect', 'account-1')],
       ['Polar disconnect and delete', (api) => api.disconnectWearable('polar', 'delete')],
       ['file import', (api) => api.importActivityFile(new Uint8Array([1]))],

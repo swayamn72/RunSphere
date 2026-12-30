@@ -805,7 +805,7 @@ function RunSphereApp() {
       />
     ) : activityRoute.screen === 'prepare' && accountId ? (
       <RunMapScreen
-        homeZone={{ api: apiClient, store: persistentHomeZoneStore }}
+        homeZone={{ api: apiClient, store: persistentHomeZoneStore, onZonesChanged: refreshRuns }}
         preparation={{
           accountId,
           start: activityRoute.start,
