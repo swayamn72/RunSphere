@@ -39,7 +39,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSMinimumSystemVersion</key>
@@ -59,6 +59,8 @@
 	<string>Allow TURFR to confirm it is you before a run starts, so your runs cannot be recorded by somebody else.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Allow TURFR to read your runs, their routes and heart rate, so runs from your watch are added to your run log.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>TURFR does not add or change anything in Apple Health. It only reads your runs, when you connect it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Expo Dev Launcher uses the local network to discover and connect to development servers running on your computer.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

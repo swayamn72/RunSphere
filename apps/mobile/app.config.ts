@@ -229,17 +229,20 @@ const config: ExpoConfig = {
     icon: './assets/ios-icon.png',
     // Incremented per App Store Connect upload; `eas.json` auto-increments it
     // for the production profile.
-    buildNumber: '1',
+    buildNumber: '2',
     // Phone-only at launch: the layouts are designed and checked at phone
     // widths, and an iPad build would be reviewed as a stretched phone app.
     supportsTablet: false,
     ...(googleServiceInfoPlist ? { googleServicesFile: googleServiceInfoPlist } : {}),
-    // Runs from Apple Health (ADR-0020). Read only, so there is no
-    // NSHealthUpdateUsageDescription and no background delivery.
+    // Runs from Apple Health (ADR-0020). Read only, with no background
+    // delivery. App Store Connect still requires the write purpose string for any
+    // build that links HealthKit (error 90683).
     entitlements: { 'com.apple.developer.healthkit': true },
     infoPlist: {
       NSHealthShareUsageDescription:
         'Allow TURFR to read your runs, their routes and heart rate, so runs from your watch are added to your run log.',
+      NSHealthUpdateUsageDescription:
+        'TURFR does not add or change anything in Apple Health. It only reads your runs, when you connect it.',
       // The only cryptography is OS-provided (SQLCipher, TLS, SecureStore),
       // which is exempt under Apple's standard-encryption rule. Declared so
       // each TestFlight upload skips the export-compliance prompt. Revisit
