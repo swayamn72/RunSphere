@@ -70,13 +70,15 @@ export const IdentityResponseSchema = Type.Object(
     /** Never the date itself: whether one is on file, so the app can ask once. */
     hasDateOfBirth: Type.Boolean(),
     /**
-     * False for an account made with Google and no password yet (ADR-0018),
-     * so the deletion screen asks for Google instead. Absent from older
+     * False for an account made with Google or Apple and no password yet
+     * (ADR-0018, ADR-0032), so the deletion screen asks for that instead. Absent from older
      * servers, where every account has one.
      */
     hasPassword: Type.Optional(Type.Boolean()),
     /** Whether a Google account is linked for signing in. */
-    googleLinked: Type.Optional(Type.Boolean())
+    googleLinked: Type.Optional(Type.Boolean()),
+    /** The same for an Apple account. */
+    appleLinked: Type.Optional(Type.Boolean())
   },
   { $id: 'IdentityResponse' }
 );

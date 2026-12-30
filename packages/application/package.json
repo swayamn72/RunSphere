@@ -24,6 +24,10 @@
       "types": "./dist/achievement-core.d.ts",
       "default": "./dist/achievement-core.js"
     },
+    "./apple-sign-in": {
+      "types": "./dist/apple-sign-in/index.d.ts",
+      "default": "./dist/apple-sign-in/index.js"
+    },
     "./wearables": {
       "types": "./dist/wearables/wearable-import.d.ts",
       "default": "./dist/wearables/wearable-import.js"

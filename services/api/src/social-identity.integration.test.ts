@@ -120,7 +120,8 @@ describePostgis('sign-up with date of birth and username (ADR-0014)', () => {
       username: adult.username,
       hasDateOfBirth: true,
       hasPassword: true,
-      googleLinked: false
+      googleLinked: false,
+      appleLinked: false
     });
   });
 

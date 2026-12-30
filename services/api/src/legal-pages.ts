@@ -67,6 +67,12 @@ long we keep it, and how you control it. TURFR is for adults (18 or older) in In
 <li><strong>Account:</strong> your email address and a password (stored only as a one-way hash),
 your username, display name, chosen avatar and, if you pick one, your home area (a neighbourhood
 name, never an address). Used to run your account and let friends find you.</li>
+<li><strong>Signing in with Apple or Google (optional):</strong> instead of a password, they confirm
+who you are and give us an id for your account there, your verified email address and, if you share it,
+your name to fill in your display name. With Apple you can hide your email, and we get a private
+address that forwards to you. We also keep an encrypted Apple key, used only to end TURFR's access to
+your Apple account when you delete yours. Apple and Google know you use TURFR; we never send them
+your runs or anything else about you.</li>
 <li><strong>Age check:</strong> at sign-up you enter your date of birth so we can check you are 18
 or older. We check it and then discard it; we keep only the fact that the check passed.</li>
 <li><strong>Runs:</strong> while you are recording a run, your phone's precise location (GPS
@@ -160,7 +166,8 @@ one) stay until you delete the run or your account.</li>
 <li>Watch connection keys: while the service is connected. Disconnecting deletes them and stops new
 imports, and you choose whether to keep or delete the runs it already added.</li>
 <li>Your account and everything linked to it: until you delete your account. Deletion signs you
-out everywhere and erases your data within minutes.</li>
+out everywhere and erases your data within minutes. If you signed in with Apple, we also tell Apple to
+end TURFR's access. If Apple can't be reached we keep the encrypted key and retry for about a day.</li>
 <li>After deletion we keep only a minimal record that an account was deleted (to prevent abuse),
 email addresses that bounced or complained (so we never email them again), and staff audit records
 that no longer identify you.</li>

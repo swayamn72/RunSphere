@@ -66,11 +66,13 @@ export const createGoogleIdTokenVerifier = (
 };
 
 /**
- * How recent a Google sign-in must be to stand in for a password when
- * deleting an account (ADR-0018). Long enough to finish the screen; short
+ * How recent a Google or Apple sign-in must be to stand in for a password when
+ * deleting an account (ADR-0018, ADR-0032). Long enough to finish the screen; short
  * enough that a token copied off a phone earlier is no use.
  */
-export const GOOGLE_REAUTH_MAX_AGE_SECONDS = 10 * 60;
+export const REAUTH_MAX_AGE_SECONDS = 10 * 60;
 
-export const isFreshGoogleSignIn = (identity: GoogleIdentity, nowMs = Date.now()): boolean =>
-  nowMs / 1000 - identity.issuedAt <= GOOGLE_REAUTH_MAX_AGE_SECONDS;
+export const isFreshSignIn = (
+  identity: Pick<GoogleIdentity, 'issuedAt'>,
+  nowMs = Date.now()
+): boolean => nowMs / 1000 - identity.issuedAt <= REAUTH_MAX_AGE_SECONDS;

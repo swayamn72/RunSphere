@@ -9,6 +9,7 @@ import {
   type AccountExportResponse
 } from '@runsphere/contracts';
 import { withTransaction, type Database } from '@runsphere/db';
+import type { AppleAuth } from './apple-auth.js';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
 import { hideAccountPendingErasure } from './account-withdrawal.js';
 import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
@@ -250,13 +251,15 @@ export interface AccountPrivacyRouteDeps {
   database: Database | undefined;
   authSecret: string;
   googleIdTokens?: GoogleIdTokenVerifier | undefined;
+  apple?: AppleAuth | undefined;
 }
 
 export const registerAccountPrivacyRoutes = ({
   routes,
   database,
   authSecret,
-  googleIdTokens
+  googleIdTokens,
+  apple
 }: AccountPrivacyRouteDeps) => {
   routes.get(
     '/v1/account/export',
@@ -284,13 +287,16 @@ export const registerAccountPrivacyRoutes = ({
         age_asserted_at: Date;
         created_at: Date;
         google_linked_at: Date | null;
+        apple_linked_at: Date | null;
       }>(
         `SELECT account.email, account.email_verified_at, account.username, profile.display_name,
            account.home_area, profile.cosmetic, account.age_asserted_at, account.created_at,
-           identity.linked_at AS google_linked_at
+           google.linked_at AS google_linked_at, apple.linked_at AS apple_linked_at
          FROM accounts account LEFT JOIN profiles profile ON profile.account_id = account.id
-         LEFT JOIN account_identities identity
-           ON identity.account_id = account.id AND identity.provider = 'google'
+         LEFT JOIN account_identities google
+           ON google.account_id = account.id AND google.provider = 'google'
+         LEFT JOIN account_identities apple
+           ON apple.account_id = account.id AND apple.provider = 'apple'
          WHERE account.id = $1 AND account.deleted_at IS NULL AND account.deletion_requested_at IS NULL`,
         [accountId]
       );
@@ -314,7 +320,8 @@ export const registerAccountPrivacyRoutes = ({
             avatar: profile.cosmetic ?? null,
             ageCheckedAt: iso(profile.age_asserted_at),
             createdAt: iso(profile.created_at),
-            googleSignInLinkedAt: isoOrNull(profile.google_linked_at)
+            googleSignInLinkedAt: isoOrNull(profile.google_linked_at),
+            appleSignInLinkedAt: isoOrNull(profile.apple_linked_at)
           },
           ...data
         }
@@ -351,7 +358,10 @@ export const registerAccountPrivacyRoutes = ({
       if (!accountId) return;
       if (!allowAuthAttempt(`account-deletion:${accountId}`))
         return reply.code(429).send({ message: 'Too many attempts' });
-      const checked = await reauthenticate(database, accountId, request.body, googleIdTokens);
+      const checked = await reauthenticate(database, accountId, request.body, {
+        google: googleIdTokens,
+        apple: apple?.identityTokens
+      });
       if (checked !== 'ok') {
         const refusal = reauthenticationRefusal(checked);
         return reply.code(refusal.code).send({ message: refusal.message });

@@ -5,6 +5,8 @@ import {
   AuthResponseSchema,
   ErrorResponseSchema,
   EmailVerificationCompleteRequestSchema,
+  AppleSignInNeedsDetailsSchema,
+  AppleSignInRequestSchema,
   GoogleSignInNeedsDetailsSchema,
   GoogleSignInRequestSchema,
   EmailVerificationRequestResponseSchema,
@@ -12,21 +14,14 @@ import {
   RefreshRequestSchema,
   RegisterRequestSchema,
   type EmailVerificationCompleteRequest,
+  type AppleSignInRequest,
   type GoogleSignInRequest,
   type LoginRequest,
   type RefreshRequest,
   type RegisterRequest
 } from '@runsphere/contracts';
 import { sha256, withTransaction, type Database } from '@runsphere/db';
-import {
-  isAdult,
-  isHomeArea,
-  kolkataDate,
-  LEGAL_POLICY_VERSION,
-  normalizeUsername,
-  usernameProblem,
-  USERNAME_PROBLEM_MESSAGE
-} from '@runsphere/domain';
+import { normalizeUsername } from '@runsphere/domain';
 import {
   hashPassword,
   issueSession,
@@ -35,10 +30,12 @@ import {
   verifyAccessToken,
   verifyPassword
 } from './auth.js';
+import { appleGrant, type AppleAuth } from './apple-auth.js';
+import { audit } from './audit.js';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
+import { signInWithProvider } from './provider-sign-in.js';
 import { loadRestrictions } from './sanction-guard.js';
-
-const genericAuthError = { message: 'Invalid sign-in details' };
+import { createAccount, genericAuthError, signUpProblem, SUSPENDED_MESSAGE } from './sign-up.js';
 
 /**
  * A real argon2id hash of a random secret nobody knows, made once per process
@@ -161,20 +158,6 @@ export const recordFailedLogin = (key: string, known: boolean, now = Date.now())
   counts.set(key, { attempts: 1, resetAt: now + ACCOUNT_LOGIN_WINDOW_MS });
 };
 
-const audit = async (
-  database: Pick<Database, 'query'>,
-  accountId: string,
-  eventType: string,
-  resourceType: string,
-  resourceId?: string,
-  metadata: Record<string, unknown> = {}
-) =>
-  database.query(
-    `INSERT INTO privacy_audit_events (account_id, actor_account_id, event_type, resource_type, resource_id, metadata)
-     VALUES ($1, $1, $2, $3, $4, $5)`,
-    [accountId, eventType, resourceType, resourceId ?? null, JSON.stringify(metadata)]
-  );
-
 export const accountIdFrom = (request: FastifyRequest, secret: string) => {
   const value = request.headers.authorization;
   return value?.startsWith('Bearer ') ? verifyAccessToken(value.slice(7), secret) : undefined;
@@ -193,7 +176,7 @@ export const requireAccount = (
   return accountId;
 };
 
-export { audit };
+export { audit } from './audit.js';
 
 export interface AuthRouteDeps {
   routes: FastifyInstance;
@@ -201,99 +184,16 @@ export interface AuthRouteDeps {
   authSecret: string;
   /** Unset when `GOOGLE_OAUTH_CLIENT_IDS` is empty: Google sign-in answers 503. */
   googleIdTokens?: GoogleIdTokenVerifier | undefined;
+  /** Unset when the `APPLE_*` settings are empty: Apple sign-in answers 503. */
+  apple?: AppleAuth | undefined;
 }
-
-const SUSPENDED_MESSAGE =
-  'This account is suspended. Contact support if you believe that is wrong.';
-
-/**
- * The checks every new account passes, whichever way it signs up: the 18+
- * check from a date of birth (ADR-0014; checked, then dropped, migration 052),
- * a valid username if one was chosen, and a home area from the list. Returns
- * the message to send with a 400, or the normalised username.
- */
-const signUpProblem = (details: {
-  dateOfBirth: string;
-  username?: string | undefined;
-  homeArea?: string | undefined;
-}): { problem: string } | { username: string | undefined } => {
-  if (!isAdult(details.dateOfBirth, kolkataDate(new Date())))
-    return { problem: 'You need to be 18 or older to use TURFR.' };
-  const username = details.username === undefined ? undefined : normalizeUsername(details.username);
-  if (username !== undefined) {
-    const problem = usernameProblem(username);
-    if (problem) return { problem: USERNAME_PROBLEM_MESSAGE[problem] };
-  }
-  if (details.homeArea !== undefined && !isHomeArea(details.homeArea))
-    return { problem: 'Pick your area from the list.' };
-  return { username };
-};
-
-/**
- * Creates an account with everything a new runner starts with, inside the
- * caller's transaction. `passwordHash` is null for a Google sign-up
- * (ADR-0018); `emailVerified` is true only when Google vouched for the address.
- */
-const createAccount = async (
-  client: Pick<Database, 'query'>,
-  account: {
-    email: string;
-    passwordHash: string | null;
-    username: string | undefined;
-    homeArea: string | undefined;
-    emailVerified: boolean;
-  }
-): Promise<string> => {
-  const inserted = await client.query<{ id: string }>(
-    `INSERT INTO accounts (email, password_hash, age_asserted_at, age_policy_version,
-       username, age_checked_by_birth_date, home_area,
-       email_verified_at, email_verification_status, trust_established_at)
-     VALUES ($1, $2, now(), $3,
-       COALESCE($4, 'runner_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
-       true, $5,
-       CASE WHEN $6::boolean THEN now() END,
-       CASE WHEN $6::boolean THEN 'verified' ELSE 'private_pilot' END,
-       CASE WHEN $6::boolean THEN now() END)
-     RETURNING id`,
-    [
-      account.email,
-      account.passwordHash,
-      LEGAL_POLICY_VERSION,
-      account.username ?? null,
-      account.homeArea ?? null,
-      account.emailVerified
-    ]
-  );
-  const created = inserted.rows[0]!.id;
-  // The server's version, not the client's: the sign-up screen links
-  // to the live legal pages, which always show this text, and a
-  // client-supplied string could name text that never existed.
-  await client.query(
-    'INSERT INTO consent_history (account_id, consent_type, granted, policy_version) VALUES ($1, $2, true, $3)',
-    [created, 'age_assertion', LEGAL_POLICY_VERSION]
-  );
-  // New sign-ups get ADR-0014's defaults; the onboarding screen shows
-  // and saves the choice.
-  await client.query(
-    'INSERT INTO privacy_settings (account_id) VALUES ($1) ON CONFLICT (account_id) DO NOTHING',
-    [created]
-  );
-  // A profile from the start, named after the username until the runner
-  // picks a display name, so lists that join profiles always include them.
-  await client.query(
-    `INSERT INTO profiles (account_id, display_name, cosmetic)
-     SELECT id, username, '{"avatarKey":"default"}'::jsonb FROM accounts WHERE id = $1
-     ON CONFLICT (account_id) DO NOTHING`,
-    [created]
-  );
-  return created;
-};
 
 export const registerAuthRoutes = ({
   routes,
   database,
   authSecret,
-  googleIdTokens
+  googleIdTokens,
+  apple
 }: AuthRouteDeps) => {
   routes.post<{ Body: RegisterRequest }>(
     '/v1/auth/register',
@@ -521,107 +421,62 @@ export const registerAuthRoutes = ({
         return reply.code(429).send({ message: 'Too many attempts' });
       const google = await googleIdTokens(request.body.idToken);
       if (!google) return reply.code(401).send(genericAuthError);
+      const answer = await signInWithProvider({
+        database,
+        authSecret,
+        provider: 'google',
+        identity: google,
+        details: request.body
+      });
+      return reply.code(answer.code).send(answer.body);
+    }
+  );
 
-      const signIn = async (accountId: string, status: 200 | 201) => {
-        const restrictions = await loadRestrictions(database, accountId);
-        if (restrictions.signInBlocked)
-          return reply.code(403).send({ message: restrictions.statement ?? SUSPENDED_MESSAGE });
-        return reply.code(status).send(await issueSession(database, accountId, authSecret));
-      };
-
-      const linked = await database.query<{ id: string; withdrawn: boolean }>(
-        `SELECT account.id,
-           (account.deleted_at IS NOT NULL OR account.deletion_requested_at IS NOT NULL) AS withdrawn
-         FROM account_identities identity JOIN accounts account ON account.id = identity.account_id
-         WHERE identity.provider = 'google' AND identity.provider_subject = $1`,
-        [google.subject]
-      );
-      if (linked.rows[0]) {
-        if (linked.rows[0].withdrawn) return reply.code(401).send(genericAuthError);
-        await database.query(
-          `UPDATE account_identities SET last_used_at = now()
-           WHERE provider = 'google' AND provider_subject = $1`,
-          [google.subject]
-        );
-        return signIn(linked.rows[0].id, 200);
-      }
-
-      const sameEmail = await database.query<{
-        id: string;
-        email_verified: boolean;
-        withdrawn: boolean;
-      }>(
-        `SELECT id, email_verified_at IS NOT NULL AS email_verified,
-           (deleted_at IS NOT NULL OR deletion_requested_at IS NOT NULL) AS withdrawn
-         FROM accounts WHERE lower(email) = lower($1)`,
-        [google.email]
-      );
-      const existing = sameEmail.rows[0];
-      if (existing) {
-        if (existing.withdrawn) return reply.code(401).send(genericAuthError);
-        if (!existing.email_verified || !google.authoritative)
-          return reply.code(409).send({
-            message: 'You already have an account with this email. Sign in with your password.'
-          });
-        const restrictions = await loadRestrictions(database, existing.id);
-        if (restrictions.signInBlocked)
-          return reply.code(403).send({ message: restrictions.statement ?? SUSPENDED_MESSAGE });
-        const added = await database.query<{ id: string }>(
-          `INSERT INTO account_identities (account_id, provider, provider_subject)
-           VALUES ($1, 'google', $2) ON CONFLICT DO NOTHING RETURNING id`,
-          [existing.id, google.subject]
-        );
-        if (added.rows[0]) {
-          await audit(database, existing.id, 'google_sign_in.linked', 'account', existing.id);
-        } else {
-          // Nothing inserted: this account already has a different Google
-          // account linked, or a parallel request linked this one first.
-          const holder = await database.query<{ account_id: string }>(
-            `SELECT account_id FROM account_identities
-             WHERE provider = 'google' AND provider_subject = $1`,
-            [google.subject]
-          );
-          if (holder.rows[0]?.account_id !== existing.id)
-            return reply.code(409).send({
-              message: 'This account uses a different Google account. Sign in with that one.'
-            });
+  /**
+   * Sign in with Apple (ADR-0032): the same rules as Google above, plus the
+   * token Apple wants revoked when the account goes. The app's authorization
+   * code is swapped for it here, or it comes back as `grant` from the 428
+   * answer. No account is made or linked without one.
+   */
+  routes.post<{ Body: AppleSignInRequest }>(
+    '/v1/auth/apple',
+    {
+      schema: {
+        tags: ['auth'],
+        body: AppleSignInRequestSchema,
+        response: {
+          200: AuthResponseSchema,
+          201: AuthResponseSchema,
+          400: ErrorResponseSchema,
+          401: ErrorResponseSchema,
+          403: ErrorResponseSchema,
+          409: ErrorResponseSchema,
+          428: AppleSignInNeedsDetailsSchema,
+          429: ErrorResponseSchema,
+          503: ErrorResponseSchema
         }
-        return reply.code(200).send(await issueSession(database, existing.id, authSecret));
       }
-
-      if (request.body.dateOfBirth === undefined)
-        return reply.code(428).send({
-          status: 'needs_details' as const,
-          message: 'Add your date of birth to finish signing up.'
-        });
-      const checked = signUpProblem({ ...request.body, dateOfBirth: request.body.dateOfBirth });
-      if ('problem' in checked) return reply.code(400).send({ message: checked.problem });
-      try {
-        const id = await withTransaction(database, async (client) => {
-          const created = await createAccount(client, {
-            email: google.email,
-            passwordHash: null,
-            username: checked.username,
-            homeArea: request.body.homeArea,
-            emailVerified: true
-          });
-          await client.query(
-            `INSERT INTO account_identities (account_id, provider, provider_subject)
-             VALUES ($1, 'google', $2)`,
-            [created, google.subject]
-          );
-          await audit(client, created, 'google_sign_in.linked', 'account', created);
-          return created;
-        });
-        return await signIn(id, 201);
-      } catch (error) {
-        const failure = error as { code?: string; constraint?: string };
-        if (failure.code === '23505' && failure.constraint === 'accounts_username_unique')
-          return reply.code(409).send({ message: 'That username is taken. Try another.' });
-        if (failure.code === '23505')
-          return reply.code(409).send({ message: 'Account could not be created' });
-        throw error;
-      }
+    },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ message: 'Service unavailable' });
+      if (!apple) return reply.code(503).send({ message: 'Apple sign-in is not available' });
+      if (!allowAuthAttempt(`apple:${request.ip}`, SIGN_UP_ATTEMPTS_PER_MINUTE))
+        return reply.code(429).send({ message: 'Too many attempts' });
+      const { identityToken, nonce, authorizationCode, grant } = request.body;
+      const identity = await apple.identityTokens(identityToken, nonce);
+      if (!identity) return reply.code(401).send(genericAuthError);
+      const answer = await signInWithProvider({
+        database,
+        authSecret,
+        provider: 'apple',
+        identity,
+        details: request.body,
+        grant: () => appleGrant(apple.service, identity.subject, { authorizationCode, grant })
+      });
+      if (answer.grantError)
+        // A fixed reason, or a status with Apple's short error code; never a token.
+        request.log.warn({ failure: answer.grantError }, 'apple_sign_in.grant_failed');
+      return reply.code(answer.code).send(answer.body);
     }
   );
 

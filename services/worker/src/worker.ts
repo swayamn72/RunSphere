@@ -45,6 +45,7 @@ import {
   readMlTrainerConfig
 } from './ml-retrain-job.js';
 import { createWakeSignal, startActivityListener, type WakeSignal } from './activity-wake.js';
+import { APPLE_REVOKE_TOPIC, queueAppleRevoke } from '@runsphere/application/apple-sign-in';
 import { createConfiguredDelivery } from './delivery.js';
 import type { DeliveryHandler } from './push-delivery.js';
 
@@ -65,9 +66,10 @@ export const retryDelays = ['1 minute', '5 minutes', '15 minutes', '60 minutes']
  * Watch-brand jobs (ADR-0020 5b) get about a day of tries, hourly after the
  * fourth. A brand announces a run once and is already answered, so a job
  * given up after 80 minutes of a brand outage loses the runner's run, or
- * leaves an erased account's access unrevoked (Polar's agreement, 3.3).
+ * leaves an erased account's access unrevoked (Polar's agreement, 3.3). Apple
+ * requires the same of an erased Apple sign-in (ADR-0032).
  */
-export const longRetryTopics = ['wearable.import', 'wearable.revoke'] as const;
+export const longRetryTopics = ['wearable.import', 'wearable.revoke', 'apple.revoke'] as const;
 export const longRetryAttempts = 30;
 /** The SQL for a job's try budget, by its topic column; params `$long` and `$longAttempts`. */
 const attemptBudget = (column: string, max: string, long: string, longAttempts: string) =>
@@ -389,6 +391,7 @@ const eraseAccount = (db: Database, accountId: string): Promise<void> => {
     // Watch brands are told the runner is gone, by a job that can wait out a
     // brand's outage; the connections themselves go with the account below.
     await queueBrandRevokes(client, account.id);
+    await queueAppleRevoke(client, account.id);
     await client.query("SELECT set_config('runsphere.account_erasure', 'on', true)");
     await client.query('DELETE FROM accounts WHERE id = $1', [account.id]);
   });
@@ -662,6 +665,8 @@ const deliveryTopics = [
   WEARABLE_IMPORT_TOPIC,
   // Watch brands told an erased account is gone.
   WEARABLE_REVOKE_TOPIC,
+  // The same for an erased Apple sign-in (ADR-0032).
+  APPLE_REVOKE_TOPIC,
   ...activityFollowUpJobs.keys()
 ] as const;
 

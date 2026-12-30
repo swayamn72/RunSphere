@@ -25,6 +25,7 @@ import {
 import { sha256, withTransaction, type Database } from '@runsphere/db';
 import { hashPassword, verifyAccessToken } from './auth.js';
 import { allowAuthAttempt, MAX_LIVE_EMAIL_LINKS } from './auth-routes.js';
+import type { AppleAuth } from './apple-auth.js';
 import type { GoogleIdTokenVerifier } from './google-id-token.js';
 import { hideAccountPendingErasure, spendPasswordResetLinks } from './account-withdrawal.js';
 import { reauthenticate, reauthenticationRefusal } from './reauthentication.js';
@@ -36,6 +37,8 @@ export interface AccountLifecycleRouteDeps {
   authSecret: string;
   /** Checks a fresh Google sign-in standing in for a password (ADR-0018). */
   googleIdTokens?: GoogleIdTokenVerifier | undefined;
+  /** The same for Apple (ADR-0032). */
+  apple?: AppleAuth | undefined;
 }
 
 const passwordResetLifetime = '1 hour';
@@ -110,7 +113,8 @@ export const registerAccountLifecycleRoutes = ({
   routes,
   database,
   authSecret,
-  googleIdTokens
+  googleIdTokens,
+  apple
 }: AccountLifecycleRouteDeps): void => {
   routes.post<{ Body: PasswordResetRequest }>(
     '/v1/account/password-reset',
@@ -242,7 +246,10 @@ export const registerAccountLifecycleRoutes = ({
       // Limits password guessing through this route, as deletion does.
       if (!allowAuthAttempt(`email-change:${accountId}`))
         return reply.code(429).send({ message: 'Too many attempts' });
-      const checked = await reauthenticate(database, accountId, request.body, googleIdTokens);
+      const checked = await reauthenticate(database, accountId, request.body, {
+        google: googleIdTokens,
+        apple: apple?.identityTokens
+      });
       if (checked !== 'ok') {
         const refusal = reauthenticationRefusal(checked);
         return reply.code(refusal.code).send({ message: refusal.message });

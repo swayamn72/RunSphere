@@ -1,5 +1,11 @@
 import { Type, type Static } from '@sinclair/typebox';
-import { EmailSchema, GoogleIdTokenSchema, Strict } from './common.js';
+import {
+  AppleIdentityTokenSchema,
+  AppleNonceSchema,
+  EmailSchema,
+  GoogleIdTokenSchema,
+  Strict
+} from './common.js';
 import { UsernameSchema } from './social-identity.js';
 
 const TokenSchema = Type.String({ minLength: 32, maxLength: 1024 });
@@ -20,7 +26,7 @@ export const PasswordResetCompleteRequestSchema = Type.Object(
 /**
  * Moving an account to a new address hands over password reset, so it needs
  * the same proof as erasure (ADR-0012, ADR-0018): the current password, or a
- * fresh sign-in to the linked Google account for an account without one. An
+ * fresh sign-in to the linked Google or Apple account (ADR-0032) for an account without one. An
  * access token alone may have come off a lost or shared phone.
  */
 export const EmailChangeRequestSchema = Type.Union(
@@ -29,7 +35,15 @@ export const EmailChangeRequestSchema = Type.Union(
       { newEmail: EmailSchema, password: Type.String({ minLength: 1, maxLength: 256 }) },
       Strict
     ),
-    Type.Object({ newEmail: EmailSchema, googleIdToken: GoogleIdTokenSchema }, Strict)
+    Type.Object({ newEmail: EmailSchema, googleIdToken: GoogleIdTokenSchema }, Strict),
+    Type.Object(
+      {
+        newEmail: EmailSchema,
+        appleIdentityToken: AppleIdentityTokenSchema,
+        appleNonce: AppleNonceSchema
+      },
+      Strict
+    )
   ],
   { $id: 'EmailChangeRequest' }
 );

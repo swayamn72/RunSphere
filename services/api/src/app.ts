@@ -9,6 +9,7 @@ import type { Database } from '@runsphere/db';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { registerResponseCompression } from './compress-responses.js';
 import { registerAuthRoutes } from './auth-routes.js';
+import { configuredAppleAuth, type AppleAuth } from './apple-auth.js';
 import { createGoogleIdTokenVerifier, type GoogleIdTokenVerifier } from './google-id-token.js';
 import { registerSafetyRoutes } from './safety-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
@@ -101,6 +102,11 @@ export interface BuildAppOptions {
    */
   googleIdTokens?: GoogleIdTokenVerifier;
   /**
+   * Sign in with Apple (ADR-0032), from the `APPLE_*` settings; unset leaves
+   * it off. Tests pass a fake.
+   */
+  apple?: AppleAuth | undefined;
+  /**
    * Importing runs from GPX, TCX and FIT files (ADR-0020). Off unless
    * `WEARABLES_ENABLED=true`, until the whole wearables feature is ready;
    * while off, the import route doesn't exist. Tests pass `true`. Runs
@@ -158,6 +164,7 @@ export const buildApp = ({
   googleIdTokens = apiConfig?.googleOAuthClientIds?.length
     ? createGoogleIdTokenVerifier(apiConfig.googleOAuthClientIds)
     : undefined,
+  apple = configuredAppleAuth(process.env),
   runImports = process.env.WEARABLES_ENABLED === 'true',
   wearables = runImports ? configuredWearableSetup(process.env) : undefined,
   polarWebhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim() || undefined,
@@ -246,9 +253,9 @@ export const buildApp = ({
         .send(metrics.renderPrometheus('api'));
     });
     registerStaffRoutes({ routes, database, authSecret, config });
-    registerAuthRoutes({ routes, database, authSecret, googleIdTokens });
+    registerAuthRoutes({ routes, database, authSecret, googleIdTokens, apple });
     registerQuestRoutes({ routes, database, authSecret });
-    registerAccountPrivacyRoutes({ routes, database, authSecret, googleIdTokens });
+    registerAccountPrivacyRoutes({ routes, database, authSecret, googleIdTokens, apple });
     registerAccountDeletionPages({ routes });
     registerEmailLinkPages({ routes, database });
     registerLegalPages({ routes, contact: config.legalContact });
@@ -265,7 +272,7 @@ export const buildApp = ({
 
     registerGamificationRoutes({ routes, database, authSecret });
     registerSocialIdentityRoutes({ routes, database, authSecret });
-    registerAccountLifecycleRoutes({ routes, database, authSecret, googleIdTokens });
+    registerAccountLifecycleRoutes({ routes, database, authSecret, googleIdTokens, apple });
     registerProgressionRoutes({ routes, database, authSecret });
     registerAchievementRoutes({ routes, database, authSecret });
     registerChallengeRoutes({ routes, database, authSecret });

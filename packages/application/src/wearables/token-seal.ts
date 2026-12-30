@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 /**
- * Brand tokens at rest (ADR-0020 decision 7): AES-256-GCM under
- * `WEARABLE_TOKEN_KEY`, a 32-byte key given as base64. A sealed value is
+ * Tokens at rest, for watch brands (ADR-0020 decision 7) under
+ * `WEARABLE_TOKEN_KEY` and for Sign in with Apple (ADR-0032) under
+ * `APPLE_TOKEN_KEY`: AES-256-GCM, each a 32-byte key given as base64. A sealed value is
  * IV (12 bytes) | tag (16 bytes) | ciphertext, and is bound to what it
  * belongs to (`context`, e.g. `polar:<account id>`) as associated data, so a
  * sealed value copied onto another row doesn't open.
@@ -14,11 +15,14 @@ const TAG_BYTES = 16;
 export type TokenKey = Buffer & { readonly __tokenKey: true };
 
 /** The key from its base64 form, or undefined when unset. A malformed key throws: half-configured is a mistake, not "off". */
-export const tokenKeyFrom = (value: string | undefined): TokenKey | undefined => {
+export const tokenKeyFrom = (
+  value: string | undefined,
+  name = 'WEARABLE_TOKEN_KEY'
+): TokenKey | undefined => {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
   const key = Buffer.from(trimmed, 'base64');
-  if (key.length !== 32) throw new Error('WEARABLE_TOKEN_KEY must be 32 bytes, base64-encoded');
+  if (key.length !== 32) throw new Error(`${name} must be 32 bytes, base64-encoded`);
   return key as TokenKey;
 };
 

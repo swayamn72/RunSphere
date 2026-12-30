@@ -115,7 +115,8 @@ describe('reading the configuration', () => {
     expect(log.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: false,
       email: false,
-      wearables: []
+      wearables: [],
+      appleSignIn: false
     });
   });
 
@@ -136,7 +137,8 @@ describe('reading the configuration', () => {
     expect(log.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: true,
       email: true,
-      wearables: []
+      wearables: [],
+      appleSignIn: false
     });
   });
 
@@ -152,7 +154,8 @@ describe('reading the configuration', () => {
     expect(off.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: false,
       email: false,
-      wearables: []
+      wearables: [],
+      appleSignIn: false
     });
 
     const on = logger();
@@ -160,7 +163,8 @@ describe('reading the configuration', () => {
     expect(on.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: false,
       email: false,
-      wearables: ['polar']
+      wearables: ['polar'],
+      appleSignIn: false
     });
   });
 
@@ -178,7 +182,8 @@ describe('reading the configuration', () => {
     expect(log.info).toHaveBeenCalledWith('worker.delivery_providers', {
       push: false,
       email: true,
-      wearables: []
+      wearables: [],
+      appleSignIn: false
     });
   });
 });

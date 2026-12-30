@@ -1,7 +1,12 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { ActivityMetricsSchema, RunHeartRateSchema } from './run-metrics.js';
 import { PrivacySettingsSchema, UsernameSchema } from './social-identity.js';
-import { EmailSchema, GoogleIdTokenSchema } from './common.js';
+import {
+  AppleIdentityTokenSchema,
+  AppleNonceSchema,
+  EmailSchema,
+  GoogleIdTokenSchema
+} from './common.js';
 
 const UuidSchema = Type.String({ format: 'uuid' });
 const Strict = { additionalProperties: false };
@@ -211,6 +216,30 @@ export const GoogleSignInRequestSchema = Type.Object(
 export const GoogleSignInNeedsDetailsSchema = Type.Object(
   { status: Type.Literal('needs_details'), message: Type.String() },
   { $id: 'GoogleSignInNeedsDetails' }
+);
+/** Apple's refresh token, sealed by the server; the app only carries it back. */
+const AppleGrantSchema = Type.String({ minLength: 1, maxLength: 4096 });
+/**
+ * Sign in with Apple (ADR-0032), shaped like `GoogleSignInRequest`. Apple's
+ * `authorizationCode` works once and for five minutes, which filling in the
+ * sign-up details can outlast. So the server uses it on the first call, and a
+ * 428 answer carries the result as `grant` for the app to send with the details.
+ */
+export const AppleSignInRequestSchema = Type.Object(
+  {
+    identityToken: AppleIdentityTokenSchema,
+    nonce: AppleNonceSchema,
+    authorizationCode: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    grant: Type.Optional(AppleGrantSchema),
+    dateOfBirth: Type.Optional(Type.String({ format: 'date' })),
+    username: Type.Optional(Type.String({ minLength: 3, maxLength: 21 })),
+    homeArea: Type.Optional(Type.String({ minLength: 1, maxLength: 60 }))
+  },
+  { ...Strict, $id: 'AppleSignInRequest' }
+);
+export const AppleSignInNeedsDetailsSchema = Type.Object(
+  { status: Type.Literal('needs_details'), message: Type.String(), grant: AppleGrantSchema },
+  { $id: 'AppleSignInNeedsDetails' }
 );
 export const RefreshRequestSchema = Type.Object(
   { refreshToken: Type.String({ minLength: 32, maxLength: 1024 }) },
@@ -452,7 +481,9 @@ export const AccountExportResponseSchema = Type.Object(
             ageCheckedAt: ExportTimeSchema,
             createdAt: ExportTimeSchema,
             /** When a Google account was linked for signing in (ADR-0018); null if none. */
-            googleSignInLinkedAt: Type.Optional(NullableExportTime)
+            googleSignInLinkedAt: Type.Optional(NullableExportTime),
+            /** The same for an Apple account (ADR-0032). */
+            appleSignInLinkedAt: Type.Optional(NullableExportTime)
           },
           Strict
         ),
@@ -579,12 +610,17 @@ export const AccountExportResponseSchema = Type.Object(
  * irreversible, so a bearer token alone (which may have been lifted from a
  * device) must not be enough to destroy somebody's data. See ADR-0012. An
  * account with no password (signed up with Google) proves itself with a fresh
- * Google ID token for its linked Google account instead (ADR-0018).
+ * Google ID token for its linked Google account instead (ADR-0018), or a fresh
+ * Apple sign-in for its linked Apple account (ADR-0032).
  */
 export const AccountDeletionRequestSchema = Type.Union(
   [
     Type.Object({ password: Type.String({ minLength: 1, maxLength: 256 }) }, Strict),
-    Type.Object({ googleIdToken: GoogleIdTokenSchema }, Strict)
+    Type.Object({ googleIdToken: GoogleIdTokenSchema }, Strict),
+    Type.Object(
+      { appleIdentityToken: AppleIdentityTokenSchema, appleNonce: AppleNonceSchema },
+      Strict
+    )
   ],
   { $id: 'AccountDeletionRequest' }
 );
@@ -1221,6 +1257,8 @@ export type RegisterRequest = Static<typeof RegisterRequestSchema>;
 export type LoginRequest = Static<typeof LoginRequestSchema>;
 export type GoogleSignInRequest = Static<typeof GoogleSignInRequestSchema>;
 export type GoogleSignInNeedsDetails = Static<typeof GoogleSignInNeedsDetailsSchema>;
+export type AppleSignInRequest = Static<typeof AppleSignInRequestSchema>;
+export type AppleSignInNeedsDetails = Static<typeof AppleSignInNeedsDetailsSchema>;
 export type RefreshRequest = Static<typeof RefreshRequestSchema>;
 export type PrivacyZoneRequest = Static<typeof PrivacyZoneRequestSchema>;
 export type PrivacyZoneResponse = Static<typeof PrivacyZoneResponseSchema>;

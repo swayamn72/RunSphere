@@ -6,6 +6,12 @@ import {
   revokeErasedConnection,
   type WearableSetup
 } from '@runsphere/application/wearables';
+import {
+  APPLE_REVOKE_TOPIC,
+  configuredAppleSignIn,
+  revokeErasedAppleSignIn,
+  type AppleSignIn
+} from '@runsphere/application/apple-sign-in';
 import type { Database } from '@runsphere/db';
 import type { Logger } from '@runsphere/observability';
 import { CAMPAIGN_TOPIC } from './campaigns.js';
@@ -47,6 +53,8 @@ export interface DeliveryDeps {
   emailCredentials?: EmailCredentials;
   /** Watch brands' clouds (ADR-0020 5b); undefined when the worker isn't set up for them. */
   wearables?: WearableSetup | undefined;
+  /** Sign in with Apple (ADR-0032); undefined when the worker isn't set up for it. */
+  apple?: AppleSignIn | undefined;
 }
 
 export const createDelivery = ({
@@ -55,7 +63,8 @@ export const createDelivery = ({
   pushSender,
   emailSender,
   emailCredentials,
-  wearables
+  wearables,
+  apple
 }: DeliveryDeps): DeliveryHandler => {
   const push = createPushDelivery({ db, logger, ...(pushSender ? { sender: pushSender } : {}) });
   const email = {
@@ -86,6 +95,11 @@ export const createDelivery = ({
       logger.info('wearable.revoke', { outcome });
       return;
     }
+    if (topic === APPLE_REVOKE_TOPIC) {
+      const outcome = await revokeErasedAppleSignIn(db, aggregateId, payload, apple);
+      logger.info('apple.revoke', { outcome });
+      return;
+    }
     logger.info('delivery.deferred', { topic });
   };
 };
@@ -107,15 +121,18 @@ export const createConfiguredDelivery = (
   const emailCredentials = readEmailCredentials(environment);
   const wearables =
     environment.WEARABLES_ENABLED === 'true' ? configuredWearableSetup(environment) : undefined;
+  const apple = configuredAppleSignIn(environment);
   logger.info('worker.delivery_providers', {
     push: fcm !== undefined,
     email: emailCredentials !== undefined,
-    wearables: wearables ? [...wearables.providers.keys()] : []
+    wearables: wearables ? [...wearables.providers.keys()] : [],
+    appleSignIn: apple !== undefined
   });
   return createDelivery({
     db,
     logger,
     wearables,
+    apple,
     ...(fcm ? { pushSender: createFcmSender(fcm) } : {}),
     ...(emailCredentials
       ? { emailCredentials, emailSender: createHttpEmailSender(emailCredentials) }

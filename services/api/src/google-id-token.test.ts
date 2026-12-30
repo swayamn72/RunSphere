@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
 import {
   createGoogleIdTokenVerifier,
-  GOOGLE_REAUTH_MAX_AGE_SECONDS,
-  isFreshGoogleSignIn,
+  REAUTH_MAX_AGE_SECONDS,
+  isFreshSignIn,
   type GoogleIdTokenVerifier
 } from './google-id-token.js';
 
@@ -95,7 +95,7 @@ describe('createGoogleIdTokenVerifier', () => {
   });
 });
 
-describe('isFreshGoogleSignIn', () => {
+describe('isFreshSignIn', () => {
   const now = 1_800_000_000_000;
   const at = (secondsAgo: number) => ({
     subject: 's',
@@ -104,7 +104,7 @@ describe('isFreshGoogleSignIn', () => {
   });
 
   it('accepts a sign-in inside the window and refuses one past it', () => {
-    expect(isFreshGoogleSignIn(at(GOOGLE_REAUTH_MAX_AGE_SECONDS), now)).toBe(true);
-    expect(isFreshGoogleSignIn(at(GOOGLE_REAUTH_MAX_AGE_SECONDS + 1), now)).toBe(false);
+    expect(isFreshSignIn(at(REAUTH_MAX_AGE_SECONDS), now)).toBe(true);
+    expect(isFreshSignIn(at(REAUTH_MAX_AGE_SECONDS + 1), now)).toBe(false);
   });
 });
