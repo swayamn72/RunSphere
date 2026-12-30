@@ -1310,7 +1310,7 @@ export function TurfScreen({
           )}
         </View>
 
-        {renderPlan.kind === 'provider' && !mapInfoOpen && (
+        {visible && renderPlan.kind === 'provider' && !mapInfoOpen && (
           // Only if the app opened here before Home could show it (ADR-0031).
           <MapCredit
             credit={renderPlan.provider.attribution}

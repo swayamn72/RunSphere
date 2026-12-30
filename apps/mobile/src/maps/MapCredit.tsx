@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { StyleSheet } from 'react-native';
 import { radius, space } from '@runsphere/ui';
 import { Pressable } from '../components/Pressable';
@@ -14,6 +14,9 @@ export const CREDIT_OPEN_MS = 5_000;
 /** Where the licence stays easy to find once the credit has gone (Settings links here). */
 export const MAP_LICENCE_URL = 'https://www.openstreetmap.org/copyright';
 
+// The tour can navigate between tabs. No map underneath it should spend the
+// session's five seconds before the runner can actually see the credit.
+export const MapCreditCovered = createContext(false);
 let credited = false;
 const listeners = new Set<() => void>();
 const setCredited = (next: boolean) => {
@@ -46,7 +49,8 @@ export function MapCredit({
 }) {
   const { tokens } = useAppTheme();
   const done = useSyncExternalStore(subscribe, () => credited);
-  const shown = Boolean(credit) && !done;
+  const covered = useContext(MapCreditCovered);
+  const shown = Boolean(credit) && !done && !covered;
   useEffect(() => {
     if (!shown) return;
     const timer = setTimeout(() => setCredited(true), CREDIT_OPEN_MS);

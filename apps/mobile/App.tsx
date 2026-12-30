@@ -86,7 +86,7 @@ import { registerForPush, revokePushRegistration } from './src/push-registration
 import { nativePushTokenSource, pushRegistrationStore } from './src/push-registration.native';
 import { RunMapScreen } from './src/screens/RunMapScreen';
 import { dockClearance } from './src/navigation/dock';
-import { MapCredit } from './src/maps/MapCredit';
+import { MapCredit, MapCreditCovered } from './src/maps/MapCredit';
 import { clearSnapshots } from './src/maps/map-snapshots';
 import { TabBar } from './src/navigation/TabBar';
 import { useTabAvatar } from './src/navigation/use-tab-avatar';
@@ -973,96 +973,98 @@ function RunSphereApp() {
           )}
           onOpenChange={setRunOpen}
         >
-          {/* What the tour's panels blur on Android (M9 9.23). */}
-          <BlurTargetView
-            ref={tourBlurTarget}
-            style={[styles.screen, glass && keepAliveStyles.clear]}
-            // Android has no accessibilityViewIsModal: hide the app from
-            // TalkBack while the tour is over it (found on a phone, M9 9.29).
-            importantForAccessibility={tour || runOpen || runner ? 'no-hide-descendants' : 'auto'}
-            accessibilityElementsHidden={Boolean(runner)}
-          >
-            {/* Recording needs its own map. Release Turf as soon as a run starts. */}
-            {accountId &&
-            !recording &&
-            activityRoute.screen !== 'prepare' &&
-            (activeTab !== 'Run' || mapShown) ? (
-              <TurfTabRetention key={accountId} visible={mapShown}>
-                <View
-                  style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
-                  importantForAccessibility={mapShown ? 'auto' : 'no-hide-descendants'}
-                >
-                  <FocusedFlexShell fullBleed>
-                    <TurfScreen
-                      api={apiClient}
-                      visible={mapShown}
-                      onOpenRunner={setRunner}
-                      {...(turf?.runId ? { requestedRunId: turf.runId } : {})}
-                      onBackToRun={openRunMap}
-                      accountId={accountId}
-                      onOpenRun={() => openActivity('map')}
-                      onClaimed={() => {
-                        profileCache?.turf.invalidate();
-                        profileCache?.progression.invalidate();
-                        profileCache?.runs.invalidate();
-                      }}
-                      onOpenProfile={() => {
-                        setProfileEntry('profile');
-                        setActiveTab('Profile');
-                      }}
-                      onSessionExpired={expireSession}
-                      onOpenStory={openStory}
-                      storyBlocked={Boolean(tour)}
-                    />
-                  </FocusedFlexShell>
-                </View>
-              </TurfTabRetention>
-            ) : null}
-            <SurfaceScope glass={glass}>
-              {mapShown ? null : shell === 'tab-scroll' ? (
-                <TabScrollShell>{content}</TabScrollShell>
-              ) : shell === 'tab-map' || shell === 'focused-map' ? (
-                <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
-              ) : shell === 'focused-scroll' ? (
-                <FocusedScrollShell>{content}</FocusedScrollShell>
-              ) : (
-                <FocusedFlexShell>{content}</FocusedFlexShell>
+          <MapCreditCovered.Provider value={Boolean(tour || runOpen || runner || storyOpen)}>
+            {/* What the tour's panels blur on Android (M9 9.23). */}
+            <BlurTargetView
+              ref={tourBlurTarget}
+              style={[styles.screen, glass && keepAliveStyles.clear]}
+              // Android has no accessibilityViewIsModal: hide the app from
+              // TalkBack while the tour is over it (found on a phone, M9 9.29).
+              importantForAccessibility={tour || runOpen || runner ? 'no-hide-descendants' : 'auto'}
+              accessibilityElementsHidden={Boolean(runner)}
+            >
+              {/* Recording needs its own map. Release Turf as soon as a run starts. */}
+              {accountId &&
+              !recording &&
+              activityRoute.screen !== 'prepare' &&
+              (activeTab !== 'Run' || mapShown) ? (
+                <TurfTabRetention key={accountId} visible={mapShown}>
+                  <View
+                    style={mapShown ? keepAliveStyles.shown : keepAliveStyles.hidden}
+                    importantForAccessibility={mapShown ? 'auto' : 'no-hide-descendants'}
+                  >
+                    <FocusedFlexShell fullBleed>
+                      <TurfScreen
+                        api={apiClient}
+                        visible={mapShown}
+                        onOpenRunner={setRunner}
+                        {...(turf?.runId ? { requestedRunId: turf.runId } : {})}
+                        onBackToRun={openRunMap}
+                        accountId={accountId}
+                        onOpenRun={() => openActivity('map')}
+                        onClaimed={() => {
+                          profileCache?.turf.invalidate();
+                          profileCache?.progression.invalidate();
+                          profileCache?.runs.invalidate();
+                        }}
+                        onOpenProfile={() => {
+                          setProfileEntry('profile');
+                          setActiveTab('Profile');
+                        }}
+                        onSessionExpired={expireSession}
+                        onOpenStory={openStory}
+                        storyBlocked={Boolean(tour)}
+                      />
+                    </FocusedFlexShell>
+                  </View>
+                </TurfTabRetention>
+              ) : null}
+              <SurfaceScope glass={glass}>
+                {mapShown ? null : shell === 'tab-scroll' ? (
+                  <TabScrollShell>{content}</TabScrollShell>
+                ) : shell === 'tab-map' || shell === 'focused-map' ? (
+                  <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
+                ) : shell === 'focused-scroll' ? (
+                  <FocusedScrollShell>{content}</FocusedScrollShell>
+                ) : (
+                  <FocusedFlexShell>{content}</FocusedFlexShell>
+                )}
+              </SurfaceScope>
+              {/* Once each time the app starts; after that no map shows it (ADR-0031). */}
+              {isTabBarVisible(shell) && activeTab !== 'Run' && (
+                <MapCredit bottom={dockClearance(insets.bottom)} />
               )}
-            </SurfaceScope>
-            {/* Once each time the app starts; after that no map shows it (ADR-0031). */}
-            {isTabBarVisible(shell) && activeTab !== 'Run' && (
-              <MapCredit bottom={dockClearance(insets.bottom)} />
-            )}
-            {isTabBarVisible(shell) && (
-              <TabBar
-                activeTab={activeTab}
-                avatarKey={tabAvatar}
-                // Run has its own start button, on the map.
-                onStart={
-                  activeTab === 'Run' || (activeTab === 'Profile' && !profileOverview)
-                    ? undefined
-                    : () =>
-                        startFrom(
-                          activeTab === 'Social'
-                            ? 'social'
-                            : activeTab === 'Profile'
-                              ? 'profile'
-                              : 'home'
-                        )
-                }
-                onChange={(tab) => {
-                  setSelectedQuest(undefined);
-                  setFocus('none');
-                  setRouteGuide(undefined);
-                  if (tab !== 'Social') setSocialEntry('feed');
-                  if (tab !== 'Profile') setProfileEntry('profile');
-                  dispatchActivityRoute({ type: 'select-tab' });
-                  if (tab === 'Run') openRunMap();
-                  else setActiveTab(tab);
-                }}
-              />
-            )}
-          </BlurTargetView>
+              {isTabBarVisible(shell) && (
+                <TabBar
+                  activeTab={activeTab}
+                  avatarKey={tabAvatar}
+                  // Run has its own start button, on the map.
+                  onStart={
+                    activeTab === 'Run' || (activeTab === 'Profile' && !profileOverview)
+                      ? undefined
+                      : () =>
+                          startFrom(
+                            activeTab === 'Social'
+                              ? 'social'
+                              : activeTab === 'Profile'
+                                ? 'profile'
+                                : 'home'
+                          )
+                  }
+                  onChange={(tab) => {
+                    setSelectedQuest(undefined);
+                    setFocus('none');
+                    setRouteGuide(undefined);
+                    if (tab !== 'Social') setSocialEntry('feed');
+                    if (tab !== 'Profile') setProfileEntry('profile');
+                    dispatchActivityRoute({ type: 'select-tab' });
+                    if (tab === 'Run') openRunMap();
+                    else setActiveTab(tab);
+                  }}
+                />
+              )}
+            </BlurTargetView>
+          </MapCreditCovered.Provider>
           {runner && (
             <View
               style={StyleSheet.absoluteFill}

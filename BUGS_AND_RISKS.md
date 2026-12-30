@@ -118,6 +118,11 @@ transaction control. The regression checks rollback, scores, ties, inbox and del
 Long-running workers use a separate sequential delivery loop. Both loops finish in-flight work
 before shutdown. One-shot workers retain their bounded single sweep.
 
+### B169 — The guided tour could use up the map credit timer (S3, fixed 2026-12-30)
+
+Covered tabs and retained offscreen Turf skip the timer. The visible map gets the full five
+seconds after the overlay closes. Settings still carries the permanent credit.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

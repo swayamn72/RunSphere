@@ -4,7 +4,7 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -23,13 +23,15 @@ vi.mock('react-native', async () => {
 });
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
-const { MapCredit, CREDIT_OPEN_MS, resetMapCredit } = await import('./MapCredit.js');
+const { MapCredit, MapCreditCovered, CREDIT_OPEN_MS, resetMapCredit } =
+  await import('./MapCredit.js');
 
 const open = () => {
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = create(<MapCredit credit="Example Maps" bottom={8} />);
   });
+  onTestFinished(() => act(() => renderer.unmount()));
   return renderer;
 };
 const shown = (renderer: ReactTestRenderer) =>
@@ -56,6 +58,26 @@ describe('the map credit', () => {
     act(() => void vi.advanceTimersByTime(CREDIT_OPEN_MS - 1));
     act(() => first.unmount());
     expect(shown(open())).toBe(true);
+  });
+
+  it('keeps the full interval for the visible map after a long tour', () => {
+    const screen = (covered: boolean) => (
+      <MapCreditCovered.Provider value={covered}>
+        <MapCredit credit="Example Maps" bottom={8} />
+      </MapCreditCovered.Provider>
+    );
+    let map!: ReactTestRenderer;
+    act(() => {
+      map = create(screen(true));
+    });
+    act(() => void vi.advanceTimersByTime(CREDIT_OPEN_MS * 2));
+    expect(map.toJSON()).toBeNull();
+    act(() => map.update(screen(false)));
+    act(() => void vi.advanceTimersByTime(CREDIT_OPEN_MS - 1));
+    expect(shown(map)).toBe(true);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(map.toJSON()).toBeNull();
+    act(() => map.unmount());
   });
 
   it('goes with a tap', () => {
