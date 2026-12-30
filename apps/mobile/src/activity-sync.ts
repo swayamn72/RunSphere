@@ -268,11 +268,7 @@ export const createActivitySyncCoordinator = (
     }
   },
   async syncPending(accountId: string): Promise<SyncResult[]> {
-    const pending = (await recorder.list(accountId)).filter(
-      (item) =>
-        ['queued', 'failed', 'syncing'].includes(item.state) &&
-        !['rejected', 'deleted', 'derived'].includes(item.remoteStatus ?? '')
-    );
+    const pending = await recorder.listPending(accountId);
     return synchronizeBounded(pending, (item) => this.sync(item));
   },
   async delete(session: ActivitySession): Promise<void> {

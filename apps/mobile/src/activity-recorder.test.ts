@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ACTIVITY_RECORDER_SCHEMA_VERSION,
@@ -151,6 +152,59 @@ const base = {
   updatedAt: '2026-08-28T10:00:00Z',
   lastHeartbeatAt: '2026-08-28T10:00:00Z'
 };
+
+describe('pending runs', () => {
+  it('loads only runs still to upload, in history order, and leaves history whole', async () => {
+    // Real SQLite: the filter is in the query, which MemoryDatabase can't run.
+    const sqlite = new DatabaseSync(':memory:');
+    let rowsLoaded = 0;
+    const recorder = createActivityRecorder({
+      async execAsync(sql) {
+        sqlite.exec(sql);
+      },
+      async runAsync(sql, ...params) {
+        return { changes: Number(sqlite.prepare(sql).run(...(params as never[])).changes) };
+      },
+      async getFirstAsync(sql, ...params) {
+        return (sqlite.prepare(sql).get(...(params as never[])) as never) ?? null;
+      },
+      async getAllAsync(sql, ...params) {
+        const rows = sqlite.prepare(sql).all(...(params as never[]));
+        rowsLoaded = rows.length;
+        return rows as never;
+      }
+    });
+    await recorder.initialize();
+
+    const states = ['completed-local', 'queued', 'syncing', 'failed', 'processed'] as const;
+    const open = [undefined, 'received', 'validating', 'accepted'] as const;
+    const settled = ['rejected', 'derived', 'deleted'] as const;
+    const runs = states.flatMap((state) =>
+      [...open, ...settled].map((status) => ({ id: `${state}:${status ?? 'none'}`, state, status }))
+    );
+    for (const [index, { id, state, status }] of runs.entries()) {
+      // Every run gets its own time, out of step with the order it was saved in.
+      const updatedAt = new Date(
+        Date.parse(base.startedAt) + ((index * 17) % runs.length) * 60_000
+      ).toISOString();
+      await recorder.create({ ...base, id, state, updatedAt });
+      if (status) await recorder.setRemote(id, base.accountId, `remote-${id}`, status);
+    }
+    await recorder.create({ ...base, id: 'other', accountId: 'account-b', state: 'queued' });
+
+    const history = await recorder.list(base.accountId);
+    expect(history).toHaveLength(runs.length);
+
+    const wanted = (['queued', 'syncing', 'failed'] as const).flatMap((state) =>
+      open.map((status) => `${state}:${status ?? 'none'}`)
+    );
+    const pending = await recorder.listPending(base.accountId);
+    expect(rowsLoaded).toBe(wanted.length);
+    expect(pending).toEqual(history.filter(({ id }) => wanted.includes(id)));
+    expect((await recorder.listPending('account-b')).map(({ id }) => id)).toEqual(['other']);
+    sqlite.close();
+  });
+});
 
 describe('activity recorder', () => {
   it('migrates v6 only once using table metadata and preserves new constraints', async () => {

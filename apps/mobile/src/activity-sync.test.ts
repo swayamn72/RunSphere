@@ -83,7 +83,8 @@ const recorder = (stored: ActivitySession) => ({
   markSyncFailure: vi.fn(async () => {
     stored.state = 'failed';
   }),
-  list: vi.fn()
+  list: vi.fn(),
+  listPending: vi.fn()
 });
 
 describe('samplesToChunks heart rate (ADR-0020 6b)', () => {
@@ -724,9 +725,31 @@ describe('activity sync coordinator', () => {
     await coordinator.refresh(deleted);
     expect(stored).toMatchObject({ state: 'processed', remoteStatus: 'deleted' });
 
-    local.list.mockResolvedValue([rejected, derived]);
+    // The query leaves these out; the upload itself must refuse them too.
+    local.listPending.mockResolvedValue([rejected, derived]);
     await coordinator.syncPending('account-1');
     expect(local.samples).not.toHaveBeenCalled();
+  });
+
+  it('syncs the pending runs in order without reading the full history', async () => {
+    const pending = (['queued', 'failed', 'syncing'] as const).map((state) => ({
+      ...session,
+      id: `pending-${state}`,
+      state
+    }));
+    const local = recorder({ ...session });
+    local.listPending.mockResolvedValue(pending);
+    const coordinator = createActivitySyncCoordinator({} as never, local as never);
+    const sync = vi.spyOn(coordinator, 'sync').mockImplementation(async (item) => ({
+      session: item
+    }));
+
+    const results = await coordinator.syncPending('account-1');
+
+    expect(results.map((result) => result.session)).toEqual(pending);
+    expect(sync.mock.calls.map(([item]) => item)).toEqual(pending);
+    expect(local.listPending).toHaveBeenCalledExactlyOnceWith('account-1');
+    expect(local.list).not.toHaveBeenCalled();
   });
 
   it('does not turn unknown future server statuses into a local failure', async () => {

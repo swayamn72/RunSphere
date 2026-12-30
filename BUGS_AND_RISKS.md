@@ -128,6 +128,11 @@ seconds after the overlay closes. Settings still carries the permanent credit.
 History is limited to accounts with activity in that week. A transaction locks current opt-ins,
 drops stale rows and updates only changed standings. PostgreSQL tests compare row versions.
 
+### B177 — Sync loaded the full recording history (S3, fixed 2026-12-30)
+
+SQLite now selects pending rows for this account in the existing order, excluding terminal
+server states. History remains available through the separate full list.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

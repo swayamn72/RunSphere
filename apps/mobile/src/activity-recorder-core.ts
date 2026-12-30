@@ -924,6 +924,19 @@ export const createActivityRecorder = (database: RecorderDatabase) => {
       );
       return rows.map(rowToSession);
     },
+    /**
+     * Runs still to upload, so a sync never loads the whole history. `syncing`
+     * is included because that is how a run killed mid-upload is found again.
+     */
+    async listPending(accountId: string): Promise<ActivitySession[]> {
+      const rows = await database.getAllAsync<Record<string, unknown>>(
+        `${sessionSelect} WHERE account_id = ? AND state IN ('queued', 'failed', 'syncing')
+         AND (remote_status IS NULL OR remote_status NOT IN ('rejected', 'deleted', 'derived'))
+         ORDER BY updated_at DESC`,
+        accountId
+      );
+      return rows.map(rowToSession);
+    },
     async findByRemoteId(
       accountId: string,
       remoteId: string
