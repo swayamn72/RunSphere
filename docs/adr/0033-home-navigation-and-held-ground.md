@@ -1,4 +1,4 @@
-# ADR-0032 — Home shows current ground and protects edits
+# ADR-0033 — Home shows current ground and protects edits
 
 2026-12-30. Amends [ADR-0030](0030-home-dashboard.md) for the Turf card and the Profile
 Start button. The rest of the dashboard layout is unchanged.
