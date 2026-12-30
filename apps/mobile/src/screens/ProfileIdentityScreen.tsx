@@ -97,7 +97,7 @@ export function ProfileIdentityScreen({
 
   return (
     <>
-      <BackHeader label="Display name" onBack={onBack} prominent />
+      <BackHeader label="Your name" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {notice}
       </Text>
@@ -116,13 +116,13 @@ export function ProfileIdentityScreen({
         </View>
       )}
 
-      {state === 'loading' && <Text style={styles.rowDetail}>Loading your display name.</Text>}
+      {state === 'loading' && <Text style={styles.rowDetail}>Loading your name.</Text>}
 
       {(state === 'ready' || state === 'unset') && (
-        <SettingsGroup title="Name shown to other runners">
+        <SettingsGroup title="What other runners see">
           <View style={styles.settingStack}>
             <TextInput
-              accessibilityLabel="Display name"
+              accessibilityLabel="Your name"
               autoCapitalize="words"
               maxLength={DISPLAY_NAME_MAX}
               onChangeText={setDraft}
@@ -132,8 +132,8 @@ export function ProfileIdentityScreen({
               value={draft}
             />
             <PrimaryButton
-              accessibilityLabel="Save display name"
-              label={busy ? 'Saving…' : 'Save display name'}
+              accessibilityLabel="Save name"
+              label={busy ? 'Saving…' : 'Save name'}
               disabled={busy}
               onPress={() => void save()}
               confirmed={confirmed}
@@ -151,10 +151,10 @@ export function ProfileIdentityScreen({
           <View style={styles.flexCopy}>
             <Text style={styles.noticeTitle}>
               {state === 'configuration'
-                ? 'Display name unavailable. Try again later.'
+                ? 'Your name isn’t available right now. Try again later.'
                 : state === 'offline'
                   ? 'Offline. Check your connection.'
-                  : 'Couldn’t load display name.'}
+                  : 'Couldn’t load your name.'}
             </Text>
             {state !== 'configuration' && (
               <Pressable

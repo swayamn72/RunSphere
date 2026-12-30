@@ -113,9 +113,7 @@ describe('Alert settings screen', () => {
     expect(byLabel(renderer, START)[0]!.props.value).toBe('2');
     await type(renderer, START, '21:30');
     await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
+      (byLabel(renderer, 'Save alert settings')[0]!.props as { onPress: () => void }).onPress()
     );
     expect(api.updateNotificationPreferences).toHaveBeenCalledWith({
       quietHours: { start: '21:30', end: '07:00', timezone: 'Asia/Kolkata' }
@@ -156,13 +154,13 @@ describe('Alert settings screen', () => {
 
   it('says the inbox still works when push cannot be delivered', async () => {
     const renderer = await render(stubApi());
-    expect(text(renderer)).toContain('Push alerts aren’t available yet');
-    expect(text(renderer)).toContain('Alerts still reach your inbox');
+    expect(text(renderer)).toContain('Phone alerts aren’t ready yet');
+    expect(text(renderer)).toContain('Everything still shows under the bell');
   });
 
   it('keeps save disabled until something actually changed', async () => {
     const renderer = await render(stubApi());
-    const save = byLabel(renderer, 'Save notification settings')[0]!;
+    const save = byLabel(renderer, 'Save alert settings')[0]!;
     expect(save.props.accessibilityState).toEqual({ disabled: true });
 
     await act(async () =>
@@ -170,7 +168,7 @@ describe('Alert settings screen', () => {
         byLabel(renderer, 'Challenges')[0]!.props as { onValueChange: (v: boolean) => void }
       ).onValueChange(false)
     );
-    expect(byLabel(renderer, 'Save notification settings')[0]!.props.accessibilityState).toEqual({
+    expect(byLabel(renderer, 'Save alert settings')[0]!.props.accessibilityState).toEqual({
       disabled: false
     });
   });
@@ -185,9 +183,7 @@ describe('Alert settings screen', () => {
       ).onValueChange(false)
     );
     await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
+      (byLabel(renderer, 'Save alert settings')[0]!.props as { onPress: () => void }).onPress()
     );
 
     expect(api.updateNotificationPreferences).toHaveBeenCalledTimes(1);
@@ -209,9 +205,7 @@ describe('Alert settings screen', () => {
         ).onValueChange(false)
       );
       await act(async () =>
-        (
-          byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-        ).onPress()
+        (byLabel(renderer, 'Save alert settings')[0]!.props as { onPress: () => void }).onPress()
       );
       const label = () =>
         renderer.root
@@ -227,7 +221,7 @@ describe('Alert settings screen', () => {
       await act(async () => {
         vi.advanceTimersByTime(2000);
       });
-      expect(label()).toContain('Save notification settings');
+      expect(label()).toContain('Save');
     } finally {
       vi.useRealTimers();
     }
@@ -247,9 +241,7 @@ describe('Alert settings screen', () => {
       ).onValueChange(false)
     );
     await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
+      (byLabel(renderer, 'Save alert settings')[0]!.props as { onPress: () => void }).onPress()
     );
 
     expect(api.updateNotificationPreferences).toHaveBeenCalledWith({ quietHours: null });
@@ -269,22 +261,20 @@ describe('Alert settings screen', () => {
       ).onValueChange(true)
     );
     await act(async () =>
-      (
-        byLabel(renderer, 'Save notification settings')[0]!.props as { onPress: () => void }
-      ).onPress()
+      (byLabel(renderer, 'Save alert settings')[0]!.props as { onPress: () => void }).onPress()
     );
 
-    expect(text(renderer)).toContain('Couldn’t save notification settings');
+    expect(text(renderer)).toContain('Couldn’t save that');
   });
 
   it('offers only what works on iPhone, where push is held back', async () => {
     platform.OS = 'ios';
     try {
       const renderer = await render(stubApi());
-      expect(byLabel(renderer, 'Push alerts')).toHaveLength(0);
+      expect(byLabel(renderer, 'Show alerts')).toHaveLength(0);
       expect(byLabel(renderer, 'Quiet hours')).toHaveLength(0);
       expect(byLabel(renderer, 'Challenges')).toHaveLength(0);
-      expect(byLabel(renderer, 'Product news').length).toBeGreaterThan(0);
+      expect(byLabel(renderer, 'News from TURFR').length).toBeGreaterThan(0);
     } finally {
       platform.OS = 'android';
     }

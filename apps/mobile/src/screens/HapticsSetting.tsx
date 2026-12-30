@@ -13,16 +13,16 @@ export function HapticsSetting() {
   const styles = useAppStyles();
   const enabled = useHapticsEnabled();
   return (
-    <SettingsGroup title="Touch feedback">
+    <SettingsGroup title="Vibration">
       <View style={styles.setting}>
         <View style={styles.flexCopy}>
-          <Text style={styles.rowTitle}>Vibration</Text>
+          <Text style={styles.rowTitle}>Vibrate</Text>
           <Text style={styles.rowDetail}>
             When you save, claim turf, finish a run or change a choice.
           </Text>
         </View>
         <ToggleSwitch
-          accessibilityLabel="Vibration"
+          accessibilityLabel="Vibrate"
           onValueChange={setHapticsEnabled}
           value={enabled}
         />

@@ -298,7 +298,7 @@ const config: ExpoConfig = {
       {
         // Names every use, as App Review 5.1.1 asks, not only recording.
         locationWhenInUsePermission:
-          'TURFR uses your location to record your runs, including with the screen locked until you pause or finish, to show you on the map, to find routes and quests near you, and to set privacy zones.',
+          'TURFR uses your location to record your runs, including with the screen locked until you pause or finish, to show you on the map, to find routes and quests near you, and to hide the places you choose.',
         // A location foreground service keeps a run recording with the screen
         // locked, started from the Start tap, without ACCESS_BACKGROUND_LOCATION
         // (still blocked below). Adds FOREGROUND_SERVICE(_LOCATION) (M8 C.3).

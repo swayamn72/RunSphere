@@ -303,14 +303,14 @@ export const NOTIFICATION_CATEGORY_LABEL: Readonly<Record<NotificationCategory, 
   clubs: 'Clubs',
   competitions: 'Competitions',
   territory: 'Turf',
-  progress: 'Quests and streaks',
-  account: 'Account and security',
-  marketing: 'Product news'
+  progress: 'Quests and progress',
+  account: 'Your account',
+  marketing: 'News from TURFR'
 };
 
 export const NOTIFICATION_CATEGORY_HINT: Readonly<Partial<Record<NotificationCategory, string>>> = {
   clubs: 'Club alerts aren’t available yet.',
-  territory: 'Carves, defences, weekly ranks and season results.'
+  territory: 'Ground you lose or keep, your weekly rank and month-end results.'
 };
 
 export const toggleCategory = (
@@ -398,7 +398,7 @@ export const setMarketingConsent = (
 
 /** Said where consent is given, so what it covers is not a guess. */
 export const MARKETING_CONSENT_HINT =
-  'Off by default. Unsubscribe here or in any news email. Account emails still arrive.';
+  'Off by default. Stop anytime, here or in any news email. Account emails still arrive.';
 
 /**
  * Only what changed is sent. The route merges a partial body, so sending the
@@ -435,7 +435,7 @@ export const hasPreferenceEdits = (
  * believe a push is coming.
  */
 export const PUSH_UNAVAILABLE_HINT =
-  'Push alerts aren’t available yet. We’ll save your choice. Alerts still reach your inbox.';
+  'Phone alerts aren’t ready yet. We’ll remember your choice. Everything still shows under the bell.';
 
 export const notificationsStatusMessage = (
   state: NotificationsRemoteState,

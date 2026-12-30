@@ -441,7 +441,7 @@ export function ProfileScreen({
       <HapticsSetting />
       <SettingsGroup title="Account">
         <Setting
-          label="Display name"
+          label="Your name"
           value={profile?.displayName ?? 'Not set'}
           onPress={() => openFrom('settings', 'identity')}
         />
@@ -452,11 +452,11 @@ export function ProfileScreen({
       <SettingsGroup title="Privacy & safety">
         <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
         <Setting label="Location & safety" onPress={() => setScreen('safety')} />
-        <Setting label="How run checks work" onPress={() => setFairPlayOpen(true)} />
+        <Setting label="How we check runs" onPress={() => setFairPlayOpen(true)} />
       </SettingsGroup>
       <BottomSheet
         visible={fairPlayOpen}
-        title="How run checks work"
+        title="How we check runs"
         onClose={() => setFairPlayOpen(false)}
         actions={<PrimaryButton label="Done" onPress={() => setFairPlayOpen(false)} />}
       >
@@ -775,7 +775,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
     const activeMinutes = Number(minutes);
     const distanceMeters = Math.round(Number(distance) * 1000);
     if (!activeMinutes && !distanceMeters) {
-      setSaveError('Add active minutes, distance, or both.');
+      setSaveError('Add minutes, kilometres, or both.');
       return;
     }
     setSaveError('');
@@ -798,12 +798,12 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
   return (
     <>
       <BackHeader label="Weekly goals" onBack={onBack} prominent />
-      {state === 'loading' && <Text style={styles.privateNote}>Loading weekly progress…</Text>}
+      {state === 'loading' && <Text style={styles.privateNote}>Loading your week…</Text>}
       {state === 'error' && <ErrorState copy="We couldn't load your goal." onRetry={load} />}
       {goal && (
         <View style={styles.resultStats}>
           <Stat
-            label="ACTIVE MIN"
+            label="MINUTES"
             value={`${goal.activeMinutes.actual}`}
             suffix={goal.activeMinutes.goal ? `/${goal.activeMinutes.goal}` : ''}
             detail="This week"
@@ -820,9 +820,9 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
           />
         </View>
       )}
-      <Text style={styles.fieldLabel}>WEEKLY ACTIVE MINUTES</Text>
+      <Text style={styles.fieldLabel}>MINUTES RUNNING A WEEK</Text>
       <TextInput
-        accessibilityLabel="Weekly active minutes"
+        accessibilityLabel="Minutes running a week"
         keyboardType="number-pad"
         value={minutes}
         onChangeText={setMinutes}
@@ -830,9 +830,9 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
         placeholder="e.g. 150"
         placeholderTextColor={tokens.text.secondary}
       />
-      <Text style={styles.fieldLabel}>WEEKLY DISTANCE IN KILOMETRES</Text>
+      <Text style={styles.fieldLabel}>KILOMETRES A WEEK</Text>
       <TextInput
-        accessibilityLabel="Weekly distance in kilometres"
+        accessibilityLabel="Kilometres a week"
         keyboardType="decimal-pad"
         value={distance}
         onChangeText={setDistance}
@@ -842,7 +842,7 @@ function GoalsScreen({ api, onBack }: { api: MobileApiClient; onBack: () => void
       />
       <PrimaryButton
         accessibilityLabel="Save weekly goal"
-        label={saving ? 'Saving…' : 'Save weekly goal'}
+        label={saving ? 'Saving…' : 'Save goal'}
         disabled={saving}
         onPress={() => void save()}
         confirmed={confirmed}
@@ -879,7 +879,7 @@ function SafetyScreen({
   const [contactEmail, setContactEmail] = useState('');
   const [contacts, setContacts] = useState<readonly SafetyContactResponse[]>([]);
   const [state, setState] = useState<RemoteState>('loading');
-  const [shareStatus, setShareStatus] = useState('Sharing is off by default');
+  const [shareStatus, setShareStatus] = useState('Off until you turn it on');
   const loadContacts = useCallback(async () => {
     try {
       const next = await api.listSafetyContacts();
@@ -905,7 +905,7 @@ function SafetyScreen({
       setZonesLoaded(true);
       setZoneStatus('');
     } catch (error) {
-      setZoneStatus(failureMessage(error, "Couldn't load your zones. Try again."));
+      setZoneStatus(failureMessage(error, "Couldn't load your hidden places. Try again."));
     }
   }, [api]);
   useEffect(() => {
@@ -923,16 +923,16 @@ function SafetyScreen({
     try {
       await api.deletePrivacyZone(zone.id);
       setZones((current) => current.filter((candidate) => candidate.id !== zone.id));
-      setZoneStatus(`${zone.name} removed. Runs you record from now on aren't trimmed there.`);
+      setZoneStatus(`${zone.name} removed. New runs will show there.`);
     } catch (error) {
-      setZoneStatus(failureMessage(error, "Couldn't remove that zone. Try again."));
+      setZoneStatus(failureMessage(error, "Couldn't remove that place. Try again."));
     }
   };
   const saveZone = async () => {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
-        setZoneStatus('Location permission is needed to set the fixed center.');
+        setZoneStatus('Allow location so we can save this place.');
         return;
       }
       const center = await Location.getCurrentPositionAsync({
@@ -945,10 +945,10 @@ function SafetyScreen({
       if (zonesLoaded) setZones((current) => [zone, ...current]);
       else await loadZones();
       setZoneStatus(
-        `${zone.name}: fixed ${zone.radiusMeters} m privacy zone saved. Your shared routes skip it.`
+        `${zone.name} is hidden. Others won’t see your routes within ${zone.radiusMeters} m of it.`
       );
     } catch (error) {
-      setZoneStatus(failureMessage(error, 'Could not save the privacy zone.'));
+      setZoneStatus(failureMessage(error, 'Couldn’t hide this place. Try again.'));
     }
   };
   const invite = async () => {
@@ -979,8 +979,8 @@ function SafetyScreen({
       setShareStatus('Set for your next run on this phone');
     } catch (error) {
       Alert.alert(
-        'Share unavailable',
-        failureMessage(error, 'An accepted, verified safety contact is required.')
+        'Couldn’t share',
+        failureMessage(error, 'Check they’ve accepted your invite, then try again.')
       );
     }
   };
@@ -1002,10 +1002,10 @@ function SafetyScreen({
     section === 'overview'
       ? 'Location & safety'
       : section === 'zones'
-        ? 'Privacy zones'
+        ? 'Hidden places'
         : section === 'contacts'
           ? 'Safety contacts'
-          : 'Permissions & data';
+          : 'Location access';
   return (
     <>
       <BackHeader
@@ -1016,15 +1016,15 @@ function SafetyScreen({
       />
       {section === 'overview' ? (
         <>
-          <SettingsGroup title="Location sharing">
+          <SettingsGroup title="Safety">
             <Setting
-              label="Privacy zones"
+              label="Hidden places"
               value={
                 zonesLoaded
                   ? zones.length
                     ? `${zones.length} saved`
-                    : 'No zones yet'
-                  : 'Unavailable'
+                    : 'None yet'
+                  : 'Couldn’t load'
               }
               onPress={() => setSection('zones')}
             />
@@ -1032,42 +1032,43 @@ function SafetyScreen({
               label="Safety contacts"
               value={
                 activeShares.length
-                  ? 'Sharing active'
+                  ? 'Sharing now'
                   : state === 'loading'
                     ? 'Loading...'
                     : state === 'offline'
-                      ? 'Unavailable'
+                      ? 'Couldn’t load'
                       : contacts.length
                         ? `${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`
-                        : 'No contacts yet'
+                        : 'None yet'
               }
               onPress={() => setSection('contacts')}
             />
-            <Setting label="Permissions & data" onPress={() => setSection('permissions')} />
+            <Setting label="Location access" onPress={() => setSection('permissions')} />
           </SettingsGroup>
         </>
       ) : section === 'zones' ? (
         <>
           <Text style={styles.safetyBody}>
-            Routes you share are trimmed within 200 m of each saved zone.
+            Others never see your routes within 200 m of these places. Loops through them can’t
+            claim ground.
           </Text>
           {zonesLoaded ? (
             <PrivacyZoneList zones={zones} onRemove={(zone) => void removeZone(zone)} />
           ) : zoneStatus ? (
             <ErrorState copy={zoneStatus} onRetry={loadZones} />
           ) : (
-            <Text style={styles.privateNote}>Loading privacy zones...</Text>
+            <Text style={styles.privateNote}>Loading your hidden places…</Text>
           )}
           <Text style={styles.safetyFieldLabel}>Place name</Text>
           <TextInput
-            accessibilityLabel="Privacy zone name"
+            accessibilityLabel="Place name"
             value={zoneName}
             onChangeText={setZoneName}
             style={styles.input}
             placeholder="Place name"
             placeholderTextColor={tokens.text.secondary}
           />
-          <PrimaryButton label="Save my current location" onPress={() => void saveZone()} />
+          <PrimaryButton label="Hide where I’m standing" onPress={() => void saveZone()} />
           {zoneStatus && zonesLoaded ? (
             <Text accessibilityLiveRegion="polite" style={styles.privateNote}>
               {zoneStatus}
@@ -1081,8 +1082,8 @@ function SafetyScreen({
           <SharedWithYou api={api} />
           <SettingsGroup title="Invite a contact">
             <Text style={styles.settingsHint}>
-              Contacts must join TURFR and verify their email to accept. They can’t see your exact
-              location, route or past runs.
+              They need to join TURFR and confirm their email first. They never see your exact spot,
+              route or past runs.
             </Text>
             <View style={styles.settingStack}>
               <TextInput
@@ -1101,7 +1102,10 @@ function SafetyScreen({
               <Text style={styles.privateNote}>Loading safety contacts…</Text>
             )}
             {state === 'offline' && (
-              <ErrorState copy="Safety contacts are unavailable offline." onRetry={loadContacts} />
+              <ErrorState
+                copy="You’re offline, so we can’t load your contacts."
+                onRetry={loadContacts}
+              />
             )}
             {contacts.map((contact) => (
               <View key={contact.id} style={styles.contactRow}>
@@ -1124,12 +1128,12 @@ function SafetyScreen({
             <View style={styles.notice}>
               <Text style={styles.noticeIcon}>⌖</Text>
               <View style={styles.flexCopy}>
-                <Text style={styles.noticeTitle}>Approximate location</Text>
+                <Text style={styles.noticeTitle}>What they see</Text>
                 <Text style={styles.noticeCopy}>
-                  {shareStatus}. Share one run on this phone. Sharing ends when you finish or 60
-                  minutes after you turn it on, whichever comes first. Updates are at least 15
-                  minutes late and show an area at least 500 m across. Offline, your contact may
-                  still see earlier updates until you reconnect or time runs out.
+                  {shareStatus}. They see a rough area, at least 500 m wide and 15 minutes late. It
+                  covers one run on this phone and stops when you finish, or 60 minutes after you
+                  turn it on. If you lose signal, they may still see older updates until you’re back
+                  or time runs out.
                 </Text>
               </View>
             </View>
@@ -1150,14 +1154,14 @@ function SafetyScreen({
             ))}
           </SettingsGroup>
           <Text style={styles.safetyFooter}>
-            TURFR is not an emergency service. Contact local services if you are in immediate
-            danger.
+            TURFR is not an emergency service. If you’re in danger, call your local emergency
+            number.
           </Text>
         </>
       ) : (
-        <SettingsGroup title="Permissions & data">
+        <SettingsGroup title="Location access">
           <Setting
-            label="Precise location"
+            label="Location"
             value="Only while you run"
             onPress={() => void Linking.openSettings()}
           />
@@ -1173,7 +1177,7 @@ function ErrorState({ copy, onRetry }: { copy: string; onRetry?: () => void }) {
     <View style={[styles.notice, styles.warningNotice]}>
       <Text style={styles.noticeIcon}>!</Text>
       <View style={styles.flexCopy}>
-        <Text style={styles.noticeTitle}>Something needs attention</Text>
+        <Text style={styles.noticeTitle}>That didn’t work</Text>
         <Text style={styles.noticeCopy}>{copy}</Text>
         {onRetry && (
           <Pressable hitSlop={TEXT_TAP_SLOP} accessibilityRole="button" onPress={onRetry}>

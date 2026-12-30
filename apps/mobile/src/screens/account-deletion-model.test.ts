@@ -5,7 +5,7 @@ import { DELETION_EXPLANATION, canSubmitDeletion, deletionFailure } from './acco
 
 describe('account deletion model (ADR-0012)', () => {
   it('says plainly that deletion is permanent and immediate, with no grace period', () => {
-    expect(DELETION_EXPLANATION).toContain('cannot be undone');
+    expect(DELETION_EXPLANATION).toContain('can’t undo it');
     expect(DELETION_EXPLANATION).toContain('signed out on every device');
     expect(DELETION_EXPLANATION).not.toMatch(/30-day|waiting period|grace/i);
   });
@@ -27,7 +27,7 @@ describe('account deletion model (ADR-0012)', () => {
   });
 
   it('separates connectivity and rate limits from refusals', () => {
-    expect(deletionFailure(new AuthFailure('network')).message).toMatch(/could not be reached/);
+    expect(deletionFailure(new AuthFailure('network')).message).toMatch(/offline/);
     expect(deletionFailure(new ApiFailure(429, 'Too many attempts')).message).toMatch(/Too many/);
     expect(deletionFailure(new Error('boom')).message).toMatch(/Couldn’t delete your account/);
   });

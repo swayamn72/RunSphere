@@ -18,19 +18,21 @@ export function PrivacyZoneList({
   onRemove: (zone: PrivacyZoneResponse) => void;
 }) {
   const styles = useAppStyles();
-  if (zones.length === 0) return <Text style={styles.privateNote}>No privacy zones yet.</Text>;
+  if (zones.length === 0) return <Text style={styles.privateNote}>No hidden places yet.</Text>;
   return (
     <>
       {zones.map((zone) => (
         <View key={zone.id} style={styles.contactRow}>
           <View style={styles.flexCopy}>
             <Text style={styles.rowTitle}>{zone.name}</Text>
-            <Text style={styles.rowDetail}>{`${zone.radiusMeters} m around a saved center`}</Text>
+            <Text
+              style={styles.rowDetail}
+            >{`${zone.radiusMeters} m around this place is hidden`}</Text>
           </View>
           <Pressable
             hitSlop={TEXT_TAP_SLOP}
             accessibilityRole="button"
-            accessibilityLabel={`Remove privacy zone ${zone.name}`}
+            accessibilityLabel={`Stop hiding ${zone.name}`}
             onPress={() => onRemove(zone)}
           >
             <Text style={[styles.link, styles.destructive]}>Remove</Text>

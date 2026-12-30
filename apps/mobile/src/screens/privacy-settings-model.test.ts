@@ -54,7 +54,7 @@ describe('privacy settings screen (SI.5)', () => {
   });
 
   it('says what is never shared', () => {
-    expect(NEVER_SHARED).toMatch(/live location/);
+    expect(NEVER_SHARED).toMatch(/where you are right now/);
     expect(NEVER_SHARED).toMatch(/date of birth/);
     // Start and finish may be shown since ADR-0015, so this mustn't promise otherwise.
     expect(NEVER_SHARED).not.toMatch(/start and finish/);
@@ -68,7 +68,7 @@ describe('privacy settings screen (SI.5)', () => {
     expect(saveFailureMessage(new ApiFailure(500, 'Request to /v1/x failed (500).'))).not.toMatch(
       /\/v1\//
     );
-    expect(saveFailureMessage(new Error('x'))).toMatch(/previous setting is kept/);
+    expect(saveFailureMessage(new Error('x'))).toMatch(/Nothing has changed/);
   });
 
   it('hints at username rules while typing', () => {

@@ -47,7 +47,7 @@ const render = (zones: PrivacyZoneResponse[], onRemove = vi.fn()) => {
 
 describe('privacy zone list (M3.6)', () => {
   it('says so when there are no zones', () => {
-    expect(texts(render([]))).toEqual(['No privacy zones yet.']);
+    expect(texts(render([]))).toEqual(['No hidden places yet.']);
   });
 
   it('lists each zone by name, never by its coordinates', () => {
@@ -61,7 +61,7 @@ describe('privacy zone list (M3.6)', () => {
     const onRemove = vi.fn();
     const renderer = render([zone('a', 'Home'), zone('b', 'Work')], onRemove);
     const remove = renderer.root.find(
-      (node) => node.props.accessibilityLabel === 'Remove privacy zone Work'
+      (node) => node.props.accessibilityLabel === 'Stop hiding Work'
     );
     act(() => {
       (remove.props.onPress as () => void)();

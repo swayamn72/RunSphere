@@ -187,7 +187,7 @@ export const calculatedPace = (
 
 export const CLAIM_CHECKLIST = [
   `Close a loop worth at least ${turfPointsLabel(DEFAULT_CLAIM_RULE.minAreaSqm)}.`,
-  "Beat a rival's pace to carve into their turf.",
+  "Beat a rival's pace to take some of their turf.",
   'Longer loops can earn up to 15% Effort Grace when challenging a rival.'
 ] as const;
 

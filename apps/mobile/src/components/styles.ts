@@ -1483,7 +1483,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingVertical: space.md
     },
     /** A value and arrow that take only the room they need beside a row's text. */
-    settingTrailFit: { flex: 0, flexShrink: 1, maxWidth: '50%' },
+    settingTrailFit: { flex: 0, flexBasis: 'auto', flexShrink: 1, maxWidth: '50%' },
     /** Keeps a switch or value clear of the text beside it. */
     settingGap: { gap: space.md },
     /** Two fields side by side, as From and Until. */

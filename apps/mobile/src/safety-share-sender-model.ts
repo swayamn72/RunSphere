@@ -103,7 +103,7 @@ export const safetyShareStatus = (
   if (active.some((s) => now - (s.lastSentAtMs ?? startedAt) >= SAFETY_STALE_MS)) {
     return status('Safety · No recent update', true);
   }
-  if (active.some((s) => s.hidden)) return status('Safety · Area hidden by privacy zone');
+  if (active.some((s) => s.hidden)) return status('Safety · In a hidden place, not shown');
   if (lastQueuedAtMs === undefined) return status('Safety · Waiting for first update');
   return status('Safety');
 };

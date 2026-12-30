@@ -55,10 +55,10 @@ describe('a sanction as the account reads it', () => {
     const [row] = sanctionRows([sanction()]);
 
     expect(row?.kindLabel).toBe('Sharing paused');
-    expect(row?.statusLabel).toBe('In force');
+    expect(row?.statusLabel).toBe('Active');
     expect(row?.endsLabel).toBe('Ends 2026-09-08');
     expect(row?.effectLabel).toContain(
-      'You can still run, and your history and export are untouched'
+      'You can still run, and your past runs and data export aren’t affected'
     );
     expect(row?.statement).toBe('Your display name impersonated another member.');
   });
@@ -75,7 +75,7 @@ describe('a sanction as the account reads it', () => {
 
     expect(row?.kindLabel).toBe('Warning');
     expect(row?.effectLabel).toContain('Your account still works as usual');
-    expect(row?.endsLabel).toBe('A record, with no end date');
+    expect(row?.endsLabel).toBe('Stays on your account');
   });
 
   it('shows an ended sanction rather than dropping it from the record', () => {
@@ -145,8 +145,10 @@ describe('appealing', () => {
   });
 
   it('explains a refusal without claiming the appeal went through', () => {
-    expect(appealFailureNotice(new ApiFailure(409, 'no'))).toContain('cannot be appealed');
-    expect(appealFailureNotice(new ApiFailure(404, 'no'))).toContain('Reload to refresh');
+    expect(appealFailureNotice(new ApiFailure(409, 'no'))).toContain('can’t appeal that');
+    expect(appealFailureNotice(new ApiFailure(404, 'no'))).toContain(
+      'Open this page again to refresh'
+    );
     expect(appealFailureNotice(new AuthFailure('network'))).toContain('Reconnect');
     expect(appealFailureNotice(new Error('boom'))).toContain('Try again');
   });

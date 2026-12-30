@@ -260,12 +260,12 @@ export function PrivacySettingsScreen({
         </View>
         {TOGGLES.runs.map(toggleRow)}
         {onOpenSafety ? (
-          <Setting label="Privacy zones and safety contacts" onPress={onOpenSafety} />
+          <Setting label="Hidden places & safety contacts" onPress={onOpenSafety} />
         ) : null}
       </SettingsGroup>
 
       <SettingsGroup title="Turf">{TOGGLES.turf.map(toggleRow)}</SettingsGroup>
-      <SettingsGroup title="Boards">{TOGGLES.boards.map(toggleRow)}</SettingsGroup>
+      <SettingsGroup title="Leaderboards">{TOGGLES.boards.map(toggleRow)}</SettingsGroup>
 
       <Text style={styles.settingsHint}>{NEVER_SHARED}</Text>
       <Text style={styles.settingsHint}>{LOCATION_KEPT}</Text>

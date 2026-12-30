@@ -11,14 +11,14 @@ export const WATCHES_TITLE = 'Devices & connections';
 // Shared disclosure before either sign-in, including Polar (agreement 3.1.2).
 export const WATCHES_INTRO =
   'TURFR imports your watch runs, routes and heart rate. Only you can see your heart rate. Disconnect anytime.';
-export const WATCHES_TURF = 'Import watch runs within 3 days to claim turf.';
+export const WATCHES_TURF = 'Add a watch run within 3 days to claim its loop.';
 /** What this phone calls its store of runs. */
 export const storeName = (kind: PhoneHealthSource | undefined): string =>
   kind === 'apple_health' ? 'Apple Health' : 'Health Connect';
 export const connectLabel = (kind: PhoneHealthSource | undefined): string =>
   `Connect to ${storeName(kind)}`;
 export const connectHint = (kind: PhoneHealthSource | undefined): string =>
-  kind === 'apple_health' ? 'Import Apple Watch runs' : 'Import runs from Android';
+  kind === 'apple_health' ? 'Add runs from your Apple Watch' : 'Add runs from your other apps';
 export const GET_RUNS_LABEL = 'Get new runs';
 export const GETTING_RUNS_LABEL = 'Getting runs…';
 export const DISCONNECT_LABEL = 'Disconnect';
@@ -26,7 +26,7 @@ export const DISCONNECT_LABEL = 'Disconnect';
 export const disconnectQuestion = (kind: PhoneHealthSource | undefined): string =>
   `Keep runs from ${storeName(kind)}?`;
 export const DISCONNECT_DELETE_HINT =
-  'Deleting runs releases their turf. Reconnecting won’t restore them.';
+  'Delete them and you lose the ground they claimed. Connecting again won’t bring them back.';
 export const KEEP_RUNS_LABEL = 'Keep runs and disconnect';
 export const DELETE_RUNS_LABEL = 'Delete runs and disconnect';
 export const DELETING_RUNS_LABEL = 'Deleting runs…';
@@ -42,12 +42,12 @@ export const disconnectedNote = (deleted: number | 'kept'): string =>
       : `Disconnected. Deleted ${runs(deleted)}.`;
 export const OPEN_PLAY_STORE = 'Open the Play Store';
 export const HEALTH_CONNECT_PLAY_URL = 'market://details?id=com.google.android.apps.healthdata';
-export const GET_RUNS_FAILED = 'Couldn’t import runs. Try again.';
+export const GET_RUNS_FAILED = 'Couldn’t get your runs. Try again.';
 
-const PHONE_HAS_NO_HEALTH_CONNECT = 'Install Health Connect to import runs.';
-const HEALTH_CONNECT_NEEDS_UPDATE = 'Update Health Connect to import runs.';
-const NOT_ALLOWED = 'Allow exercise access in Health Connect to import runs.';
-const NOT_ALLOWED_APPLE = 'Allow workout access in Apple Health to import runs.';
+const PHONE_HAS_NO_HEALTH_CONNECT = 'Install Health Connect to add your runs.';
+const HEALTH_CONNECT_NEEDS_UPDATE = 'Update Health Connect to add your runs.';
+const NOT_ALLOWED = 'Allow exercise access in Health Connect to add your runs.';
+const NOT_ALLOWED_APPLE = 'Allow workout access in Apple Health to add your runs.';
 const NO_APPLE_HEALTH = 'Apple Health isn’t on this device.';
 /** Apple never says when access was refused, so an empty result says where to look. */
 const CHECK_APPLE_HEALTH =
@@ -88,9 +88,7 @@ export const resultLines = (summary: SyncSummary, kind?: PhoneHealthSource): str
   const lines: string[] = [];
   if (summary.added > 0) lines.push(`Added ${runs(summary.added)}.`);
   if (summary.needRoute.length > 0)
-    lines.push(
-      `Tap ${GET_RUNS_LABEL} to allow route access for ${runs(summary.needRoute.length)}.`
-    );
+    lines.push(`Tap ${GET_RUNS_LABEL} and allow the route for ${runs(summary.needRoute.length)}.`);
   if (summary.skipped > 0) lines.push(`Skipped ${runs(summary.skipped)} without a route.`);
   if (summary.stopped === 'offline') lines.push('Offline. Try again when connected.');
   if (lines.length === 0) lines.push('No new runs.');

@@ -194,7 +194,7 @@ describe('safety share sender', () => {
     await sender.settled();
     expect(sender.status('run-1', 'owner')).toMatchObject({
       warning: false,
-      label: expect.stringMatching(/privacy zone/i)
+      label: expect.stringMatching(/hidden place/i)
     });
     expect(sender.status('run-1', 'owner')?.lastQueuedAtMs).toBeUndefined();
     await advance(5);
@@ -301,7 +301,7 @@ describe('safety share sender', () => {
     old.resolve(queued);
     await sender.settled();
     expect(sender.status('run-1', 'owner')?.lastQueuedAtMs).toBeUndefined();
-    expect(sender.status('run-1', 'owner')?.label).toMatch(/privacy zone/i);
+    expect(sender.status('run-1', 'owner')?.label).toMatch(/hidden place/i);
   });
 
   it('holds a missing share until the follow-up check succeeds', async () => {

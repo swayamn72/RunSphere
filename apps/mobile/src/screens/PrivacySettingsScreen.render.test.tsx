@@ -83,14 +83,14 @@ describe('Privacy & visibility screen (SI.5)', () => {
   it('loads the saved settings and saves one change at a time', async () => {
     const api = stubApi(async (update) => ({ ...loaded, ...update }));
     const renderer = await render(api);
-    const ghost = switchFor(renderer, 'Allow Ghost Races on my loops');
+    const ghost = switchFor(renderer, 'Let others race my loops');
     expect(ghost.props.value).toBe(true);
 
     await act(async () =>
       (ghost.props as { onValueChange: (v: boolean) => void }).onValueChange(false)
     );
     expect(api.savePrivacySettings).toHaveBeenCalledWith({ ghostRaces: false });
-    expect(switchFor(renderer, 'Allow Ghost Races on my loops').props.value).toBe(false);
+    expect(switchFor(renderer, 'Let others race my loops').props.value).toBe(false);
   });
 
   it('puts the old value back when a save fails', async () => {

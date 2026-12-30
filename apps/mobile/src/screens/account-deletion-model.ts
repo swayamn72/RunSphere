@@ -13,14 +13,14 @@ import { AuthFailure } from '../auth-failure';
 export const DELETION_TITLE = 'Delete your account';
 
 export const DELETION_EXPLANATION =
-  'This permanently erases your profile, runs and routes, territory, XP, achievements, friends, clubs, and safety contacts. You will be signed out on every device, and erasure finishes within minutes. It cannot be undone.';
+  'This deletes everything for good: your profile, runs, ground, XP, achievements, friends and safety contacts. You’ll be signed out on every device, and it’s done within minutes. You can’t undo it.';
 
 export const DELETION_RETENTION_NOTE =
-  'A minimal record that an account was deleted is kept to prevent abuse. Export your data first if you want a copy.';
+  'We keep a small note that an account was deleted, to stop misuse. Export your data first if you want a copy.';
 
 export const DELETION_DONE_TITLE = 'Account deleted';
 export const DELETION_DONE_MESSAGE =
-  'Your account is being erased and this phone has been cleared.';
+  'Your account is being deleted, and this phone has been cleared.';
 
 /**
  * How this account proves it is its owner (ADR-0018): its password, or, for an
@@ -71,7 +71,7 @@ export const deletionFailure = (
       };
     if (error.kind === 'network' || error.kind === 'tls')
       return {
-        message: 'TURFR could not be reached. Try again when connected.',
+        message: 'You’re offline. Try again when connected.',
         sessionExpired: false
       };
   }

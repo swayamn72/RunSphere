@@ -45,18 +45,18 @@ export const TOGGLES: Readonly<
   runs: [
     {
       key: 'showRouteMaps',
-      label: 'Show route maps',
-      help: 'Maps are always trimmed around your privacy zones.'
+      label: 'Show my routes',
+      help: 'Off: others see your run without its map.'
     },
     {
       key: 'showStartTimes',
       label: 'Show start times',
-      help: 'Off: runs say "Morning run" instead of the time, so your routine stays yours.'
+      help: 'Off: others see "Morning run" instead of the time.'
     },
     {
       key: 'trimStartFinish',
       label: 'Hide start and finish',
-      help: 'Others see your routes without the first and last 200 m, even away from your privacy zones.'
+      help: 'On: others don’t see the first and last 200 m of your routes.'
     }
   ],
   turf: [
@@ -68,27 +68,27 @@ export const TOGGLES: Readonly<
     {
       key: 'drawGround',
       label: 'Show my ground on the map',
-      help: 'Off: you keep your ground and your score, but others don’t see it.'
+      help: 'Off: others can’t see your ground. You keep it, and your points.'
     },
     {
       key: 'ghostRaces',
-      label: 'Allow Ghost Races on my loops',
-      help: 'Others can race a trimmed copy of your loop. It never shows where you started.'
+      label: 'Let others race my loops',
+      help: 'They run your loop against your time. They never see where you started.'
     }
   ],
   boards: [
     {
       key: 'friendBoard',
-      label: 'Friend board',
-      help: 'Turn off to leave the weekly board and hide it.'
+      label: 'Friends leaderboard',
+      help: 'Off: you leave it, and you won’t see it either.'
     }
   ]
 };
 
 export const PROFILE_HELP: Readonly<Record<Audience, string>> = {
-  everyone: 'Anyone can see your name, @username, avatar and area.',
+  everyone: 'Anyone can see your name, @username, picture and area.',
   friends: 'Only friends can open your profile.',
-  only_me: 'Your profile is private. Boards you join still show your username.'
+  only_me: 'Your profile is private. Leaderboards you join still show your username.'
 };
 
 /**
@@ -96,20 +96,20 @@ export const PROFILE_HELP: Readonly<Record<Audience, string>> = {
  * the route including start and finish unless "Hide start and finish" is on.
  */
 export const RUNS_HELP: Readonly<Record<Audience, string>> = {
-  everyone: 'Anyone can see the date, distance, time, pace and route of verified runs.',
-  friends: 'Friends can see the date, distance, time, pace and route of verified runs.',
+  everyone: 'Anyone can see your runs: day, distance, time, pace and route.',
+  friends: 'Friends can see your runs: day, distance, time, pace and route.',
   only_me: 'Only you see your runs.'
 };
 
 /** Shown under the runs choice: what is cut whatever the choice. */
-export const RUNS_ALWAYS_CUT = 'Routes always hide your privacy zones.';
+export const RUNS_ALWAYS_CUT = 'Your hidden places never show.';
 
 export const NEVER_SHARED =
-  'Your profile never shows your live location, privacy zones, raw GPS data, date of birth or email.';
+  'Your profile never shows where you are right now, your hidden places, your date of birth or your email.';
 
 /** What sign-up no longer explains: how long the detailed points are kept. */
 export const LOCATION_KEPT =
-  'After 30 days we delete the detailed location from a run. The route on its map stays.';
+  'We keep the exact GPS points of a run for 30 days, then delete them. The route on your map stays.';
 
 /** Apply a change locally before the server confirms, so switches feel instant. */
 export const applyChange = (
@@ -120,7 +120,7 @@ export const applyChange = (
 export const saveFailureMessage = (error: unknown): string =>
   error instanceof ApiFailure && error.status === 429
     ? 'Lots of changes just now. Wait a minute, then try again.'
-    : failureMessage(error, "Couldn't save that. Your previous setting is kept.");
+    : failureMessage(error, "Couldn't save that. Nothing has changed.");
 
 /** Username field help while typing, before asking the server. */
 export const usernameHint = (typed: string): string | undefined => {

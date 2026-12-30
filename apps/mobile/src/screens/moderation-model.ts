@@ -61,10 +61,10 @@ export const SANCTION_KIND_LABEL: Readonly<Record<SanctionKind, string>> = {
 };
 
 export const SANCTION_KIND_EFFECT: Readonly<Record<SanctionKind, string>> = {
-  warning: 'Warning recorded. Your account still works as usual.',
+  warning: 'This is only a warning. Your account still works as usual.',
   social_suspension:
-    'Boards, challenges, and competitions are paused for you. You can still run, and your history and export are untouched.',
-  account_suspension: 'Your account cannot be used while this applies.'
+    'You can’t join leaderboards, challenges or competitions for now. You can still run, and your past runs and data export aren’t affected.',
+  account_suspension: 'You can’t use your account while this lasts.'
 };
 
 export interface SanctionRow {
@@ -95,11 +95,11 @@ const appealStatusLabel = (sanction: Sanction): string | undefined => {
 export const sanctionRows = (sanctions: readonly Sanction[]): readonly SanctionRow[] =>
   sanctions.map((sanction) => {
     const kindLabel = SANCTION_KIND_LABEL[sanction.kind];
-    const statusLabel = sanction.inForce ? 'In force' : 'Ended';
+    const statusLabel = sanction.inForce ? 'Active' : 'Ended';
     const endsLabel = sanction.expiresAt
       ? `Ends ${sanction.expiresAt.slice(0, 10)}`
       : sanction.kind === 'warning'
-        ? 'A record, with no end date'
+        ? 'Stays on your account'
         : 'No end date';
     return {
       id: sanction.id,
@@ -132,8 +132,9 @@ export const validateAppeal = (
 
 export const appealFailureNotice = (error: unknown): string => {
   if (error instanceof ApiFailure) {
-    if (error.status === 409) return 'That decision cannot be appealed any more.';
-    if (error.status === 404) return 'That decision is no longer listed. Reload to refresh.';
+    if (error.status === 409) return 'You can’t appeal that any more.';
+    if (error.status === 404)
+      return 'That isn’t on your account any more. Open this page again to refresh.';
   }
   if (error instanceof AuthFailure && (error.kind === 'network' || error.kind === 'tls'))
     return 'Offline. Reconnect to send your appeal.';

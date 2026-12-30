@@ -22,7 +22,7 @@ describe('Watches and devices words (ADR-0020 4c)', () => {
     expect(resultLines({ ...nothing, added: 1 })).toEqual(['Added 1 run.']);
     expect(resultLines({ ...nothing, added: 2, needRoute: [session], skipped: 3 })).toEqual([
       'Added 2 runs.',
-      'Tap Get new runs to allow route access for 1 run.',
+      'Tap Get new runs and allow the route for 1 run.',
       'Skipped 3 runs without a route.'
     ]);
     expect(resultLines({ ...nothing, stopped: 'offline' })).toEqual([

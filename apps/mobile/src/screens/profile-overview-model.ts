@@ -14,7 +14,7 @@ export const achievementCount = (earned: number | undefined, total?: number): st
 export const XP_INFO_COPY = 'XP raises your profile level.';
 
 export const FAIR_PLAY_PRIVACY = [
-  'TURFR checks GPS and pace before you can claim a loop.',
-  'Your phone checks your identity. Biometrics and passcodes stay on your device.',
-  'Runs start private. Claiming turf shares your loop on the map with privacy zones hidden.'
+  'We check the GPS and pace of a run before it can claim a loop.',
+  'Before a run, your phone may ask for your fingerprint, face or passcode. We never see them.',
+  'Friends can see your runs unless you change that. A loop you claim shows on the Turf map unless you turn that off. Your hidden places never show.'
 ] as const;

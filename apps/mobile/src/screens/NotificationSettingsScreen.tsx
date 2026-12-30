@@ -97,7 +97,7 @@ export function NotificationSettingsScreen({
       setNotice('');
       confirm();
     } catch {
-      if (mounted.current) setNotice('Couldn’t save notification settings. Try again.');
+      if (mounted.current) setNotice('Couldn’t save that. Try again.');
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -147,7 +147,7 @@ export function NotificationSettingsScreen({
 
               <SettingsGroup title="On this phone">
                 <SwitchRow
-                  label="Push alerts"
+                  label="Show alerts"
                   hint={PUSH_UNAVAILABLE_HINT}
                   value={edited.channels.push}
                   onChange={(next) => setEdited(setPushEnabled(edited, next))}
@@ -156,7 +156,7 @@ export function NotificationSettingsScreen({
                   label="Quiet hours"
                   hint={
                     edited.quietHours
-                      ? `${quietHoursSummary(edited)}. Push alerts wait; your inbox still updates.`
+                      ? `${quietHoursSummary(edited)}. Alerts wait until after. You can still see them under the bell.`
                       : 'Off'
                   }
                   value={edited.quietHours !== undefined}
@@ -185,8 +185,8 @@ export function NotificationSettingsScreen({
                 <View style={styles.settingBlock}>
                   <View style={styles.fieldPair}>
                     <DraftField
-                      label="Daily push limit, 1 to 200"
-                      accessibilityLabel="Daily push limit"
+                      label="Most alerts in a day, 1 to 200"
+                      accessibilityLabel="Most alerts in a day"
                       numeric
                       value={String(edited.maxPerDay)}
                       accepts={(value) => parseDailyCap(value) !== undefined}
@@ -205,7 +205,7 @@ export function NotificationSettingsScreen({
 
           <SettingsGroup title="Email">
             <SwitchRow
-              label="Product news"
+              label="News from TURFR"
               hint={MARKETING_CONSENT_HINT}
               value={edited.marketingConsent}
               onChange={(next) => setEdited(setMarketingConsent(edited, next))}
@@ -218,8 +218,8 @@ export function NotificationSettingsScreen({
             </Text>
           )}
           <PrimaryButton
-            accessibilityLabel="Save notification settings"
-            label={busy ? 'Saving…' : 'Save notification settings'}
+            accessibilityLabel="Save alert settings"
+            label={busy ? 'Saving…' : 'Save'}
             disabled={busy || (!dirty && !confirmed)}
             onPress={() => void commit()}
             confirmed={confirmed}
