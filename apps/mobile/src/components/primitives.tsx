@@ -13,6 +13,8 @@ import { motion, springs } from '@runsphere/ui';
 import { Text } from './Text';
 import { useAppStyles } from './styles';
 import { Chevron } from './Chevron';
+import { Icon } from './Icon';
+import type { IconName } from './lucide-icons';
 import { AnimatedIconSwap } from './AnimatedIconSwap';
 import { useAppTheme } from '../theme/theme';
 import { slopFor } from './touch';
@@ -149,16 +151,21 @@ export function Stat({
   );
 }
 
-export function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+/** A card of settings rows, with its name above it. A card whose rows speak for themselves has none. */
+export function SettingsGroup({ title, children }: { title?: string; children: React.ReactNode }) {
   const styles = useAppStyles();
   return (
-    <View style={styles.settingsGroup}>
-      <Text accessibilityRole="header" style={styles.settingsTitle}>
-        {title}
-      </Text>
-      {/* Pulled down a pixel so the last row's divider sits under the card's
-          own border instead of drawing a second line above it. */}
-      <View style={{ marginBottom: -1 }}>{children}</View>
+    <View style={styles.settingsSection}>
+      {title ? (
+        <Text accessibilityRole="header" style={styles.settingsTitle}>
+          {title}
+        </Text>
+      ) : null}
+      <View style={styles.settingsGroup}>
+        {/* Pulled down a pixel so the last row's divider sits under the card's
+            own border instead of drawing a second line above it. */}
+        <View style={{ marginBottom: -1 }}>{children}</View>
+      </View>
     </View>
   );
 }
@@ -214,12 +221,14 @@ export function BackHeader({
 
 export function Setting({
   label,
+  icon,
   value,
   onPress,
   destructive = false,
   disabled = false
 }: {
   label: string;
+  icon?: IconName;
   value?: string;
   onPress?: () => void;
   destructive?: boolean;
@@ -237,6 +246,15 @@ export function Setting({
       android_ripple={{ color: tokens.scrim.subtle }}
       style={[styles.setting, disabled && styles.settingDisabled]}
     >
+      {icon ? (
+        <View style={styles.settingIcon}>
+          <Icon
+            name={icon}
+            size={20}
+            color={destructive ? tokens.status.error : tokens.text.accent}
+          />
+        </View>
+      ) : null}
       <Text style={[styles.rowTitle, destructive && styles.destructive]}>{label}</Text>
       <View style={styles.settingTrail}>
         {value && (

@@ -94,6 +94,10 @@ import {
 } from './moderation-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
 import { HapticsSetting } from './HapticsSetting';
+import { colourThemeLabels } from './appearance-model';
+import { Chevron } from '../components/Chevron';
+import { CrewAvatar } from '../components/CrewMascot';
+import { pickedCrew } from '../crew';
 
 type RemoteState = HomeRemoteState;
 
@@ -227,7 +231,7 @@ export function ProfileScreen({
   initialScreen?: 'profile' | 'notifications' | 'settings' | 'privacy';
 }) {
   const styles = useAppStyles();
-  const { tokens } = useAppTheme();
+  const { tokens, colourTheme } = useAppTheme();
   const [screen, setScreen] = useState<
     | 'profile'
     | 'settings'
@@ -242,6 +246,9 @@ export function ProfileScreen({
     | 'achievements'
     | 'clubs'
     | 'delete-account'
+    | 'look'
+    | 'data'
+    | 'help'
     | 'watches'
   >(initialScreen);
   // Edit profile and Achievements open from the overview and from Settings, so
@@ -252,6 +259,12 @@ export function ProfileScreen({
     setScreen(target);
   };
   const goBack = () => setScreen(returnTo);
+  // Kept apart from `returnTo`, which "Your profile" still needs for its own Back.
+  const [pictureFrom, setPictureFrom] = useState<'profile' | 'identity'>('profile');
+  const openPicture = (from: typeof pictureFrom) => {
+    setPictureFrom(from);
+    setScreen('picture');
+  };
   // Alerts opens from the inbox as well as from Settings. Kept apart from
   // `returnTo`, which the inbox still needs for its own Back.
   const [alertsReturnTo, setAlertsReturnTo] = useState<'notifications' | 'settings'>('settings');
@@ -259,13 +272,40 @@ export function ProfileScreen({
     setAlertsReturnTo(from);
     setScreen('notification-settings');
   };
+  // Android's back button goes up one screen, as the arrow does. Screens left
+  // out answer it themselves, or keep what they did before.
+  const backTo = (
+    {
+      settings: 'profile',
+      look: 'settings',
+      data: 'settings',
+      help: 'settings',
+      'change-email': 'data',
+      'delete-account': 'data',
+      privacy: returnTo,
+      goals: returnTo,
+      identity: returnTo,
+      picture: pictureFrom
+    } as Partial<Record<typeof screen, typeof screen>>
+  )[screen];
+  useEffect(() => {
+    if (!backTo) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setScreen(backTo);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backTo]);
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
   const { value: profile, loading: profileLoading } = useProfileResource(
     resources.profile,
     overview || screen === 'settings'
   );
-  const { value: identity } = useProfileResource(resources.identity, overview);
+  const { value: identity } = useProfileResource(
+    resources.identity,
+    overview || screen === 'settings'
+  );
   const { value: progression, loading: progressionLoading } = useProfileResource(
     resources.progression,
     overview
@@ -282,6 +322,7 @@ export function ProfileScreen({
   const mapCredit = mapCreditText();
   const legal = legalLinks((page) => api.legalPageUrl(page));
   const supportUrl = api.supportPageUrl();
+  const hasHelp = Boolean(onReplayTour || supportUrl || legal.length > 0 || mapCredit);
   const loadRunLog = useCallback(
     (cursor?: string) => (cursor ? api.getRunLog(cursor) : resources.runs.load()),
     [api, resources]
@@ -291,7 +332,7 @@ export function ProfileScreen({
     sanctions,
     loaded: sanctionsLoaded,
     reload: reloadSanctions
-  } = useSanctions(api, screen === 'settings');
+  } = useSanctions(api, screen === 'settings' || screen === 'data');
   const [appealDrafts, setAppealDrafts] = useState<Readonly<Record<string, string>>>({});
   const [appealNotice, setAppealNotice] = useState('');
   const [appealBusy, setAppealBusy] = useState(false);
@@ -339,7 +380,7 @@ export function ProfileScreen({
     return (
       <DeleteAccountScreen
         api={api}
-        onBack={() => setScreen('settings')}
+        onBack={() => setScreen('data')}
         onDeleted={async () => {
           // The server has already revoked every session; this clears what
           // the device itself holds for the account.
@@ -362,8 +403,8 @@ export function ProfileScreen({
       <AccountRecoveryScreen
         api={api}
         kind="change-email"
-        onBack={() => setScreen('settings')}
-        onDone={() => setScreen('settings')}
+        onBack={() => setScreen('data')}
+        onDone={() => setScreen('data')}
       />
     );
   if (screen === 'privacy')
@@ -372,14 +413,22 @@ export function ProfileScreen({
     );
   if (screen === 'goals') return <GoalsScreen api={api} onBack={goBack} />;
   if (screen === 'identity')
-    return <ProfileIdentityScreen api={api} onBack={goBack} onSaved={resources.profile.write} />;
+    return (
+      <ProfileIdentityScreen
+        api={api}
+        onBack={goBack}
+        onSaved={resources.profile.write}
+        onIdentitySaved={resources.identity.write}
+        onOpenPicture={() => openPicture('identity')}
+      />
+    );
   if (screen === 'picture')
     return (
       <PickRunnerScreen
         api={api}
         avatarKey={profile?.cosmetic.avatarKey}
         initials={profileInitials(profile?.displayName)}
-        onBack={goBack}
+        onBack={() => setScreen(pictureFrom)}
         onSaved={resources.profile.write}
       />
     );
@@ -434,101 +483,36 @@ export function ProfileScreen({
         onSessionExpired={onSessionExpired}
       />
     );
-  const settingsView = (
-    <>
-      <AppearanceSettings />
-      <ColourThemePicker />
-      <HapticsSetting />
-      <SettingsGroup title="Account">
-        <Setting
-          label="Your name"
-          value={profile?.displayName ?? 'Not set'}
-          onPress={() => openFrom('settings', 'identity')}
-        />
-        <Setting label="Profile picture" onPress={() => openFrom('settings', 'picture')} />
-        <Setting label="Change email" onPress={() => setScreen('change-email')} />
-        <Setting label="Alerts" onPress={() => openAlerts('settings')} />
-      </SettingsGroup>
-      <SettingsGroup title="Privacy & safety">
-        <Setting label="Privacy & visibility" onPress={() => openFrom('settings', 'privacy')} />
-        <Setting label="Location & safety" onPress={() => setScreen('safety')} />
-        <Setting label="How we check runs" onPress={() => setFairPlayOpen(true)} />
-      </SettingsGroup>
-      <BottomSheet
-        visible={fairPlayOpen}
-        title="How we check runs"
-        onClose={() => setFairPlayOpen(false)}
-        actions={<PrimaryButton label="Done" onPress={() => setFairPlayOpen(false)} />}
-      >
-        {FAIR_PLAY_PRIVACY.map((detail) => (
-          <Text key={detail} style={styles.lead}>
-            {detail}
-          </Text>
-        ))}
-      </BottomSheet>
-      {CLUBS_ENABLED && (
-        <SettingsGroup title="Community">
-          <Setting label="Clubs" onPress={() => setScreen('clubs')} />
+  if (screen === 'look')
+    return (
+      <>
+        <BackHeader label="Look and feel" onBack={() => setScreen('settings')} prominent />
+        <AppearanceSettings />
+        <ColourThemePicker />
+        <HapticsSetting />
+      </>
+    );
+  if (screen === 'data')
+    return (
+      <>
+        <BackHeader label="Data and account" onBack={() => setScreen('settings')} prominent />
+        <SettingsGroup>
+          <Setting label="Change email" onPress={() => setScreen('change-email')} />
+          <Setting label="Export your data" onPress={() => void requestExport()} />
+          <Setting label="Delete account" destructive onPress={() => setScreen('delete-account')} />
         </SettingsGroup>
-      )}
-      <SettingsGroup title="Goals & runs">
-        <Setting label="Weekly goals" onPress={() => openFrom('settings', 'goals')} />
-        <Setting label="Achievements" onPress={() => openFrom('settings', 'achievements')} />
-        {WEARABLES_ENABLED && accountId && (
-          <Setting label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
-        )}
-      </SettingsGroup>
-      <SettingsGroup title="Account status">
         {sanctionsLoaded && sanctions.length === 0 && (
-          <Text style={styles.settingsHint}>{NO_SANCTIONS_MESSAGE}</Text>
+          <SettingsGroup title="Account status">
+            <Text style={styles.settingsHint}>{NO_SANCTIONS_MESSAGE}</Text>
+          </SettingsGroup>
         )}
-        {appealNotice !== '' && <Text style={styles.settingsHint}>{appealNotice}</Text>}
-        {sanctionRows(sanctions).map((row) => (
-          <View
-            key={row.id}
-            accessible
-            accessibilityLabel={row.accessibilityLabel}
-            style={styles.settingStack}
-          >
-            <Text style={styles.rowTitle}>{`${row.kindLabel} · ${row.statusLabel}`}</Text>
-            <Text style={styles.rowDetail}>{row.statement}</Text>
-            <Text style={styles.settingsHint}>{row.effectLabel}</Text>
-            <Text style={styles.settingsHint}>{row.endsLabel}</Text>
-            {row.appealStatusLabel && (
-              <Text style={styles.settingsHint}>{row.appealStatusLabel}</Text>
-            )}
-            {row.canAppeal && (
-              <>
-                <Text style={styles.settingsHint}>{APPEAL_CONSEQUENCE}</Text>
-                <TextInput
-                  accessibilityLabel={`Appeal the ${row.kindLabel.toLowerCase()}`}
-                  multiline
-                  onChangeText={(text) =>
-                    setAppealDrafts((drafts) => ({ ...drafts, [row.id]: text }))
-                  }
-                  placeholder="What should a moderator know?"
-                  placeholderTextColor={tokens.text.secondary}
-                  style={styles.input}
-                  value={appealDrafts[row.id] ?? ''}
-                />
-                <PrimaryButton
-                  accessibilityLabel="Send appeal"
-                  label={appealBusy ? 'Sending…' : 'Send appeal'}
-                  disabled={appealBusy}
-                  onPress={() => void sendAppeal(row.id)}
-                />
-              </>
-            )}
-          </View>
-        ))}
-      </SettingsGroup>
-      <SettingsGroup title="Data and account">
-        <Setting label="Export your data" onPress={() => void requestExport()} />
-        <Setting label="Log out" onPress={confirmLogout} />
-        <Setting label="Delete account" destructive onPress={() => setScreen('delete-account')} />
-      </SettingsGroup>
-      {(onReplayTour || supportUrl || legal.length > 0 || mapCredit) && (
-        <SettingsGroup title="Help & legal">
+      </>
+    );
+  if (screen === 'help')
+    return (
+      <>
+        <BackHeader label="Help & legal" onBack={() => setScreen('settings')} prominent />
+        <SettingsGroup>
           {onReplayTour && (
             <Setting
               label="Replay the tour"
@@ -561,7 +545,129 @@ export function ProfileScreen({
             />
           )}
         </SettingsGroup>
-      )}
+      </>
+    );
+
+  // Only a runner with a warning or restriction sees this, first thing in Settings.
+  const accountNotice = (sanctions.length > 0 || appealNotice !== '') && (
+    <SettingsGroup title="Account status">
+      {appealNotice !== '' && <Text style={styles.settingsHint}>{appealNotice}</Text>}
+      {sanctionRows(sanctions).map((row) => (
+        <View
+          key={row.id}
+          accessible
+          accessibilityLabel={row.accessibilityLabel}
+          style={styles.settingStack}
+        >
+          <Text style={styles.rowTitle}>{`${row.kindLabel} · ${row.statusLabel}`}</Text>
+          <Text style={styles.rowDetail}>{row.statement}</Text>
+          <Text style={styles.settingsHint}>{row.effectLabel}</Text>
+          <Text style={styles.settingsHint}>{row.endsLabel}</Text>
+          {row.appealStatusLabel && (
+            <Text style={styles.settingsHint}>{row.appealStatusLabel}</Text>
+          )}
+          {row.canAppeal && (
+            <>
+              <Text style={styles.settingsHint}>{APPEAL_CONSEQUENCE}</Text>
+              <TextInput
+                accessibilityLabel={`Appeal the ${row.kindLabel.toLowerCase()}`}
+                multiline
+                onChangeText={(text) =>
+                  setAppealDrafts((drafts) => ({ ...drafts, [row.id]: text }))
+                }
+                placeholder="What should a moderator know?"
+                placeholderTextColor={tokens.text.secondary}
+                style={styles.input}
+                value={appealDrafts[row.id] ?? ''}
+              />
+              <PrimaryButton
+                accessibilityLabel="Send appeal"
+                label={appealBusy ? 'Sending…' : 'Send appeal'}
+                disabled={appealBusy}
+                onPress={() => void sendAppeal(row.id)}
+              />
+            </>
+          )}
+        </View>
+      ))}
+    </SettingsGroup>
+  );
+  const character = pickedCrew(profile?.cosmetic.avatarKey);
+  const settingsView = (
+    <>
+      {accountNotice}
+      <SettingsGroup>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Your profile"
+          onPress={() => openFrom('settings', 'identity')}
+          style={({ pressed }) => [styles.settingsPerson, pressed && styles.buttonPressed]}
+        >
+          <View style={[styles.bigAvatar, styles.profileIdentityAvatar]}>
+            {character ? (
+              <CrewAvatar character={character} size={64} />
+            ) : (
+              <Text style={styles.bigAvatarText}>{profileInitials(profile?.displayName)}</Text>
+            )}
+          </View>
+          <View style={styles.flexCopy}>
+            <Text style={styles.sectionTitle}>{profileNameLabel(profile?.displayName)}</Text>
+            <Text style={styles.rowDetail}>{handle ? `@${handle}` : 'Your profile'}</Text>
+          </View>
+          <Chevron direction="forward" size={16} color={tokens.text.secondary} />
+        </Pressable>
+      </SettingsGroup>
+      <SettingsGroup>
+        <Setting
+          icon="palette"
+          label="Look and feel"
+          value={colourThemeLabels[colourTheme]}
+          onPress={() => setScreen('look')}
+        />
+        <Setting icon="bell" label="Alerts" onPress={() => openAlerts('settings')} />
+        <Setting icon="target" label="Weekly goals" onPress={() => openFrom('settings', 'goals')} />
+        {WEARABLES_ENABLED && accountId && (
+          <Setting icon="watch" label={WATCHES_TITLE} onPress={() => setScreen('watches')} />
+        )}
+        {CLUBS_ENABLED && <Setting icon="users" label="Clubs" onPress={() => setScreen('clubs')} />}
+      </SettingsGroup>
+      {/* The privacy notice sends runners to this heading and to "Data and account" by name. */}
+      <SettingsGroup title="Privacy & safety">
+        <Setting
+          icon="eye"
+          label="Privacy & visibility"
+          onPress={() => openFrom('settings', 'privacy')}
+        />
+        <Setting icon="map-pin" label="Location & safety" onPress={() => setScreen('safety')} />
+        <Setting
+          icon="shield-check"
+          label="How we check runs"
+          onPress={() => setFairPlayOpen(true)}
+        />
+      </SettingsGroup>
+      <SettingsGroup>
+        <Setting icon="user" label="Data and account" onPress={() => setScreen('data')} />
+        {hasHelp && (
+          <Setting
+            icon="circle-question-mark"
+            label="Help & legal"
+            onPress={() => setScreen('help')}
+          />
+        )}
+        <Setting icon="log-out" label="Log out" onPress={confirmLogout} />
+      </SettingsGroup>
+      <BottomSheet
+        visible={fairPlayOpen}
+        title="How we check runs"
+        onClose={() => setFairPlayOpen(false)}
+        actions={<PrimaryButton label="Done" onPress={() => setFairPlayOpen(false)} />}
+      >
+        {FAIR_PLAY_PRIVACY.map((detail) => (
+          <Text key={detail} style={styles.lead}>
+            {detail}
+          </Text>
+        ))}
+      </BottomSheet>
     </>
   );
 
@@ -589,7 +695,7 @@ export function ProfileScreen({
           progression={progression}
           {...(profile?.cosmetic.tier ? { tier: profile.cosmetic.tier } : {})}
           flush
-          onPickAvatar={() => openFrom('profile', 'picture')}
+          onPickAvatar={() => openPicture('profile')}
           onEditName={() => openFrom('profile', 'identity')}
           onOpenSettings={() => setScreen('settings')}
         />

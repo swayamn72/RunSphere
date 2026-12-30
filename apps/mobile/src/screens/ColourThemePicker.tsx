@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingBottom: space.lg,
-    paddingTop: space.sm,
+    paddingTop: space.lg,
     rowGap: space.md
   },
   option: { alignItems: 'center', gap: space.xs, width: '33.33%' },

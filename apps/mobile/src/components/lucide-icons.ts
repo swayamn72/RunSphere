@@ -11,6 +11,15 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M5 12h14' } },
     { tag: 'path', attributes: { d: 'm12 5 7 7-7 7' } }
   ],
+  bell: [
+    { tag: 'path', attributes: { d: 'M10.268 21a2 2 0 0 0 3.464 0' } },
+    {
+      tag: 'path',
+      attributes: {
+        d: 'M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'
+      }
+    }
+  ],
   calendar: [
     { tag: 'path', attributes: { d: 'M8 2v4' } },
     { tag: 'path', attributes: { d: 'M16 2v4' } },
@@ -18,6 +27,11 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M3 10h18' } }
   ],
   check: [{ tag: 'path', attributes: { d: 'M20 6 9 17l-5-5' } }],
+  'circle-question-mark': [
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '10' } },
+    { tag: 'path', attributes: { d: 'M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5' } },
+    { tag: 'path', attributes: { d: 'M12 17h.01' } }
+  ],
   ellipsis: [
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '1' } },
     { tag: 'circle', attributes: { cx: '19', cy: '12', r: '1' } },
@@ -76,6 +90,32 @@ export const lucideIcons = {
     { tag: 'rect', attributes: { width: '18', height: '11', x: '3', y: '11', rx: '2', ry: '2' } },
     { tag: 'path', attributes: { d: 'M7 11V7a5 5 0 0 1 10 0v4' } }
   ],
+  'log-out': [
+    { tag: 'path', attributes: { d: 'm16 17 5-5-5-5' } },
+    { tag: 'path', attributes: { d: 'M21 12H9' } },
+    { tag: 'path', attributes: { d: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4' } }
+  ],
+  'map-pin': [
+    {
+      tag: 'path',
+      attributes: {
+        d: 'M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0'
+      }
+    },
+    { tag: 'circle', attributes: { cx: '12', cy: '10', r: '3' } }
+  ],
+  palette: [
+    {
+      tag: 'path',
+      attributes: {
+        d: 'M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z'
+      }
+    },
+    { tag: 'circle', attributes: { cx: '13.5', cy: '6.5', r: '.5', fill: 'currentColor' } },
+    { tag: 'circle', attributes: { cx: '17.5', cy: '10.5', r: '.5', fill: 'currentColor' } },
+    { tag: 'circle', attributes: { cx: '6.5', cy: '12.5', r: '.5', fill: 'currentColor' } },
+    { tag: 'circle', attributes: { cx: '8.5', cy: '7.5', r: '.5', fill: 'currentColor' } }
+  ],
   'shield-check': [
     {
       tag: 'path',
@@ -85,17 +125,38 @@ export const lucideIcons = {
     },
     { tag: 'path', attributes: { d: 'm9 12 2 2 4-4' } }
   ],
+  target: [
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '10' } },
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '6' } },
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '2' } }
+  ],
   'user-plus': [
     { tag: 'path', attributes: { d: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2' } },
     { tag: 'circle', attributes: { cx: '9', cy: '7', r: '4' } },
     { tag: 'line', attributes: { x1: '19', x2: '19', y1: '8', y2: '14' } },
     { tag: 'line', attributes: { x1: '22', x2: '16', y1: '11', y2: '11' } }
   ],
+  user: [
+    { tag: 'path', attributes: { d: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2' } },
+    { tag: 'circle', attributes: { cx: '12', cy: '7', r: '4' } }
+  ],
   users: [
     { tag: 'path', attributes: { d: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2' } },
     { tag: 'path', attributes: { d: 'M16 3.128a4 4 0 0 1 0 7.744' } },
     { tag: 'path', attributes: { d: 'M22 21v-2a4 4 0 0 0-3-3.87' } },
     { tag: 'circle', attributes: { cx: '9', cy: '7', r: '4' } }
+  ],
+  watch: [
+    { tag: 'path', attributes: { d: 'M12 10v2.2l1.6 1' } },
+    {
+      tag: 'path',
+      attributes: { d: 'm16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05' }
+    },
+    {
+      tag: 'path',
+      attributes: { d: 'm7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05' }
+    },
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '6' } }
   ]
 } satisfies Record<string, readonly IconShape[]>;
 

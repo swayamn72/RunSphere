@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { Text, TextInput } from '../components/Text';
-import type { Profile } from '@runsphere/contracts';
+import type { IdentityResponse, Profile } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
-import { BackHeader, PrimaryButton, SettingsGroup } from '../components/primitives';
+import { BackHeader, PrimaryButton, Setting, SettingsGroup } from '../components/primitives';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
 import { useAppTheme } from '../theme/theme';
@@ -16,6 +16,7 @@ import {
   type IdentityState
 } from './profile-model';
 import { TEXT_TAP_SLOP } from '../components/touch';
+import { UsernameAndArea } from './UsernameAndArea';
 
 /**
  * The display name (milestone 2.9).
@@ -31,11 +32,15 @@ import { TEXT_TAP_SLOP } from '../components/touch';
 export function ProfileIdentityScreen({
   api,
   onBack,
-  onSaved
+  onSaved,
+  onIdentitySaved,
+  onOpenPicture
 }: {
   api: MobileApiClient;
   onBack: () => void;
   onSaved?: (profile: Profile) => void;
+  onIdentitySaved?: (identity: IdentityResponse) => void;
+  onOpenPicture?: () => void;
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
@@ -97,7 +102,7 @@ export function ProfileIdentityScreen({
 
   return (
     <>
-      <BackHeader label="Your name" onBack={onBack} prominent />
+      <BackHeader label="Your profile" onBack={onBack} prominent />
       <Text accessibilityLiveRegion="polite" style={styles.visuallyHidden}>
         {notice}
       </Text>
@@ -119,7 +124,7 @@ export function ProfileIdentityScreen({
       {state === 'loading' && <Text style={styles.rowDetail}>Loading your name.</Text>}
 
       {(state === 'ready' || state === 'unset') && (
-        <SettingsGroup title="What other runners see">
+        <SettingsGroup title="Your name">
           <View style={styles.settingStack}>
             <TextInput
               accessibilityLabel="Your name"
@@ -138,9 +143,6 @@ export function ProfileIdentityScreen({
               onPress={() => void save()}
               confirmed={confirmed}
             />
-            <Text style={styles.rowDetail}>
-              {draft.length}/{DISPLAY_NAME_MAX} characters
-            </Text>
           </View>
         </SettingsGroup>
       )}
@@ -169,6 +171,13 @@ export function ProfileIdentityScreen({
           </View>
         </View>
       )}
+
+      <UsernameAndArea api={api} {...(onIdentitySaved ? { onSaved: onIdentitySaved } : {})} />
+      {onOpenPicture ? (
+        <SettingsGroup>
+          <Setting label="Change picture" onPress={onOpenPicture} />
+        </SettingsGroup>
+      ) : null}
     </>
   );
 }

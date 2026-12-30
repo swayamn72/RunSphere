@@ -1431,17 +1431,24 @@ export const createAppStyles = (t: SemanticTokens) =>
       borderColor: t.border.subtle,
       borderRadius: radius.sheet,
       borderWidth: 1,
-      marginBottom: space.lg,
       overflow: 'hidden'
     },
+    settingsSection: { marginBottom: space.xl },
     settingsTitle: {
-      color: t.text.primary,
-      fontSize: 15,
-      fontWeight: '700',
-      paddingHorizontal: space.lg,
-      paddingTop: space.lg
+      color: t.text.secondary,
+      fontSize: 13,
+      fontWeight: '600',
+      paddingBottom: space.sm,
+      paddingHorizontal: space.xs
     },
-    appearanceBody: { padding: space.lg, paddingTop: space.md },
+    settingIcon: { marginRight: space.md },
+    settingsPerson: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: space.md,
+      padding: space.lg
+    },
+    appearanceBody: { padding: space.lg },
     appearanceSelected: { backgroundColor: t.action.selected },
     appearanceSelectedLabel: { color: t.text.onSelected },
     setting: {
@@ -1469,7 +1476,7 @@ export const createAppStyles = (t: SemanticTokens) =>
       lineHeight: 17,
       paddingBottom: space.md,
       paddingHorizontal: 15,
-      paddingTop: 7
+      paddingTop: space.md
     },
     settingStack: { padding: 15 },
     // A stacked row (label, then a control under it) with the same edges and
