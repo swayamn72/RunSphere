@@ -278,4 +278,33 @@ describe('the competition sweep', () => {
 
     expect(database.statements[0]!.sql).toContain("status IN ('published', 'open', 'closed')");
   });
+
+  it('filters by the next transition before the limit, oldest first and then by id', async () => {
+    const database = fakeDatabase();
+    await processCompetitions(database.db(), AFTER_CLOSE);
+
+    const { sql, values } = database.statements[0]!;
+    const query = sql.replace(/\s+/g, ' ');
+    const transition =
+      "CASE status WHEN 'published' THEN period_start::timestamp AT TIME ZONE 'Asia/Kolkata' " +
+      "WHEN 'open' THEN period_end::timestamp AT TIME ZONE 'Asia/Kolkata' " +
+      "WHEN 'closed' THEN closed_at + dispute_period_hours * interval '1 hour' END";
+    expect(query).toContain(`AND ${transition} <= $1 ORDER BY ${transition}, id LIMIT 100`);
+    expect(values).toEqual([AFTER_CLOSE]);
+  });
+
+  it.each([
+    [0, '2026-09-14T00:00:00.000Z'],
+    [72, '2026-09-17T00:00:00.000Z']
+  ])('finalizes exactly when a %i hour dispute period ends', async (hours, endsAt) => {
+    const due = [
+      competition({ status: 'closed', closed_at: AFTER_CLOSE, dispute_period_hours: hours })
+    ];
+    const end = new Date(endsAt);
+
+    await expect(
+      processCompetitions(fakeDatabase({ due }).db(), new Date(end.getTime() - 1))
+    ).resolves.toBe(0);
+    await expect(processCompetitions(fakeDatabase({ due }).db(), end)).resolves.toBe(1);
+  });
 });

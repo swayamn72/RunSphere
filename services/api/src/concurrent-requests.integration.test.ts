@@ -11,7 +11,7 @@ import { rankWeekStart } from '@runsphere/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Test only: the API never imports the worker, but the lock they share is
 // only proved by running both.
-import { closeCompetition } from '../../worker/src/competitions.js';
+import { closeCompetition, processCompetitions } from '../../worker/src/competitions.js';
 import { hideAccountPendingErasure } from './account-withdrawal.js';
 import { buildApp } from './app.js';
 import { createAccessToken } from './auth.js';
@@ -439,6 +439,34 @@ describePostgis('competitions closing and ranking (B129, B130)', { timeout: 30_0
         [`runsphere://competitions/${competitionId}`]
       )
     ).rows.map((row) => row.account_id);
+
+  it('opens a due competition at Kolkata midnight behind 100 pending disputes', async () => {
+    const staff = await runner();
+    const rows = await db.query<{ id: string; status: string }>(
+      `INSERT INTO competitions (title, mode, status, published_at, period_start, period_end,
+        min_prior_active_weeks, rewards, dispute_period_hours, rule_version, created_by_account_id,closed_at)
+       SELECT 'Dispute window', 'active_minutes',
+         CASE WHEN i=101 THEN 'published' ELSE 'closed' END, '2001-01-01',
+         CASE WHEN i=101 THEN DATE '2001-02-01' ELSE DATE '2001-01-25' END,
+         CASE WHEN i=101 THEN DATE '2001-02-08' ELSE DATE '2001-02-01' END,
+         0, '', 48, rule.version, $1::uuid,
+         CASE WHEN i<=100 THEN TIMESTAMPTZ '2001-01-31 18:30:00+00' END
+       FROM generate_series(1,101) i,
+         (SELECT max(version) AS version FROM rule_versions
+          WHERE kind = 'competition' AND superseded_at IS NULL) rule
+       RETURNING id,status`,
+      [staff.id]
+    );
+    competitions.push(...rows.rows.map((row) => row.id));
+    const dueId = rows.rows.find((row) => row.status === 'published')!.id;
+    const state = async () =>
+      (await db.query<{ status: string }>('SELECT status FROM competitions WHERE id = $1', [dueId]))
+        .rows[0]!.status;
+    await processCompetitions(db, new Date('2001-01-31T18:29:59Z'));
+    expect(await state()).toBe('published');
+    await processCompetitions(db, new Date('2001-01-31T18:30:00Z'));
+    expect(await state()).toBe('open');
+  });
 
   it('neither scores nor notifies a runner whose withdrawal was accepted first', async () => {
     const [stays, leaves] = [await runner(), await runner()];

@@ -39,6 +39,17 @@ type Queryable = Pick<Database, 'query'>;
 const DUE_COLUMNS = `id, mode, status, period_start::text AS period_start,
   period_end::text AS period_end, dispute_period_hours, rule_version, closed_at`;
 
+/**
+ * When the clock next moves a competition: the SQL twin of
+ * `competitionStatusDue`, so the two must change together. It is null, and so
+ * never due, for a closed row with no `closed_at`, as in the domain.
+ */
+const NEXT_TRANSITION_AT = `CASE status
+    WHEN 'published' THEN period_start::timestamp AT TIME ZONE 'Asia/Kolkata'
+    WHEN 'open' THEN period_end::timestamp AT TIME ZONE 'Asia/Kolkata'
+    WHEN 'closed' THEN closed_at + dispute_period_hours * interval '1 hour'
+  END`;
+
 interface DueCompetitionRow {
   id: string;
   mode: ChallengeMode;
@@ -218,12 +229,16 @@ export const processCompetitions = async (
   db: Database,
   now: Date = new Date()
 ): Promise<number> => {
+  // Filtered before the limit: otherwise 100 rows still waiting, such as closed
+  // events in a long dispute period, would keep a due one out of every sweep.
   const due = await db.query<DueCompetitionRow>(
     `SELECT ${DUE_COLUMNS}
      FROM competitions
      WHERE status IN ('published', 'open', 'closed')
-     ORDER BY competitions.period_end
-     LIMIT 100`
+       AND ${NEXT_TRANSITION_AT} <= $1
+     ORDER BY ${NEXT_TRANSITION_AT}, id
+     LIMIT 100`,
+    [now]
   );
 
   let advanced = 0;

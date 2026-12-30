@@ -88,6 +88,11 @@ the runs is still available. No rejected or deleted copy is automatically restor
 Manual taps during a quiet read share one follow-up when route approval is needed. Watches
 uses a separate completion timestamp, independent of the pending-route read window.
 
+### B170 — A page of future transitions could starve due competitions (S2, fixed 2026-12-30)
+
+The sweep now filters and orders by the next transition before taking 100 rows. A database test
+checks the opening boundary with 100 earlier competitions in their dispute windows.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
