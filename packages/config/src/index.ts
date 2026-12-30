@@ -101,7 +101,9 @@ export const redactUrlSecrets = (url: string): string =>
         // Malformed inputs must not cause request logging to throw.
         return field;
       }
-      return /^(token|code|state|latitude|longitude|lat|lon|lng)$/.test(name)
+      return /^(token|code|state|latitude|longitude|lat|lon|lng|west|east|south|north|bounds|bbox|cursor)$/.test(
+        name
+      )
         ? `${separator}${key}=[REDACTED]`
         : field;
     });
@@ -122,7 +124,9 @@ export const requestLogSerializer = (request: LoggedRequest) => {
   const remotePort = request.socket?.remotePort;
   return {
     method: request.method,
-    url: redactUrlSecrets(request.url),
+    // Home derives its map window from a recent route. Keep the path for
+    // diagnostics, but never carry query values into the request log.
+    url: redactUrlSecrets(request.url.split(/[?#]/, 1)[0] ?? ''),
     ...(typeof version === 'string' ? { version } : {}),
     ...(request.host === undefined ? {} : { host: request.host }),
     ...(request.ip === undefined ? {} : { remoteAddress: request.ip }),

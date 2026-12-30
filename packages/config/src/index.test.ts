@@ -109,6 +109,21 @@ describe('URL secret redaction', () => {
     );
   });
 
+  it('keeps map bounds, cursor values and unfamiliar query fields out of request logs', () => {
+    const path = '/v1/territory/claims';
+    const query = '?west=W&%73outh=S&EAST=E&north=N&cursor=C&unknown=SECRET';
+    expect(redactUrlSecrets(path + query)).toBe(
+      path +
+        '?west=[REDACTED]&%73outh=[REDACTED]&EAST=[REDACTED]&north=[REDACTED]&cursor=[REDACTED]&unknown=SECRET'
+    );
+    for (const endpoint of [path, '/v1/runs', '/v1/territory/claims/clusters', '/v1/quests']) {
+      expect(requestLogSerializer({ method: 'GET', url: endpoint + query }).url).toBe(endpoint);
+    }
+    expect(
+      requestLogSerializer({ method: 'GET', url: '/v1/invites/PRIVATE/accept?limit=1' }).url
+    ).toBe('/v1/invites/[REDACTED]/accept');
+  });
+
   it('logs the same request fields as Fastify, with the URL redacted', () => {
     expect(
       requestLogSerializer({
@@ -121,7 +136,7 @@ describe('URL secret redaction', () => {
       })
     ).toEqual({
       method: 'GET',
-      url: '/verify-email?token=[REDACTED]',
+      url: '/verify-email',
       host: 'api.example',
       remoteAddress: '203.0.113.7',
       remotePort: 4000
