@@ -29,6 +29,7 @@
 			<array>
 				<string>runsphere</string>
 				<string>com.runsphere.app</string>
+				<string>com.googleusercontent.apps.311513557706-r3t1g97rb3vvvvjjk8fotf6t1bdsu9r2</string>
 			</array>
 		</dict>
 		<dict>
@@ -39,7 +40,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>5</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSMinimumSystemVersion</key>

@@ -249,7 +249,7 @@ const config: ExpoConfig = {
     icon: './assets/ios-icon.png',
     // Incremented per App Store Connect upload; `eas.json` auto-increments it
     // for the production profile.
-    buildNumber: '4',
+    buildNumber: '5',
     // Phone-only at launch: the layouts are designed and checked at phone
     // widths, and an iPad build would be reviewed as a stretched phone app.
     supportsTablet: false,
