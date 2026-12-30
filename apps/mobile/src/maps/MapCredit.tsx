@@ -1,87 +1,84 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
-import { Pressable } from '../components/Pressable';
+import { useEffect, useSyncExternalStore } from 'react';
+import { StyleSheet } from 'react-native';
 import { radius, space } from '@runsphere/ui';
-import { Icon } from '../components/Icon';
+import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
 import { TEXT_TAP_SLOP } from '../components/touch';
 import { useAppTheme } from '../theme/theme';
 import { resolveMapRenderPlan } from './map-config';
 import { assertAttributionFontSize, attributionFontSize } from './map-model';
 
-/** How long the credit reads in full before it folds into the small "i". */
+/** OpenStreetMap's own rule for how long a credit stays before it may go by itself. */
 export const CREDIT_OPEN_MS = 5_000;
 
+/** Where the licence stays easy to find once the credit has gone (Settings links here). */
+export const MAP_LICENCE_URL = 'https://www.openstreetmap.org/copyright';
+
+let credited = false;
+const listeners = new Set<() => void>();
+const setCredited = (next: boolean) => {
+  credited = next;
+  listeners.forEach((listener) => listener());
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** The map data credit's words, or undefined when no map provider is set. */
+export const mapCreditText = (): string | undefined => {
+  const plan = resolveMapRenderPlan();
+  return plan.kind === 'provider' ? plan.provider.attribution : undefined;
+};
+
 /**
- * The map data credit. OpenStreetMap's licence needs it reachable on every map,
- * so it folds away instead of going: open for a moment, then an "i" that brings
- * it back.
+ * The map data credit, once each time the app starts (ADR-0031). OpenStreetMap's
+ * licence needs people to see it, not to see it on every map: Home shows it for
+ * five seconds, and after that no map does. A map opened sooner, such as a run
+ * picked up after a restart, shows it instead.
  */
-export function MapCredit({ credit, bottom }: { credit: string; bottom: number }) {
+export function MapCredit({
+  credit = mapCreditText(),
+  bottom
+}: {
+  credit?: string;
+  bottom: number;
+}) {
   const { tokens } = useAppTheme();
-  const [open, setOpen] = useState(true);
+  const done = useSyncExternalStore(subscribe, () => credited);
+  const shown = Boolean(credit) && !done;
   useEffect(() => {
-    if (!open) return;
-    const timer = setTimeout(() => setOpen(false), CREDIT_OPEN_MS);
+    if (!shown) return;
+    const timer = setTimeout(() => setCredited(true), CREDIT_OPEN_MS);
     return () => clearTimeout(timer);
-  }, [open]);
+  }, [shown]);
+  if (!shown) return null;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Map attribution: ${credit}`}
-      accessibilityState={{ expanded: open }}
+      accessibilityLabel={`Map data: ${credit}. Dismiss`}
       hitSlop={TEXT_TAP_SLOP}
-      onPress={() => setOpen(!open)}
+      onPress={() => setCredited(true)}
       style={[styles.credit, { backgroundColor: tokens.map.scrim, bottom }]}
     >
-      {open ? (
-        <Text maxFontSizeMultiplier={1.3} style={[styles.text, { color: tokens.map.controlText }]}>
-          {credit}
-        </Text>
-      ) : (
-        <Icon name="info" color={tokens.map.controlText} size={16} />
-      )}
+      <Text maxFontSizeMultiplier={1.3} style={[styles.text, { color: tokens.map.controlText }]}>
+        {credit}
+      </Text>
     </Pressable>
   );
 }
 
+/** For tests only: as if the app had just started. */
+export const resetMapCredit = (): void => setCredited(false);
+
 const styles = StyleSheet.create({
   credit: {
     borderRadius: radius.control,
-    left: space.sm,
-    maxWidth: '72%',
-    paddingHorizontal: 6,
+    left: space.lg,
+    maxWidth: '80%',
+    paddingHorizontal: space.sm,
     paddingVertical: space.xs,
     position: 'absolute'
   },
   text: { fontSize: assertAttributionFontSize(attributionFontSize), lineHeight: 16 }
 });
-
-/**
- * The same credit as plain text, for screens that draw a native map directly
- * rather than through `MapSurface`.
- */
-export function MapCreditLabel({ style }: { style?: StyleProp<TextStyle> }) {
-  const { tokens } = useAppTheme();
-  const plan = resolveMapRenderPlan();
-  if (plan.kind !== 'provider') return null;
-  const { attribution } = plan.provider;
-  return (
-    <Text
-      accessibilityLabel={`Map attribution: ${attribution}`}
-      style={[
-        {
-          alignSelf: 'flex-start',
-          backgroundColor: tokens.map.scrim,
-          color: tokens.map.controlText,
-          fontSize: attributionFontSize,
-          paddingHorizontal: space.xs,
-          paddingVertical: space.xxs
-        },
-        style
-      ]}
-    >
-      {attribution}
-    </Text>
-  );
-}

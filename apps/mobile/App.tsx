@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
 import { acceptsAccountRecovery, accountRecoveryPending } from './src/account-recovery-model';
@@ -84,6 +84,8 @@ import { markTurfStorySeen, setTurfStoryStore } from './src/screens/turf-story-m
 import { registerForPush, revokePushRegistration } from './src/push-registration';
 import { nativePushTokenSource, pushRegistrationStore } from './src/push-registration.native';
 import { RunMapScreen } from './src/screens/RunMapScreen';
+import { dockClearance } from './src/navigation/dock';
+import { MapCredit } from './src/maps/MapCredit';
 import { TabBar } from './src/navigation/TabBar';
 import { useTabAvatar } from './src/navigation/use-tab-avatar';
 import { GlowBackdrop } from './src/components/GlowBackdrop';
@@ -251,6 +253,7 @@ export default function App() {
 }
 
 function RunSphereApp() {
+  const insets = useSafeAreaInsets();
   const styles = useAppStyles();
   const [onboarding, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
   const [activeTab, setActiveTab] = useState<Tab>(landingTab);
@@ -997,6 +1000,10 @@ function RunSphereApp() {
                 <FocusedFlexShell>{content}</FocusedFlexShell>
               )}
             </SurfaceScope>
+            {/* Once each time the app starts; after that no map shows it (ADR-0031). */}
+            {isTabBarVisible(shell) && activeTab !== 'Run' && (
+              <MapCredit bottom={dockClearance(insets.bottom)} />
+            )}
             {isTabBarVisible(shell) && (
               <TabBar
                 activeTab={activeTab}

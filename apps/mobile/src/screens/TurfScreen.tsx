@@ -1311,8 +1311,7 @@ export function TurfScreen({
         </View>
 
         {renderPlan.kind === 'provider' && !mapInfoOpen && (
-          // The native credit is off on this map; OpenStreetMap's licence still
-          // needs one on screen (B144).
+          // Only if the app opened here before Home could show it (ADR-0031).
           <MapCredit
             credit={renderPlan.provider.attribution}
             bottom={dockOffset + (sheetOpen ? sheetHeight + space.md : 0) + space.sm}

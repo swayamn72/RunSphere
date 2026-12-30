@@ -3,7 +3,7 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { Chevron } from '../components/Chevron';
 import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapCreditLabel } from '../maps/MapCredit';
+import { MapCredit } from '../maps/MapCredit';
 import {
   Camera,
   GeoJSONSource,
@@ -314,13 +314,7 @@ export function RunReplayScreen({
         </View>
       </View>
 
-      <MapCreditLabel
-        style={{
-          position: 'absolute',
-          left: insets.left + space.sm,
-          bottom: insets.bottom + space.lg + space.xxxl + space.lg
-        }}
-      />
+      <MapCredit bottom={insets.bottom + space.lg + space.xxxl + space.lg} />
       {mapReady && !playing && (
         <View style={[styles.bottom, { paddingBottom: insets.bottom + space.lg }]}>
           <Pressable

@@ -14,7 +14,6 @@ import { NavigationIcon } from '../components/NavigationIcon';
 import { PixelLabel } from '../components/PixelLabel';
 import { Text } from '../components/Text';
 import { pickedCrew, type CrewCharacter } from '../crew';
-import { MapCreditLabel } from '../maps/MapCredit';
 import { MapPicture } from '../maps/MapPicture';
 import { cameraFor, styleWithGround } from '../maps/map-snapshot-model';
 import { themeTokens } from '../theme/colour-themes';
@@ -557,8 +556,6 @@ export function HomeTurfCard({
           <Text style={styles.claimText}>Claim your loop</Text>
         </Pressable>
       )}
-      {/* For this map and the quest circles. In the layout, so it covers nothing. */}
-      <MapCreditLabel style={styles.credit} />
     </View>
   );
 }
@@ -902,14 +899,6 @@ const createStyles = (
       minHeight: 48
     },
     claimText: { color: button.ink, fontSize: 15, fontWeight: '700' },
-    credit: {
-      alignSelf: 'flex-end',
-      backgroundColor: 'transparent',
-      color: card.textMuted,
-      marginRight: space.md,
-      marginTop: -space.sm,
-      paddingBottom: space.sm
-    },
     friends: { gap: space.md, padding: space.lg },
     friendRank: {
       color: card.textMuted,

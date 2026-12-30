@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MAP_LICENCE_URL, mapCreditText } from '../maps/MapCredit';
 import { failureMessage } from '../failure-copy';
 import { PrivacyZoneList } from './PrivacyZoneList';
 import { SharedWithYou } from './SharedWithYou';
@@ -278,6 +279,7 @@ export function ProfileScreen({
     [training.value, windowWeeks]
   );
   const handle = identity?.username;
+  const mapCredit = mapCreditText();
   const legal = legalLinks((page) => api.legalPageUrl(page));
   const supportUrl = api.supportPageUrl();
   const loadRunLog = useCallback(
@@ -525,7 +527,7 @@ export function ProfileScreen({
         <Setting label="Log out" onPress={confirmLogout} />
         <Setting label="Delete account" destructive onPress={() => setScreen('delete-account')} />
       </SettingsGroup>
-      {(onReplayTour || supportUrl || legal.length > 0) && (
+      {(onReplayTour || supportUrl || legal.length > 0 || mapCredit) && (
         <SettingsGroup title="Help & legal">
           {onReplayTour && (
             <Setting
@@ -550,6 +552,14 @@ export function ProfileScreen({
               onPress={() => void Linking.openURL(link.url)}
             />
           ))}
+          {mapCredit && (
+            // The licence must stay easy to find once the map credit has gone (ADR-0031).
+            <Setting
+              label="Map data"
+              value={mapCredit}
+              onPress={() => void Linking.openURL(MAP_LICENCE_URL)}
+            />
+          )}
         </SettingsGroup>
       )}
     </>

@@ -4,7 +4,7 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -23,23 +23,44 @@ vi.mock('react-native', async () => {
 });
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
-const { MapCredit, CREDIT_OPEN_MS } = await import('./MapCredit.js');
+const { MapCredit, CREDIT_OPEN_MS, resetMapCredit } = await import('./MapCredit.js');
+
+const open = () => {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<MapCredit credit="Example Maps" bottom={8} />);
+  });
+  return renderer;
+};
+const shown = (renderer: ReactTestRenderer) =>
+  JSON.stringify(renderer.toJSON()).includes('"children":["Example Maps"]');
 
 describe('the map credit', () => {
-  it('folds away after a moment and comes back on a tap', () => {
+  beforeEach(() => {
     vi.useFakeTimers();
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(<MapCredit credit="Example Maps" bottom={8} />);
-    });
-    const shown = () => JSON.stringify(renderer.toJSON()).includes('"children":["Example Maps"]');
-    expect(shown()).toBe(true);
-    act(() => void vi.advanceTimersByTime(CREDIT_OPEN_MS));
-    expect(shown()).toBe(false);
-    const button = renderer.root.findByType('Pressable' as React.ElementType);
-    expect(button.props.accessibilityLabel).toContain('Example Maps');
-    act(() => button.props.onPress());
-    expect(shown()).toBe(true);
-    vi.useRealTimers();
+    act(resetMapCredit);
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('shows for five seconds, then on no map until the app starts again', () => {
+    const first = open();
+    act(() => void vi.advanceTimersByTime(CREDIT_OPEN_MS - 1));
+    expect(shown(first)).toBe(true);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(first.toJSON()).toBeNull();
+    expect(open().toJSON()).toBeNull();
+  });
+
+  it('starts again on the next map when the first closed too soon', () => {
+    const first = open();
+    act(() => void vi.advanceTimersByTime(CREDIT_OPEN_MS - 1));
+    act(() => first.unmount());
+    expect(shown(open())).toBe(true);
+  });
+
+  it('goes with a tap', () => {
+    const map = open();
+    act(() => map.root.findByType('Pressable' as React.ElementType).props.onPress());
+    expect(map.toJSON()).toBeNull();
   });
 });
