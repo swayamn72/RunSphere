@@ -31,3 +31,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0029: Ask about hiding home at the first run](0029-hide-home-at-first-run.md) — **amends ADR-0014** (sign-up order) and **ADR-0023** (one question before the first run)
 - [ADR-0030: Home is a calm dashboard](0030-home-dashboard.md) — **amends ADR-0026** (Home's glow and gradient card) and **ADR-0024** (the start button beside the tabs begins a run)
 - [ADR-0031: The map credit shows once](0031-map-credit-once.md) — when the app starts, then only in Settings
+- [ADR-0032: The Speed T logo](0032-speed-t-logo.md) — replaces the lime loop and the old globe

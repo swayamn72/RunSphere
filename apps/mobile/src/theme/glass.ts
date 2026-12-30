@@ -44,7 +44,7 @@ export interface GlassPalette {
   };
 }
 
-const heroInk = {
+export const heroInk = {
   ink: '#101010',
   inkMuted: '#2B2B2B',
   onInk: '#FFFFFF',

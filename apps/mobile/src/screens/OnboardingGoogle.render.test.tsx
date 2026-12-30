@@ -43,6 +43,9 @@ vi.mock('react-native-svg', async () => {
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
     default: native('Svg'),
+    Defs: native('Defs'),
+    LinearGradient: native('LinearGradient'),
+    Stop: native('Stop'),
     Path: native('Path'),
     Circle: native('Circle'),
     Rect: native('Rect'),

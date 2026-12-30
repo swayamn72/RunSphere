@@ -1,0 +1,10 @@
+<!-- Written by scripts/brand-assets.mjs. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1.63,3.18 L22.8,3.18 L20.82,8.54 L15.86,8.54 L11.32,20.82 L5.46,20.82 L10,8.54 L3.15,8.54 L3.57,7.4 L10.43,7.4 L10.78,6.44 L2.07,6.44 L2.5,5.29 L11.21,5.29 L11.56,4.33 L1.21,4.33 Z" />
+</vector>

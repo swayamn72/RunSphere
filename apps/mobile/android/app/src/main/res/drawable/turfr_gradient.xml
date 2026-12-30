@@ -1,0 +1,9 @@
+<!-- Written by scripts/brand-assets.mjs. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="315"
+        android:centerColor="#F0A3E4"
+        android:endColor="#FFC6A3"
+        android:startColor="#B9A0FF"
+        android:type="linear" />
+</shape>

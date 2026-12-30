@@ -167,7 +167,7 @@ export function ShareCardFace({ card }: { card: RunShareCard }) {
     <View style={[local.card, { backgroundColor: world.map.night }]}>
       <View style={local.header}>
         <View style={local.wordmark}>
-          <TurfrMark color={world.route.quick} />
+          <TurfrMark size={26} />
           <Text allowFontScaling={false} style={[local.brand, { color: world.hud.text }]}>
             TURFR
           </Text>
