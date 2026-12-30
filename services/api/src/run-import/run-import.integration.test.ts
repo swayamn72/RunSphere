@@ -535,6 +535,64 @@ describePostgis('runs synced from Health Connect (ADR-0020, step 4a)', () => {
     expect(again.json()).toMatchObject({ id, status: 'deleted' });
   });
 
+  it('does not promote a rejected Health Connect duplicate after removing the claimed Polar run', async () => {
+    const token = await register();
+    const accountId = accountIdOf(token);
+    const start = anHourAgo();
+    const providerUser = randomUUID();
+    const connected = await db.query<{ id: string }>(
+      `INSERT INTO wearable_connections (account_id, provider, provider_user_id, tokens)
+       VALUES ($1, 'polar', $2, $3) RETURNING id`,
+      [accountId, providerUser, Buffer.from('sealed-placeholder')]
+    );
+    const connectionId = connected.rows[0]!.id;
+    const polarRun = async () => {
+      const grant = await db.query<{ grant_id: string }>(
+        'SELECT grant_id FROM wearable_connections WHERE id = $1',
+        [connectionId]
+      );
+      return storeImportedRun(db, {
+        accountId,
+        source: 'polar',
+        sourceActivityId: 'polar-overlap',
+        points: points(start),
+        deletedStaysDeleted: true,
+        connection: { id: connectionId, grantId: grant.rows[0]!.grant_id }
+      });
+    };
+    const polar = await polarRun();
+    await processActivity(db, polar.id);
+    expect(await runRow(polar.id)).toMatchObject({ status: 'derived' });
+    const claim = await db.query<{ id: string }>(
+      `INSERT INTO territory_claims (account_id, activity_id, boundary, centroid, area_sqm,
+          distance_metres, duration_seconds, capture_count, lineage_id, season_month)
+       SELECT $1, $2, shape, ST_Centroid(shape), ST_Area(shape::geography), 440, 300, 1,
+         gen_random_uuid(), to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM')
+       FROM (SELECT ST_MakeEnvelope(1,1,1.001,1.001,4326) AS shape) fixture RETURNING id`,
+      [accountId, polar.id]
+    );
+    const hc = (await syncedRun(token, start, 'hc-overlap')).json<{ id: string }>();
+    await processActivity(db, hc.id);
+    expect(await runRow(hc.id)).toMatchObject({
+      status: 'rejected',
+      rejection_reason: 'duplicate'
+    });
+    const removed = await app.inject({
+      method: 'DELETE',
+      url: '/v1/activity-sources/polar/runs',
+      headers: { authorization: `Bearer ${token}` }
+    });
+    expect(removed.json()).toMatchObject({ deleted: 1 });
+    expect(await polarRun()).toMatchObject({ id: polar.id, stored: false, status: 'deleted' });
+    const again = await syncedRun(token, start, 'hc-overlap', { finalize: false });
+    expect(again.json()).toMatchObject({ id: hc.id, status: 'rejected' });
+    const released = await db.query(
+      'SELECT 1 FROM territory_claims WHERE id = $1 AND run_deleted_at IS NOT NULL AND released_at IS NOT NULL',
+      [claim.rows[0]!.id]
+    );
+    expect(released.rowCount).toBe(1);
+  });
+
   it('keeps the phone’s copy when the same run is also synced from the watch', async () => {
     const token = await register();
     const start = anHourAgo();
