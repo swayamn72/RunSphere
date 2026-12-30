@@ -31,7 +31,9 @@ const open = () => {
   act(() => {
     renderer = create(<MapCredit credit="Example Maps" bottom={8} />);
   });
-  onTestFinished(() => act(() => renderer.unmount()));
+  onTestFinished(() => {
+    act(() => renderer.unmount());
+  });
   return renderer;
 };
 const shown = (renderer: ReactTestRenderer) =>
