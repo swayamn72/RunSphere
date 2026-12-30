@@ -203,6 +203,28 @@ describePostgis('sign-up with date of birth and username (ADR-0014)', () => {
     });
     expect(reread.json()).toMatchObject({ trimStartFinish: true });
   });
+
+  it('leaves settings unreviewed after a start/finish-only save, until audiences are set', async () => {
+    const fresh = await runner('review');
+    const reviewed = async () =>
+      (
+        (
+          await app.inject({ method: 'GET', url: '/v1/privacy-settings', headers: as(fresh) })
+        ).json() as { reviewed: boolean }
+      ).reviewed;
+
+    const trimmed = await settle(fresh, { trimStartFinish: true });
+    expect(trimmed.json()).toMatchObject({ trimStartFinish: true, reviewed: false });
+    expect(await reviewed()).toBe(false);
+
+    const saved = await settle(fresh, { profileVisibility: 'friends', runsVisibility: 'only_me' });
+    expect(saved.json()).toMatchObject({ trimStartFinish: true, reviewed: true });
+
+    // A later start/finish change doesn't undo the review.
+    const again = await settle(fresh, { trimStartFinish: false });
+    expect(again.json()).toMatchObject({ trimStartFinish: false, reviewed: true });
+    expect(await reviewed()).toBe(true);
+  });
 });
 
 describePostgis('search and profiles respect every runner’s settings (ADR-0014)', () => {

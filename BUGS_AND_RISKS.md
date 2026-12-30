@@ -23,6 +23,11 @@ public and searchable. The sign-up flow now keeps both choices independently, ev
 narrows who can see runs. Both controls stay locked while a save is pending. Render tests cover
 private and mixed choices across Back and Continue.
 
+### B155 — A failed audience save looked successful (S1 privacy, fixed 2026-12-30)
+
+Sign-up now keeps the choices and offers a retry until the write succeeds. A change to trimming
+alone no longer marks the audience review complete. Covered by mobile and PostGIS tests.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

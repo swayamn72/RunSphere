@@ -6,7 +6,7 @@ import { GoButton } from '../components/GoButton';
 import { SegmentedChoice } from '../components/SegmentedTabs';
 import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
-import { failureMessage } from '../failure-copy';
+import { FAILURE_COPY, failureMessage } from '../failure-copy';
 import { AUDIENCE_OPTIONS, RUNS_HELP, type Audience } from './privacy-settings-model';
 import { VisibilityPreview } from './VisibilityPreview';
 import { runsCappedNote } from './visibility-preview-model';
@@ -23,9 +23,9 @@ export interface SocialChoices {
  * Sign-up's "Who can see you" step (ADR-0014, SI.4): profile visibility with
  * Everyone pre-selected and who sees your runs with Friends pre-selected
  * (ADR-0015, M9 9.27), over a preview that changes with them. Home area lives
- * in Settings and hiding home is asked at the first run (ADR-0029). Nothing
- * here blocks: both choices can be changed later in Privacy & visibility, and
- * a failed save still lets the runner continue.
+ * in Settings and hiding home is asked at the first run (ADR-0029). The step
+ * only moves on once the choices are saved: a new account starts public, so
+ * continuing past a failed save could leave a private runner visible.
  */
 export function OnboardingSocialStep({
   api,
@@ -64,10 +64,15 @@ export function OnboardingSocialStep({
         nameOnGround: audience === 'everyone'
       });
     } catch (error) {
-      setNotice(failureMessage(error, "Couldn't save that now. You can change it in settings."));
+      const reason = failureMessage(error, 'Try again.');
+      setNotice(
+        `Couldn't save your choices. ${reason === FAILURE_COPY.offline ? 'Check your connection and try again.' : reason}`
+      );
+      return;
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
-    saving.current = false;
-    setBusy(false);
     onDone({ profile: audience, runs: runsAudience });
   };
 
@@ -96,13 +101,16 @@ export function OnboardingSocialStep({
         <View style={styles.backSpacer} />
       </View>
       <FormHeading title="Who can see you?" />
-      <VisibilityPreview
-        name={name}
-        username={username}
-        avatarKey={avatarKey}
-        profile={audience}
-        runs={runsAudience}
-      />
+      {/* After a failed save, "What others see" would claim something unconfirmed. */}
+      {notice === '' && (
+        <VisibilityPreview
+          name={name}
+          username={username}
+          avatarKey={avatarKey}
+          profile={audience}
+          runs={runsAudience}
+        />
+      )}
 
       <Text style={styles.audienceLabel}>Your profile</Text>
       {choice('Profile', audience, setAudience)}
@@ -113,9 +121,13 @@ export function OnboardingSocialStep({
         {runsCappedNote(audience, runsAudience) ?? RUNS_HELP[runsAudience]}
       </Text>
 
-      {notice !== '' && <Text style={styles.rowDetail}>{notice}</Text>}
+      {notice !== '' && (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {notice}
+        </Text>
+      )}
       <GoButton
-        label={busy ? 'Saving…' : 'Continue'}
+        label={busy ? 'Saving…' : notice === '' ? 'Continue' : 'Try again'}
         disabled={busy}
         onPress={() => void finish()}
       />

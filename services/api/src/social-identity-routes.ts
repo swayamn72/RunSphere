@@ -360,6 +360,9 @@ export const registerSocialIdentityRoutes = ({
       );
       // Column names come from the fixed map above, never from the request.
       const assignments = entries.map((key, index) => `${COLUMN[key]} = $${index + 2}`);
+      // Sign-up's last step saves the start/finish switch on its own. That says
+      // nothing about who can see the runner, so the Home reminder must stay.
+      if (entries.some((key) => key !== 'trimStartFinish')) assignments.push('reviewed_at = now()');
       await database.query(
         `INSERT INTO privacy_settings (account_id, profile_visibility, searchable, name_on_ground)
          VALUES ($1, 'friends', false, false)
@@ -368,7 +371,7 @@ export const registerSocialIdentityRoutes = ({
       );
       const row = await database.query<SettingsRow>(
         `UPDATE privacy_settings SET
-           ${[...assignments, 'reviewed_at = now()', 'updated_at = now()'].join(', ')}
+           ${[...assignments, 'updated_at = now()'].join(', ')}
          WHERE account_id = $1
          RETURNING *`,
         [accountId, ...entries.map((key) => request.body[key])]

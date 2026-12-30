@@ -115,11 +115,46 @@ describe('sign-up Who can see you step (SI.4)', () => {
     expect(words).not.toMatch(/neighbourhood|area|home/i);
   });
 
-  it('still continues when saving fails', async () => {
+  it('stays put when saving fails, then retries with the edited choices', async () => {
     const api = stubApi();
     api.savePrivacySettings.mockRejectedValueOnce(new Error('offline'));
     const { renderer, onDone } = await render(api);
+    await press(renderer, 'Profile: Only me');
     await press(renderer, 'Continue');
-    expect(onDone).toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(JSON.stringify(renderer.toJSON())).toContain("Couldn't save your choices. Try again.");
+    expect(renderer.root.findAllByType('Preview' as React.ElementType)).toHaveLength(0);
+
+    await press(renderer, 'Runs: Only me');
+    await press(renderer, 'Try again');
+    expect(api.savePrivacySettings).toHaveBeenCalledTimes(2);
+    expect(api.savePrivacySettings).toHaveBeenLastCalledWith({
+      profileVisibility: 'only_me',
+      runsVisibility: 'only_me',
+      searchable: false,
+      nameOnGround: false
+    });
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith({ profile: 'only_me', runs: 'only_me' });
+  });
+
+  it('ignores a second tap and changed choices while saving', async () => {
+    const api = stubApi();
+    let finishSave!: (value: never) => void;
+    api.savePrivacySettings.mockReturnValueOnce(
+      new Promise<never>((resolve) => {
+        finishSave = resolve;
+      })
+    );
+    const { renderer, onDone } = await render(api);
+    await press(renderer, 'Continue');
+    await press(renderer, 'Saving…');
+    await press(renderer, 'Profile: Only me');
+    expect(api.savePrivacySettings).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => finishSave({} as never));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith({ profile: 'everyone', runs: 'friends' });
   });
 });
