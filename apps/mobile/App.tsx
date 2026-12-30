@@ -87,6 +87,7 @@ import { nativePushTokenSource, pushRegistrationStore } from './src/push-registr
 import { RunMapScreen } from './src/screens/RunMapScreen';
 import { dockClearance } from './src/navigation/dock';
 import { MapCredit } from './src/maps/MapCredit';
+import { clearSnapshots } from './src/maps/map-snapshots';
 import { TabBar } from './src/navigation/TabBar';
 import { useTabAvatar } from './src/navigation/use-tab-avatar';
 import { GlowBackdrop } from './src/components/GlowBackdrop';
@@ -279,6 +280,8 @@ function RunSphereApp() {
   );
   const [recording, setRecording] = useState<ActivitySession>();
   const [accountId, setAccountId] = useState<string>();
+  // Invalidate even queued pictures when the account leaves the screen.
+  useEffect(() => () => clearSnapshots(), [accountId]);
   // Undefined keeps the current screen. A null target preserves runs on expiry.
   const [signOutTarget, setSignOutTarget] = useState<string | null>();
   const [accountDeleted, setAccountDeleted] = useState(false);

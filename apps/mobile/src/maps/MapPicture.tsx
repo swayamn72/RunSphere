@@ -5,7 +5,12 @@ import { useAppTheme } from '../theme/theme';
 import { StreetSketch } from './StreetSketch';
 import { resolveMapRenderPlan } from './map-config';
 import type { SnapshotCamera } from './map-snapshot-model';
-import { cachedSnapshot, takeSnapshot } from './map-snapshots';
+import {
+  cachedSnapshot,
+  SNAPSHOT_TIMEOUT_MS,
+  snapshotGeneration,
+  takeSnapshot
+} from './map-snapshots';
 import { mapBuildingsOn } from './map-preferences';
 import { loadTurfWorldStyle } from './turf-world-style-cache';
 
@@ -27,6 +32,7 @@ export function MapPicture({
   const { colorScheme, colourTheme } = useAppTheme();
   const key = `${id}|${colorScheme}|${colourTheme}`;
   const [picture, setPicture] = useState<{ key: string; uri: string }>();
+  const [failedUri, setFailedUri] = useState<string>();
   const uri = picture?.key === key ? picture.uri : cachedSnapshot(key);
 
   useEffect(() => {
@@ -34,15 +40,25 @@ export function MapPicture({
     const plan = resolveMapRenderPlan();
     if (plan.kind !== 'provider') return;
     let active = true;
+    const generation = snapshotGeneration();
+    const wanted = () => active && generation === snapshotGeneration();
     void loadTurfWorldStyle(plan.provider.styleUrl, {
       scheme: colorScheme,
       buildings: camera.pitch > 0 && mapBuildingsOn()
     })
       .then((style) =>
-        style && active ? takeSnapshot(key, decorate ? decorate(style) : style, camera) : undefined
+        style && wanted()
+          ? takeSnapshot(
+              key,
+              decorate ? decorate(style) : style,
+              camera,
+              SNAPSHOT_TIMEOUT_MS,
+              wanted
+            )
+          : undefined
       )
       .then((taken) => {
-        if (active && taken) setPicture({ key, uri: taken });
+        if (wanted() && taken) setPicture({ key, uri: taken });
       })
       .catch(() => undefined);
     return () => {
@@ -54,8 +70,14 @@ export function MapPicture({
 
   return (
     <View pointerEvents="none" style={styles.fill}>
-      {uri ? (
-        <Image accessible={false} source={{ uri }} resizeMode="cover" style={styles.fill} />
+      {uri && uri !== failedUri ? (
+        <Image
+          accessible={false}
+          source={{ uri }}
+          resizeMode="cover"
+          style={styles.fill}
+          onError={() => setFailedUri(uri)}
+        />
       ) : (
         <StreetSketch />
       )}

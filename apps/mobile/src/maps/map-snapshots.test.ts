@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const createImage = vi.hoisted(() => vi.fn<(options: object) => Promise<string>>());
 vi.mock('@maplibre/maplibre-react-native', () => ({ StaticMapImageManager: { createImage } }));
 
-const { cachedSnapshot, resetSnapshots, takeSnapshot } = await import('./map-snapshots.js');
+const { cachedSnapshot, clearSnapshots, resetSnapshots, SNAPSHOT_CACHE_BYTES, takeSnapshot } =
+  await import('./map-snapshots.js');
 const { boundsOf, cameraFor, styleWithGround } = await import('./map-snapshot-model.js');
 
 const style = {
@@ -17,6 +18,7 @@ const style = {
   ]
 } as unknown as StyleSpecification;
 const camera = { center: [0, 0] as [number, number], zoom: 12, pitch: 0, width: 60, height: 60 };
+const png = (data: string) => `data:image/png;base64,${data}`;
 
 describe('the camera for a still map', () => {
   const size = { width: 300, height: 200 };
@@ -80,22 +82,104 @@ describe('taking the picture', () => {
     const first = takeSnapshot('a', style, camera);
     const second = takeSnapshot('b', style, camera);
     await vi.waitFor(() => expect(createImage).toHaveBeenCalledTimes(1));
-    done[0]!('file://a');
-    expect(await first).toBe('file://a');
+    done[0]!(png('a'));
+    expect(await first).toBe(png('a'));
     await vi.waitFor(() => expect(createImage).toHaveBeenCalledTimes(2));
-    done[1]!('file://b');
+    done[1]!(png('b'));
     await second;
-    expect(cachedSnapshot('a')).toBe('file://a');
-    expect(await takeSnapshot('a', style, camera)).toBe('file://a');
+    expect(cachedSnapshot('a')).toBe(png('a'));
+    expect(await takeSnapshot('a', style, camera)).toBe(png('a'));
     expect(createImage).toHaveBeenCalledTimes(2);
   });
 
-  it('gives up on one that never answers, so the next still gets its turn', async () => {
-    createImage.mockImplementationOnce(() => new Promise(() => undefined));
+  it('asks for base64, and makes bare base64 something an image can show', async () => {
+    createImage.mockResolvedValueOnce('abc');
+    expect(await takeSnapshot('a', style, camera)).toBe(png('abc'));
+    expect(createImage).toHaveBeenCalledWith(expect.objectContaining({ output: 'base64' }));
+  });
+
+  it('moves on to the next after one fails', async () => {
     createImage.mockRejectedValueOnce(new Error('no renderer'));
-    createImage.mockResolvedValueOnce('file://c');
-    const results = ['a', 'b', 'c'].map((key) => takeSnapshot(key, style, camera, 5));
-    expect(await Promise.all(results)).toEqual([undefined, undefined, 'file://c']);
+    createImage.mockResolvedValueOnce(png('b'));
+    const results = ['a', 'b'].map((key) => takeSnapshot(key, style, camera));
+    expect(await Promise.all(results)).toEqual([undefined, png('b')]);
+  });
+
+  it('never overlaps one that timed out, and recovers once it ends', async () => {
+    let finish!: (uri: string) => void;
+    createImage.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    createImage.mockResolvedValue(png('new'));
+    const first = takeSnapshot('a', style, camera, 5);
+    // A long timeout: these must not wait for one of their own.
+    const others = ['b', 'c'].map((key) => takeSnapshot(key, style, camera, 60_000));
+    expect(await Promise.all([first, ...others])).toEqual([undefined, undefined, undefined]);
+    expect(createImage).toHaveBeenCalledTimes(1);
+
+    finish(png('late'));
+    await vi.waitFor(async () => expect(await takeSnapshot('b', style, camera)).toBe(png('new')));
     expect(cachedSnapshot('a')).toBeUndefined();
+    expect(createImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips one whose card has gone before its turn', async () => {
+    let finish!: (uri: string) => void;
+    createImage.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    createImage.mockResolvedValueOnce(png('c'));
+    let mounted = true;
+    const first = takeSnapshot('a', style, camera);
+    const gone = takeSnapshot('b', style, camera, undefined, () => mounted);
+    const last = takeSnapshot('c', style, camera);
+    await vi.waitFor(() => expect(createImage).toHaveBeenCalledTimes(1));
+    mounted = false;
+    finish(png('a'));
+    expect(await Promise.all([first, gone, last])).toEqual([png('a'), undefined, png('c')]);
+    expect(createImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops kept, running and queued pictures on a clear, without overlapping', async () => {
+    createImage.mockResolvedValueOnce(png('kept'));
+    await takeSnapshot('kept', style, camera);
+    let finish!: (uri: string) => void;
+    createImage.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    createImage.mockResolvedValueOnce(png('after'));
+    const running = takeSnapshot('a', style, camera);
+    const queued = takeSnapshot('b', style, camera);
+    await vi.waitFor(() => expect(createImage).toHaveBeenCalledTimes(2));
+
+    clearSnapshots();
+    expect(cachedSnapshot('kept')).toBeUndefined();
+    const after = takeSnapshot('a', style, camera);
+    await Promise.resolve();
+    expect(createImage).toHaveBeenCalledTimes(2);
+    finish(png('before'));
+    expect(await Promise.all([running, queued, after])).toEqual([
+      undefined,
+      undefined,
+      png('after')
+    ]);
+    expect(cachedSnapshot('a')).toBe(png('after'));
+    expect(createImage).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps to its memory limit, dropping the oldest first', async () => {
+    const big = png('x'.repeat(Math.floor(SNAPSHOT_CACHE_BYTES * 0.4)));
+    createImage.mockResolvedValue(big);
+    for (const key of ['a', 'b', 'c']) await takeSnapshot(key, style, camera);
+    expect(['a', 'b', 'c'].map((key) => Boolean(cachedSnapshot(key)))).toEqual([false, true, true]);
+
+    // Too big to keep is still shown, and costs the others nothing.
+    const huge = png('x'.repeat(SNAPSHOT_CACHE_BYTES));
+    createImage.mockResolvedValue(huge);
+    expect((await takeSnapshot('d', style, camera))?.length).toBe(huge.length);
+    expect(cachedSnapshot('d')).toBeUndefined();
+    expect(cachedSnapshot('c')).toBeDefined();
+  });
+
+  it('keeps 24 pictures at most', async () => {
+    createImage.mockResolvedValue(png('small'));
+    for (let index = 0; index < 25; index += 1) await takeSnapshot(`${index}`, style, camera);
+    expect(cachedSnapshot('0')).toBeUndefined();
+    expect(cachedSnapshot('1')).toBeDefined();
+    expect(cachedSnapshot('24')).toBeDefined();
   });
 });

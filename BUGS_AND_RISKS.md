@@ -73,6 +73,11 @@ home question also invalidates those previews. A failed write preserves the cach
 The authenticated Turf summary returns optional bounds for the largest live claim. Home uses them
 to frame the map and reads only one log item to check for a first run.
 
+### B165 — Home map jobs outlived cards and left PNGs behind (S2, fixed 2026-12-30)
+
+Home skips abandoned work, keeps a bounded memory cache and clears it on account changes.
+While a native call remains stuck after timeout, other uncached cards show the fallback sketch.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
