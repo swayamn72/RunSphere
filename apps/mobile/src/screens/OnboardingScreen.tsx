@@ -32,7 +32,8 @@ import {
   type GoogleTokenSource
 } from '../google-sign-in-model';
 import { OnboardingLocationStep } from './OnboardingLocationStep';
-import { OnboardingSocialStep } from './OnboardingSocialStep';
+import { OnboardingSocialStep, type SocialChoices } from './OnboardingSocialStep';
+import { runsReach } from './visibility-preview-model';
 import { WelcomeScreen } from './WelcomeScreen';
 import { initialWelcomeState } from './welcome-model';
 import { avatarKeyFor } from '../crew';
@@ -94,7 +95,14 @@ function OnboardingSteps({
    * only in memory and only for this step.
    */
   const [googleToken, setGoogleToken] = useState<string>();
-  const [runsPrivate, setRunsPrivate] = useState(false);
+  /**
+   * Step 2's choices, kept here because Back from the location step mounts it
+   * again: starting over from the defaults would make a private runner public.
+   */
+  const [socialChoices, setSocialChoices] = useState<SocialChoices>();
+  const runsPrivate =
+    socialChoices !== undefined &&
+    runsReach(socialChoices.profile, socialChoices.runs) === 'only_me';
   const legal = legalLinks((page) => api.legalPageUrl(page));
 
   /**
@@ -619,8 +627,9 @@ function OnboardingSteps({
               name={state.name.trim() || normalizeUsername(state.username)}
               username={normalizeUsername(state.username)}
               avatarKey={avatarKeyFor(welcome.crew)}
-              onDone={(runs) => {
-                setRunsPrivate(runs === 'only_me');
+              initial={socialChoices}
+              onDone={(choices) => {
+                setSocialChoices(choices);
                 dispatch({ type: 'socialDone' });
               }}
             />

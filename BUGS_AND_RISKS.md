@@ -16,6 +16,13 @@ Numbers are unique but not in order. On 2026-12-22 seven entries that reused B78
 B106–B112, and B100 and B102 swapped so that B100 is the mock-location check, as the code comments
 say. Older commit messages use the previous numbers.
 
+### B154 — Back during sign-up reset both privacy choices (S1 privacy, fixed 2026-12-30)
+
+After saving Only me, going back from location and pressing Continue again could make the profile
+public and searchable. The sign-up flow now keeps both choices independently, even when the profile
+narrows who can see runs. Both controls stay locked while a save is pending. Render tests cover
+private and mixed choices across Back and Continue.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

@@ -104,7 +104,8 @@ vi.mock('../components/primitives', async () => {
         onPress,
         disabled
       }),
-    StepHeader: () => null
+    StepHeader: ({ onBack }: { onBack: () => void }) =>
+      React.createElement('Pressable', { accessibilityLabel: 'Go back', onPress: onBack })
   };
 });
 const welcome = vi.hoisted(() => ({
@@ -117,8 +118,24 @@ vi.mock('./WelcomeScreen', () => ({
   }
 }));
 vi.mock('./AccountRecoveryScreen', () => ({ AccountRecoveryScreen: () => null }));
-vi.mock('./OnboardingSocialStep', () => ({ OnboardingSocialStep: () => null }));
-vi.mock('./OnboardingLocationStep', () => ({ OnboardingLocationStep: () => null }));
+// Keep the real steps and reducer so Back remounts the same choices as in the app.
+vi.mock('./VisibilityPreview', () => ({ VisibilityPreview: () => null }));
+vi.mock('./PreviewMap', () => ({ PreviewMap: () => null }));
+vi.mock('../components/ToggleSwitch', () => ({ ToggleSwitch: () => null }));
+vi.mock('../components/GoButton', async () => {
+  const React = await import('react');
+  return {
+    GoButton: ({
+      label,
+      onPress,
+      disabled = false
+    }: {
+      label: string;
+      onPress: () => void;
+      disabled?: boolean;
+    }) => React.createElement('Pressable', { accessibilityLabel: label, onPress, disabled })
+  };
+});
 
 const { Onboarding } = await import('./OnboardingScreen.js');
 const { TurfrMark } = await import('../components/TurfrMark.js');
@@ -194,6 +211,107 @@ const submitAccount = async (renderer: ReactTestRenderer, label: string) => {
   expect(button!.props.disabled).toBe(false);
   await act(async () => button!.props.onPress());
 };
+
+describe('Who can see you, through Back from the location step', () => {
+  const atSocial: OnboardingState = {
+    ...initialOnboardingState,
+    step: 'social',
+    name: 'Maya',
+    username: 'maya_runs'
+  };
+  const press = async (renderer: ReactTestRenderer, label: string) => {
+    const [button] = byLabel(renderer, label);
+    expect(button, label).toBeDefined();
+    await act(async () => button!.props.onPress());
+  };
+  const radiosIn = (renderer: ReactTestRenderer) =>
+    renderer.root.findAll(
+      (node) => (node.type as unknown) === 'Pressable' && node.props.accessibilityRole === 'radio'
+    );
+  const checked = (renderer: ReactTestRenderer) =>
+    radiosIn(renderer)
+      .filter((radio) => radio.props.accessibilityState.checked === true)
+      .map((radio) => radio.props.accessibilityLabel as string);
+
+  it.each([
+    {
+      name: 'Only me for both',
+      picks: ['Profile: Only me', 'Runs: Only me'],
+      payload: {
+        profileVisibility: 'only_me',
+        runsVisibility: 'only_me',
+        searchable: false,
+        nameOnGround: false
+      },
+      routeLabel: 'What others would see'
+    },
+    {
+      // The profile caps the runs at friends; the runs choice itself must survive.
+      name: 'a Friends profile with Everyone runs',
+      picks: ['Profile: Friends', 'Runs: Everyone'],
+      payload: {
+        profileVisibility: 'friends',
+        runsVisibility: 'everyone',
+        searchable: true,
+        nameOnGround: false
+      },
+      routeLabel: 'What others see'
+    }
+  ])('keeps $name', async ({ picks, payload, routeLabel }) => {
+    const savePrivacySettings = vi.fn(async () => ({}));
+    const { renderer, state } = await render({ savePrivacySettings }, google(false), atSocial);
+    expect(checked(renderer)).toEqual(['Profile: Everyone', 'Runs: Friends']);
+    for (const pick of picks) await press(renderer, pick);
+
+    await press(renderer, 'Continue');
+    expect(state().step).toBe('privacy');
+    expect(texts(renderer)).toContain(routeLabel);
+
+    await press(renderer, 'Go back');
+    expect(state().step).toBe('social');
+    expect(checked(renderer)).toEqual(picks);
+
+    await press(renderer, 'Continue');
+    expect(state().step).toBe('privacy');
+    expect(texts(renderer)).toContain(routeLabel);
+    expect(savePrivacySettings.mock.calls).toEqual([[payload], [payload]]);
+  });
+
+  it('ignores additional taps while the privacy save is pending', async () => {
+    let finishSave!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const savePrivacySettings = vi.fn(() => pending);
+    const { renderer, state } = await render({ savePrivacySettings }, google(false), atSocial);
+    const radios = () => radiosIn(renderer);
+    expect(radios()).toHaveLength(6);
+    expect(radios().some((radio) => radio.props.disabled)).toBe(false);
+
+    const [button] = byLabel(renderer, 'Continue');
+    const [changeProfile] = byLabel(renderer, 'Profile: Only me');
+    // More taps can arrive before the disabled controls are drawn.
+    await act(async () => {
+      button!.props.onPress();
+      changeProfile!.props.onPress();
+      button!.props.onPress();
+    });
+    expect(savePrivacySettings).toHaveBeenCalledTimes(1);
+    expect(checked(renderer)).toEqual(['Profile: Everyone', 'Runs: Friends']);
+    expect(state().step).toBe('social');
+    expect(byLabel(renderer, 'Saving…')[0]!.props.disabled).toBe(true);
+    for (const radio of radios()) {
+      expect(radio.props.disabled).toBe(true);
+      expect(radio.props.accessibilityState.disabled).toBe(true);
+    }
+
+    await act(async () => finishSave());
+    expect(state().step).toBe('privacy');
+    await press(renderer, 'Go back');
+    expect(radios().some((radio) => radio.props.disabled)).toBe(false);
+    expect(byLabel(renderer, 'Continue')[0]!.props.disabled).toBe(false);
+  });
+});
 
 describe('Account forms', () => {
   it('opens a policy without opting in to the agreement', async () => {

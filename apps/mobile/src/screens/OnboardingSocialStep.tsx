@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '../components/Text';
 import type { MobileApiClient } from '../api-client';
@@ -9,9 +9,15 @@ import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
 import { AUDIENCE_OPTIONS, RUNS_HELP, type Audience } from './privacy-settings-model';
 import { VisibilityPreview } from './VisibilityPreview';
-import { runsCappedNote, runsReach } from './visibility-preview-model';
+import { runsCappedNote } from './visibility-preview-model';
 
 type Api = Pick<MobileApiClient, 'savePrivacySettings'>;
+
+/** Both choices as picked, before the profile caps who the runs reach. */
+export interface SocialChoices {
+  profile: Audience;
+  runs: Audience;
+}
 
 /**
  * Sign-up's "Who can see you" step (ADR-0014, SI.4): profile visibility with
@@ -26,26 +32,31 @@ export function OnboardingSocialStep({
   name,
   username,
   avatarKey,
+  initial,
   onDone
 }: {
   api: Api;
   name: string;
   username: string;
   avatarKey?: string | undefined;
-  /** Told who the runs reach, for the preview on the next step. */
-  onDone: (runs: Audience) => void;
+  /** What was picked last time, when coming back from the next step. */
+  initial?: SocialChoices | undefined;
+  onDone: (choices: SocialChoices) => void;
 }) {
   const styles = useAppStyles();
-  const [audience, setAudience] = useState<Audience>('everyone');
-  const [runsAudience, setRunsAudience] = useState<Audience>('friends');
+  const [audience, setAudience] = useState<Audience>(initial?.profile ?? 'everyone');
+  const [runsAudience, setRunsAudience] = useState<Audience>(initial?.runs ?? 'friends');
   const [busy, setBusy] = useState(false);
+  // `busy` only shows after a redraw; this stops a second tap before it.
+  const saving = useRef(false);
   const [notice, setNotice] = useState('');
 
   const finish = async () => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
-      // A public profile shows its name on held ground; friends-only and
-      // only-me profiles start anonymous there and out of search (ADR-0014).
+      // Only public profiles start named on Turf. Only me also turns off search.
       await api.savePrivacySettings({
         profileVisibility: audience,
         runsVisibility: runsAudience,
@@ -55,8 +66,9 @@ export function OnboardingSocialStep({
     } catch (error) {
       setNotice(failureMessage(error, "Couldn't save that now. You can change it in settings."));
     }
+    saving.current = false;
     setBusy(false);
-    onDone(runsReach(audience, runsAudience));
+    onDone({ profile: audience, runs: runsAudience });
   };
 
   const choice = (label: string, selected: Audience, onChange: (next: Audience) => void) => (
@@ -68,7 +80,10 @@ export function OnboardingSocialStep({
         accessibilityLabel: `${label}: ${words}`
       }))}
       selected={selected}
-      onChange={onChange}
+      onChange={(next) => {
+        if (!saving.current) onChange(next);
+      }}
+      disabled={busy}
     />
   );
 

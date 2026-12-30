@@ -45,7 +45,8 @@ export function SegmentedChoice<Key extends string | number>({
   selected,
   onChange,
   fit = false,
-  compact = false
+  compact = false,
+  disabled = false
 }: {
   /** What is being chosen, for screen readers. */
   label: string;
@@ -56,6 +57,8 @@ export function SegmentedChoice<Key extends string | number>({
   fit?: boolean;
   /** Short enough to sit beside a heading. The touch area stays 44 dp. */
   compact?: boolean;
+  /** Holds the choice still, such as while it saves. */
+  disabled?: boolean;
 }) {
   return (
     <Segments
@@ -65,6 +68,7 @@ export function SegmentedChoice<Key extends string | number>({
       choiceLabel={label}
       fit={fit || compact}
       compact={compact}
+      disabled={disabled}
     />
   );
 }
@@ -76,7 +80,8 @@ function Segments<Key extends string | number>({
   onChange,
   choiceLabel,
   fit = false,
-  compact = false
+  compact = false,
+  disabled = false
 }: {
   segments: readonly Segment<Key>[];
   selected: Key | undefined;
@@ -84,6 +89,7 @@ function Segments<Key extends string | number>({
   choiceLabel?: string;
   fit?: boolean;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const { tokens, reduceMotion } = useAppTheme();
   const [cells, setCells] = useState<Readonly<Record<string, { x: number; width: number }>>>({});
@@ -147,7 +153,11 @@ function Segments<Key extends string | number>({
             <Pressable
               key={segment.key}
               accessibilityRole={choice ? 'radio' : 'tab'}
-              accessibilityState={choice ? { checked: active } : { selected: active }}
+              accessibilityState={{
+                ...(choice ? { checked: active } : { selected: active }),
+                ...(disabled ? { disabled } : {})
+              }}
+              disabled={disabled}
               accessibilityLabel={segment.accessibilityLabel ?? segment.label}
               hitSlop={
                 compact ? { top: slopFor(COMPACT_HEIGHT), bottom: slopFor(COMPACT_HEIGHT) } : 0
