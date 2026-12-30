@@ -40,14 +40,57 @@ let generation = 0;
 const sessionTokens = new Set<string>();
 let refreshInFlight: { generation: number; result: Promise<boolean> } | undefined;
 
+/** Long enough for a slow connection, short enough that staff are not left waiting. */
+export const REQUEST_TIMEOUT_MS = 20_000;
+
+const READ_TIMEOUT_MESSAGE = 'This is taking too long. Try again in a moment.';
+// The change may have been saved with only its answer lost, so it is never
+// resent automatically and staff are not told to simply try again.
+const WRITE_TIMEOUT_MESSAGE =
+  'No answer yet. Your change may have gone through. Reload and check before you try again.';
+const RENEWAL_MESSAGE = 'Your sign-in could not be renewed just now. Try again in a moment.';
+
+/**
+ * Limits one whole exchange, so `work` must read the body as well as the
+ * headers. It races the timer rather than relying on the abort alone, so a
+ * stalled read cannot hold a screen or the shared refresh open.
+ */
+const withDeadline = async <T>(
+  timeoutMessage: string,
+  work: (signal: AbortSignal) => Promise<T>
+): Promise<T> => {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(timeoutMessage));
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work(controller.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const rotate = async (): Promise<boolean> => {
   const rotating = session;
   const started = generation;
   if (!rotating) return false;
-  const response = await fetch(`${apiBaseUrl}/v1/auth/refresh`, {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify({ refreshToken: rotating.refreshToken })
+  // The session is only touched after the deadline has been met, so an answer
+  // that arrives too late cannot change it.
+  const { status, next } = await withDeadline(RENEWAL_MESSAGE, async (signal) => {
+    const response = await fetch(`${apiBaseUrl}/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken: rotating.refreshToken }),
+      signal
+    });
+    return {
+      status: response.status,
+      next: response.ok ? ((await response.json()) as LoginResponse) : undefined
+    };
   });
   // Signed out, or signed in as someone else, while this was in flight: the
   // answer belongs to a session that is no longer this console's, so it must
@@ -55,17 +98,11 @@ const rotate = async (): Promise<boolean> => {
   if (generation !== started || session !== rotating) return false;
   // A restart or a rate limit says nothing about the session. Only a refusal
   // ends it, or every deploy would sign staff out mid-task.
-  if (response.status >= 500 || response.status === 429)
-    throw new HttpError(
-      response.status,
-      'Your sign-in could not be renewed just now. Try again in a moment.'
-    );
-  if (!response.ok) {
+  if (status >= 500 || status === 429) throw new HttpError(status, RENEWAL_MESSAGE);
+  if (!next) {
     session = undefined;
     return false;
   }
-  const next = (await response.json()) as LoginResponse;
-  if (generation !== started || session !== rotating) return false;
   session = next;
   sessionTokens.add(next.accessToken);
   return true;
@@ -122,18 +159,28 @@ export class SessionEndedError extends HttpError {
   }
 }
 
-const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...init,
-    headers: { accept: 'application/json', ...init.headers }
+const request = <T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMessage = READ_TIMEOUT_MESSAGE
+): Promise<T> =>
+  withDeadline(timeoutMessage, async (signal) => {
+    const response = await fetch(`${apiBaseUrl}${path}`, {
+      ...init,
+      headers: { accept: 'application/json', ...init.headers },
+      signal
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => undefined)) as
+        { message?: string } | undefined;
+      throw new HttpError(
+        response.status,
+        body?.message ?? `Request failed with ${response.status}`
+      );
+    }
+    if (response.status === 204) return undefined as T;
+    return (await response.json()) as T;
   });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => undefined)) as { message?: string } | undefined;
-    throw new HttpError(response.status, body?.message ?? `Request failed with ${response.status}`);
-  }
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
-};
 
 const authed = async <T>(accessToken: string, path: string, init: RequestInit = {}): Promise<T> => {
   const started = generation;
@@ -142,7 +189,11 @@ const authed = async <T>(accessToken: string, path: string, init: RequestInit = 
   if ((session && !sessionTokens.has(accessToken)) || (!session && generation > 0))
     throw new HttpError(401, 'Your sign-in changed. Try again.');
   const send = (token: string) =>
-    request<T>(path, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } });
+    request<T>(
+      path,
+      { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } },
+      init.method ? WRITE_TIMEOUT_MESSAGE : READ_TIMEOUT_MESSAGE
+    );
   const sent = session?.accessToken ?? accessToken;
   try {
     const result = await send(sent);

@@ -213,3 +213,112 @@ describe('staff session refresh (R11)', () => {
     await rejected;
   });
 });
+
+describe('request deadlines', () => {
+  // Neither stall reacts to the abort signal: the deadline has to hold alone.
+  const stalls: [string, () => Promise<Response>][] = [
+    ['headers never arrive', () => new Promise<Response>(() => undefined)],
+    ['the body stalls', async () => new Response(new ReadableStream())]
+  ];
+
+  /** Signed in, with calls to `path` stalling until `recover` is called. */
+  const stalledConsole = async (path: string, stall: () => Promise<Response>) => {
+    const { state, fetchMock } = fakeServer();
+    const signals: (AbortSignal | null | undefined)[] = [];
+    let stalled = true;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith(path)) return fetchMock(input, init);
+      signals.push(init?.signal);
+      return stalled ? stall() : fetchMock(input, init);
+    });
+    const api = await import('./api');
+    const { accessToken } = await api.signIn('staff@example.test', 'a-long-password');
+    vi.useFakeTimers();
+    return { api, accessToken, state, signals, recover: () => (stalled = false) };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(stalls)('ends a read when %s, and a retry works', async (_name, stall) => {
+    const { api, accessToken, state, signals, recover } = await stalledConsole(
+      '/v1/staff/roles',
+      stall
+    );
+    const settled = vi.fn();
+    const pending = api.getStaffRoles(accessToken).catch(settled);
+    await vi.advanceTimersByTimeAsync(api.REQUEST_TIMEOUT_MS - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(settled).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'This is taking too long. Try again in a moment.' })
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+
+    recover();
+    await expect(api.getStaffRoles(accessToken)).resolves.toEqual({ roles: ['admin'] });
+    expect(state.refreshCalls).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(stalls)('does not resend a staff change when %s', async (_name, stall) => {
+    const { api, accessToken, state, signals } = await stalledConsole('/cancel', stall);
+    const rejected = expect(api.cancelCampaign(accessToken, 'campaign-id')).rejects.toThrow(
+      'Your change may have gone through. Reload and check before you try again.'
+    );
+    await vi.advanceTimersByTimeAsync(api.REQUEST_TIMEOUT_MS);
+    await rejected;
+    await vi.advanceTimersByTimeAsync(api.REQUEST_TIMEOUT_MS);
+    expect(signals).toHaveLength(1);
+    expect(state.refreshCalls).toBe(0);
+  });
+
+  it.each(stalls)('releases the shared refresh when %s', async (_name, stall) => {
+    const { api, accessToken, state, signals, recover } = await stalledConsole(
+      '/v1/auth/refresh',
+      stall
+    );
+    state.access = 'expired-elsewhere';
+    const rejected = Promise.all(
+      Array.from({ length: 2 }, () =>
+        expect(api.getStaffRoles(accessToken)).rejects.toThrow(
+          'Your sign-in could not be renewed just now.'
+        )
+      )
+    );
+    await vi.advanceTimersByTimeAsync(api.REQUEST_TIMEOUT_MS);
+    await rejected;
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+
+    // The session survived, so the next call renews it and carries on.
+    recover();
+    const retried = expect(api.getStaffRoles(accessToken)).resolves.toEqual({ roles: ['admin'] });
+    await vi.advanceTimersByTimeAsync(10);
+    await retried;
+    expect(state.refreshCalls).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ignores a renewal that answers after its deadline', async () => {
+    let release!: (response: Response) => void;
+    const { api, accessToken, state, recover } = await stalledConsole(
+      '/v1/auth/refresh',
+      () => new Promise<Response>((resolve) => (release = resolve))
+    );
+    state.access = 'expired-elsewhere';
+    const rejected = expect(api.getStaffRoles(accessToken)).rejects.toThrow('could not be renewed');
+    await vi.advanceTimersByTimeAsync(api.REQUEST_TIMEOUT_MS);
+    await rejected;
+    release(Response.json({ message: 'Invalid refresh token' }, { status: 401 }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    recover();
+    const retried = expect(api.getStaffRoles(accessToken)).resolves.toEqual({ roles: ['admin'] });
+    await vi.advanceTimersByTimeAsync(10);
+    await retried;
+  });
+});
