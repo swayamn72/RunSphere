@@ -176,7 +176,7 @@ const config: ExpoConfig = {
   slug: 'runsphere',
   // Friend invite links open the app: runsphere://invite/<token> (ADR-0014).
   scheme: 'runsphere',
-  version: '0.4.0',
+  version: '0.4.2',
   orientation: 'portrait',
   // Light by default; the runner can pick Dark or Match phone (ADR-0016). The
   // app sets the scheme itself, which needs the platform to allow either.
@@ -186,7 +186,7 @@ const config: ExpoConfig = {
   ...({ newArchEnabled: true } as object),
   android: {
     package: 'com.runsphere.app',
-    versionCode: 13,
+    versionCode: 15,
     allowBackup: false,
     permissions: [
       'android.permission.ACCESS_COARSE_LOCATION',
@@ -231,7 +231,7 @@ const config: ExpoConfig = {
     icon: './assets/ios-icon.png',
     // Incremented per App Store Connect upload; `eas.json` auto-increments it
     // for the production profile.
-    buildNumber: '3',
+    buildNumber: '15',
     // Phone-only at launch: the layouts are designed and checked at phone
     // widths, and an iPad build would be reviewed as a stretched phone app.
     supportsTablet: false,

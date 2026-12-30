@@ -14,9 +14,8 @@ The owner chose this Home from drawn options: they wanted a dashboard with real 
 - **Rank shows only when the city board's first page has you on it.** Past that the place isn't known.
 - **No day streak.** The API has none, so Home shows the bell and this week's days.
 - **Quests show a small map of where they are** until they have photos of their own.
-- **Start sits beside the tab bar** on Home, Social and Profile, with a play icon. It begins getting ready for a
-  run straight away, with the same checks and Cancel as Start on the run map. The Run tab opens that map without
-  starting. Run has no second start button.
+- **Start sits beside the tab bar** on Home, Social and Profile, with a play icon. It began getting ready
+  for a run straight away; since [ADR-0033](0033-start-on-the-run-map.md) it opens the run map, like the Run tab. Run has no second start button.
 - The open tab keeps ADR-0026's soft pill, never solid white.
 - Challenges and the friends board follow the quests, and are left out when there is nothing in them.
 - **No rows of zeros.** Before a first run the week card shows the runner's mascot and one button, and the Turf card

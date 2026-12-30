@@ -1,4 +1,6 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/turfr_canvas" />
-    <foreground android:drawable="@drawable/turfr_loop" />
+    <background android:drawable="@drawable/turfr_gradient" />
+    <foreground android:drawable="@drawable/turfr_mark" />
+    <!-- Android 13+ "themed icons": the launcher tints this one itself. -->
+    <monochrome android:drawable="@drawable/turfr_mark" />
 </adaptive-icon>

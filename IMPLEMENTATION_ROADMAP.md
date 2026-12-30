@@ -6,7 +6,7 @@
   watch sync, Home and map previews. Release the API before the app so Home can use live
   claim bounds. Check onboarding offline, restart after deletion, weak GPS and a delayed
   route grant on a phone. Check the tour, Weekly goals and Start against
-  [ADR-0033](docs/adr/0033-home-navigation-and-held-ground.md).
+  [ADR-0034](docs/adr/0034-home-navigation-and-held-ground.md).
 - 2026-12-30 B170–B179 cover the scheduler, admin deadlines, batched cleanup and scoring,
   worker delivery, challenge retries, boards, local uploads and hidden maps. No database
   migration is required. See [challenge recovery](docs/audit-remediation.md#recover-a-failed-challenge-score)

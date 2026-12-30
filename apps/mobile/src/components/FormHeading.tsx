@@ -1,5 +1,4 @@
 import { View } from 'react-native';
-import { useAppTheme } from '../theme/theme';
 import { Text } from './Text';
 import { TurfrMark } from './TurfrMark';
 import { useAppStyles } from './styles';
@@ -14,12 +13,11 @@ export function FormHeading({
   branded?: boolean;
 }) {
   const styles = useAppStyles();
-  const { tokens } = useAppTheme();
   return (
     <>
       {branded && (
         <View style={styles.formBrand}>
-          <TurfrMark color={tokens.brand.lime} />
+          <TurfrMark />
           <Text style={styles.wordmark}>TURFR</Text>
         </View>
       )}

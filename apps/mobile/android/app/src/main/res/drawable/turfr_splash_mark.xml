@@ -1,0 +1,22 @@
+<!-- Written by scripts/brand-assets.mjs. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M29.92,33.52 L79.09,33.52 L74.48,45.97 L62.96,45.97 L52.42,74.48 L38.81,74.48 L49.36,45.97 L33.44,45.97 L34.43,43.31 L50.34,43.31 L51.17,41.08 L30.94,41.08 L31.92,38.41 L52.16,38.41 L52.98,36.18 L28.93,36.18 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="80"
+                android:endY="72"
+                android:startX="28"
+                android:startY="32"
+                android:type="linear">
+                <item android:color="#B9A0FF" android:offset="0" />
+                <item android:color="#F0A3E4" android:offset="0.5" />
+                <item android:color="#FFC6A3" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

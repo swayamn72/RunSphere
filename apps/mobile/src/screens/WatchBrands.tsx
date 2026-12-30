@@ -3,20 +3,18 @@ import { Linking, View } from 'react-native';
 import type { WearableConnection, WearableProviderId } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { brandReturns as appBrandReturns, type BrandReturnInbox } from '../brand-sign-in-return';
-import { PrimaryButton, Setting, SettingsGroup } from '../components/primitives';
-import { useAppStyles } from '../components/styles';
 import { Text } from '../components/Text';
 import { failureMessage } from '../failure-copy';
 import { WATCH_BRANDS } from '../launch-features';
+import { useAppTheme } from '../theme/theme';
+import { ConnectionCard } from './ConnectionCard';
 import {
   BRAND_NAMES,
-  BRANDS_TITLE,
   CONNECTING_LABEL,
   CONNECT_AGAIN_LABEL,
   DISCONNECT_FAILED,
   FINISHING_LABEL,
   accessLostNote,
-  brandDisconnectQuestion,
   brandNote,
   connectFailed,
   connectLabel,
@@ -24,15 +22,7 @@ import {
   finishNotice,
   lastRunLabel
 } from './watch-brands-model';
-import {
-  CANCEL_LABEL,
-  DELETE_RUNS_LABEL,
-  DELETING_RUNS_LABEL,
-  DISCONNECT_DELETE_HINT,
-  DISCONNECT_LABEL,
-  KEEP_RUNS_LABEL,
-  disconnectedNote
-} from './watches-model';
+import { CONNECT_LABEL, disconnectedNote } from './watches-model';
 
 export type WatchBrandsApi = Pick<
   MobileApiClient,
@@ -58,12 +48,16 @@ export function WatchBrands({
   openUrl?: (url: string) => Promise<unknown>;
   onRunsDeleted?: () => void;
 }) {
-  const styles = useAppStyles();
+  const { tokens } = useAppTheme();
   const [connections, setConnections] = useState<readonly WearableConnection[]>();
   /** The brand being worked on, and how; one at a time. */
-  const [busy, setBusy] = useState<{ provider: WearableProviderId; doing: string }>();
+  const [busy, setBusy] = useState<{
+    provider: WearableProviderId;
+    doing: 'connecting' | 'finishing' | 'keeping' | 'deleting';
+  }>();
   const [choosing, setChoosing] = useState<WearableProviderId>();
-  const [lines, setLines] = useState<string[]>([]);
+  /** What came of the last thing done, shown on that brand's card. */
+  const [note, setNote] = useState<{ provider: WearableProviderId; text: string }>();
 
   const reload = useCallback(async () => {
     try {
@@ -76,7 +70,7 @@ export function WatchBrands({
   const finish = useCallback(async () => {
     const answer = brandReturns.take();
     if (!answer) return;
-    setBusy({ provider: answer.provider, doing: FINISHING_LABEL });
+    setBusy({ provider: answer.provider, doing: 'finishing' });
     try {
       const { result } = await api.finishWearable(answer.provider, {
         state: answer.state,
@@ -84,9 +78,16 @@ export function WatchBrands({
         ...(answer.error !== undefined ? { error: answer.error } : {})
       });
       // Connected needs no line of its own: the card now says so.
-      setLines(result === 'connected' ? [] : [finishNotice(answer.provider, result)]);
+      setNote(
+        result === 'connected'
+          ? undefined
+          : { provider: answer.provider, text: finishNotice(answer.provider, result) }
+      );
     } catch (error) {
-      setLines([failureMessage(error, finishNotice(answer.provider, 'failed'))]);
+      setNote({
+        provider: answer.provider,
+        text: failureMessage(error, finishNotice(answer.provider, 'failed'))
+      });
     } finally {
       await reload();
       setBusy(undefined);
@@ -101,27 +102,27 @@ export function WatchBrands({
   }, [brandReturns, finish, reload]);
 
   const connect = async (provider: WearableProviderId) => {
-    setBusy({ provider, doing: CONNECTING_LABEL });
-    setLines([]);
+    setBusy({ provider, doing: 'connecting' });
+    setNote(undefined);
     try {
       const { authorizeUrl } = await api.connectWearable(provider);
       await openUrl(authorizeUrl);
     } catch (error) {
-      setLines([failureMessage(error, connectFailed(provider))]);
+      setNote({ provider, text: failureMessage(error, connectFailed(provider)) });
     } finally {
       setBusy(undefined);
     }
   };
 
   const disconnect = async (provider: WearableProviderId, runs: 'keep' | 'delete') => {
-    setBusy({ provider, doing: runs === 'delete' ? DELETING_RUNS_LABEL : DISCONNECT_LABEL });
+    setBusy({ provider, doing: runs === 'delete' ? 'deleting' : 'keeping' });
     try {
       const { deleted } = await api.disconnectWearable(provider, runs);
-      setLines([disconnectedNote(runs === 'keep' ? 'kept' : deleted)]);
+      setNote({ provider, text: disconnectedNote(runs === 'keep' ? 'kept' : deleted) });
       // Also for none: a retry after a lost answer finds them already gone.
       if (runs === 'delete') onRunsDeleted?.();
     } catch (error) {
-      setLines([failureMessage(error, DISCONNECT_FAILED)]);
+      setNote({ provider, text: failureMessage(error, DISCONNECT_FAILED) });
     } finally {
       setChoosing(undefined);
       await reload();
@@ -133,101 +134,75 @@ export function WatchBrands({
     connections?.filter(
       (brand) => WATCH_BRANDS.includes(brand.provider) && (brand.available || brand.connected)
     ) ?? [];
-  if (shown.length === 0 && lines.length === 0) return null;
+  // A brand that can't be connected any more has no card left to speak from.
+  const orphan = note && !shown.some((brand) => brand.provider === note.provider);
+  if (shown.length === 0 && !orphan) return null;
   return (
     <View>
-      <SettingsGroup title={BRANDS_TITLE}>
-        {shown.map((brand) => {
-          const { provider } = brand;
-          const name = BRAND_NAMES[provider];
-          const working = busy?.provider === provider ? busy.doing : undefined;
-          const note = brandNote(provider);
-          if (!brand.connected)
-            return (
-              <View key={provider}>
-                <View style={styles.connectionRow}>
-                  <View style={styles.connectionCopy}>
-                    <Text style={styles.rowTitle}>{name}</Text>
-                    {note ? <Text style={styles.connectionDescription}>{note}</Text> : null}
-                  </View>
-                  <PrimaryButton
-                    label={working ?? connectLabel(provider)}
-                    displayLabel={working ?? 'Connect'}
-                    outlined
-                    compact
-                    accessibilityLabel={connectLabel(provider)}
-                    disabled={busy !== undefined}
-                    onPress={() => void connect(provider)}
-                  />
-                </View>
-              </View>
-            );
-          return (
-            <View key={provider}>
-              <View
-                accessible
-                accessibilityLabel={`${name}, ${working ?? connectedStatus(lastRunLabel(brand.lastSyncedAt))}`}
-                style={styles.connectionRow}
-              >
-                <View style={styles.connectionCopy}>
-                  <Text style={styles.rowTitle}>{name}</Text>
-                  <Text style={styles.connectionDescription}>
-                    {working ?? connectedStatus(lastRunLabel(brand.lastSyncedAt))}
-                  </Text>
-                </View>
-              </View>
-              {brand.needsReconnect ? (
-                <>
-                  <Text style={styles.settingsHint}>{accessLostNote(provider)}</Text>
-                  {brand.available ? (
-                    <PrimaryButton
-                      label={CONNECT_AGAIN_LABEL}
-                      disabled={busy !== undefined}
-                      onPress={() => void connect(provider)}
-                    />
-                  ) : null}
-                </>
-              ) : null}
-              {choosing === provider ? (
-                <>
-                  <Text style={styles.settingsHint}>{brandDisconnectQuestion(provider)}</Text>
-                  <Text style={styles.settingsHint}>{DISCONNECT_DELETE_HINT}</Text>
-                  <Setting
-                    label={KEEP_RUNS_LABEL}
-                    disabled={busy !== undefined}
-                    onPress={() => void disconnect(provider, 'keep')}
-                  />
-                  <Setting
-                    label={
-                      working === DELETING_RUNS_LABEL ? DELETING_RUNS_LABEL : DELETE_RUNS_LABEL
-                    }
-                    destructive
-                    disabled={busy !== undefined}
-                    onPress={() => void disconnect(provider, 'delete')}
-                  />
-                  <Setting
-                    label={CANCEL_LABEL}
-                    disabled={busy !== undefined}
-                    onPress={() => setChoosing(undefined)}
-                  />
-                </>
-              ) : (
-                <Setting
-                  label={`${DISCONNECT_LABEL} ${name}`}
-                  destructive
-                  disabled={busy !== undefined}
-                  onPress={() => setChoosing(provider)}
-                />
-              )}
-            </View>
-          );
-        })}
-      </SettingsGroup>
-      {lines.map((line) => (
-        <Text key={line} accessibilityLiveRegion="polite" style={styles.settingsHint}>
-          {line}
+      {shown.map((brand) => {
+        const { provider } = brand;
+        const doing = busy?.provider === provider ? busy.doing : undefined;
+        const signingIn =
+          doing === 'connecting'
+            ? CONNECTING_LABEL
+            : doing === 'finishing'
+              ? FINISHING_LABEL
+              : undefined;
+        const lost = brand.connected && brand.needsReconnect;
+        const notes = [
+          ...(lost ? [accessLostNote(provider)] : []),
+          ...(note?.provider === provider ? [note.text] : [])
+        ];
+        return (
+          <ConnectionCard
+            key={provider}
+            icon="watch"
+            name={BRAND_NAMES[provider]}
+            detail={
+              signingIn ??
+              (lost
+                ? lastRunLabel(brand.lastSyncedAt)
+                : brand.connected
+                  ? connectedStatus(lastRunLabel(brand.lastSyncedAt))
+                  : brandNote(provider))
+            }
+            connected={brand.connected && !lost && !signingIn}
+            busy={busy !== undefined}
+            notes={notes}
+            connect={
+              brand.connected
+                ? undefined
+                : {
+                    label: CONNECT_LABEL,
+                    accessibilityLabel: connectLabel(provider),
+                    onPress: () => void connect(provider)
+                  }
+            }
+            action={
+              lost && brand.available
+                ? { label: CONNECT_AGAIN_LABEL, onPress: () => void connect(provider) }
+                : undefined
+            }
+            disconnect={
+              brand.connected
+                ? {
+                    choosing: choosing === provider,
+                    deleting: doing === 'deleting',
+                    onAsk: () => setChoosing(provider),
+                    onCancel: () => setChoosing(undefined),
+                    onKeep: () => void disconnect(provider, 'keep'),
+                    onDelete: () => void disconnect(provider, 'delete')
+                  }
+                : undefined
+            }
+          />
+        );
+      })}
+      {orphan ? (
+        <Text accessibilityLiveRegion="polite" style={{ color: tokens.text.secondary }}>
+          {note.text}
         </Text>
-      ))}
+      ) : null}
     </View>
   );
 }

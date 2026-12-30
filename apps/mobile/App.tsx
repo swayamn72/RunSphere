@@ -267,8 +267,14 @@ function RunSphereApp() {
     setSelectedQuest(undefined);
     setActiveTab('Run');
   };
+  /** Every general "Start a run" lands here; the map's own button begins it (ADR-0033). */
   const openRunMap = () => {
+    setProfileEntry('profile');
     setTurf(undefined);
+    setFocus('none');
+    setSelectedQuest(undefined);
+    // Never along a route picked earlier.
+    setRouteGuide(undefined);
     setActiveTab('Run');
   };
   useEffect(() => {
@@ -720,23 +726,13 @@ function RunSphereApp() {
 
   // The recorder still writes an explicit mode for compatibility. A normal
   // run can contain a loop, but only starting from a quest can earn its stops.
-  const openActivity = (
-    origin: 'home' | 'quests' | 'map' | 'social' | 'profile' | 'quest-detail',
-    start: RunStart = TURF_RUN
-  ) => {
+  const openActivity = (origin: 'home' | 'map' | 'quest-detail', start: RunStart = TURF_RUN) => {
     const capturedOrigin =
       origin === 'quest-detail' && selectedQuest
         ? { kind: 'quest-detail' as const, quest: selectedQuest }
-        : { kind: origin as 'home' | 'quests' | 'map' | 'social' | 'profile' };
+        : { kind: origin === 'map' ? ('map' as const) : ('home' as const) };
     dispatchActivityRoute({ type: 'start-run', origin: capturedOrigin, start });
     setSelectedQuest(undefined);
-  };
-  /** Start from a tab: never along a route picked earlier. */
-  const startFrom = (tab: 'home' | 'social' | 'profile') => {
-    setRouteGuide(undefined);
-    // Cancel comes back to the overview, not to the inbox the bell opened earlier.
-    setProfileEntry('profile');
-    openActivity(tab);
   };
   const openStory = () => setStoryOpen(true);
   // Finishing or skipping both count as seen: it never plays itself twice.
@@ -762,11 +758,9 @@ function RunSphereApp() {
   const originLabel =
     origin?.kind === 'quest-detail'
       ? origin.quest.title
-      : origin?.kind === 'quests'
-        ? 'Quests'
-        : origin
-          ? activityOriginReturn(origin).activeTab
-          : undefined;
+      : origin
+        ? activityOriginReturn(origin).activeTab
+        : undefined;
   const shell = selectAppShell({
     activityRoute: activityRoute.screen,
     hasRecording: Boolean(recording),
@@ -862,7 +856,7 @@ function RunSphereApp() {
       <ExploreScreen
         api={apiClient}
         onSelectQuest={setSelectedQuest}
-        onStart={() => openActivity('quests')}
+        onStart={openRunMap}
         onBack={() => setFocus('none')}
         onSessionExpired={expireSession}
       />
@@ -879,7 +873,7 @@ function RunSphereApp() {
       <HomeScreen
         onOpenClaim={openTurf}
         api={apiClient}
-        onStart={() => startFrom('home')}
+        onStart={openRunMap}
         onOpenFriends={() => {
           setSocialEntry('feed');
           setActiveTab('Social');
@@ -1001,7 +995,7 @@ function RunSphereApp() {
                         {...(turf?.runId ? { requestedRunId: turf.runId } : {})}
                         onBackToRun={openRunMap}
                         accountId={accountId}
-                        onOpenRun={() => openActivity('map')}
+                        onOpenRun={openRunMap}
                         onClaimed={() => {
                           profileCache?.turf.invalidate();
                           profileCache?.progression.invalidate();
@@ -1042,14 +1036,7 @@ function RunSphereApp() {
                   onStart={
                     activeTab === 'Run' || (activeTab === 'Profile' && !profileOverview)
                       ? undefined
-                      : () =>
-                          startFrom(
-                            activeTab === 'Social'
-                              ? 'social'
-                              : activeTab === 'Profile'
-                                ? 'profile'
-                                : 'home'
-                          )
+                      : openRunMap
                   }
                   onChange={(tab) => {
                     setSelectedQuest(undefined);
@@ -1096,7 +1083,7 @@ function RunSphereApp() {
                 onDone={closeStory}
                 onStartRun={() => {
                   closeStory();
-                  openActivity('map');
+                  openRunMap();
                 }}
               />
             </View>

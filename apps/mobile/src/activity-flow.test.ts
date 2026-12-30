@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   activityFlowReducer,
@@ -21,17 +22,17 @@ describe('activity flow', () => {
   it('keeps the origin explicit through preparation and live states', () => {
     const prepare = activityFlowReducer(initialActivityRoute, {
       type: 'start-run',
-      origin: { kind: 'quests' },
+      origin: { kind: 'map' },
       start: { mode: 'free' }
     });
     expect(prepare).toEqual({
       screen: 'prepare',
-      origin: { kind: 'quests' },
+      origin: { kind: 'map' },
       start: { mode: 'free' }
     });
     expect(activityFlowReducer(prepare, { type: 'recording-active' })).toEqual({
       screen: 'live',
-      origin: { kind: 'quests' }
+      origin: { kind: 'map' }
     });
   });
 
@@ -74,17 +75,20 @@ describe('activity flow', () => {
     });
   });
 
-  it('returns to the tab where the runner tapped Run', () => {
-    expect(activityOriginReturn({ kind: 'social' })).toEqual({
-      activeTab: 'Social',
-      focus: 'none'
-    });
-    expect(activityOriginReturn({ kind: 'profile' })).toEqual({
-      activeTab: 'Profile',
-      focus: 'none'
-    });
+  it('returns to the run map, or to Home for a suggested route', () => {
     expect(activityOriginReturn({ kind: 'map' })).toEqual({ activeTab: 'Run', focus: 'none' });
     expect(activityOriginReturn({ kind: 'home' })).toEqual({ activeTab: 'Home', focus: 'none' });
+  });
+
+  it('begins a run only from the run map, a quest or a chosen route (ADR-0033)', () => {
+    const app = readFileSync('App.tsx', 'utf8');
+    const starts = [...app.matchAll(/openActivity\('([a-z-]+)'/g)].map(([, origin]) => origin);
+    // Home twice: the route suggestions, with and without one.
+    expect(starts.sort()).toEqual(['home', 'home', 'map', 'quest-detail']);
+    // The shortcut opens the map, except on the map itself or over a Profile draft.
+    expect(app.replace(/\s+/g, ' ')).toContain(
+      "onStart={ activeTab === 'Run' || (activeTab === 'Profile' && !profileOverview) ? undefined : openRunMap }"
+    );
   });
 
   it('clears transient activity state on tab changes, logout, and exit', () => {

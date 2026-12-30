@@ -104,7 +104,7 @@ reads running sessions and heart rate from Health Connect (ADR-0020). It doesn't
 measurements or medical data, and writes nothing to Health Connect.
 
 Since 0.2.1 (`WEARABLES_ENABLED` on) the manifest declares `android.permission.health.READ_EXERCISE`
-and `READ_HEART_RATE`. The 0.2.0 bundle (code 3) had neither. For 0.4.0 (code 13), check the
+and `READ_HEART_RATE`. The 0.2.0 bundle (code 3) had neither. For 0.4.2 (code 15), check the
 latest uploaded code and the approval status of both permissions in Play Console. **Before uploading:**
 
 - Play's Health Connect declaration is filled in: each permission, why the app needs it, and a
@@ -131,15 +131,15 @@ Check each against the form's current wording before pasting; Play changes it.
   run metrics version 3; `run-detail-layout-model.ts`). Play rejects a declared health
   permission with no visible use, so keep it there.
 - **Writes:** none. TURFR doesn't write to Health Connect.
-- **When access is asked:** only after the user taps Connect Health Connect in Profile → Settings →
-  Watches and devices; never at first launch.
+- **When access is asked:** only after the user taps Connect beside Health Connect in Profile → Settings →
+  Devices & connections; never at first launch.
 - **Sharing:** health data is not sold, not used for advertising, not shared with third parties
   (stored on TURFR's own server host only), and is deleted with the run or the account. The user
   can disconnect and choose to delete the runs Health Connect added.
 - **Privacy policy:** the policy URL Play has on file. Versions from `2026-12-16` cover Health Connect,
   Polar and heart rate.
-- **Video (about a minute), shot list:** Settings → Watches and devices → the screen's text on
-  what is read → Connect Health Connect → Android's sheet listing Exercise and Heart rate → Allow
+- **Video (about a minute), shot list:** Settings → Devices & connections → the screen's text on
+  what is read → Connect beside Health Connect → Android's sheet listing Exercise and Heart rate → Allow
   → Get new runs → a run arrives with "From Health Connect" → open it (Avg and Max heart rate
   on the run page) → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
   Permissions → Health Connect → the "why" link opens "Why TURFR asks for Health Connect" with

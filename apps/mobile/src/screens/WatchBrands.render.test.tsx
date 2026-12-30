@@ -18,6 +18,7 @@ vi.mock('react-native', async () => {
     Pressable: native('Pressable'),
     Text: native('Text'),
     View: native('View'),
+    StyleSheet: { create: <T,>(sheet: T) => sheet },
     Linking: { openURL: vi.fn(async () => undefined) }
   };
 });
@@ -28,15 +29,19 @@ vi.mock('../components/Text', async () => {
       React.createElement('Text', props, children as React.ReactNode)
   };
 });
-vi.mock('../components/styles', () => ({
-  useAppStyles: () => new Proxy({}, { get: () => ({}) })
-}));
+vi.mock('../components/Icon', () => ({ Icon: () => null }));
+vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
+vi.mock('../theme/theme', async () => {
+  const { darkTokens } = await import('@runsphere/ui');
+  return { useAppTheme: () => ({ tokens: darkTokens }) };
+});
+vi.mock('../theme/use-glass', async () => {
+  const { glassFor } = await import('../theme/glass');
+  return { useGlass: () => glassFor('dark', 'grape') };
+});
 vi.mock('../components/primitives', async () => {
   const React = await import('react');
   return {
-    SettingsGroup: ({ title, children }: { title: string; children: React.ReactNode }) =>
-      React.createElement('Group', { title }, children),
-    Setting: (props: Record<string, unknown>) => React.createElement('Setting', props),
     PrimaryButton: (props: Record<string, unknown>) => React.createElement('Primary', props)
   };
 });
@@ -92,7 +97,11 @@ const texts = (renderer: ReactTestRenderer) =>
     .map((node) => [node.props.children].flat().join(''));
 
 const find = (renderer: ReactTestRenderer, type: string, label: string) =>
-  renderer.root.findAll((node) => (node.type as unknown) === type && node.props.label === label);
+  renderer.root.findAll(
+    (node) =>
+      (node.type as unknown) === type &&
+      (node.props.accessibilityLabel ?? node.props.label) === label
+  );
 
 const press = async (renderer: ReactTestRenderer, type: string, label: string) => {
   const [node] = find(renderer, type, label);
@@ -174,11 +183,11 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const api = fakeApi([polar({ connected: true })]);
     const onRunsDeleted = vi.fn();
     const renderer = await mount(api, createBrandReturnInbox(), { onRunsDeleted });
-    await press(renderer, 'Setting', 'Disconnect Polar');
+    await press(renderer, 'Primary', 'Disconnect Polar');
     expect(api.disconnectWearable).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain('Keep runs from Polar?');
     expect(texts(renderer).join(' ')).toContain('its copy won’t replace the one you delete');
-    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    await press(renderer, 'Primary', 'Delete runs and disconnect');
     expect(api.disconnectWearable).toHaveBeenCalledWith('polar', 'delete');
     expect(texts(renderer)).toContain('Disconnected. Deleted 3 runs.');
     expect(onRunsDeleted).toHaveBeenCalledTimes(1);
@@ -190,12 +199,12 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const onRunsDeleted = vi.fn();
     const renderer = await mount(api, createBrandReturnInbox(), { onRunsDeleted });
     api.disconnectWearable.mockRejectedValueOnce(new Error('offline'));
-    await press(renderer, 'Setting', 'Disconnect Polar');
-    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Polar');
+    await press(renderer, 'Primary', 'Delete runs and disconnect');
     expect(onRunsDeleted).not.toHaveBeenCalled();
     api.disconnectWearable.mockResolvedValueOnce({ provider: 'polar', deleted: 0 });
-    await press(renderer, 'Setting', 'Disconnect Polar');
-    await press(renderer, 'Setting', 'Delete runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Polar');
+    await press(renderer, 'Primary', 'Delete runs and disconnect');
     expect(onRunsDeleted).toHaveBeenCalledTimes(1);
   });
 
@@ -203,11 +212,11 @@ describe('watch accounts (ADR-0020 5c)', () => {
     const api = fakeApi([polar({ connected: true })]);
     const onRunsDeleted = vi.fn();
     const renderer = await mount(api, createBrandReturnInbox(), { onRunsDeleted });
-    await press(renderer, 'Setting', 'Disconnect Polar');
-    await press(renderer, 'Setting', 'Cancel');
+    await press(renderer, 'Primary', 'Disconnect Polar');
+    await press(renderer, 'Primary', 'Cancel');
     expect(texts(renderer)).not.toContain('Keep runs from Polar?');
-    await press(renderer, 'Setting', 'Disconnect Polar');
-    await press(renderer, 'Setting', 'Keep runs and disconnect');
+    await press(renderer, 'Primary', 'Disconnect Polar');
+    await press(renderer, 'Primary', 'Keep runs and disconnect');
     expect(api.disconnectWearable).toHaveBeenCalledWith('polar', 'keep');
     expect(texts(renderer)).toContain('Disconnected. Runs kept.');
     expect(onRunsDeleted).not.toHaveBeenCalled();

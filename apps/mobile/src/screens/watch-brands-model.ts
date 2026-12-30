@@ -13,8 +13,6 @@ export const BRAND_NAMES: Record<WearableProviderId, string> = {
   wahoo: 'Wahoo'
 };
 
-export const BRANDS_TITLE = 'Watches';
-
 export const connectLabel = (provider: WearableProviderId) => `Connect ${BRAND_NAMES[provider]}`;
 export const CONNECT_AGAIN_LABEL = 'Connect again';
 export const CONNECTING_LABEL = 'Opening sign-in…';
@@ -29,9 +27,6 @@ export const connectedStatus = (lastRun: string) => `Connected · ${lastRun}`;
 
 export const accessLostNote = (provider: WearableProviderId) =>
   `${BRAND_NAMES[provider]} access lost. Reconnect to import runs.`;
-
-export const brandDisconnectQuestion = (provider: WearableProviderId) =>
-  `Keep runs from ${BRAND_NAMES[provider]}?`;
 
 export const connectFailed = (provider: WearableProviderId) =>
   `Couldn’t open ${BRAND_NAMES[provider]}’s sign-in. Try again in a moment.`;
