@@ -14,6 +14,8 @@ import {
 } from './home-extras-model';
 
 export interface HomeExtras {
+  /** Whether they have ever run. Absent until known; a run log that won't load counts as yes. */
+  readonly hasRun?: boolean | undefined;
   readonly rank?: string | undefined;
   readonly ground?: HomeGround | undefined;
   readonly next?: readonly NextUp[] | undefined;
@@ -44,7 +46,14 @@ export const useHomeExtras = (api: MobileApiClient): HomeExtras => {
       rank: cityRankLabel(await api.getTerritoryLeaderboard({ scope: 'city' }))
     }));
     load(async () => {
-      const area = homeArea((await api.getRunLog(undefined, RECENT_RUNS)).data);
+      const runs = await Promise.resolve()
+        .then(() => api.getRunLog(undefined, RECENT_RUNS))
+        .then(
+          (log) => log.data,
+          () => undefined
+        );
+      if (active) setExtras((shown) => ({ ...shown, hasRun: runs?.length !== 0 }));
+      const area = runs && homeArea(runs);
       if (!area) return {};
       const claims = await api.getTerritoryClaims(searchBounds(area), false).then(
         (map) => map.claims,

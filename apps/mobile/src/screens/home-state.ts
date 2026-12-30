@@ -68,6 +68,51 @@ export const weekMeasures = (
     : [])
 ];
 
+/** Nothing run yet this week, once the server has said so. */
+export const isQuietWeek = (
+  goal: WeeklyGoalResponse | undefined,
+  consistency: ProgressionSummary['weeklyConsistency']
+): boolean =>
+  Boolean(goal) &&
+  !goal!.activeMinutes.actual &&
+  !goal!.distanceMeters.actual &&
+  !consistency?.activeDays;
+
+export interface EmptyCopy {
+  readonly title: string;
+  readonly detail: string;
+}
+
+/** What the week card says in place of a row of zeros (ADR-0030). */
+export const quietWeekCopy = (firstRun: boolean, goalLeft: string | undefined): EmptyCopy =>
+  firstRun
+    ? {
+        title: 'Your first run starts here',
+        detail: 'Any distance counts. Your time, distance and days show up here.'
+      }
+    : {
+        title: 'A fresh week',
+        detail: goalLeft ? `${goalLeft}. Any run counts.` : 'Any run counts, even a short one.'
+      };
+
+/** What the Turf card says to a runner holding no ground. */
+export const noGroundCopy = (state: {
+  firstRun: boolean;
+  lost: boolean;
+  loopWaiting: boolean;
+}): EmptyCopy => {
+  if (state.loopWaiting)
+    return { title: 'Your loop is ready', detail: 'Claim it to put it on the map.' };
+  if (state.firstRun)
+    return {
+      title: 'Claim your first loop',
+      detail: 'Finish where you started, and the ground inside is yours.'
+    };
+  return state.lost
+    ? { title: 'No ground right now', detail: 'Run a loop to win some back.' }
+    : { title: 'No ground yet this month', detail: 'Run a loop to claim some.' };
+};
+
 /** "42 min to your goal", for the goal the ring shows. */
 export const goalLeftLabel = (goal: WeeklyGoalResponse | undefined): string | undefined => {
   if (!goal) return undefined;

@@ -710,6 +710,11 @@ function RunSphereApp() {
     dispatchActivityRoute({ type: 'start-run', origin: capturedOrigin, start });
     setSelectedQuest(undefined);
   };
+  /** Start from a tab: never along a route picked earlier. */
+  const startFrom = (tab: 'home' | 'social' | 'profile') => {
+    setRouteGuide(undefined);
+    openActivity(tab);
+  };
   const openStory = () => setStoryOpen(true);
   // Finishing or skipping both count as seen: it never plays itself twice.
   const closeStory = () => {
@@ -851,6 +856,7 @@ function RunSphereApp() {
       <HomeScreen
         onOpenClaim={openTurf}
         api={apiClient}
+        onStart={() => startFrom('home')}
         onOpenFriends={() => {
           setSocialEntry('feed');
           setActiveTab('Social');
@@ -999,16 +1005,14 @@ function RunSphereApp() {
                 onStart={
                   activeTab === 'Run'
                     ? undefined
-                    : () => {
-                        setRouteGuide(undefined);
-                        openActivity(
+                    : () =>
+                        startFrom(
                           activeTab === 'Social'
                             ? 'social'
                             : activeTab === 'Profile'
                               ? 'profile'
                               : 'home'
-                        );
-                      }
+                        )
                 }
                 onChange={(tab) => {
                   setSelectedQuest(undefined);

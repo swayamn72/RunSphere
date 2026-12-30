@@ -1,19 +1,19 @@
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type {
   FriendStandingsResponse,
   QuestSummary,
   TerritoryClaimSummary
 } from '@runsphere/contracts';
 import { type SemanticTokens, radius, space } from '@runsphere/ui';
-import { CrewAvatar } from '../components/CrewMascot';
+import { CrewAvatar, CrewMascot } from '../components/CrewMascot';
 import { GlassCard } from '../components/GlassCard';
 import { Pressable } from '../components/Pressable';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { PixelLabel } from '../components/PixelLabel';
 import { Text } from '../components/Text';
-import { pickedCrew } from '../crew';
+import { pickedCrew, type CrewCharacter } from '../crew';
 import { MapCreditLabel } from '../maps/MapCredit';
 import { MapPicture } from '../maps/MapPicture';
 import { cameraFor, styleWithGround } from '../maps/map-snapshot-model';
@@ -24,7 +24,13 @@ import { useGlass } from '../theme/use-glass';
 import { RunnerAvatar } from './RunnerIdentity';
 import type { ActiveDaysPresentation, DashboardTile } from './home-dashboard-model';
 import type { HomeGround, NextUp } from './home-extras-model';
-import { questDistanceLabel, type WeeklyGoalMetric, type WeekMeasure } from './home-state';
+import {
+  noGroundCopy,
+  questDistanceLabel,
+  type EmptyCopy,
+  type WeeklyGoalMetric,
+  type WeekMeasure
+} from './home-state';
 import { standingRows } from './play-model';
 import { formatTurfPoints } from './territory-claim-model';
 
@@ -229,6 +235,43 @@ function QuestsLine({ quests, onPress }: { quests: readonly QuestSummary[]; onPr
   );
 }
 
+/** In place of a row of zeros: the runner's mascot, and what comes next. */
+function QuietWeek({
+  copy,
+  mascot,
+  onStart
+}: {
+  copy: EmptyCopy;
+  mascot: CrewCharacter;
+  onStart: (() => void) | undefined;
+}) {
+  const { styles, glass } = useHome();
+  return (
+    <>
+      <View style={styles.row}>
+        <View style={[styles.copy, styles.quietCopy]}>
+          <Text accessibilityRole="header" style={styles.quietTitle}>
+            {copy.title}
+          </Text>
+          <Text style={styles.detail}>{copy.detail}</Text>
+        </View>
+        <CrewMascot character={mascot} accessibility={{ mode: 'decorative' }} size={RING.size} />
+      </View>
+      {onStart && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start your first run"
+          onPress={onStart}
+          style={({ pressed }) => [styles.quietStart, pressed && styles.pressed]}
+        >
+          <NavigationIcon name="run" color={glass.button.ink} size={20} solid />
+          <Text style={styles.claimText}>Start your first run</Text>
+        </Pressable>
+      )}
+    </>
+  );
+}
+
 /**
  * The week in one card. Every part appears only once its number is known: no
  * goal, no ring or bar; no answer yet, no column.
@@ -238,6 +281,9 @@ export function WeekCard({
   goal,
   goalLeft,
   measures,
+  quiet,
+  mascot,
+  onStart,
   quests,
   onOpenGoal,
   onOpenQuests,
@@ -247,6 +293,11 @@ export function WeekCard({
   goal: WeeklyGoalMetric | undefined;
   goalLeft: string | undefined;
   measures: readonly WeekMeasure[];
+  /** What to say when nothing was run this week; `waiting` until that is known. */
+  quiet: EmptyCopy | 'waiting' | undefined;
+  mascot: CrewCharacter;
+  /** Before the first run only: after it, the button beside the tabs is enough. */
+  onStart: (() => void) | undefined;
   quests: readonly QuestSummary[];
   onOpenGoal: () => void;
   onOpenQuests: () => void;
@@ -258,70 +309,80 @@ export function WeekCard({
   const progressLabel = goal && `${goal.actual} / ${goal.goal}`;
   return (
     <GlassCard style={styles.weekCard}>
-      <View style={styles.row}>
-        <View style={styles.copy}>
-          <Text accessibilityRole="header" style={styles.cardHeading}>
-            This week
-          </Text>
-          {distance && (
-            <Text
-              accessibilityLabel={`${distance.label}, ${distance.value} ${distance.suffix ?? ''}`}
-              adjustsFontSizeToFit
-              numberOfLines={1}
-              style={styles.big}
-            >
-              {distance.value}
-              <Text style={styles.unit}> {distance.suffix}</Text>
-            </Text>
-          )}
-          {goalLeft && <Text style={styles.detail}>{goalLeft}</Text>}
-        </View>
-        {goal && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`This week's goal. ${goal.label}: ${progressLabel}, ${goal.progress}%.`}
-            onPress={onOpenGoal}
-            style={({ pressed }) => pressed && styles.pressed}
-          >
-            <View
-              accessibilityRole="progressbar"
-              accessibilityLabel="Weekly goal progress"
-              accessibilityValue={{ min: 0, max: 100, now: goal.progress, text: progressLabel }}
-            >
-              <GoalRing progress={goal.progress} />
-            </View>
-          </Pressable>
-        )}
-      </View>
-      {measures.length > 0 && (
-        <View style={styles.stats}>
-          {measures.map((item, index) => (
-            <View
-              key={item.key}
-              accessible
-              accessibilityLabel={item.accessibilityLabel}
-              style={[styles.stat, index > 0 && styles.statDivider]}
-            >
-              <Text numberOfLines={1} style={styles.statLabel}>
-                {item.label}
+      {quiet === 'waiting' ? (
+        <Text accessibilityRole="header" style={styles.cardHeading}>
+          This week
+        </Text>
+      ) : quiet ? (
+        <QuietWeek copy={quiet} mascot={mascot} onStart={onStart} />
+      ) : (
+        <>
+          <View style={styles.row}>
+            <View style={styles.copy}>
+              <Text accessibilityRole="header" style={styles.cardHeading}>
+                This week
               </Text>
-              {item.progress !== undefined && (
-                <View style={styles.track}>
-                  <View
-                    style={[
-                      styles.bar,
-                      { backgroundColor: glass.measure[item.key], width: `${item.progress}%` }
-                    ]}
-                  />
-                </View>
+              {distance && (
+                <Text
+                  accessibilityLabel={`${distance.label}, ${distance.value} ${distance.suffix ?? ''}`}
+                  adjustsFontSizeToFit
+                  numberOfLines={1}
+                  style={styles.big}
+                >
+                  {distance.value}
+                  <Text style={styles.unit}> {distance.suffix}</Text>
+                </Text>
               )}
-              <Text adjustsFontSizeToFit numberOfLines={1} style={styles.statRest}>
-                <Text style={styles.statValue}>{item.value}</Text>
-                {item.rest}
-              </Text>
+              {goalLeft && <Text style={styles.detail}>{goalLeft}</Text>}
             </View>
-          ))}
-        </View>
+            {goal && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`This week's goal. ${goal.label}: ${progressLabel}, ${goal.progress}%.`}
+                onPress={onOpenGoal}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <View
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Weekly goal progress"
+                  accessibilityValue={{ min: 0, max: 100, now: goal.progress, text: progressLabel }}
+                >
+                  <GoalRing progress={goal.progress} />
+                </View>
+              </Pressable>
+            )}
+          </View>
+          {measures.length > 0 && (
+            <View style={styles.stats}>
+              {measures.map((item, index) => (
+                <View
+                  key={item.key}
+                  accessible
+                  accessibilityLabel={item.accessibilityLabel}
+                  style={[styles.stat, index > 0 && styles.statDivider]}
+                >
+                  <Text numberOfLines={1} style={styles.statLabel}>
+                    {item.label}
+                  </Text>
+                  {item.progress !== undefined && (
+                    <View style={styles.track}>
+                      <View
+                        style={[
+                          styles.bar,
+                          { backgroundColor: glass.measure[item.key], width: `${item.progress}%` }
+                        ]}
+                      />
+                    </View>
+                  )}
+                  <Text adjustsFontSizeToFit numberOfLines={1} style={styles.statRest}>
+                    <Text style={styles.statValue}>{item.value}</Text>
+                    {item.rest}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </>
       )}
       {children}
       {quests.length > 0 && <QuestsLine quests={quests} onPress={onOpenQuests} />}
@@ -368,17 +429,45 @@ function TurfPill({ icon, label, value }: { icon: IconName; label: string; value
   );
 }
 
+/** A loop about to close, where the runner's ground will be. */
+function LoopToCome() {
+  const { tokens } = useHome();
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 100 100" accessible={false}>
+      <Path
+        d="M22 72 L14 38 L42 16 L78 26 L86 58 L62 82"
+        fill="none"
+        stroke={tokens.text.accent}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={5}
+      />
+      <Path
+        d="M62 82 L22 72"
+        fill="none"
+        stroke={tokens.text.accent}
+        strokeDasharray="5 8"
+        strokeLinecap="round"
+        strokeWidth={4}
+      />
+      <Circle cx={22} cy={72} r={6} fill={tokens.text.accent} />
+    </Svg>
+  );
+}
+
 /** The runner's ground on a still map, with the score beside it (ADR-0030). */
 export function HomeTurfCard({
   turf,
   rank,
   ground,
+  firstRun,
   onPress,
   onReviewLoop
 }: {
   turf: TerritoryClaimSummary | undefined;
   rank: string | undefined;
   ground: HomeGround | undefined;
+  firstRun: boolean;
   onPress: () => void;
   /** Present while a finished run has a loop waiting to be claimed. */
   onReviewLoop?: (() => void) | undefined;
@@ -387,7 +476,15 @@ export function HomeTurfCard({
   const [size, setSize] = useState<{ width: number; height: number }>();
   const points = turf && formatTurfPoints(turf.totalAreaSqm);
   const holds = Boolean(turf?.claimCount);
-  const under = rank ?? (holds ? 'this season' : 'Close a loop to claim ground');
+  const under = rank ?? 'this season';
+  const empty =
+    turf && !holds
+      ? noGroundCopy({
+          firstRun,
+          lost: turf.lostCount > 0,
+          loopWaiting: Boolean(onReviewLoop)
+        })
+      : undefined;
   return (
     <View
       style={styles.turf}
@@ -404,11 +501,20 @@ export function HomeTurfCard({
       />
       <View pointerEvents="none" style={styles.fill}>
         <MapShade />
+        {empty && !ground && (
+          <View style={styles.loopToCome}>
+            <LoopToCome />
+          </View>
+        )}
       </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[
-          points === undefined ? 'Turf' : `${points} Turf points, ${under}`,
+          empty
+            ? `${empty.title}. ${empty.detail.replace(/\.$/, '')}`
+            : points === undefined
+              ? 'Turf'
+              : `${points} Turf points, ${under}`,
           ...(holds ? [`Loops ${turf!.claimCount}`] : []),
           ...(turf?.lostCount ? [`To win back ${turf.lostCount}`] : []),
           'View map'
@@ -418,14 +524,19 @@ export function HomeTurfCard({
       >
         <View style={styles.score}>
           <PixelLabel text="Turf points" color={tokens.text.accent} />
-          {points !== undefined && (
+          {empty ? (
+            <View style={styles.quietCopy}>
+              <Text style={styles.quietTitle}>{empty.title}</Text>
+              <Text style={styles.detail}>{empty.detail}</Text>
+            </View>
+          ) : points !== undefined ? (
             <>
               <Text adjustsFontSizeToFit numberOfLines={1} style={styles.big}>
                 {points}
               </Text>
               <Text style={styles.turfUnder}>{under}</Text>
             </>
-          )}
+          ) : null}
         </View>
         {(holds || Boolean(turf?.lostCount)) && (
           <View style={styles.pills}>
@@ -686,6 +797,24 @@ const createStyles = (
       justifyContent: 'center',
       width: 62
     },
+    quietCopy: { gap: space.sm },
+    quietTitle: {
+      color: tokens.text.primary,
+      fontSize: 24,
+      fontWeight: '700',
+      letterSpacing: -0.4
+    },
+    quietStart: {
+      alignItems: 'center',
+      backgroundColor: button.fill,
+      borderRadius: radius.pill,
+      flexDirection: 'row',
+      gap: space.sm,
+      justifyContent: 'center',
+      marginTop: space.lg,
+      minHeight: 48
+    },
+    loopToCome: { height: 120, position: 'absolute', right: space.lg, top: 40, width: 120 },
     stats: { flexDirection: 'row', marginTop: space.lg },
     stat: { flex: 1, gap: 6, paddingRight: space.md },
     statDivider: { borderLeftColor: card.divider, borderLeftWidth: 1, paddingLeft: space.md },
@@ -741,7 +870,7 @@ const createStyles = (
     },
     fill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
     turfBody: { gap: space.md, justifyContent: 'space-between', minHeight: 212, padding: space.lg },
-    score: { width: '58%' },
+    score: { gap: space.sm, width: '58%' },
     turfUnder: { color: tokens.text.primary, fontSize: 15, fontWeight: '500' },
     // Wraps rather than overlaps at large text sizes.
     pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

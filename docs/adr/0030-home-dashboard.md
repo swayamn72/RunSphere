@@ -19,3 +19,5 @@ The owner chose this Home from drawn options: they wanted a dashboard with real 
   starting. Run has no second start button.
 - The open tab keeps ADR-0026's soft pill, never solid white.
 - Challenges and the friends board follow the quests, and are left out when there is nothing in them.
+- **No rows of zeros.** Before a first run the week card shows the runner's mascot and one button, and the Turf card
+  shows a loop about to close. In a week with no runs yet, a runner who has run before sees "A fresh week".

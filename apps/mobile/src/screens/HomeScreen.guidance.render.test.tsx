@@ -75,6 +75,7 @@ const renderHome = async (): Promise<ReactTestRenderer> => {
     renderer = create(
       <HomeScreen
         api={stubApi()}
+        onStart={() => undefined}
         onOpenFriends={() => undefined}
         onSelectQuest={() => undefined}
         onOpenChallenges={() => undefined}

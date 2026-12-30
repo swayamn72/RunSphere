@@ -97,7 +97,8 @@ const stubApi = (overrides: {
 
 const renderHome = async (
   api: MobileApiClient,
-  onOpenClaim?: (runId: string) => void
+  onOpenClaim?: (runId: string) => void,
+  onStart: () => void = () => undefined
 ): Promise<ReactTestRenderer> => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
@@ -105,6 +106,7 @@ const renderHome = async (
       <HomeScreen
         api={api}
         {...(onOpenClaim ? { onOpenClaim } : {})}
+        onStart={onStart}
         onOpenFriends={() => undefined}
         onSelectQuest={() => undefined}
         onOpenChallenges={() => undefined}
@@ -274,6 +276,63 @@ describe('Home dashboard renders', () => {
     const text = renderedText(renderer);
     expect(text).toContain('This week');
     expect(text).not.toContain('Maya Chen');
+  });
+
+  describe('with nothing run', () => {
+    const zeros = {
+      goal: () =>
+        Promise.resolve({
+          weekStartsOn: '2026-08-31',
+          activeMinutes: { actual: 0 },
+          distanceMeters: { actual: 0 }
+        }),
+      progression: () =>
+        Promise.resolve({
+          ...summary,
+          weeklyConsistency: { ...summary.weeklyConsistency!, activeDays: 0, activeDates: [] }
+        })
+    };
+    const withRuns = (getRunLog: () => Promise<unknown>) =>
+      ({
+        ...stubApi(zeros),
+        getTerritoryClaimSummary: async () => ({ claimCount: 0, totalAreaSqm: 0, lostCount: 0 }),
+        getRunLog
+      }) as unknown as MobileApiClient;
+
+    it('invites a new runner to a first run instead of showing zeros', async () => {
+      const onStart = vi.fn();
+      const renderer = await renderHome(
+        withRuns(async () => ({ data: [] })),
+        undefined,
+        onStart
+      );
+      const text = renderedText(renderer);
+      expect(text).toContain('Your first run starts here');
+      expect(text).toContain('Claim your first loop');
+      expect(text.split(' | ')).not.toContain('0');
+      expect(text).not.toContain('0.0');
+      const [start] = hostsMatching(
+        renderer,
+        (props) => props['accessibilityLabel'] === 'Start your first run'
+      );
+      await act(async () => (start?.props['onPress'] as () => void)());
+      expect(onStart).toHaveBeenCalledOnce();
+    });
+
+    it('never calls it a first run for someone who has run, or when it can’t tell', async () => {
+      for (const log of [
+        async () => ({ data: [{ route: null, result: {} }] }),
+        () => Promise.reject(new ApiFailure(503, 'unavailable'))
+      ]) {
+        const text = renderedText(await renderHome(withRuns(log)));
+        expect(text).toContain('A fresh week');
+        expect(text).toContain('No ground yet this month');
+        expect(text).not.toContain('first');
+      }
+      const waiting = renderedText(await renderHome(withRuns(() => new Promise(() => undefined))));
+      expect(waiting).toContain('This week');
+      expect(waiting).not.toContain('A fresh week');
+    });
   });
 
   it('adds rank, challenges and friends only when they answer', async () => {

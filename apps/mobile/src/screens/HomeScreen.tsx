@@ -13,7 +13,7 @@ import type {
 import type { MobileApiClient } from '../api-client';
 import { LoopCallout } from '../components/LoopCallout';
 import { CrewMascot } from '../components/CrewMascot';
-import type { CrewCharacter } from '../crew';
+import { pickedCrew, type CrewCharacter } from '../crew';
 import { profileInitials } from './profile-model';
 import { useAppStyles } from '../components/styles';
 import { useLoopGuidance } from '../components/useLoopGuidance';
@@ -49,6 +49,8 @@ import {
   homeStatusMessage,
   questListState,
   type HomeRemoteState,
+  isQuietWeek,
+  quietWeekCopy,
   weekMeasures,
   weeklyGoalMetrics,
   weeklyGoalState
@@ -260,6 +262,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
 export function HomeScreen({
   api,
   onOpenClaim,
+  onStart,
   onOpenFriends,
   onOpenChallenges,
   onOpenQuests,
@@ -272,6 +275,7 @@ export function HomeScreen({
 }: {
   api: MobileApiClient;
   onOpenClaim?: (runId: string) => void;
+  onStart: () => void;
   onOpenFriends: () => void;
   onOpenChallenges: () => void;
   onOpenQuests: () => void;
@@ -406,6 +410,16 @@ export function HomeScreen({
         goal={featured}
         goalLeft={goalLeftLabel(goal)}
         measures={weekMeasures(goal, progression?.weeklyConsistency)}
+        quiet={
+          isQuietWeek(goal, progression?.weeklyConsistency)
+            ? // Until the run log answers, only the heading: neither line may be true.
+              extras.hasRun === undefined
+              ? 'waiting'
+              : quietWeekCopy(!extras.hasRun, goalLeftLabel(goal))
+            : undefined
+        }
+        mascot={pickedCrew(profile?.cosmetic.avatarKey) ?? 'rho'}
+        onStart={extras.hasRun === false ? onStart : undefined}
         quests={quests}
         onOpenGoal={onOpenChallenges}
         onOpenQuests={onOpenQuests}
@@ -442,6 +456,7 @@ export function HomeScreen({
           turf={turf}
           rank={extras.rank}
           ground={extras.ground}
+          firstRun={extras.hasRun === false}
           onPress={onOpenMap}
           onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
         />

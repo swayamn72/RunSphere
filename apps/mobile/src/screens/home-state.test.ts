@@ -5,6 +5,8 @@ import {
   goalLeftLabel,
   homeErrorState,
   homeStatusMessage,
+  isQuietWeek,
+  noGroundCopy,
   questDistanceLabel,
   questListState,
   weekMeasures,
@@ -66,6 +68,19 @@ describe('Home state model', () => {
     ]);
     expect(weekMeasures(undefined, undefined)).toEqual([]);
     expect(weekMeasures(undefined, consistency)[0]?.accessibilityLabel).toBe('Days, 2');
+  });
+
+  it('calls a week quiet only once it has loaded with nothing in it', () => {
+    const none = { ...weeklyGoal, activeMinutes: { actual: 0 }, distanceMeters: { actual: 0 } };
+    expect(isQuietWeek(undefined, undefined)).toBe(false);
+    expect(isQuietWeek(none, undefined)).toBe(true);
+    expect(isQuietWeek(weeklyGoal, undefined)).toBe(false);
+  });
+
+  it('puts a loop waiting to be claimed before anything else about ground', () => {
+    const state = { firstRun: false, lost: true, loopWaiting: false };
+    expect(noGroundCopy({ ...state, loopWaiting: true }).title).toBe('Your loop is ready');
+    expect(noGroundCopy(state).title).toBe('No ground right now');
   });
 
   it('says how much of the goal is left, and never 0 km to go', () => {
