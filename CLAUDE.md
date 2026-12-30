@@ -42,7 +42,7 @@ npx prettier --check --end-of-line auto .   # what CI's format check sees
 
 # single package / single file
 pnpm --filter @runsphere/api test
-pnpm --filter @runsphere/api exec vitest run src/activity.test.ts
+pnpm --filter @runsphere/application exec vitest run src/activity.test.ts
 pnpm --filter @runsphere/mobile exec vitest run src/api-client.test.ts
 
 # local database + integration tests
@@ -178,7 +178,8 @@ APK exists and `aapt` isn't on PATH. Run `vitest run` directly to test only the 
 - Bash heredocs piped to `node -` lose backslashes, which breaks regexes. Write scripts to a file first.
 - PostGIS tests need Docker Desktop running and container `runsphere-postgres-1` started.
 - Integration test helpers: give each registration its own `remoteAddress`, or the register rate
-  limit answers 429. Add new integration files to the root `test:integration` script.
+  limit answers 429. The root `test:integration` script runs the DB suite and discovers API
+  and worker files ending in `integration.test.ts` by name.
 - The full serial suite takes about 10 minutes; run single files while iterating.
 
 ## Guardrails for agents
