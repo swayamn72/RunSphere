@@ -1,16 +1,5 @@
 export const ACTIVITY_QUEUE_SCHEMA_VERSION = 4;
 
-/**
- * Metadata-only activity work item. Upload is deliberately deferred: this queue stores no GPS
- * points, routes, coordinates, or exact traces, and it has no upload worker.
- */
-export interface QueuedActivity {
-  id: string;
-  movementType: 'run';
-  createdAt: string;
-  status: 'ready';
-}
-
 export interface ActivityQueueDatabase {
   execAsync(sql: string): Promise<void>;
   runAsync(sql: string, ...params: unknown[]): Promise<{ changes: number }>;
@@ -54,27 +43,8 @@ export const createActivityQueue = (database: ActivityQueueDatabase) => ({
     await database.runAsync('DELETE FROM pending_logout WHERE id = 1');
   },
 
-  async enqueue(activity: QueuedActivity): Promise<boolean> {
-    const result = await database.runAsync(
-      'INSERT OR IGNORE INTO activity_queue (id, movement_type, created_at, status) VALUES (?, ?, ?, ?)',
-      activity.id,
-      activity.movementType,
-      activity.createdAt,
-      activity.status
-    );
-    return result.changes === 1;
-  },
-
-  async list(): Promise<QueuedActivity[]> {
-    return database.getAllAsync<QueuedActivity>(
-      'SELECT id, movement_type AS movementType, created_at AS createdAt, status FROM activity_queue ORDER BY created_at ASC'
-    );
-  },
-
-  async remove(id: string): Promise<void> {
-    await database.runAsync('DELETE FROM activity_queue WHERE id = ?', id);
-  },
-
+  // Clear metadata left by older clients on logout. Uploads now come from
+  // the recorder and never write here.
   async clear(): Promise<void> {
     await database.runAsync('DELETE FROM activity_queue');
   }

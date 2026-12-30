@@ -133,6 +133,11 @@ drops stale rows and updates only changed standings. PostgreSQL tests compare ro
 SQLite now selects pending rows for this account in the existing order, excluding terminal
 server states. History remains available through the separate full list.
 
+### B178 — Retired upload queue still exposed a second upload API (S3, fixed 2026-12-30)
+
+The recorder owns uploads. The original encrypted database retains the logout marker and
+clears legacy metadata on logout. Startup leaves existing rows intact.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

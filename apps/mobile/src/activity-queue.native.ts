@@ -7,7 +7,7 @@ const store = openResettableDatabase(
 );
 const queue = createActivityQueue(store.database);
 
-/** Durable metadata queue protected by its own Keystore/Keychain-backed SQLCipher key. */
+/** Logout marker and legacy queue protected by its own Keystore/Keychain-backed SQLCipher key. */
 let initialization: Promise<void> | undefined;
 
 export const activityQueue = {

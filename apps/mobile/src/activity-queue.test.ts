@@ -1,65 +1,37 @@
-import { describe, expect, it } from 'vitest';
-import { createActivityQueue, type ActivityQueueDatabase } from './activity-queue-core.js';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { createActivityQueue } from './activity-queue-core.js';
 
-class MemoryDatabase implements ActivityQueueDatabase {
-  readonly rows = new Map<
-    string,
-    { id: string; movementType: 'run'; createdAt: string; status: 'ready' }
-  >();
-  version = 0;
-
-  async execAsync(sql: string): Promise<void> {
-    this.version = Number(sql.match(/user_version = (\d+)/)?.[1] ?? 0);
-  }
-
-  async runAsync(sql: string, ...params: unknown[]): Promise<{ changes: number }> {
-    if (sql.startsWith('INSERT')) {
-      const [id, movementType, createdAt, status] = params as [string, 'run', string, 'ready'];
-      if (this.rows.has(id)) return { changes: 0 };
-      this.rows.set(id, { id, movementType, createdAt, status });
-      return { changes: 1 };
-    }
-    if (sql === 'DELETE FROM activity_queue') {
-      const changes = this.rows.size;
-      this.rows.clear();
-      return { changes };
-    }
-    this.rows.delete(params[0] as string);
-    return { changes: 1 };
-  }
-
-  async getAllAsync<T>(): Promise<T[]> {
-    return [...this.rows.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) as T[];
-  }
-}
-
-describe('activity queue', () => {
-  it('initializes versioned metadata-only storage and ignores duplicate stable IDs', async () => {
-    const database = new MemoryDatabase();
-    const queue = createActivityQueue(database);
-    await queue.initialize();
-    expect(database.version).toBe(4);
-
-    const activity = {
-      id: 'activity-1',
-      movementType: 'run' as const,
-      createdAt: '2026-08-27T00:00:00Z',
-      status: 'ready' as const
-    };
-    await expect(queue.enqueue(activity)).resolves.toBe(true);
-    await expect(queue.enqueue(activity)).resolves.toBe(false);
-    await expect(queue.list()).resolves.toEqual([activity]);
-  });
-
-  it('wipes the account-scoped queue on demand', async () => {
-    const queue = createActivityQueue(new MemoryDatabase());
-    await queue.enqueue({
-      id: 'activity-1',
-      movementType: 'run',
-      createdAt: '2026-08-27T00:00:00Z',
-      status: 'ready'
+describe('legacy activity storage', () => {
+  it('preserves old data on startup and clears only the queue during logout', async () => {
+    const db = new DatabaseSync(':memory:');
+    onTestFinished(() => db.close());
+    db.exec(`CREATE TABLE activity_queue (
+      id TEXT PRIMARY KEY, movement_type TEXT, created_at TEXT, status TEXT
+    );
+    INSERT INTO activity_queue VALUES ('legacy', 'run', '2026-08-27', 'ready');
+    PRAGMA user_version = 3;`);
+    const queue = createActivityQueue({
+      async execAsync(sql) {
+        db.exec(sql);
+      },
+      async runAsync(sql, ...params) {
+        return { changes: Number(db.prepare(sql).run(...(params as never[])).changes) };
+      },
+      async getAllAsync<T>(sql: string, ...params: unknown[]) {
+        return db.prepare(sql).all(...(params as never[])) as T[];
+      }
     });
+    const rows = () => db.prepare('SELECT id FROM activity_queue').all();
+    await queue.initialize();
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(4);
+    expect(rows()).toEqual([{ id: 'legacy' }]);
+    await queue.beginLogout('owner');
     await queue.clear();
-    await expect(queue.list()).resolves.toEqual([]);
+    await queue.initialize();
+    expect(rows()).toEqual([]);
+    expect(await queue.pendingLogout()).toEqual({ clearAccountId: 'owner' });
+    await queue.completeLogout();
+    expect(await queue.pendingLogout()).toBeUndefined();
   });
 });
