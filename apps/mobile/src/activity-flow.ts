@@ -4,12 +4,11 @@ import type { RecordingState } from './activity-recorder-core';
 import type { RunStart } from './run-start';
 
 export type ActivityOrigin =
-  | { readonly kind: 'home' | 'social' | 'profile' }
-  /** Started from the quest catalogue, which opens over Home rather than owning a tab. */
-  | { readonly kind: 'quests' }
+  /** A suggested route, which opens over Home, and any run found again after a restart. */
+  | { readonly kind: 'home' }
   /**
-   * Started from the zone map — including a Ghost Race, which begins by
-   * tapping somebody's ground. Its own origin rather than reusing `home`
+   * Started from the run map, where every general "Start a run" leads
+   * (ADR-0033). Its own origin rather than reusing `home`
    * because the map is where the result matters: somebody who has just run a
    * loop to take a claim wants to see the claim, not the Home tab.
    */
@@ -78,9 +77,6 @@ export const activityOriginReturn = (
 } => {
   if (origin.kind === 'quest-detail')
     return { activeTab: 'Home', focus: 'quests', selectedQuest: origin.quest };
-  if (origin.kind === 'quests') return { activeTab: 'Home', focus: 'quests' };
-  if (origin.kind === 'social') return { activeTab: 'Social', focus: 'none' };
-  if (origin.kind === 'profile') return { activeTab: 'Profile', focus: 'none' };
   if (origin.kind === 'map') return { activeTab: 'Run', focus: 'none' };
   return { activeTab: 'Home', focus: 'none' };
 };
