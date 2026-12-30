@@ -1,6 +1,6 @@
 # Push and email delivery — the credentials to supply
 
-**Last updated:** 2026-12-01 (§4 Sign in with Google)
+**Last updated:** 2026-12-30 (§5 Sign in with Apple)
 
 Both delivery paths are built, tested, and wired into the worker sweep. Neither
 sends anything until the credentials below exist, and **that is by design**: an
@@ -323,6 +323,36 @@ button. Nothing else changes.
 - **New account:** a new Google account sees **Finish your account**. After it fills that in, it
   lands on the **Who can see you** step.
 - **Deletion:** Profile → Delete account offers **Confirm with Google and delete** for that account.
+
+---
+
+## 5. Sign in with Apple (ADR-0032)
+
+Everything is built and off until these are done. Deploy the server before releasing an app that
+shows the button.
+
+1. **App ID capability.** Apple developer site → Identifiers → `com.runsphere.app` → tick **Sign In
+   with Apple** (as a primary App ID). Xcode's automatic signing can also do this.
+2. **A key.** Keys → **+** → tick **Sign in with Apple**, choose `com.runsphere.app`, register and
+   download the `.p8`. Apple lets you download it once. Keep it out of git and chat.
+3. **Server settings.** On both the API and the worker, with the same values:
+   `APPLE_CLIENT_ID=com.runsphere.app`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` and
+   `APPLE_TOKEN_KEY` (see `.env.example`). To print the key on one line:
+   `awk 'NF {printf "%s\\n", $0}' AuthKey_XXXXXXXXXX.p8`
+4. **Deploy** the API and worker with migration 089.
+5. **Email relay.** Services → Sign in with Apple for Email Communication → register the domain and
+   address the server sends from. Until then, runners who hide their email get no mail from TURFR.
+6. **App.** Set `EXPO_PUBLIC_APPLE_SIGN_IN=true` and build.
+
+### Verifying it on an iPhone
+
+- **New account:** Continue with Apple, hide the email, fill in **Finish your account**. The API log
+  shows `POST /v1/auth/apple` answering 428, then 201.
+- **Slow sign-up:** wait six minutes on **Finish your account** before submitting. It still works.
+- **Known account:** log out and continue with Apple again: straight in, 200.
+- **Deletion:** delete that account in the app. Within a minute or two the worker logs
+  `apple.revoke` with `revoked`, and TURFR is gone from iPhone Settings → your name → Sign in with
+  Apple.
 
 ---
 

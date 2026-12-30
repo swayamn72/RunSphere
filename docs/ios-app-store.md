@@ -41,6 +41,7 @@ The Simulator has no GPS. Using a TestFlight build, on an iPhone:
 - [ ] Open an invite link during a run: it waits until the run ends.
 - [ ] Record with no signal, reconnect: the run uploads.
 - [ ] Check battery use over a 30 minute run.
+- [ ] Sign up, sign in and delete with Apple (`docs/delivery-setup.md` §5).
 
 ## App Store Connect
 

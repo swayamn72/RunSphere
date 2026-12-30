@@ -32,3 +32,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0030: Home is a calm dashboard](0030-home-dashboard.md) — **amends ADR-0026** (Home's glow and gradient card) and **ADR-0024** (the start button beside the tabs begins a run)
   - [ADR-0033 — Home shows current ground and protects edits](0033-home-navigation-and-held-ground.md) amends ADR-0030.
 - [ADR-0031: The map credit shows once](0031-map-credit-once.md) — when the app starts, then only in Settings
+- [ADR-0032: Sign in with Apple](0032-apple-sign-in.md) — **amends ADR-0018** (a second provider) and **ADR-0012** (a fresh Apple sign-in can stand in for the password; erasure revokes Apple's token)

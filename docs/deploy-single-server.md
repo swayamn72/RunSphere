@@ -27,8 +27,8 @@ the address is built into the app, so changing it means a new build.
 2. Copy `infra/single-server/` over and write three files beside it (never in git), each secret
    generated and different (see [deploy-railway.md](deploy-railway.md) for the full lists):
    - `.env`: `POSTGRES_PASSWORD`, `SITE_ADDRESS`
-   - `.env.api`: `AUTH_TOKEN_SECRET`, `APP_BASE_URL`, and the `LEGAL_*` and Google variables
-   - `.env.worker`: `APP_BASE_URL`, and the email and push variables
+   - `.env.api`: `AUTH_TOKEN_SECRET`, `APP_BASE_URL`, and the `LEGAL_*`, Google and `APPLE_*` variables
+   - `.env.worker`: `APP_BASE_URL`, the email and push variables, and the same `APPLE_*` values
 3. `docker compose up -d`. Migrations run first; the API and worker start only if they succeed.
 4. Check `https://<address>/ready`.
 
