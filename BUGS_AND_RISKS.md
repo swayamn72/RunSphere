@@ -53,6 +53,11 @@ waits for all stores and never resubmits deletion. Session expiry still preserve
 An empty first Apple read keeps the 30-day window. Missing routes hold the cursor until they
 arrive or age out. Pending Apple routes stay separate from Android permission requests.
 
+### B161 — Home invited a first run while offering the same loop to claim (S2, fixed 2026-12-30)
+
+Processing a run, resuming the app or retrying refreshes the dashboard together. Pending runs
+suppress the first-run invitation. Earlier responses cannot replace a later refresh.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

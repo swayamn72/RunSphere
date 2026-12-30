@@ -102,6 +102,13 @@ export class ApiReadCache {
     }
   }
 
+  /** Everything Home shows. Route suggestions don't change when a run is checked. */
+  clearDashboard() {
+    for (const [key, entry] of this.entries) {
+      if (entry.group !== 'routes') this.entries.delete(key);
+    }
+  }
+
   clear() {
     this.entries.clear();
   }

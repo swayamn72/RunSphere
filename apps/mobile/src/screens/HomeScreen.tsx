@@ -77,10 +77,12 @@ interface HomeRemoteData {
   readonly progressionState: ProgressionCardState;
   readonly turf: TerritoryClaimSummary | undefined;
   readonly profile: Profile | undefined;
-  readonly reloadGoals: () => void;
-  readonly reloadQuests: () => void;
-  readonly reloadProgression: () => void;
+  readonly reload: () => void;
 }
+
+/** A refresh, or one that fails, leaves what is already on screen alone. */
+const hasContent = (state: HomeRemoteState | ProgressionCardState): boolean =>
+  state === 'ready' || state === 'empty' || state === 'unpublished';
 
 const homePreview = {
   unreadCount: 2,
@@ -102,7 +104,7 @@ const homePreview = {
   // The same multi-stop sample quests the quest map opens in preview.
   quests: previewTurfQuests,
   questState: 'ready'
-} satisfies Omit<HomeRemoteData, 'reloadGoals' | 'reloadQuests' | 'reloadProgression'>;
+} satisfies Omit<HomeRemoteData, 'reload'>;
 
 const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): HomeRemoteData => {
   const [goal, setGoal] = useState<WeeklyGoalResponse>();
@@ -128,8 +130,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
 
   const loadGoals = useCallback(() => {
     const generation = ++goalGeneration.current;
-    setGoal(undefined);
-    setGoalState('loading');
+    setGoalState((shown) => (hasContent(shown) ? shown : 'loading'));
     void api
       .getWeeklyGoal()
       .then((next) => {
@@ -140,7 +141,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
       .catch((error: unknown) => {
         if (!mounted.current || generation !== goalGeneration.current) return;
         const state = homeErrorState(error);
-        setGoalState(state);
+        setGoalState((shown) => (hasContent(shown) ? shown : state));
         if (state === 'session-expired' && !sessionExpirationHandled.current) {
           sessionExpirationHandled.current = true;
           onSessionExpired();
@@ -150,8 +151,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
 
   const loadQuests = useCallback(() => {
     const generation = ++questGeneration.current;
-    setQuests([]);
-    setQuestState('loading');
+    setQuestState((shown) => (hasContent(shown) ? shown : 'loading'));
     void api
       .listQuests()
       .then((next) => {
@@ -162,7 +162,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
       .catch((error: unknown) => {
         if (!mounted.current || generation !== questGeneration.current) return;
         const state = homeErrorState(error);
-        setQuestState(state);
+        setQuestState((shown) => (hasContent(shown) ? shown : state));
         if (state === 'session-expired' && !sessionExpirationHandled.current) {
           sessionExpirationHandled.current = true;
           onSessionExpired();
@@ -177,16 +177,13 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
    */
   const loadProgression = useCallback(() => {
     const generation = ++progressionGeneration.current;
-    setProgression(undefined);
-    setProfile(undefined);
-    setTurf(undefined);
     void Promise.resolve()
       .then(() => api.getTerritoryClaimSummary())
       .then((next) => {
         if (mounted.current && generation === progressionGeneration.current) setTurf(next);
       })
       .catch(() => undefined);
-    setProgressionState('loading');
+    setProgressionState((shown) => (hasContent(shown) ? shown : 'loading'));
     void api
       .getProgressionSummary()
       .then((next) => {
@@ -197,7 +194,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
       .catch((error: unknown) => {
         if (!mounted.current || generation !== progressionGeneration.current) return;
         const state = progressionErrorState(error);
-        setProgressionState(state);
+        setProgressionState((shown) => (hasContent(shown) ? shown : state));
         if (state === 'session-expired' && !sessionExpirationHandled.current) {
           sessionExpirationHandled.current = true;
           onSessionExpired();
@@ -224,20 +221,34 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
       });
   }, [api, onSessionExpired]);
 
+  const reload = useCallback(() => {
+    if (dashboardPreviewEnabled) return;
+    loadGoals();
+    loadQuests();
+    loadProgression();
+  }, [loadGoals, loadProgression, loadQuests]);
+
   useEffect(() => {
     if (dashboardPreviewEnabled) return;
     mounted.current = true;
     sessionExpirationHandled.current = false;
-    loadGoals();
-    loadQuests();
-    loadProgression();
+    // Nothing from an earlier client may survive as "already on screen".
+    setGoal(undefined);
+    setGoalState('loading');
+    setQuests([]);
+    setQuestState('loading');
+    setProgression(undefined);
+    setProgressionState('loading');
+    setProfile(undefined);
+    setTurf(undefined);
+    reload();
     return () => {
       mounted.current = false;
       goalGeneration.current += 1;
       questGeneration.current += 1;
       progressionGeneration.current += 1;
     };
-  }, [loadGoals, loadProgression, loadQuests]);
+  }, [reload]);
 
   const data = {
     unreadCount,
@@ -253,10 +264,86 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
 
   return {
     ...(dashboardPreviewEnabled ? homePreview : data),
-    reloadGoals: loadGoals,
-    reloadQuests: loadQuests,
-    reloadProgression: loadProgression
+    reload
   };
+};
+
+const RUN_CHECK_MS = 15_000;
+const MAX_RUN_CHECKS = 8;
+
+/**
+ * Runs last seen being checked. Kept per client, not in the screen: Home unmounts
+ * on every tab change, and a run can finish while the runner is elsewhere.
+ */
+const runsBeingChecked = new WeakMap<MobileApiClient, ReadonlySet<string>>();
+
+/**
+ * Watches this season's runs and calls `reload` once when one stops being
+ * checked, when the app comes back to the front, and on `refresh`.
+ */
+const useHomeActivity = (api: MobileApiClient, reload: () => void, watchForeground: boolean) => {
+  const [readyClaim, setReadyClaim] = useState<string>();
+  /** Absent until the first answer. A list that won't load leaves it to the run log. */
+  const [hasActivity, setHasActivity] = useState<boolean>();
+  const refreshNow = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    let generation = 0;
+    let followUps = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const check = async (mustReload: boolean) => {
+      const request = ++generation;
+      clearTimeout(retry);
+      const before = runsBeingChecked.get(api) ?? new Set<string>();
+      let pending = before;
+      try {
+        const runs = await api.listActivities('current');
+        if (request !== generation) return;
+        pending = new Set(
+          runs
+            .filter((run) => run.status === 'received' || run.status === 'validating')
+            .map((run) => run.id)
+        );
+        runsBeingChecked.set(api, pending);
+        setReadyClaim(claimableRunId(runs));
+        setHasActivity(pending.size > 0 || runs.some((run) => run.status === 'derived'));
+      } catch {
+        if (request !== generation) return;
+        setHasActivity((known) => known ?? before.size > 0);
+      }
+      // After the run list, so these reads can't be older than what it said.
+      if (mustReload || [...before].some((id) => !pending.has(id))) reload();
+      if (pending.size > 0 && followUps < MAX_RUN_CHECKS) {
+        followUps += 1;
+        retry = setTimeout(() => void check(false), RUN_CHECK_MS);
+      }
+    };
+    const refresh = () => {
+      followUps = 0;
+      void check(true);
+    };
+    refreshNow.current = refresh;
+    setReadyClaim(undefined);
+    setHasActivity(undefined);
+    void check(false);
+    const subscription = watchForeground
+      ? AppState.addEventListener('change', (state) => {
+          if (state === 'active') refresh();
+          else {
+            generation += 1;
+            clearTimeout(retry);
+          }
+        })
+      : undefined;
+    return () => {
+      generation += 1;
+      clearTimeout(retry);
+      subscription?.remove();
+    };
+  }, [api, reload, watchForeground]);
+
+  const refresh = useCallback(() => refreshNow.current(), []);
+  return { readyClaim, hasActivity, refresh };
 };
 
 export function HomeScreen({
@@ -287,54 +374,6 @@ export function HomeScreen({
   onOpenPrivacy?: () => void;
   onSessionExpired: () => void;
 }) {
-  const [readyClaim, setReadyClaim] = useState<string>();
-  const checksClaims = Boolean(onOpenClaim);
-  useEffect(() => {
-    if (!checksClaims) return;
-    let generation = 0;
-    let followUps = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      const request = ++generation;
-      clearTimeout(retry);
-      try {
-        const runs = await api.listActivities('current');
-        if (request !== generation) return;
-        const ready = claimableRunId(runs);
-        setReadyClaim(ready);
-        if (
-          !ready &&
-          followUps < 8 &&
-          runs.some(
-            (run) =>
-              (run.status === 'received' || run.status === 'validating') &&
-              (run.runMode === 'turf' || run.runMode === 'ghost')
-          )
-        ) {
-          followUps += 1;
-          retry = setTimeout(() => void refresh(), 15_000);
-        }
-      } catch {
-        if (request === generation) setReadyClaim(undefined);
-      }
-    };
-    void refresh();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        followUps = 0;
-        void refresh();
-      } else {
-        generation += 1;
-        clearTimeout(retry);
-      }
-    });
-    return () => {
-      generation += 1;
-      clearTimeout(retry);
-      subscription.remove();
-    };
-  }, [api, checksClaims]);
-
   // Accounts from before usernames haven't seen their privacy settings yet.
   // Until they save them once, Home asks them to look (ADR-0014, SI.5).
   const [privacyUnreviewed, setPrivacyUnreviewed] = useState(false);
@@ -364,12 +403,26 @@ export function HomeScreen({
     progressionState,
     turf,
     profile,
-    reloadGoals,
-    reloadQuests,
-    reloadProgression
+    reload: reloadRemote
   } = useHomeRemoteData(api, onSessionExpired);
-
-  const extras = useHomeExtras(api);
+  const { extras, reload: reloadExtras } = useHomeExtras(api);
+  const reloadDashboard = useCallback(() => {
+    // Partial stand-ins for the client may not have it.
+    api.clearDashboardReads?.();
+    reloadRemote();
+    reloadExtras();
+  }, [api, reloadExtras, reloadRemote]);
+  const { readyClaim, hasActivity, refresh } = useHomeActivity(
+    api,
+    reloadDashboard,
+    Boolean(onOpenClaim)
+  );
+  // The run log leaves out a run still being checked, so an empty log only
+  // means "never run" once the run list agrees.
+  const hasRun =
+    hasActivity || (hasActivity === undefined && extras.hasRun === false)
+      ? hasActivity
+      : extras.hasRun;
   const metrics = goal ? weeklyGoalMetrics(goal) : [];
   const featured = metrics[0];
   const now = new Date();
@@ -413,13 +466,13 @@ export function HomeScreen({
         quiet={
           isQuietWeek(goal, progression?.weeklyConsistency)
             ? // Until the run log answers, only the heading: neither line may be true.
-              extras.hasRun === undefined
+              hasRun === undefined
               ? 'waiting'
-              : quietWeekCopy(!extras.hasRun, goalLeftLabel(goal))
+              : quietWeekCopy(!hasRun, goalLeftLabel(goal))
             : undefined
         }
         mascot={pickedCrew(profile?.cosmetic.avatarKey) ?? 'rho'}
-        onStart={extras.hasRun === false ? onStart : undefined}
+        onStart={hasRun === false ? onStart : undefined}
         quests={quests}
         onOpenGoal={onOpenChallenges}
         onOpenQuests={onOpenQuests}
@@ -431,7 +484,7 @@ export function HomeScreen({
             character="rho"
             label="Weekly progress is unavailable offline."
             actionLabel="Try again"
-            onAction={reloadGoals}
+            onAction={refresh}
           />
         )}
         {goalState === 'configuration' && (
@@ -447,7 +500,7 @@ export function HomeScreen({
             styles={styles}
             label="Weekly progress is unavailable."
             actionLabel="Try again"
-            onAction={reloadGoals}
+            onAction={refresh}
           />
         )}
       </WeekCard>
@@ -456,7 +509,7 @@ export function HomeScreen({
           turf={turf}
           rank={extras.rank}
           ground={extras.ground}
-          firstRun={extras.hasRun === false}
+          firstRun={hasRun === false}
           onPress={onOpenMap}
           onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
         />
@@ -472,7 +525,7 @@ export function HomeScreen({
               : 'Progression is unavailable.'
           }
           actionLabel="Try again"
-          onAction={reloadProgression}
+          onAction={refresh}
         />
       )}
 
@@ -527,7 +580,7 @@ export function HomeScreen({
             character="rho"
             label="Quests are unavailable offline."
             actionLabel="Try again"
-            onAction={reloadQuests}
+            onAction={refresh}
           />
         )}
         {questState === 'configuration' && (
@@ -543,7 +596,7 @@ export function HomeScreen({
             styles={styles}
             label="Quests are unavailable."
             actionLabel="Try again"
-            onAction={reloadQuests}
+            onAction={refresh}
           />
         )}
       </View>

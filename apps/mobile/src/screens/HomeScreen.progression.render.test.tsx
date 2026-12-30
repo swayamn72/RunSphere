@@ -4,12 +4,14 @@ import React from 'react';
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { darkTokens } from '@runsphere/ui';
 import type { Profile, ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { glassFor } from '../theme/glass.js';
 import { ApiFailure } from '../api-client.js';
+
+const appStateListeners = vi.hoisted(() => new Set<(state: string) => void>());
 
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -18,7 +20,12 @@ vi.mock('react-native', async () => {
     ({ children, ...props }: Record<string, unknown>) =>
       React.createElement(name as React.ElementType, props, children as React.ReactNode);
   return {
-    AppState: { addEventListener: () => ({ remove: () => undefined }) },
+    AppState: {
+      addEventListener: (_event: string, listener: (state: string) => void) => {
+        appStateListeners.add(listener);
+        return { remove: () => appStateListeners.delete(listener) };
+      }
+    },
     // Tour targets (M9 9.22) listen for rotation and the keyboard.
     Dimensions: { addEventListener: () => ({ remove: () => undefined }) },
     Keyboard: { addListener: () => ({ remove: () => undefined }) },
@@ -392,6 +399,191 @@ describe('Home dashboard renders', () => {
     expect(renderedText(renderer)).toContain('Claim your loop');
     await act(async () => (action?.props['onPress'] as () => void)());
     expect(onOpenClaim).toHaveBeenCalledWith('completed-loop');
+  });
+});
+
+describe('keeping Home up to date', () => {
+  beforeEach(() => {
+    appStateListeners.clear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A first Turf run: every read is empty until `finish()`, then has the run in it. */
+  const firstRun = () => {
+    let done = false;
+    const reads = {
+      clearDashboardReads: vi.fn(),
+      listActivities: vi.fn(async (): Promise<unknown> => [
+        { id: 'first-loop', status: done ? 'derived' : 'validating', runMode: 'turf' }
+      ]),
+      getWeeklyGoal: vi.fn(async (): Promise<WeeklyGoalResponse> =>
+        done
+          ? goal
+          : {
+              ...goal,
+              activeMinutes: { goal: 150, actual: 0 },
+              distanceMeters: { goal: 20_000, actual: 0 }
+            }
+      ),
+      getProgressionSummary: vi.fn(async () =>
+        done
+          ? summary
+          : {
+              ...summary,
+              weeklyConsistency: { ...summary.weeklyConsistency!, activeDays: 0, activeDates: [] }
+            }
+      ),
+      getTerritoryClaimSummary: vi.fn(async () => ({
+        claimCount: done ? 1 : 0,
+        totalAreaSqm: done ? 12000 : 0,
+        lostCount: 0
+      })),
+      listQuests: vi.fn(async () => []),
+      getRunLog: vi.fn(async () => ({ data: done ? [{ route: null, result: {} }] : [] })),
+      getTerritoryLeaderboard: vi.fn(async () => ({
+        scopeKey: 'Mumbai',
+        entries: done ? [{ rank: 12, isSelf: true }] : []
+      })),
+      listChallenges: vi.fn(async () => []),
+      getFriendStandings: vi.fn(async () => ({ entries: [] }))
+    };
+    return {
+      reads,
+      api: { ...stubApi({}), ...reads } as unknown as MobileApiClient,
+      finish: () => {
+        done = true;
+      }
+    };
+  };
+
+  const dashboardReads = [
+    'getWeeklyGoal',
+    'getProgressionSummary',
+    'getTerritoryClaimSummary',
+    'listQuests',
+    'getRunLog',
+    'getTerritoryLeaderboard',
+    'listChallenges',
+    'getFriendStandings'
+  ] as const;
+  const expectLoads = (reads: ReturnType<typeof firstRun>['reads'], times: number) => {
+    for (const name of dashboardReads) expect(reads[name], name).toHaveBeenCalledTimes(times);
+    expect(reads.clearDashboardReads).toHaveBeenCalledTimes(times - 1);
+  };
+
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await act(async () => undefined);
+  };
+  const moveTo = async (state: string) => {
+    await act(async () => appStateListeners.forEach((listener) => listener(state)));
+    await act(async () => undefined);
+  };
+
+  it('fills in once when a first run finishes being checked', async () => {
+    const { api, reads, finish } = firstRun();
+    const renderer = await renderHome(api, () => undefined);
+    const before = renderedText(renderer);
+    expect(before).not.toContain('Your first run starts here');
+    expect(before).not.toContain('Claim your loop');
+    expectLoads(reads, 1);
+
+    finish();
+    await advance(15_000);
+    const after = renderedText(renderer);
+    expect(after).toContain('Claim your loop');
+    expect(after).not.toContain('Your first run starts here');
+    expect(after).toContain('3.2');
+    expect(after).toContain('#12 in Mumbai');
+    expectLoads(reads, 2);
+
+    await advance(60_000);
+    expect(reads.listActivities).toHaveBeenCalledTimes(2);
+    expectLoads(reads, 2);
+  });
+
+  it('waits for the run list before calling it a first run', async () => {
+    const { api, reads } = firstRun();
+    let answer!: (runs: unknown) => void;
+    reads.listActivities.mockImplementationOnce(
+      () =>
+        new Promise<unknown>((resolve) => {
+          answer = resolve;
+        })
+    );
+    const renderer = await renderHome(api, () => undefined);
+    expect(renderedText(renderer)).not.toContain('Your first run starts here');
+    await act(async () => answer([]));
+    expect(renderedText(renderer)).toContain('Your first run starts here');
+  });
+
+  it('catches a run that finished while another tab was open', async () => {
+    const { api, reads, finish } = firstRun();
+    const first = await renderHome(api, () => undefined);
+    await act(async () => first.unmount());
+    finish();
+    const renderer = await renderHome(api, () => undefined);
+    expect(renderedText(renderer)).toContain('Claim your loop');
+    expect(reads.clearDashboardReads).toHaveBeenCalledOnce();
+  });
+
+  it('reloads everything once in the foreground and keeps what is shown meanwhile', async () => {
+    const { api, reads, finish } = firstRun();
+    finish();
+    const renderer = await renderHome(api, () => undefined);
+    let answer!: (next: WeeklyGoalResponse) => void;
+    reads.getWeeklyGoal.mockImplementationOnce(
+      () =>
+        new Promise<WeeklyGoalResponse>((resolve) => {
+          answer = resolve;
+        })
+    );
+    await moveTo('background');
+    expectLoads(reads, 1);
+    await moveTo('active');
+    expectLoads(reads, 2);
+    expect(renderedText(renderer)).toContain('3.2');
+
+    await act(async () => answer({ ...goal, distanceMeters: { goal: 20_000, actual: 4_700 } }));
+    expect(renderedText(renderer)).toContain('4.7');
+  });
+
+  it('ignores an answer from before the latest refresh', async () => {
+    const { api, reads, finish } = firstRun();
+    finish();
+    let answerOld!: (next: WeeklyGoalResponse) => void;
+    reads.getWeeklyGoal.mockImplementationOnce(
+      () =>
+        new Promise<WeeklyGoalResponse>((resolve) => {
+          answerOld = resolve;
+        })
+    );
+    const renderer = await renderHome(api, () => undefined);
+    await moveTo('active');
+    await act(async () => answerOld({ ...goal, distanceMeters: { goal: 20_000, actual: 9_900 } }));
+    const text = renderedText(renderer);
+    expect(text).toContain('3.2');
+    expect(text).not.toContain('9.9');
+  });
+
+  it('reloads everything together from Try again', async () => {
+    const { api, reads, finish } = firstRun();
+    finish();
+    reads.getWeeklyGoal.mockRejectedValueOnce(new ApiFailure(500, 'failed'));
+    const renderer = await renderHome(api, () => undefined);
+    expect(renderedText(renderer)).toContain('Weekly progress is unavailable.');
+    const [retry] = hostsMatching(renderer, (props) => props['accessibilityLabel'] === 'Try again');
+    await act(async () => (retry?.props['onPress'] as () => void)());
+    await act(async () => undefined);
+    const text = renderedText(renderer);
+    expect(text).not.toContain('Weekly progress is unavailable.');
+    expect(text).toContain('3.2');
+    expectLoads(reads, 2);
   });
 });
 

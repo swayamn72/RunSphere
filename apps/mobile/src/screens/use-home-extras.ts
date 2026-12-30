@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FriendStandingsResponse } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { guidanceDay } from '../loop-guidance';
@@ -29,19 +29,22 @@ const RECENT_RUNS = 10;
  * The parts of Home that only appear when there is something to say. Each one
  * that can't load is left out: the week and the quests own the error messages.
  */
-export const useHomeExtras = (api: MobileApiClient): HomeExtras => {
+export const useHomeExtras = (
+  api: MobileApiClient
+): { readonly extras: HomeExtras; readonly reload: () => void } => {
   const [extras, setExtras] = useState<HomeExtras>({});
-  useEffect(() => {
+  const generation = useRef(0);
+  /** What is shown stays until its replacement answers. */
+  const reload = useCallback(() => {
     if (dashboardPreviewEnabled) return;
-    let active = true;
+    const request = ++generation.current;
     const load = (read: () => Promise<HomeExtras>) =>
       void Promise.resolve()
         .then(read)
         .then((part) => {
-          if (active) setExtras((shown) => ({ ...shown, ...part }));
+          if (request === generation.current) setExtras((shown) => ({ ...shown, ...part }));
         })
         .catch(() => undefined);
-    setExtras({});
     load(async () => ({
       rank: cityRankLabel(await api.getTerritoryLeaderboard({ scope: 'city' }))
     }));
@@ -52,9 +55,14 @@ export const useHomeExtras = (api: MobileApiClient): HomeExtras => {
           (log) => log.data,
           () => undefined
         );
-      if (active) setExtras((shown) => ({ ...shown, hasRun: runs?.length !== 0 }));
-      const area = runs && homeArea(runs);
-      if (!area) return {};
+      if (request === generation.current)
+        setExtras((shown) => ({
+          ...shown,
+          hasRun: runs ? runs.length > 0 : (shown.hasRun ?? true)
+        }));
+      if (!runs) return {};
+      const area = homeArea(runs);
+      if (!area) return { ground: undefined };
       const claims = await api.getTerritoryClaims(searchBounds(area), false).then(
         (map) => map.claims,
         () => []
@@ -63,9 +71,13 @@ export const useHomeExtras = (api: MobileApiClient): HomeExtras => {
     });
     load(async () => ({ next: nextUp(await api.listChallenges(), guidanceDay(new Date())) }));
     load(async () => ({ friends: (await api.getFriendStandings()).entries }));
-    return () => {
-      active = false;
-    };
   }, [api]);
-  return extras;
+  useEffect(() => {
+    setExtras({});
+    reload();
+    return () => {
+      generation.current += 1;
+    };
+  }, [reload]);
+  return { extras, reload };
 };

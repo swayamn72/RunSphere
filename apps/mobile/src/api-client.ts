@@ -1470,6 +1470,11 @@ export class MobileApiClient {
     this.reads.clear();
   }
 
+  /** The worker finishes a run without a write from this phone, so Home asks for fresh reads. */
+  clearDashboardReads() {
+    this.reads.clearDashboard();
+  }
+
   private async sendRequest<T>(
     path: string,
     request: ApiRequest,
