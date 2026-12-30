@@ -116,14 +116,16 @@ const googleIosUrlScheme = googleIosClientId?.endsWith('.apps.googleusercontent.
   : undefined;
 
 /**
- * `expo-location` always writes a motion-activity purpose string, and the
- * pre-iOS 11 "Always" one, even though nothing reads motion data (the Android
- * `ACTIVITY_RECOGNITION` permission is blocked for the same reason). Dropping
- * them keeps the permission surface, and the App Review questions, minimal.
+ * `expo-location` writes a motion-activity purpose string and the pre-iOS 11
+ * "Always" one, though nothing reads motion data (Android's
+ * `ACTIVITY_RECOGNITION` is blocked for the same reason). The "Always" one is
+ * dropped. The motion one must stay, since App Store Connect refuses a build
+ * that links CoreMotion without it (error 90683), so it says what is true.
  */
 const withoutUnusedIosPurposeStrings: ConfigPlugin = (expoConfig) =>
   withInfoPlist(expoConfig, (modConfig) => {
-    delete modConfig.modResults.NSMotionUsageDescription;
+    modConfig.modResults.NSMotionUsageDescription =
+      'TURFR does not read your motion or fitness activity. Your runs are recorded using GPS.';
     delete modConfig.modResults.NSLocationAlwaysUsageDescription;
     return modConfig;
   });
@@ -229,7 +231,7 @@ const config: ExpoConfig = {
     icon: './assets/ios-icon.png',
     // Incremented per App Store Connect upload; `eas.json` auto-increments it
     // for the production profile.
-    buildNumber: '2',
+    buildNumber: '3',
     // Phone-only at launch: the layouts are designed and checked at phone
     // widths, and an iPad build would be reviewed as a stretched phone app.
     supportsTablet: false,

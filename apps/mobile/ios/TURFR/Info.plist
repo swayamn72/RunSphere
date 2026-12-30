@@ -39,7 +39,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSMinimumSystemVersion</key>
@@ -67,6 +67,8 @@
 	<string>TURFR uses your location during a run you started, including with the screen locked, to record your route and distance.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>TURFR uses your location to record your runs, including with the screen locked until you pause or finish, to show you on the map, to find routes and quests near you, and to hide the places you choose.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>TURFR does not read your motion or fitness activity. Your runs are recorded using GPS.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>TURFR saves your run image to your photos when you choose Save Image.</string>
 	<key>RCTMetroPort</key>
