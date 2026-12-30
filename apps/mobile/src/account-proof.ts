@@ -4,7 +4,7 @@ import { googleTokenProblem, type GoogleTokenSource } from './google-sign-in-mod
 /**
  * How an account proves it is its owner before it is deleted or moved to a new
  * email: its password, or, for one made with Google (ADR-0018) or Apple
- * (ADR-0032) that has none, a fresh sign-in there.
+ * (ADR-0035) that has none, a fresh sign-in there.
  */
 export type AccountProof = 'password' | 'google' | 'apple';
 

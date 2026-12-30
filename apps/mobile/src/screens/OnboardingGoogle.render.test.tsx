@@ -518,7 +518,7 @@ describe('Account forms', () => {
   });
 });
 
-describe('Sign in with Apple (ADR-0032)', () => {
+describe('Sign in with Apple (ADR-0035)', () => {
   const proof = { identityToken: 'apple-token', nonce: 'nonce' };
   const apple = (name?: string): AppleTokenSource => ({
     available: () => true,

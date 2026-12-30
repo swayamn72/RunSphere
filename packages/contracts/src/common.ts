@@ -10,7 +10,7 @@ export const EmailSchema = Type.String({ format: 'email', maxLength: 320 });
 export const GoogleIdTokenSchema = Type.String({ minLength: 20, maxLength: 4096 });
 
 /**
- * What the app's Apple sign-in returns (ADR-0032): Apple's identity token, and
+ * What the app's Apple sign-in returns (ADR-0035): Apple's identity token, and
  * the random value whose SHA-256 the app had Apple put in it.
  */
 export const AppleIdentityTokenSchema = Type.String({ minLength: 20, maxLength: 4096 });

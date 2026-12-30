@@ -326,7 +326,7 @@ button. Nothing else changes.
 
 ---
 
-## 5. Sign in with Apple (ADR-0032)
+## 5. Sign in with Apple (ADR-0035)
 
 Everything is built and off until these are done. Deploy the server before releasing an app that
 shows the button.

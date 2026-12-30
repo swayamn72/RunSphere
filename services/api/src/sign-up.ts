@@ -42,7 +42,7 @@ export const signUpProblem = (details: {
 /**
  * Creates an account with everything a new runner starts with, inside the
  * caller's transaction. `passwordHash` is null for a Google or
- * Apple sign-up (ADR-0018, ADR-0032); `emailVerified` is true only when the
+ * Apple sign-up (ADR-0018, ADR-0035); `emailVerified` is true only when the
  * provider vouched for the address.
  */
 export const createAccount = async (

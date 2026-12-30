@@ -2,7 +2,7 @@ import type { Database } from '@runsphere/db';
 import type { AppleSignIn } from './apple-client.js';
 
 /**
- * Telling Apple an erased account is gone (ADR-0032). App Review guideline
+ * Telling Apple an erased account is gone (ADR-0035). App Review guideline
  * 5.1.1(v): deleting an account made with Sign in with Apple must revoke its
  * tokens.
  *

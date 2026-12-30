@@ -8,7 +8,7 @@ import { isFreshSignIn, type GoogleIdTokenVerifier } from './google-id-token.js'
  * access token alone must not be enough for: erasing the account (ADR-0012)
  * or moving it to a new address, which hands over password reset. The
  * password, or for an account without one, a fresh sign-in to the same
- * Google (ADR-0018) or Apple (ADR-0032) account.
+ * Google (ADR-0018) or Apple (ADR-0035) account.
  */
 export type Reauthentication =
   | { password: string }

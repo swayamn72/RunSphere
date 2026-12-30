@@ -392,7 +392,7 @@ export class MobileApiClient {
     if ('needsDetails' in outcome) return { status: 'needs-details' };
     return this.providerSignedIn(outcome);
   }
-  /** Sign in with Apple (ADR-0032), answering as Google sign-in does. */
+  /** Sign in with Apple (ADR-0035), answering as Google sign-in does. */
   async appleSignIn(request: AppleSignInRequest): Promise<AppleSignInResult> {
     const outcome = await this.authRequest('/v1/auth/apple', request, 'apple');
     if ('needsDetails' in outcome) {

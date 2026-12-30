@@ -6,7 +6,7 @@ import { createAccount, genericAuthError, signUpProblem, SUSPENDED_MESSAGE } fro
 
 /**
  * Signing in with an account somewhere else, the part Google (ADR-0018) and
- * Apple (ADR-0032) share. The caller has already proved who is asking; this
+ * Apple (ADR-0035) share. The caller has already proved who is asking; this
  * decides whether that signs in, links or creates a TURFR account.
  */
 

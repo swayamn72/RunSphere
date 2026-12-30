@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 /**
  * Tokens at rest, for watch brands (ADR-0020 decision 7) under
- * `WEARABLE_TOKEN_KEY` and for Sign in with Apple (ADR-0032) under
+ * `WEARABLE_TOKEN_KEY` and for Sign in with Apple (ADR-0035) under
  * `APPLE_TOKEN_KEY`: AES-256-GCM, each a 32-byte key given as base64. A sealed value is
  * IV (12 bytes) | tag (16 bytes) | ciphertext, and is bound to what it
  * belongs to (`context`, e.g. `polar:<account id>`) as associated data, so a

@@ -72,7 +72,7 @@ export type OnboardingAction =
   | { type: 'socialDone' }
   | { type: 'authenticationSucceeded' }
   /**
-   * Google or Apple sign-in (ADR-0018, ADR-0032) finished. `created` is whether the server made a
+   * Google or Apple sign-in (ADR-0018, ADR-0035) finished. `created` is whether the server made a
    * new account: a new one goes on to the sign-up steps, an existing one
    * straight to the location step, exactly like signing in.
    */
@@ -157,7 +157,7 @@ export const googleDetailsProblems = (
 };
 
 /**
- * The same step after a first Apple sign-in (ADR-0032), where the display name
+ * The same step after a first Apple sign-in (ADR-0035), where the display name
  * may stay empty. Apple shares a name once at most, and App Review refuses
  * apps that then insist on one; the username stands in until it is set.
  */

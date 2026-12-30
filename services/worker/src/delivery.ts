@@ -53,7 +53,7 @@ export interface DeliveryDeps {
   emailCredentials?: EmailCredentials;
   /** Watch brands' clouds (ADR-0020 5b); undefined when the worker isn't set up for them. */
   wearables?: WearableSetup | undefined;
-  /** Sign in with Apple (ADR-0032); undefined when the worker isn't set up for it. */
+  /** Sign in with Apple (ADR-0035); undefined when the worker isn't set up for it. */
   apple?: AppleSignIn | undefined;
 }
 

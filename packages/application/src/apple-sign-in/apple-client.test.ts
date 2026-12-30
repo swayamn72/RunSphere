@@ -7,7 +7,7 @@ import {
   readAppleSignInConfig
 } from './apple-client.js';
 
-/** ADR-0032: Apple's token service, as our client sees it. */
+/** ADR-0035: Apple's token service, as our client sees it. */
 
 const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const pem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();

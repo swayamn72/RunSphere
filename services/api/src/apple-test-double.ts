@@ -5,7 +5,7 @@ import type { AppleAuth } from './apple-auth.js';
 import { createAppleIdTokenVerifier } from './apple-id-token.js';
 
 /**
- * A stand-in Apple for tests (ADR-0032). It signs real identity tokens with
+ * A stand-in Apple for tests (ADR-0035). It signs real identity tokens with
  * its own key and answers the token service, single-use codes included, so
  * the checks under test are the real ones and only the network is not.
  */

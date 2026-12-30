@@ -105,7 +105,7 @@ export const releaseApiProblem = (
 /**
  * App Review guideline 4.8: an iPhone app that offers Google sign-in must offer
  * one like Apple's beside it. A release with only Google would be refused days
- * later, so it stops here instead (ADR-0032).
+ * later, so it stops here instead (ADR-0035).
  */
 export const releaseSignInProblem = (
   env: Readonly<Record<string, string | undefined>>
@@ -258,7 +258,7 @@ const config: ExpoConfig = {
     // delivery. App Store Connect still requires the write purpose string for any
     // build that links HealthKit (error 90683).
     entitlements: { 'com.apple.developer.healthkit': true },
-    // Sign in with Apple (ADR-0032): adds its entitlement.
+    // Sign in with Apple (ADR-0035): adds its entitlement.
     usesAppleSignIn: true,
     infoPlist: {
       NSHealthShareUsageDescription:

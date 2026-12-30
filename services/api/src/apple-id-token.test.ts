@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createTestApple } from './apple-test-double.js';
 
 /**
- * ADR-0032: an Apple identity token proves who is signing in only when Apple
+ * ADR-0035: an Apple identity token proves who is signing in only when Apple
  * signed it, for our app, unexpired, and for this very sign-in (the nonce).
  */
 

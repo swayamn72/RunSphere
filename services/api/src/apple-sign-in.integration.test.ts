@@ -11,7 +11,7 @@ import { buildApp } from './app.js';
 import { createTestApple } from './apple-test-double.js';
 
 /**
- * ADR-0032 against real PostgreSQL, with real token checks and a stand-in
+ * ADR-0035 against real PostgreSQL, with real token checks and a stand-in
  * Apple (`apple-test-double.ts`): sign-up, sign-in, linking, proving an
  * account with no password, and the sealed token kept for revoking.
  */
@@ -55,7 +55,7 @@ const signUp = async (user: { subject: string; email: string }) => {
   return { authorization: `Bearer ${(response.json() as { accessToken: string }).accessToken}` };
 };
 
-describePostgis('Sign in with Apple (ADR-0032)', () => {
+describePostgis('Sign in with Apple (ADR-0035)', () => {
   it('asks for details, creates the account with the grant, then signs it in', async () => {
     requirePostgisInCi();
     const user = newUser('privaterelay.appleid.com');

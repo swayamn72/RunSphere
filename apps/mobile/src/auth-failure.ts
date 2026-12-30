@@ -104,7 +104,7 @@ export const classifyAuthResponse = (
   operation: AuthOperation,
   responseDetail?: string
 ): AuthFailure => {
-  // Google and Apple sign-in (ADR-0018, ADR-0032) refuse a link with 409 for one of two reasons,
+  // Google and Apple sign-in (ADR-0018, ADR-0035) refuse a link with 409 for one of two reasons,
   // told apart by the server's message; the copy shown is this app's own.
   if (status === 409 && (operation === 'google' || operation === 'apple')) {
     if (responseDetail === 'That username is taken. Try another.')

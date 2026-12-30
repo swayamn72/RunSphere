@@ -2,7 +2,7 @@ import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { seal, tokenKeyFrom, unseal, type TokenKey } from '../wearables/token-seal.js';
 
 /**
- * Talking to Apple's token service for Sign in with Apple (ADR-0032).
+ * Talking to Apple's token service for Sign in with Apple (ADR-0035).
  *
  * The API swaps the app's one-use authorization code for a refresh token, and
  * the worker revokes that token when the account is erased, which Apple

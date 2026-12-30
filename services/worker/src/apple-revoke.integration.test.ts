@@ -11,7 +11,7 @@ import { createDelivery } from './delivery.js';
 import { convergeAccountDeletion, processNextDelivery } from './worker.js';
 
 /**
- * ADR-0032 against real PostgreSQL: erasing an account made with Apple leaves
+ * ADR-0035 against real PostgreSQL: erasing an account made with Apple leaves
  * a job that revokes its token, retries while Apple is down, and keeps nothing
  * about the runner once done.
  */

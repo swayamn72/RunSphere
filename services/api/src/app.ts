@@ -102,7 +102,7 @@ export interface BuildAppOptions {
    */
   googleIdTokens?: GoogleIdTokenVerifier;
   /**
-   * Sign in with Apple (ADR-0032), from the `APPLE_*` settings; unset leaves
+   * Sign in with Apple (ADR-0035), from the `APPLE_*` settings; unset leaves
    * it off. Tests pass a fake.
    */
   apple?: AppleAuth | undefined;

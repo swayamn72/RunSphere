@@ -1,4 +1,4 @@
--- Sign in with Apple (ADR-0032). Same table and rules as Google (066): an Apple
+-- Sign in with Apple (ADR-0035). Same table and rules as Google (066): an Apple
 -- account is linked by Apple's stable subject id (`sub`), never by email.
 --
 -- Apple also requires an app to revoke its tokens when the account is deleted.

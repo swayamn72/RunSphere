@@ -67,7 +67,7 @@ export const createGoogleIdTokenVerifier = (
 
 /**
  * How recent a Google or Apple sign-in must be to stand in for a password when
- * deleting an account (ADR-0018, ADR-0032). Long enough to finish the screen; short
+ * deleting an account (ADR-0018, ADR-0035). Long enough to finish the screen; short
  * enough that a token copied off a phone earlier is no use.
  */
 export const REAUTH_MAX_AGE_SECONDS = 10 * 60;

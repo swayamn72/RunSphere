@@ -21,7 +21,7 @@ const MAP_KEYS = [
   'EXPO_PUBLIC_MAP_ATTRIBUTION'
 ] as const;
 
-/** Which sign-in buttons the build shows (ADR-0018, ADR-0032). Unset hides them. */
+/** Which sign-in buttons the build shows (ADR-0018, ADR-0035). Unset hides them. */
 const SIGN_IN_KEYS = [
   'EXPO_PUBLIC_APPLE_SIGN_IN',
   'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID',

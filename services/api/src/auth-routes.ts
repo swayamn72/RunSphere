@@ -433,7 +433,7 @@ export const registerAuthRoutes = ({
   );
 
   /**
-   * Sign in with Apple (ADR-0032): the same rules as Google above, plus the
+   * Sign in with Apple (ADR-0035): the same rules as Google above, plus the
    * token Apple wants revoked when the account goes. The app's authorization
    * code is swapped for it here, or it comes back as `grant` from the 428
    * answer. No account is made or linked without one.

@@ -112,7 +112,7 @@ function OnboardingSteps({
   const [welcome, setWelcome] = useState(initialWelcomeState);
   /**
    * A Google or Apple sign-in that still needs sign-up details (ADR-0018,
-   * ADR-0032): the server answered `needs-details`, and this proof is sent
+   * ADR-0035): the server answered `needs-details`, and this proof is sent
    * again with them. Kept only in memory and only for this step.
    */
   const [pending, setPending] = useState<PendingSignUp>();

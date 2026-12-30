@@ -6,7 +6,7 @@ import type { AppleSignInButtonProps } from './AppleSignInButton';
 const HEIGHT = 50;
 
 /**
- * "Continue with Apple", drawn by iOS itself (ADR-0032), so its logo, wording,
+ * "Continue with Apple", drawn by iOS itself (ADR-0035), so its logo, wording,
  * language and VoiceOver label are always the ones Apple approves. The same
  * height and shape as Google's button, since Apple asks for equal prominence;
  * white on dark and black on light, as its guidelines pair them.

@@ -3,7 +3,7 @@ import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypt
 import type { AppleTokenSource } from './apple-sign-in-model';
 
 /**
- * The native half of Sign in with Apple (ADR-0032).
+ * The native half of Sign in with Apple (ADR-0035).
  *
  * Off unless `EXPO_PUBLIC_APPLE_SIGN_IN=true`, so a build for a server without
  * the `APPLE_*` settings never shows a button that can't work.

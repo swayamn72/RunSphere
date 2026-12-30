@@ -33,7 +33,7 @@ export const pinoRedactionPaths = [
   'googleIdToken',
   'req.body.idToken',
   'req.body.googleIdToken',
-  // Sign in with Apple (ADR-0032).
+  // Sign in with Apple (ADR-0035).
   'identityToken',
   'authorizationCode',
   'req.body.identityToken',

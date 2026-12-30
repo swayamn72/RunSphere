@@ -3,7 +3,7 @@ import type { Database } from '@runsphere/db';
 import { buildApp } from './app.js';
 import { createTestApple } from './apple-test-double.js';
 
-/** ADR-0032 without a database: what is refused before anything is stored. */
+/** ADR-0035 without a database: what is refused before anything is stored. */
 
 const SECRET = 'apple-sign-in-test-secret';
 let apple: Awaited<ReturnType<typeof createTestApple>>;

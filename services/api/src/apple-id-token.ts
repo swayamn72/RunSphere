@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
 /**
- * Checks an Apple identity token for Sign in with Apple (ADR-0032), as
+ * Checks an Apple identity token for Sign in with Apple (ADR-0035), as
  * `google-id-token.ts` does for Google. It counts only when Apple signed and
  * issued it, for our own app, it has not expired, and it carries the SHA-256
  * of the nonce the app sent beside it. The nonce ties the token to one sign-in:

@@ -49,7 +49,7 @@ describe('the committed iOS project', () => {
   });
 });
 
-describe('Sign in with Apple (ADR-0032)', () => {
+describe('Sign in with Apple (ADR-0035)', () => {
   it('has its entitlement in the config and the committed project', () => {
     expect(config.ios!.usesAppleSignIn).toBe(true);
     expect(nativeFile('TURFR/TURFR.entitlements')).toMatch(

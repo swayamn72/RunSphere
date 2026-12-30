@@ -220,7 +220,7 @@ export const GoogleSignInNeedsDetailsSchema = Type.Object(
 /** Apple's refresh token, sealed by the server; the app only carries it back. */
 const AppleGrantSchema = Type.String({ minLength: 1, maxLength: 4096 });
 /**
- * Sign in with Apple (ADR-0032), shaped like `GoogleSignInRequest`. Apple's
+ * Sign in with Apple (ADR-0035), shaped like `GoogleSignInRequest`. Apple's
  * `authorizationCode` works once and for five minutes, which filling in the
  * sign-up details can outlast. So the server uses it on the first call, and a
  * 428 answer carries the result as `grant` for the app to send with the details.
@@ -482,7 +482,7 @@ export const AccountExportResponseSchema = Type.Object(
             createdAt: ExportTimeSchema,
             /** When a Google account was linked for signing in (ADR-0018); null if none. */
             googleSignInLinkedAt: Type.Optional(NullableExportTime),
-            /** The same for an Apple account (ADR-0032). */
+            /** The same for an Apple account (ADR-0035). */
             appleSignInLinkedAt: Type.Optional(NullableExportTime)
           },
           Strict
@@ -611,7 +611,7 @@ export const AccountExportResponseSchema = Type.Object(
  * device) must not be enough to destroy somebody's data. See ADR-0012. An
  * account with no password (signed up with Google) proves itself with a fresh
  * Google ID token for its linked Google account instead (ADR-0018), or a fresh
- * Apple sign-in for its linked Apple account (ADR-0032).
+ * Apple sign-in for its linked Apple account (ADR-0035).
  */
 export const AccountDeletionRequestSchema = Type.Union(
   [

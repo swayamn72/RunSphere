@@ -71,7 +71,7 @@ export const IdentityResponseSchema = Type.Object(
     hasDateOfBirth: Type.Boolean(),
     /**
      * False for an account made with Google or Apple and no password yet
-     * (ADR-0018, ADR-0032), so the deletion screen asks for that instead. Absent from older
+     * (ADR-0018, ADR-0035), so the deletion screen asks for that instead. Absent from older
      * servers, where every account has one.
      */
     hasPassword: Type.Optional(Type.Boolean()),

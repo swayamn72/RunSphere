@@ -67,7 +67,7 @@ export const retryDelays = ['1 minute', '5 minutes', '15 minutes', '60 minutes']
  * fourth. A brand announces a run once and is already answered, so a job
  * given up after 80 minutes of a brand outage loses the runner's run, or
  * leaves an erased account's access unrevoked (Polar's agreement, 3.3). Apple
- * requires the same of an erased Apple sign-in (ADR-0032).
+ * requires the same of an erased Apple sign-in (ADR-0035).
  */
 export const longRetryTopics = ['wearable.import', 'wearable.revoke', 'apple.revoke'] as const;
 export const longRetryAttempts = 30;
@@ -665,7 +665,7 @@ const deliveryTopics = [
   WEARABLE_IMPORT_TOPIC,
   // Watch brands told an erased account is gone.
   WEARABLE_REVOKE_TOPIC,
-  // The same for an erased Apple sign-in (ADR-0032).
+  // The same for an erased Apple sign-in (ADR-0035).
   APPLE_REVOKE_TOPIC,
   ...activityFollowUpJobs.keys()
 ] as const;

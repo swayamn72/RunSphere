@@ -6,7 +6,7 @@ import {
 import { createAppleIdTokenVerifier, type AppleIdTokenVerifier } from './apple-id-token.js';
 import type { GrantResult } from './provider-sign-in.js';
 
-/** Both halves of Sign in with Apple (ADR-0032): checking who it is, and Apple's token service. */
+/** Both halves of Sign in with Apple (ADR-0035): checking who it is, and Apple's token service. */
 export interface AppleAuth {
   readonly identityTokens: AppleIdTokenVerifier;
   readonly service: AppleSignIn;

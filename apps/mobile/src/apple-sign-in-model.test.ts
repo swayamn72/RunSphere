@@ -9,7 +9,7 @@ import { appleDetailsProblems, initialOnboardingState } from './onboarding.js';
 import { deletionFailure } from './screens/account-deletion-model.js';
 import { emailChangeFailureMessage } from './screens/account-recovery-model.js';
 
-/** Sign in with Apple on the phone (ADR-0032), with Apple's own module faked. */
+/** Sign in with Apple on the phone (ADR-0035), with Apple's own module faked. */
 
 const native = vi.hoisted(() => ({ signInAsync: vi.fn() }));
 vi.mock('expo-apple-authentication', () => ({

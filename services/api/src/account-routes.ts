@@ -37,7 +37,7 @@ export interface AccountLifecycleRouteDeps {
   authSecret: string;
   /** Checks a fresh Google sign-in standing in for a password (ADR-0018). */
   googleIdTokens?: GoogleIdTokenVerifier | undefined;
-  /** The same for Apple (ADR-0032). */
+  /** The same for Apple (ADR-0035). */
   apple?: AppleAuth | undefined;
 }
 

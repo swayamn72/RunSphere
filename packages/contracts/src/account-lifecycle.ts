@@ -26,7 +26,7 @@ export const PasswordResetCompleteRequestSchema = Type.Object(
 /**
  * Moving an account to a new address hands over password reset, so it needs
  * the same proof as erasure (ADR-0012, ADR-0018): the current password, or a
- * fresh sign-in to the linked Google or Apple account (ADR-0032) for an account without one. An
+ * fresh sign-in to the linked Google or Apple account (ADR-0035) for an account without one. An
  * access token alone may have come off a lost or shared phone.
  */
 export const EmailChangeRequestSchema = Type.Union(

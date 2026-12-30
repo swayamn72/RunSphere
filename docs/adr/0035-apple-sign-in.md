@@ -1,4 +1,4 @@
-# ADR-0032: Sign in with Apple
+# ADR-0035: Sign in with Apple
 
 - **Status:** Accepted
 - **Date:** 2026-12-30

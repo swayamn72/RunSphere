@@ -1,5 +1,5 @@
 /**
- * Sign in with Apple, the parts that are not Apple's own sheet (ADR-0032).
+ * Sign in with Apple, the parts that are not Apple's own sheet (ADR-0035).
  *
  * As with Google, the phone only passes on proof and the server decides what
  * it means. `apple-sign-in.ios.ts` opens the sheet; `apple-sign-in.ts` is the
