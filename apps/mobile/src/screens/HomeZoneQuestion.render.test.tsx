@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const location = vi.hoisted(() => ({
   Accuracy: { High: 4 },
+  getForegroundPermissionsAsync: vi.fn(),
   requestForegroundPermissionsAsync: vi.fn(),
   getCurrentPositionAsync: vi.fn()
 }));
@@ -51,6 +52,13 @@ const stubApi = () => ({
   createPrivacyZone: vi.fn(async () => ({}) as never)
 });
 const zone = { id: 'z' };
+const PRECISE = {
+  status: 'granted',
+  granted: true,
+  canAskAgain: true,
+  android: { accuracy: 'fine' }
+};
+const DENIED = { status: 'denied', granted: false, canAskAgain: true };
 
 const render = async (api: ReturnType<typeof stubApi>, store = memory()) => {
   const onCancel = vi.fn();
@@ -58,7 +66,7 @@ const render = async (api: ReturnType<typeof stubApi>, store = memory()) => {
   await act(async () => {
     renderer = create(
       <HomeZoneQuestion api={api} store={store} accountId="a" onCancel={onCancel}>
-        {React.createElement('RunStart')}
+        {(locationAsked) => React.createElement('RunStart', { locationAsked } as object)}
       </HomeZoneQuestion>
     );
   });
@@ -73,12 +81,8 @@ const render = async (api: ReturnType<typeof stubApi>, store = memory()) => {
 
 describe('hiding home at the first run (ADR-0029)', () => {
   beforeEach(() => {
-    location.requestForegroundPermissionsAsync.mockReset().mockResolvedValue({
-      status: 'granted',
-      granted: true,
-      canAskAgain: true,
-      android: { accuracy: 'fine' }
-    });
+    location.getForegroundPermissionsAsync.mockReset().mockResolvedValue(PRECISE);
+    location.requestForegroundPermissionsAsync.mockReset().mockResolvedValue(PRECISE);
     location.getCurrentPositionAsync
       .mockReset()
       .mockResolvedValue({ coords: { latitude: 1, longitude: 2, altitude: 3 } });
@@ -96,6 +100,21 @@ describe('hiding home at the first run (ADR-0029)', () => {
     });
     expect(started()).toBe(true);
     expect(await shouldAskHomeZone(stubApi(), store, 'a')).toBe(false);
+  });
+
+  it('asks for location first, and skips the question without it', async () => {
+    location.getForegroundPermissionsAsync.mockResolvedValue(DENIED);
+    const allowed = await render(stubApi());
+    expect(location.requestForegroundPermissionsAsync).toHaveBeenCalledOnce();
+    expect(JSON.stringify(allowed.renderer.toJSON())).toContain('Starting from home?');
+
+    location.requestForegroundPermissionsAsync.mockResolvedValue(DENIED);
+    const refused = await render(stubApi());
+    const start = refused.renderer.root.findByType('RunStart' as unknown as React.ElementType);
+    // The run's start must not raise the same prompt again.
+    expect(start.props.locationAsked).toBe(true);
+    // Not an answer to the question: it still comes once location is on.
+    expect(await refused.store.answered('a')).toBe(0);
   });
 
   it('starts on "Not now", and stops asking after three', async () => {

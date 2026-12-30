@@ -133,12 +133,15 @@ import { runMetricsPanel, type RunMetricsPanel } from './run-metrics-preview-mod
  */
 const NO_GPS_SIGNAL = "Couldn't find a clear GPS signal.";
 
+const PHONE_LOCATION_OFF = "Your phone's location is off. Turn it on, then try again.";
+
 const POINT_NOT_SAVED =
   "A GPS point couldn't be saved. Check your phone has free space; your earlier route is safe.";
 
 export function ActivityPreparation({
   accountId,
   start,
+  locationAsked = false,
   onFix,
   originLabel,
   questTitle,
@@ -150,6 +153,8 @@ export function ActivityPreparation({
   accountId: string;
   /** The mode the run is recorded as; written once with the local session. */
   start: RunStart;
+  /** The runner just answered the location prompt; only Try again asks again. */
+  locationAsked?: boolean;
   /** A preview only. GPS checks never go into the saved route. */
   onFix?: (center: [number, number]) => void;
   originLabel?: string;
@@ -166,6 +171,8 @@ export function ActivityPreparation({
   const [permission, setPermission] = useState<RecordingLocationPermissionState>('unrequested');
   const [acquisition, setAcquisition] = useState<AcquisitionState>();
   const [message, setMessage] = useState<string>();
+  /** Back from Settings with location on: nothing starts until they tap. */
+  const [locationBack, setLocationBack] = useState(false);
   const [gate, setGate] = useState<RunVerificationGate>(idleVerificationGate);
   /**
    * The verification the run will carry, held in a ref because
@@ -207,7 +214,10 @@ export function ActivityPreparation({
           if (!mounted.current) return;
           const next = getRecordingLocationPermissionState(current);
           setPermission(next);
-          if (next === 'precise') setMessage(undefined);
+          if (next === 'precise') {
+            setMessage(undefined);
+            setLocationBack(true);
+          }
         })
         .catch(() => mounted.current && setPermission('failure'));
     });
@@ -315,7 +325,13 @@ export function ActivityPreparation({
       cleanup();
       starting.current = false;
       setPermission('failure');
-      setMessage("Couldn't read your location.");
+      // Still "acquiring" would leave Cancel as the only button.
+      acquisitionState.current = undefined;
+      setAcquisition(undefined);
+      // Android offers to turn it on by itself; this is for a "No thanks".
+      const phoneLocationOn = await Location.hasServicesEnabledAsync().catch(() => true);
+      if (!mounted.current || generation + 1 !== acquisitionGeneration.current) return;
+      setMessage(phoneLocationOn ? "Couldn't read your location." : PHONE_LOCATION_OFF);
     }
   };
   /**
@@ -353,10 +369,11 @@ export function ActivityPreparation({
       return failed;
     }
   };
-  const begin = async () => {
+  const begin = async (mayAsk: boolean) => {
     if (starting.current) return;
     starting.current = true;
     setMessage(undefined);
+    setLocationBack(false);
     const verified = await runVerification();
     if (!mounted.current) return;
     if (!mayStartRecording(verified)) {
@@ -370,7 +387,9 @@ export function ActivityPreparation({
       if (!mounted.current) return;
       const currentState = getRecordingLocationPermissionState(current);
       const response =
-        currentState === 'precise' ? current : await Location.requestForegroundPermissionsAsync();
+        currentState === 'precise' || !mayAsk
+          ? current
+          : await Location.requestForegroundPermissionsAsync();
       const next = getRecordingLocationPermissionState(response);
       if (!mounted.current) return;
       setPermission(next);
@@ -379,7 +398,7 @@ export function ActivityPreparation({
         setMessage(
           next === 'approximate'
             ? 'TURFR needs precise location to map your run.'
-            : 'Location is off for TURFR.'
+            : 'TURFR needs your location to map your run.'
         );
         return;
       }
@@ -395,7 +414,7 @@ export function ActivityPreparation({
   // The tap that opened this route is the start request. A re-render,
   // permission change or dismissed device prompt must never retry it.
   useEffect(() => {
-    void begin();
+    void begin(!locationAsked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const retry = () => {
@@ -408,7 +427,7 @@ export function ActivityPreparation({
     // a verification is evidence about one start, not a pass for the session.
     setGate(idleVerificationGate);
     verification.current = undefined;
-    void begin();
+    void begin(true);
   };
   const isAcquiring = acquisition?.status === 'acquiring';
   const isActivating = acquisition?.status === 'ready';
@@ -422,11 +441,13 @@ export function ActivityPreparation({
   const title =
     message || gate.status === 'failed' || gate.status === 'cancelled'
       ? 'Run not started'
-      : isAcquiring
-        ? 'Finding a clear GPS signal'
-        : permission === 'requesting'
-          ? 'Checking location access'
-          : 'Starting your run';
+      : locationBack
+        ? 'Location is on'
+        : isAcquiring
+          ? 'Finding a clear GPS signal'
+          : permission === 'requesting'
+            ? 'Checking location access'
+            : 'Starting your run';
   const detail = message ?? gate.message ?? (isAcquiring ? ACQUISITION_HINT : undefined);
   const progress = isAcquiring && !message ? acquisitionProgress(acquisition) : undefined;
   return (
@@ -461,7 +482,9 @@ export function ActivityPreparation({
         !verifying &&
         permission !== 'requesting' &&
         !isAcquiring &&
-        !isActivating && <PrimaryButton label="Try again" onPress={retry} />
+        !isActivating && (
+          <PrimaryButton label={locationBack ? 'Start run' : 'Try again'} onPress={retry} />
+        )
       )}
       {!isActivating && (
         <Pressable

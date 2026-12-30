@@ -3,7 +3,7 @@ import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, Platform, ScrollView, View } from 'react-native';
+import { AppState, Linking, ScrollView, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { GlassScreen } from '../components/GlassScreen';
@@ -31,6 +31,7 @@ import {
   googleTokenProblem,
   type GoogleTokenSource
 } from '../google-sign-in-model';
+import { OnboardingLocationStep } from './OnboardingLocationStep';
 import { OnboardingSocialStep } from './OnboardingSocialStep';
 import { WelcomeScreen } from './WelcomeScreen';
 import { initialWelcomeState } from './welcome-model';
@@ -39,9 +40,8 @@ import { AccountRecoveryScreen } from './AccountRecoveryScreen';
 import { SIGN_UP_AGREEMENT, legalLinks } from './legal-model';
 import { LEGAL_POLICY_VERSION, normalizeUsername } from '@runsphere/domain';
 import type { AccountMode, initialOnboardingState, onboardingReducer } from '../onboarding';
-import { PermissionCard, PrimaryButton, StepHeader } from '../components/primitives';
+import { PrimaryButton, StepHeader } from '../components/primitives';
 import { KeyboardSafe } from '../components/ScreenShell';
-import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useAppStyles } from '../components/styles';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
@@ -94,6 +94,7 @@ function OnboardingSteps({
    * only in memory and only for this step.
    */
   const [googleToken, setGoogleToken] = useState<string>();
+  const [runsPrivate, setRunsPrivate] = useState(false);
   const legal = legalLinks((page) => api.legalPageUrl(page));
 
   /**
@@ -618,72 +619,25 @@ function OnboardingSteps({
               name={state.name.trim() || normalizeUsername(state.username)}
               username={normalizeUsername(state.username)}
               avatarKey={avatarKeyFor(welcome.crew)}
-              onDone={() => dispatch({ type: 'socialDone' })}
+              onDone={(runs) => {
+                setRunsPrivate(runs === 'only_me');
+                dispatch({ type: 'socialDone' });
+              }}
             />
           )}
           {state.step === 'privacy' && (
-            <>
-              <StepHeader
-                step={state.accountMode === 'login' ? 'STEP 2 OF 2' : 'STEP 3 OF 3'}
-                onBack={() => dispatch({ type: 'back' })}
-              />
-              <FormHeading branded title="Set up your run map" />
-              <Text style={styles.lead}>
-                TURFR encrypts GPS data on your phone. When you save a run, TURFR checks the route
-                and keeps the GPS data for up to 30 days.
-              </Text>
-              <PermissionCard
-                icon="⌖"
-                title="Precise location"
-                detail="While you run; encrypted on your phone and sent only to check a saved run"
-                badge="For runs"
-              />
-              <PermissionCard
-                icon="⌁"
-                title="Track with the screen off"
-                detail={
-                  Platform.OS === 'ios'
-                    ? 'During a run, TURFR keeps recording with your screen locked, and your phone shows it’s using your location. It stops when you pause or finish.'
-                    : 'During a run, a notification shows while TURFR records with your screen locked. It stops when you pause or finish.'
-                }
-                badge="During runs"
-              />
-              <View style={styles.privacyRow}>
-                <View style={styles.flexCopy}>
-                  <Text style={styles.rowTitle}>Hide start and finish</Text>
-                  <Text style={styles.rowDetail}>
-                    Hide the first and last 200 m of shared routes. Privacy zones are always hidden.
-                  </Text>
-                </View>
-                <ToggleSwitch
-                  accessibilityLabel="Hide start and finish"
-                  value={state.hideStartFinish}
-                  onValueChange={(value) => dispatch({ type: 'setHideStartFinish', value })}
-                />
-              </View>
-              <Text style={styles.privateNote}>
-                You can browse without location. Run maps and nearby quests need location access.
-              </Text>
-              {/* App Review 5.1.1(iv): the button before the system's own
-                  prompt says Continue, not Allow, and leads to it. Declining
-                  there still leads into the app. */}
-              {state.location !== 'granted' ? (
-                <PrimaryButton label="Continue" onPress={() => void requestLocation()} />
-              ) : (
-                <>
-                  <PrimaryButton label="Continue to TURFR" onPress={finishOnboarding} />
-                </>
-              )}
-              {state.location !== 'granted' && (
-                <Pressable
-                  hitSlop={TEXT_TAP_SLOP}
-                  accessibilityRole="button"
-                  onPress={finishOnboarding}
-                >
-                  <Text style={styles.textButton}>Continue without location</Text>
-                </Pressable>
-              )}
-            </>
+            <OnboardingLocationStep
+              step={state.accountMode === 'login' ? 'Step 2 of 2' : 'Step 3 of 3'}
+              hideEnds={state.hideStartFinish}
+              runsPrivate={runsPrivate}
+              locationOn={state.location === 'granted'}
+              onHideEnds={(value) => dispatch({ type: 'setHideStartFinish', value })}
+              onBack={() => dispatch({ type: 'back' })}
+              onContinue={() =>
+                state.location === 'granted' ? finishOnboarding() : void requestLocation()
+              }
+              onSkip={finishOnboarding}
+            />
           )}
           {state.step === 'location-denied' && (
             <>
@@ -709,7 +663,7 @@ function OnboardingSteps({
                 accessibilityRole="button"
                 onPress={() => dispatch({ type: 'continueWithoutLocation' })}
               >
-                <Text style={styles.textButton}>Continue without run mapping</Text>
+                <Text style={styles.textButton}>Continue without location</Text>
               </Pressable>
             </>
           )}

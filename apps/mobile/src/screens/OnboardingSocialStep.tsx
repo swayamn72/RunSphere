@@ -9,7 +9,7 @@ import { useAppStyles } from '../components/styles';
 import { failureMessage } from '../failure-copy';
 import { AUDIENCE_OPTIONS, RUNS_HELP, type Audience } from './privacy-settings-model';
 import { VisibilityPreview } from './VisibilityPreview';
-import { runsCappedNote } from './visibility-preview-model';
+import { runsCappedNote, runsReach } from './visibility-preview-model';
 
 type Api = Pick<MobileApiClient, 'savePrivacySettings'>;
 
@@ -32,7 +32,8 @@ export function OnboardingSocialStep({
   name: string;
   username: string;
   avatarKey?: string | undefined;
-  onDone: () => void;
+  /** Told who the runs reach, for the preview on the next step. */
+  onDone: (runs: Audience) => void;
 }) {
   const styles = useAppStyles();
   const [audience, setAudience] = useState<Audience>('everyone');
@@ -55,7 +56,7 @@ export function OnboardingSocialStep({
       setNotice(failureMessage(error, "Couldn't save that now. You can change it in settings."));
     }
     setBusy(false);
-    onDone();
+    onDone(runsReach(audience, runsAudience));
   };
 
   const choice = (label: string, selected: Audience, onChange: (next: Audience) => void) => (

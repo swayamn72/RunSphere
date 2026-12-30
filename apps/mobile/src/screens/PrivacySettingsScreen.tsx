@@ -19,6 +19,7 @@ import { useAppTheme } from '../theme/theme';
 import { failureMessage } from '../failure-copy';
 import {
   AUDIENCE_OPTIONS,
+  LOCATION_KEPT,
   NEVER_SHARED,
   PROFILE_HELP,
   REQUESTS_FROM_OPTIONS,
@@ -267,6 +268,7 @@ export function PrivacySettingsScreen({
       <SettingsGroup title="Boards">{TOGGLES.boards.map(toggleRow)}</SettingsGroup>
 
       <Text style={styles.settingsHint}>{NEVER_SHARED}</Text>
+      <Text style={styles.settingsHint}>{LOCATION_KEPT}</Text>
     </>
   );
 }

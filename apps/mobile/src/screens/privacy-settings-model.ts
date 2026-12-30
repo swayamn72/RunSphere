@@ -107,6 +107,10 @@ export const RUNS_ALWAYS_CUT = 'Routes always hide your privacy zones.';
 export const NEVER_SHARED =
   'Your profile never shows your live location, privacy zones, raw GPS data, date of birth or email.';
 
+/** What sign-up no longer explains: how long the detailed points are kept. */
+export const LOCATION_KEPT =
+  'After 30 days we delete the detailed location from a run. The route on its map stays.';
+
 /** Apply a change locally before the server confirms, so switches feel instant. */
 export const applyChange = (
   settings: PrivacySettings,

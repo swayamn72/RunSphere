@@ -38,30 +38,6 @@ export function StepHeader({ step, onBack }: { step: string; onBack: () => void 
   );
 }
 
-export function PermissionCard({
-  icon,
-  title,
-  detail,
-  badge
-}: {
-  icon: string;
-  title: string;
-  detail: string;
-  badge: string;
-}) {
-  const styles = useAppStyles();
-  return (
-    <View style={styles.permissionCard}>
-      <Text style={styles.permissionIcon}>{icon}</Text>
-      <View style={styles.flexCopy}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={styles.rowDetail}>{detail}</Text>
-      </View>
-      <Text style={[styles.badge, badge === 'Optional' && styles.optionalBadge]}>{badge}</Text>
-    </View>
-  );
-}
-
 export function PrimaryButton({
   label,
   onPress,

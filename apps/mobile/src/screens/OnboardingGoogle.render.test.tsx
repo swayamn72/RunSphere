@@ -104,8 +104,7 @@ vi.mock('../components/primitives', async () => {
         onPress,
         disabled
       }),
-    StepHeader: () => null,
-    PermissionCard: () => null
+    StepHeader: () => null
   };
 });
 const welcome = vi.hoisted(() => ({
@@ -119,6 +118,7 @@ vi.mock('./WelcomeScreen', () => ({
 }));
 vi.mock('./AccountRecoveryScreen', () => ({ AccountRecoveryScreen: () => null }));
 vi.mock('./OnboardingSocialStep', () => ({ OnboardingSocialStep: () => null }));
+vi.mock('./OnboardingLocationStep', () => ({ OnboardingLocationStep: () => null }));
 
 const { Onboarding } = await import('./OnboardingScreen.js');
 const { TurfrMark } = await import('../components/TurfrMark.js');

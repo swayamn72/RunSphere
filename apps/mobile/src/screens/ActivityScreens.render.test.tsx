@@ -12,6 +12,10 @@ import { createSafetyShareSender } from '../safety-share-sender';
 
 const mocks = vi.hoisted(() => ({
   warmUp: vi.fn().mockResolvedValue({ remove: vi.fn() }),
+  getPermission: vi.fn(),
+  askPermission: vi.fn(),
+  phoneLocationOn: vi.fn(),
+  onAppState: vi.fn((_event: string, _listener: (state: string) => void) => ({ remove: vi.fn() })),
   runSubscribe: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   recorder: {
     safety: { nextRecordingId: vi.fn() },
@@ -53,11 +57,9 @@ vi.mock('../components/BottomSheet', async () => {
   };
 });
 vi.mock('expo-location', () => ({
-  getForegroundPermissionsAsync: async () => ({
-    status: 'granted',
-    granted: true,
-    android: { accuracy: 'fine' }
-  })
+  getForegroundPermissionsAsync: mocks.getPermission,
+  requestForegroundPermissionsAsync: mocks.askPermission,
+  hasServicesEnabledAsync: mocks.phoneLocationOn
 }));
 vi.mock('react-native', async () => {
   const React = await import('react');
@@ -68,7 +70,7 @@ vi.mock('react-native', async () => {
   return {
     Platform: { OS: 'android' },
     useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
-    AppState: { addEventListener: () => ({ remove: vi.fn() }) },
+    AppState: { addEventListener: mocks.onAppState },
     Linking: { openSettings: vi.fn() },
     PanResponder: { create: () => ({ panHandlers: {} }) },
     Pressable: native('Pressable'),
@@ -164,6 +166,10 @@ const session: ActivitySession = {
   lastHeartbeatAt: '2026-08-28T06:01:00Z'
 };
 
+const PRECISE = { status: 'granted', granted: true, android: { accuracy: 'fine' } };
+const DENIED = { status: 'denied', granted: false, canAskAgain: true };
+const BLOCKED = { ...DENIED, canAskAgain: false };
+
 const text = (renderer: ReactTestRenderer): string =>
   renderer.root
     .findAllByType('Text' as React.ElementType)
@@ -174,6 +180,9 @@ const text = (renderer: ReactTestRenderer): string =>
 describe('activity render lifecycle regressions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getPermission.mockReset().mockResolvedValue(PRECISE);
+    mocks.askPermission.mockReset().mockResolvedValue(PRECISE);
+    mocks.phoneLocationOn.mockReset().mockResolvedValue(true);
     mocks.recorder.liveSamples.mockResolvedValue([]);
     mocks.recorder.liveSamplePage.mockResolvedValue([]);
     mocks.recorder.appendSample.mockResolvedValue(false);
@@ -336,6 +345,66 @@ describe('activity render lifecycle regressions', () => {
       }
     }
   );
+
+  describe('starting without location', () => {
+    const prepare = async (locationAsked = false) => {
+      let renderer!: ReactTestRenderer;
+      await act(async () => {
+        renderer = create(
+          <ActivityPreparation
+            accountId={session.accountId}
+            start={FREE_RUN}
+            locationAsked={locationAsked}
+            onChange={vi.fn()}
+            onExit={vi.fn()}
+          />
+        );
+      });
+      const button = (label: string) =>
+        renderer.root.findAll(
+          (node) => node.props.label === label && typeof node.props.onPress === 'function'
+        )[0];
+      return { renderer, button };
+    };
+
+    it('records nothing, says why, and asks again only on Try again', async () => {
+      mocks.getPermission.mockResolvedValue(DENIED);
+      mocks.askPermission.mockResolvedValue(DENIED);
+      const { renderer, button } = await prepare(true);
+      expect(mocks.askPermission).not.toHaveBeenCalled();
+      expect(text(renderer)).toContain('Run not started');
+      expect(text(renderer)).toContain('TURFR needs your location to map your run.');
+      expect(mocks.warmUp).not.toHaveBeenCalled();
+      await act(async () => button('Try again')!.props.onPress());
+      expect(mocks.askPermission).toHaveBeenCalledOnce();
+      expect(mocks.recorder.create).not.toHaveBeenCalled();
+      await act(async () => renderer.unmount());
+    });
+
+    it('offers Start run after location is turned on in Settings', async () => {
+      mocks.getPermission.mockResolvedValue(BLOCKED);
+      mocks.askPermission.mockResolvedValue(BLOCKED);
+      const { renderer, button } = await prepare();
+      expect(button('Open location settings')).toBeDefined();
+      mocks.getPermission.mockResolvedValue(PRECISE);
+      await act(async () => mocks.onAppState.mock.lastCall![1]('active'));
+      expect(text(renderer)).toContain('Location is on');
+      expect(text(renderer)).not.toContain('Starting your run');
+      expect(mocks.warmUp).not.toHaveBeenCalled();
+      await act(async () => button('Start run')!.props.onPress());
+      expect(mocks.warmUp).toHaveBeenCalledOnce();
+      await act(async () => renderer.unmount());
+    });
+
+    it("says when the phone's own location switch is off", async () => {
+      mocks.warmUp.mockRejectedValueOnce(new Error('unavailable'));
+      mocks.phoneLocationOn.mockResolvedValue(false);
+      const { renderer, button } = await prepare();
+      expect(text(renderer)).toContain("Your phone's location is off.");
+      expect(button('Try again')).toBeDefined();
+      await act(async () => renderer.unmount());
+    });
+  });
 
   it('finishes recording without changing hook order', async () => {
     const safetyShares = {

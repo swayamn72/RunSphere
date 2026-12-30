@@ -24,6 +24,10 @@ The question never blocks a run. It is skipped when the zone list can't be read 
 seconds, since a zone couldn't be saved either. The phone keeps a count of answers for each
 account, never a place.
 
+The question needs precise location, so a runner who skipped it at sign-up gets the phone's
+location prompt first. If they refuse, the question is skipped without counting as an answer, and
+the run's own start says what is missing.
+
 ## Consequences
 
 - A runner who starts offline isn't asked, so that run has no home zone.

@@ -70,7 +70,13 @@ export function RunMapScreen(props: Props) {
                 accountId={props.preparation.accountId}
                 onCancel={props.preparation.onExit}
               >
-                <ActivityPreparation {...props.preparation} onFix={setFix} />
+                {(locationAsked) => (
+                  <ActivityPreparation
+                    {...props.preparation!}
+                    locationAsked={locationAsked}
+                    onFix={setFix}
+                  />
+                )}
               </HomeZoneQuestion>
             ) : (
               <ActivityPreparation {...props.preparation} onFix={setFix} />

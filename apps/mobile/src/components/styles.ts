@@ -294,7 +294,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       paddingHorizontal: 9,
       paddingVertical: 5
     },
-    optionalBadge: { backgroundColor: t.background.surfaceRaised, color: t.text.secondary },
     mvpLabel: {
       alignSelf: 'flex-start',
       backgroundColor: t.background.surfaceRaised,
@@ -694,31 +693,8 @@ export const createAppStyles = (t: SemanticTokens) =>
      * Rows and list items
      * ---------------------------------------------------------------- */
 
-    permissionCard: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.sheet,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginBottom: 10,
-      minHeight: 78,
-      padding: 14
-    },
-    permissionIcon: { color: t.status.success, fontSize: 24, marginRight: space.md },
     rowTitle: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
     rowDetail: { color: t.text.secondary, fontSize: 12, lineHeight: 17, marginTop: 3 },
-    privacyRow: {
-      alignItems: 'center',
-      backgroundColor: t.background.surface,
-      borderColor: t.border.subtle,
-      borderRadius: radius.sheet,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginTop: space.xs,
-      minHeight: 80,
-      padding: 14
-    },
     audienceLabel: {
       color: t.text.primary,
       fontSize: 15,

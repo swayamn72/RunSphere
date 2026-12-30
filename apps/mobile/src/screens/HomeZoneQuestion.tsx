@@ -47,7 +47,8 @@ const currentPosition = async () => {
 /**
  * Asks once, before the run starts, whether to hide home (ADR-0029). `children`
  * is the run's own start, mounted only when the question is out of the way, so
- * the GPS check and the route never begin under it.
+ * the GPS check and the route never begin under it. It's told whether location
+ * was already asked for here, so the runner doesn't get the same prompt twice.
  */
 export function HomeZoneQuestion({
   api,
@@ -55,10 +56,11 @@ export function HomeZoneQuestion({
   accountId,
   onCancel,
   children
-}: HomeZoneGate & { children: ReactNode }) {
+}: HomeZoneGate & { children: (locationAsked: boolean) => ReactNode }) {
   const styles = useAppStyles();
   const [step, setStep] = useState<'checking' | 'ask' | 'saving' | 'start'>('checking');
   const [notice, setNotice] = useState('');
+  const [locationAsked, setLocationAsked] = useState(false);
   const mounted = useRef(true);
   // One check per start: the parent hands in new objects on every render.
   const gate = useRef({ api, store, accountId });
@@ -66,9 +68,22 @@ export function HomeZoneQuestion({
   useEffect(() => {
     mounted.current = true;
     const { api: client, store: saved, accountId: account } = gate.current;
-    void shouldAskHomeZone(client, saved, account).then((ask) => {
-      if (mounted.current) setStep(ask ? 'ask' : 'start');
-    });
+    const check = async () => {
+      if (!(await shouldAskHomeZone(client, saved, account)) || !mounted.current) return false;
+      // Without precise location "Yes, hide it" could only fail, so that comes
+      // first. If they say no, the run's own start explains what's missing.
+      const allowed = await Location.getForegroundPermissionsAsync();
+      if (getRecordingLocationPermissionState(allowed) === 'precise') return true;
+      if (!mounted.current) return false;
+      const answer = await Location.requestForegroundPermissionsAsync();
+      if (mounted.current) setLocationAsked(true);
+      return getRecordingLocationPermissionState(answer) === 'precise';
+    };
+    void check()
+      .catch(() => false)
+      .then((ask) => {
+        if (mounted.current) setStep(ask ? 'ask' : 'start');
+      });
     return () => {
       mounted.current = false;
     };
@@ -105,7 +120,7 @@ export function HomeZoneQuestion({
     await store.save(accountId, (await store.answered(accountId)) + 1);
   };
 
-  if (step === 'start') return children;
+  if (step === 'start') return children(locationAsked);
   if (step === 'checking')
     return (
       <Text accessibilityRole="header" style={styles.runSectionTitle}>

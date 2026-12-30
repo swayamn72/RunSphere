@@ -1,25 +1,13 @@
 import { StyleSheet, View } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { radius, space, typeScale } from '@runsphere/ui';
 import { Icon } from '../components/Icon';
 import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
 import { useGameWorld } from '../theme/use-game-world';
+import { PreviewMap } from './PreviewMap';
 import type { Audience } from './privacy-settings-model';
 import { RunnerAvatar } from './RunnerIdentity';
 import { REACH_LABEL, runsReach } from './visibility-preview-model';
-
-/** Made-up streets: nobody has a run yet, and a real place would look like theirs. */
-const STREETS = [
-  'M-10 44 L96 26 L214 40 L330 14',
-  'M-10 104 L88 88 L196 108 L330 82',
-  'M34 -10 L52 60 L40 150',
-  'M112 -10 L104 64 L128 150',
-  'M186 -10 L200 74 L188 150',
-  'M262 -10 L252 58 L276 150'
-];
-// Clear of the bottom right corner, where the label sits.
-const ROUTE = 'M46 92 L51 62 L48 35 L98 26 L214 40 L255 29 L252 62';
 
 /** Step 2's "What others see": it changes as the runner picks. */
 export function VisibilityPreview({
@@ -60,31 +48,11 @@ export function VisibilityPreview({
         </View>
         {profile !== 'everyone' && <Reach audience={profile} />}
       </View>
-      <View style={[styles.map, { borderColor: tokens.border.subtle }]}>
-        <Svg width="100%" height="100%" viewBox="0 0 320 132" preserveAspectRatio="xMidYMid slice">
-          <Rect width={320} height={132} fill={world.map.night} />
-          {STREETS.map((street) => (
-            <Path key={street} d={street} stroke={world.map.road} strokeWidth={5} fill="none" />
-          ))}
-          {reach !== 'only_me' && (
-            <>
-              <Path
-                d={ROUTE}
-                stroke={world.route.quick}
-                strokeWidth={5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-              <Circle cx={46} cy={92} r={6} fill={world.route.quick} />
-              <Circle cx={252} cy={62} r={6} fill={world.route.quick} />
-            </>
-          )}
-        </Svg>
+      <PreviewMap route={reach === 'only_me' ? 'none' : 'whole'}>
         <View style={styles.mapReach}>
           <Reach audience={reach} ground={world.map.night} />
         </View>
-      </View>
+      </PreviewMap>
     </View>
   );
 }
@@ -117,7 +85,6 @@ const styles = StyleSheet.create({
   names: { flex: 1 },
   name: { fontSize: typeScale.heading.size, fontWeight: '700' },
   username: { fontSize: typeScale.body.size },
-  map: { borderRadius: radius.card, borderWidth: 1, height: 132, overflow: 'hidden' },
   mapReach: { bottom: space.sm, position: 'absolute', right: space.sm },
   reach: {
     alignItems: 'center',
