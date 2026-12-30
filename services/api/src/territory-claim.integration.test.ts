@@ -122,6 +122,46 @@ const insertClaim = async (
 };
 
 describePostgis('territory claims on real PostGIS', () => {
+  it('counts only current-month takeovers as ground to win back', async () => {
+    const owner = await makeAccount();
+    const winner = await makeAccount();
+    try {
+      const loop = squarePolygon(BASE_LNG, BASE_LAT, 300);
+      const successor = await insertClaim(winner, loop, 500);
+      await insertClaim(owner, loop, 600);
+      const expired = await insertClaim(owner, loop, 600);
+      const deleted = await insertClaim(owner, loop, 600);
+      const taken = await insertClaim(owner, loop, 600);
+      const previous = await insertClaim(owner, loop, 600);
+      await db.query(
+        'UPDATE territory_claims SET released_at = now(), season_expired_at = now() WHERE id = $1',
+        [expired]
+      );
+      await db.query(
+        'UPDATE territory_claims SET released_at = now(), run_deleted_at = now() WHERE id = $1',
+        [deleted]
+      );
+      await db.query(
+        `UPDATE territory_claims SET released_at = now(), released_to_claim_id = $1
+         WHERE id = ANY($2::uuid[])`,
+        [successor, [taken, previous]]
+      );
+      await db.query(
+        `UPDATE territory_claims SET season_month = to_char((now() AT TIME ZONE 'Asia/Kolkata') - interval '1 month', 'YYYY-MM') WHERE id = $1`,
+        [previous]
+      );
+      const summary = await app.inject({
+        method: 'GET',
+        url: '/v1/territory/claims/summary',
+        headers: { authorization: `Bearer ${createAccessToken(owner, SECRET)}` }
+      });
+      expect(summary.json()).toMatchObject({ claimCount: 1, lostCount: 1 });
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [owner]);
+      await db.query('DELETE FROM accounts WHERE id = $1', [winner]);
+    }
+  });
+
   it('stores a loop as a polygon and measures its area in square metres', async () => {
     const id = await insertClaim(account, squarePolygon(BASE_LNG, BASE_LAT, 300), 600);
     const row = await db.query<{ area_sqm: number; kind: string }>(

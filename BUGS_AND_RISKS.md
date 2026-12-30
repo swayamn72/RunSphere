@@ -58,6 +58,11 @@ arrive or age out. Pending Apple routes stay separate from Android permission re
 Processing a run, resuming the app or retrying refreshes the dashboard together. Pending runs
 suppress the first-run invitation. Earlier responses cannot replace a later refresh.
 
+### B162 — Expired loops appeared as taken (S2, fixed 2026-12-30)
+
+The summary excludes prior seasons, deleted runs and monthly expiry. A PostGIS test checks
+those cases alongside a real takeover.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
