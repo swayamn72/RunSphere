@@ -78,6 +78,11 @@ to frame the map and reads only one log item to check for a first run.
 Home skips abandoned work, keeps a bounded memory cache and clears it on account changes.
 While a native call remains stuck after timeout, other uncached cards show the fallback sketch.
 
+### B166 — Source deletion could remove the only counted copy (S2, warning added 2026-12-30)
+
+Both disconnect prompts now explain that another device's duplicate does not take over. Keeping
+the runs is still available. No rejected or deleted copy is automatically restored.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

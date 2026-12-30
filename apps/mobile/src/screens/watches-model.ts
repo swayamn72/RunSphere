@@ -26,7 +26,7 @@ export const DISCONNECT_LABEL = 'Disconnect';
 export const disconnectQuestion = (kind: PhoneHealthSource | undefined): string =>
   `Keep runs from ${storeName(kind)}?`;
 export const DISCONNECT_DELETE_HINT =
-  'Delete them and you lose the ground they claimed. Connecting again won’t bring them back.';
+  'Deleting these runs removes their ground. If another device recorded the same run, its copy won’t replace the one you delete. Connecting again won’t bring it back.';
 export const KEEP_RUNS_LABEL = 'Keep runs and disconnect';
 export const DELETE_RUNS_LABEL = 'Delete runs and disconnect';
 export const DELETING_RUNS_LABEL = 'Deleting runs…';

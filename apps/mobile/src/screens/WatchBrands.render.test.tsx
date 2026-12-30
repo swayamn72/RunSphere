@@ -177,6 +177,7 @@ describe('watch accounts (ADR-0020 5c)', () => {
     await press(renderer, 'Setting', 'Disconnect Polar');
     expect(api.disconnectWearable).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain('Keep runs from Polar?');
+    expect(texts(renderer).join(' ')).toContain('its copy won’t replace the one you delete');
     await press(renderer, 'Setting', 'Delete runs and disconnect');
     expect(api.disconnectWearable).toHaveBeenCalledWith('polar', 'delete');
     expect(texts(renderer)).toContain('Disconnected. Deleted 3 runs.');
