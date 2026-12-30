@@ -19,9 +19,12 @@ import {
   longRetryTopics,
   longRetryAttempts,
   runWorkerCycle,
+  runWorkerLoops,
   startWorker,
-  type MaintenanceJob
+  type MaintenanceJob,
+  type WorkerCycleDeps
 } from './worker.js';
+import { createWakeSignal } from './activity-wake.js';
 
 type MockQuery = (sql: string, values?: readonly unknown[]) => Promise<{ rows: { id: string }[] }>;
 
@@ -802,5 +805,162 @@ describe('worker loop isolation (B3)', () => {
       error: 'connection reset'
     });
     expect(maintenance).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('independent delivery loop', () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((onResolve, onReject) => {
+      resolve = onResolve;
+      reject = onReject;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const start = (overrides: Partial<WorkerCycleDeps>) => {
+    vi.useFakeTimers({ now: new Date('2026-12-30T06:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    const logger = { info: vi.fn(), error: vi.fn() };
+    const stop = new AbortController();
+    let finished = false;
+    const done = runWorkerLoops(
+      {
+        db: {} as Database,
+        deliver: async () => undefined,
+        logger,
+        maintenance: async () => 0,
+        nextActivity: async () => false,
+        nextChallenge: async () => false,
+        nextDelivery: async () => false,
+        ...overrides
+      },
+      { lastMaintenanceAt: 0 },
+      createWakeSignal(),
+      stop.signal,
+      30_000
+    ).then(() => {
+      finished = true;
+    });
+    return { logger, stop, done, isFinished: () => finished };
+  };
+
+  it('keeps runs, challenges and maintenance moving while one delivery hangs', async () => {
+    const slow = deferred<boolean>();
+    const nextDelivery = vi.fn(() => slow.promise);
+    const maintenance = vi.fn(async () => 0);
+    const order: string[] = [];
+    let waiting = 0;
+    const worker = start({
+      maintenance,
+      nextDelivery,
+      nextActivity: async () => (waiting > 0 ? (order.push('activity'), true) : false),
+      nextChallenge: async () =>
+        waiting > 0 ? ((waiting -= 1), order.push('challenge'), true) : false
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(nextDelivery).toHaveBeenCalledTimes(1);
+
+    // Work that arrives after the provider call has already started to hang.
+    waiting = 2;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(order).toEqual(['activity', 'challenge', 'activity', 'challenge']);
+    expect(maintenance).toHaveBeenCalledTimes(2);
+    expect(nextDelivery).toHaveBeenCalledTimes(1);
+
+    // Shutdown waits for the delivery in hand, and takes no other.
+    worker.stop.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.isFinished()).toBe(false);
+    slow.resolve(true);
+    await worker.done;
+    expect(nextDelivery).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('schedules the usual retry when a slow provider fails after a run was processed', async () => {
+    const provider = deferred<void>();
+    const job = {
+      id: 'event-id',
+      topic: 'notification.created',
+      aggregate_id: 'notification-id',
+      payload: {},
+      attempts: 1
+    };
+    const query = vi
+      .fn<MockQuery>()
+      .mockResolvedValueOnce({ rows: [job] })
+      .mockResolvedValue({ rows: [] });
+    let runs = 1;
+    const worker = start({
+      db: { query } as unknown as Database,
+      deliver: () => provider.promise,
+      nextActivity: async () => (runs > 0 ? ((runs -= 1), true) : false),
+      nextDelivery: processNextDelivery
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs).toBe(0);
+    expect(query).toHaveBeenCalledTimes(1);
+
+    provider.reject(new Error('provider unavailable'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(query.mock.calls[1]![0]).toContain('next_attempt_at = CASE');
+    expect(query.mock.calls[1]![1]).toEqual([
+      'event-id',
+      'provider unavailable',
+      5,
+      retryDelays,
+      1,
+      longRetryTopics,
+      longRetryAttempts
+    ]);
+
+    worker.stop.abort();
+    await worker.done;
+  });
+
+  it('waits for the poll after a failed claim, then delivers again', async () => {
+    let healthy = false;
+    let backlog = 1;
+    const nextDelivery = vi.fn(async () => {
+      if (!healthy) throw new Error('connection reset');
+      return backlog > 0 ? ((backlog -= 1), true) : false;
+    });
+    const worker = start({ nextDelivery });
+    await vi.advanceTimersByTimeAsync(0);
+    // The first sweep may wake the loop once more; it must not spin.
+    const tries = nextDelivery.mock.calls.length;
+    expect(tries).toBeLessThanOrEqual(2);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(nextDelivery).toHaveBeenCalledTimes(tries);
+    expect(worker.logger.error).toHaveBeenCalledWith('worker.delivery_drain_failed', {
+      error: 'connection reset'
+    });
+
+    healthy = true;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(backlog).toBe(0);
+
+    worker.stop.abort();
+    await worker.done;
+  });
+
+  it('never overlaps sweeps or runs queue work beside one, while deliveries continue', async () => {
+    const sweep = deferred<number>();
+    const maintenance = vi.fn(() => sweep.promise);
+    const nextActivity = vi.fn(async () => false);
+    const nextDelivery = vi.fn(async () => false);
+    const worker = start({ maintenance, nextActivity, nextDelivery });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(maintenance).toHaveBeenCalledTimes(1);
+    expect(nextActivity).not.toHaveBeenCalled();
+    expect(nextDelivery.mock.calls.length).toBeGreaterThan(1);
+
+    worker.stop.abort();
+    sweep.resolve(0);
+    await worker.done;
   });
 });

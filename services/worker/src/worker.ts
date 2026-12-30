@@ -44,7 +44,7 @@ import {
   processQuestRecommendRetrain,
   readMlTrainerConfig
 } from './ml-retrain-job.js';
-import { createWakeSignal, startActivityListener } from './activity-wake.js';
+import { createWakeSignal, startActivityListener, type WakeSignal } from './activity-wake.js';
 import { createConfiguredDelivery } from './delivery.js';
 import type { DeliveryHandler } from './push-delivery.js';
 
@@ -760,9 +760,9 @@ export const drainRoundLimit = 200;
 /**
  * Slow provider calls are bounded separately from database queue work. Push
  * pages have at most three 10-second sends (plus a 10-second OAuth cache miss),
- * but this single worker cannot preempt a wearable import, which may still take
- * about 90 seconds. Maintenance is therefore prompt between jobs, not a strict
- * 30-second real-time guarantee.
+ * and a wearable import may take about 90 seconds. This cap applies when one
+ * cycle does everything (`WORKER_ONCE`); the long-running worker delivers in
+ * its own loop instead (`runWorkerLoops`).
  */
 export const deliveryRoundsPerCycle = 3;
 
@@ -859,6 +859,64 @@ const maintenanceIntervalFrom = (environment: NodeJS.ProcessEnv): number => {
     : defaultMaintenanceIntervalMs;
 };
 
+/**
+ * The long-running worker: runs, challenges and maintenance take turns in one
+ * loop, deliveries have their own. A push, email or watch-brand call can hold
+ * for over a minute, and sharing a loop made every waiting run hold with it.
+ *
+ * Each loop awaits one job at a time, so deliveries stay single-flight and
+ * sweeps never overlap. The loops wake each other because their work feeds
+ * the other: a derived run queues quests and notifications, a watch import
+ * queues a run. Resolves only once both have finished their current job, so
+ * the caller can close the database safely.
+ */
+export const runWorkerLoops = async (
+  deps: WorkerCycleDeps,
+  state: WorkerCycleState,
+  wake: WakeSignal,
+  stop: AbortSignal,
+  maintenanceIntervalMs: number = defaultMaintenanceIntervalMs
+): Promise<void> => {
+  const nextDelivery = deps.nextDelivery ?? processNextDelivery;
+  const deliveryWake = createWakeSignal();
+  const wakeBoth = () => {
+    wake.notify();
+    deliveryWake.notify();
+  };
+  stop.addEventListener('abort', wakeBoth, { once: true });
+
+  const drainQueues = async (): Promise<void> => {
+    const queueDeps: WorkerCycleDeps = { ...deps, nextDelivery: () => Promise.resolve(false) };
+    while (!stop.aborted) {
+      const { processed, ranMaintenance } = await runWorkerCycle(
+        queueDeps,
+        state,
+        undefined,
+        maintenanceIntervalMs
+      );
+      if (processed > 0 || ranMaintenance) deliveryWake.notify();
+      if (processed === 0 && !stop.aborted) await wake.wait(pollMilliseconds);
+    }
+  };
+
+  const drainDeliveries = async (): Promise<void> => {
+    while (!stop.aborted) {
+      let delivered = false;
+      try {
+        delivered = await nextDelivery(deps.db, deps.deliver);
+      } catch (error) {
+        // A failed job is recorded on its row; this is the database itself
+        // failing, so wait for the next poll rather than retry at once.
+        deps.logger.error('worker.delivery_drain_failed', { error: safeWorkerError(error) });
+      }
+      if (delivered) wake.notify();
+      else if (!stop.aborted) await deliveryWake.wait(pollMilliseconds);
+    }
+  };
+
+  await Promise.all([drainQueues(), drainDeliveries()]);
+};
+
 export const runWorker = async (): Promise<void> => {
   const db = createDatabase(defaultDatabaseUrl(process.env));
   const logger = createLogger('worker');
@@ -876,23 +934,14 @@ export const runWorker = async (): Promise<void> => {
   // net. A single sweep (WORKER_ONCE) never waits, so it never listens.
   const wake = createWakeSignal();
   const listener = once ? undefined : startActivityListener(db, wake, logger);
-  let stopping = false;
-  const shutdown = () => {
-    stopping = true;
-    wake.notify();
-  };
+  const stop = new AbortController();
+  const shutdown = () => stop.abort();
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
   try {
-    do {
-      const { processed } = await runWorkerCycle(
-        { db, deliver, logger },
-        state,
-        undefined,
-        interval
-      );
-      if (!once && !stopping && processed === 0) await wake.wait(pollMilliseconds);
-    } while (!once && !stopping);
+    const deps: WorkerCycleDeps = { db, deliver, logger };
+    if (once) await runWorkerCycle(deps, state, undefined, interval);
+    else await runWorkerLoops(deps, state, wake, stop.signal, interval);
   } finally {
     process.off('SIGTERM', shutdown);
     process.off('SIGINT', shutdown);

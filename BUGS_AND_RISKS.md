@@ -113,6 +113,11 @@ Apple Health runs fell from 802 statements to 9 and verifies a rollback restores
 Batched inserts keep the locked transaction to nine statements for 100 entrants, including
 transaction control. The regression checks rollback, scores, ties, inbox and delivery events.
 
+### B174 — Provider delays held up run processing (S2, fixed 2026-12-30)
+
+Long-running workers use a separate sequential delivery loop. Both loops finish in-flight work
+before shutdown. One-shot workers retain their bounded single sweep.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
