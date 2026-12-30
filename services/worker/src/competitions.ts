@@ -196,25 +196,29 @@ const closeLocked = async (client: Queryable, id: string, now: Date): Promise<bo
     );
   const ranks = competitionRanking(scored.map((entry) => entry.score));
 
-  for (const [index, entry] of scored.entries()) {
-    await client.query(
-      `INSERT INTO competition_results (competition_id, account_id, score, rank)
-       VALUES ($1, $2, $3, $4) ON CONFLICT (competition_id, account_id) DO NOTHING`,
-      [competition.id, entry.accountId, entry.score, ranks[index]!]
-    );
-  }
+  if (!scored.length) return true;
+
+  // One statement each, however many entered: the row lock is held until commit,
+  // so a round trip per entrant would keep enrollment requests waiting.
+  const rankedIds = scored.map((entry) => entry.accountId);
+  await client.query(
+    `INSERT INTO competition_results (competition_id, account_id, score, rank)
+     SELECT $1::uuid, account_id, score, place
+     FROM unnest($2::uuid[], $3::int[], $4::int[]) AS entries(account_id, score, place)
+     ON CONFLICT (competition_id, account_id) DO NOTHING`,
+    [competition.id, rankedIds, scored.map((entry) => entry.score), ranks]
+  );
   // The 014 inbox trigger fans each row out to `notification.created`. The
   // body carries no score and no rank, and it says the result is provisional
   // because at this moment it is: the dispute period has just started.
-  for (const entry of scored) {
-    await client.query(
-      `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link)
-       VALUES ($1, 'competition', 'Competition closed',
-         'The competition has finished. Results are provisional until the dispute period ends.',
-         $2)`,
-      [entry.accountId, `runsphere://competitions/${competition.id}`]
-    );
-  }
+  await client.query(
+    `INSERT INTO notification_inbox (account_id, kind, title, body, deep_link)
+     SELECT account_id, 'competition', 'Competition closed',
+       'The competition has finished. Results are provisional until the dispute period ends.',
+       $2::text
+     FROM unnest($1::uuid[]) AS entrants(account_id)`,
+    [rankedIds, `runsphere://competitions/${competition.id}`]
+  );
   return true;
 };
 

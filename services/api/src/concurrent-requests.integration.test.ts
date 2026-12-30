@@ -651,6 +651,104 @@ describePostgis('competitions closing and ranking (B129, B130)', { timeout: 30_0
     // Closing freezes the ranks people were already looking at.
     await expectStandings(false);
   });
+
+  it('saves and notifies 100 entrants in a fixed number of statements, or none', async () => {
+    const field = await runnersNamed(
+      Array.from({ length: 100 }, (_, index) => `Entrant ${String(index).padStart(3, '0')}`)
+    );
+    const [first, level, third] = field as [Runner, Runner, Runner];
+    const ids = field.map((who) => who.id).sort();
+    const id = await openCompetition(first, 2);
+    await db.query(
+      `INSERT INTO competition_enrollments (competition_id, account_id)
+       SELECT $1::uuid, account_id FROM unnest($2::uuid[]) AS entrant(account_id)`,
+      [id, ids]
+    );
+    await ranFor(first, 60);
+    await ranFor(level, 60);
+    await ranFor(third, 30);
+
+    /** Closes on a real connection, counting statements; can fail after the last write. */
+    const closeCounting = async (failAfterInbox: boolean) => {
+      let statements = 0;
+      const watched = {
+        connect: async () => {
+          const client = await db.connect();
+          return {
+            query: async (sql: string, values?: unknown[]) => {
+              statements += 1;
+              const result = await client.query(sql, values);
+              if (failAfterInbox && sql.includes('INSERT INTO notification_inbox'))
+                throw new Error('Connection lost');
+              return result;
+            },
+            release: (discard?: boolean) => client.release(discard)
+          };
+        }
+      } as unknown as typeof db;
+      const closed = await closeCompetition(
+        watched,
+        { id },
+        new Date(Date.now() + 30 * 86_400_000)
+      );
+      return { closed, statements };
+    };
+
+    await expect(closeCounting(true)).rejects.toThrow('Connection lost');
+    const status = await db.query('SELECT status FROM competitions WHERE id = $1', [id]);
+    expect(status.rows).toEqual([{ status: 'open' }]);
+    expect(await scoredIds(id)).toEqual([]);
+    expect(await notifiedIds(id)).toEqual([]);
+
+    // BEGIN, lock, rule, claim, entrants, activities, results, inbox, COMMIT.
+    expect(await closeCounting(false)).toEqual({ closed: true, statements: 9 });
+
+    const results = await db.query(
+      `SELECT account_id, score, rank FROM competition_results
+       WHERE competition_id = $1 ORDER BY account_id`,
+      [id]
+    );
+    const placed = new Map([
+      [first.id, { score: 60, rank: 1 }],
+      [level.id, { score: 60, rank: 1 }],
+      [third.id, { score: 30, rank: 3 }]
+    ]);
+    expect(results.rows).toEqual(
+      ids.map((account_id) => ({
+        account_id,
+        ...(placed.get(account_id) ?? { score: 0, rank: 4 })
+      }))
+    );
+
+    const inbox = await db.query(
+      `SELECT account_id, kind, title, body, deep_link, dedupe_key, read_at
+       FROM notification_inbox WHERE account_id = ANY($1::uuid[]) ORDER BY account_id`,
+      [ids]
+    );
+    expect(inbox.rows).toEqual(
+      ids.map((account_id) => ({
+        account_id,
+        kind: 'competition',
+        title: 'Competition closed',
+        body: 'The competition has finished. Results are provisional until the dispute period ends.',
+        deep_link: `runsphere://competitions/${id}`,
+        dedupe_key: null,
+        read_at: null
+      }))
+    );
+
+    // The inbox trigger still runs once per row.
+    const fannedOut = await db.query(
+      `SELECT
+         (SELECT count(*)::int FROM outbox_events
+          WHERE topic = 'notification.created' AND payload->>'accountId' = ANY($1::text[])) AS outbox,
+         (SELECT count(*)::int FROM analytic_events
+          WHERE event_name = 'notification_created'
+            AND account_id::text = ANY($1::text[])) AS analytics`,
+      [ids]
+    );
+    expect(fannedOut.rows).toEqual([{ outbox: 100, analytics: 100 }]);
+  });
 });
 
 describe('PostGIS gate', () => {

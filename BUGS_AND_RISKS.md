@@ -108,6 +108,11 @@ is hidden on its subpages. Cancelling from the overview no longer reopens an old
 The same account and ordered run locks protect set-based cleanup. A PostgreSQL test for 100
 Apple Health runs fell from 802 statements to 9 and verifies a rollback restores the whole set.
 
+### B173 — Competition close wrote each result separately (S2, fixed 2026-12-30)
+
+Batched inserts keep the locked transaction to nine statements for 100 entrants, including
+transaction control. The regression checks rollback, scores, ties, inbox and delivery events.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

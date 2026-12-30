@@ -75,10 +75,19 @@ const fakeDatabase = (stubs: Stubs = {}) => {
     connect: vi.fn(async () => client),
     end: vi.fn(async () => undefined),
     sql: () => statements.map((statement) => statement.sql).join('\n'),
+    /** The batched result columns, read back as one row per entrant. */
     results: () =>
       statements
         .filter((statement) => statement.sql.includes('INSERT INTO competition_results'))
-        .map((statement) => statement.values),
+        .flatMap((statement) => {
+          const [id, accountIds, scores, ranks] = statement.values as [
+            string,
+            string[],
+            number[],
+            number[]
+          ];
+          return accountIds.map((accountId, index) => [id, accountId, scores[index], ranks[index]]);
+        }),
     updates: () =>
       statements
         .filter((statement) => statement.sql.includes('UPDATE competitions SET'))
@@ -107,6 +116,33 @@ describe('closing a competition', () => {
       [COMPETITION, RAVI, 200, 1],
       [COMPETITION, ANA, 45, 3]
     ]);
+  });
+
+  it('closes 100 entrants in as many statements as one', async () => {
+    const ids = Array.from(
+      { length: 100 },
+      (_, index) => `account-${String(index).padStart(3, '0')}`
+    );
+    // Neighbours tie, so the ranks run 1, 1, 3, 3, and so on.
+    const minutes = (index: number) => 100 - Math.floor(index / 2);
+    const closeWith = async (entrants: string[]) => {
+      const database = fakeDatabase({
+        participants: entrants.map((account_id) => ({ account_id })),
+        activities: entrants.map((id, index) =>
+          activity(id, minutes(index), '2026-09-08T05:00:00.000Z')
+        )
+      });
+      await closeCompetition(database.db(), competition(), AFTER_CLOSE);
+      return database;
+    };
+
+    const full = await closeWith(ids);
+    expect(full.results()).toEqual(
+      ids.map((id, index) => [COMPETITION, id, minutes(index), 2 * Math.floor(index / 2) + 1])
+    );
+    // BEGIN, lock, rule, claim, entrants, activities, results, inbox, COMMIT.
+    expect(full.statements).toHaveLength(9);
+    expect((await closeWith([ME])).statements).toHaveLength(9);
   });
 
   it('marks the competition closed in the same transaction as the result', async () => {
@@ -186,7 +222,7 @@ describe('closing a competition', () => {
     const database = fakeDatabase({ participants: [] });
 
     await expect(closeCompetition(database.db(), competition(), AFTER_CLOSE)).resolves.toBe(true);
-    expect(database.results()).toEqual([]);
+    expect(database.sql()).not.toContain('INSERT INTO');
     expect(database.sql()).not.toContain('FROM activity_submissions');
   });
 
@@ -223,7 +259,7 @@ describe('closing a competition', () => {
     )!;
     expect(notification.sql).toContain('provisional until the dispute period ends');
     // No score and no rank ride along, so a push payload cannot leak one.
-    expect(JSON.stringify(notification.values)).not.toContain('90');
+    expect(notification.values).toEqual([[ME], `runsphere://competitions/${COMPETITION}`]);
   });
 });
 
