@@ -37,8 +37,19 @@ vi.mock('../components/primitives', async () => {
 });
 
 const { HomeZoneQuestion } = await import('./HomeZoneQuestion.js');
-const { createHomeZoneStore, shouldAskHomeZone, HOME_ZONE_FAILED, HOME_ZONE_IMPRECISE } =
-  await import('../home-zone-model.js');
+const {
+  createHomeZoneStore,
+  shouldAskHomeZone,
+  zoneCenterFrom,
+  HOME_ZONE_FAILED,
+  HOME_ZONE_IMPRECISE,
+  HOME_ZONE_WEAK_FIX
+} = await import('../home-zone-model.js');
+
+const fix = (accuracy: number | null = 10, ageMs = 0) => ({
+  coords: { latitude: 1, longitude: 2, altitude: 3, accuracy },
+  timestamp: Date.now() - ageMs
+});
 
 const memory = () => {
   const saved = new Map<string, string>();
@@ -83,9 +94,7 @@ describe('hiding home at the first run (ADR-0029)', () => {
   beforeEach(() => {
     location.getForegroundPermissionsAsync.mockReset().mockResolvedValue(PRECISE);
     location.requestForegroundPermissionsAsync.mockReset().mockResolvedValue(PRECISE);
-    location.getCurrentPositionAsync
-      .mockReset()
-      .mockResolvedValue({ coords: { latitude: 1, longitude: 2, altitude: 3 } });
+    location.getCurrentPositionAsync.mockReset().mockResolvedValue(fix());
   });
 
   it('asks before the run, says what it costs, then hides home and starts', async () => {
@@ -172,7 +181,58 @@ describe('hiding home at the first run (ADR-0029)', () => {
     await press('Cancel run');
     expect(onCancel).toHaveBeenCalledOnce();
     await act(async () => renderer.unmount());
-    await act(async () => found({ coords: { latitude: 1, longitude: 2 } }));
+    await act(async () => found(fix()));
     expect(api.createPrivacyZone).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['300 m out', () => fix(300)],
+    ['of unknown accuracy', () => fix(null)],
+    ['five minutes old', () => fix(10, 300_000)]
+  ])('saves nothing from a fix %s, then lets them retry or skip', async (_, weak) => {
+    location.getCurrentPositionAsync.mockResolvedValueOnce(weak());
+    const retryApi = stubApi();
+    const retry = await render(retryApi);
+    await retry.press('Yes, hide it');
+    expect(location.getCurrentPositionAsync).toHaveBeenCalledWith({ accuracy: 4 });
+    expect(retryApi.createPrivacyZone).not.toHaveBeenCalled();
+    expect(JSON.stringify(retry.renderer.toJSON())).toContain(HOME_ZONE_WEAK_FIX);
+    expect(retry.started()).toBe(false);
+    await retry.press('Yes, hide it');
+    expect(retryApi.createPrivacyZone).toHaveBeenCalledOnce();
+    expect(retry.started()).toBe(true);
+
+    location.getCurrentPositionAsync.mockResolvedValueOnce(weak());
+    const skipApi = stubApi();
+    const skipped = await render(skipApi);
+    await skipped.press('Yes, hide it');
+    await skipped.press('Not now');
+    expect(skipped.started()).toBe(true);
+    expect(skipApi.createPrivacyZone).not.toHaveBeenCalled();
+    // One "Not now", not settled: the next run asks again.
+    expect(await skipped.store.answered('a')).toBe(1);
+  });
+});
+
+describe('the fix a hidden place is saved from', () => {
+  const now = 1_000_000;
+  const at = (coords: object = {}, timestamp = now) =>
+    zoneCenterFrom(
+      { coords: { latitude: 1, longitude: 2, accuracy: 10, ...coords }, timestamp },
+      now
+    );
+
+  it('keeps only latitude and longitude from a good fix', () => {
+    expect(at({ altitude: 3, speed: 1 })).toEqual({ latitude: 1, longitude: 2 });
+    expect(at({ accuracy: 0 })).not.toBeNull();
+    expect(at({ accuracy: 50 }, now - 30_000)).not.toBeNull();
+  });
+
+  it('refuses a loose, broken, old or misdated fix', () => {
+    for (const accuracy of [50.1, 300, -1, NaN, Infinity, null, undefined])
+      expect(at({ accuracy })).toBeNull();
+    for (const latitude of [NaN, 90.1, -Infinity]) expect(at({ latitude })).toBeNull();
+    for (const longitude of [NaN, 180.1, -181]) expect(at({ longitude })).toBeNull();
+    for (const time of [now - 30_001, now + 30_001, NaN]) expect(at({}, time)).toBeNull();
   });
 });

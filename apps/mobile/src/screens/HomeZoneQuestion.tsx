@@ -14,13 +14,15 @@ import {
   HOME_ZONE_NO,
   HOME_ZONE_TITLE,
   HOME_ZONE_TURF,
+  HOME_ZONE_WEAK_FIX,
   HOME_ZONE_YES,
   shouldAskHomeZone,
+  zoneCenterFrom,
   type HomeZoneStore
 } from '../home-zone-model';
 import { getRecordingLocationPermissionState } from '../location-permission';
 
-const POSITION_TIMEOUT_MS = 10_000;
+import { currentZonePosition } from '../zone-position';
 
 export interface HomeZoneGate {
   api: Pick<MobileApiClient, 'listPrivacyZones' | 'createPrivacyZone'>;
@@ -28,21 +30,6 @@ export interface HomeZoneGate {
   accountId: string;
   onCancel: () => void;
 }
-
-/** Indoors a position can take forever; the runner must get an answer. */
-const currentPosition = async () => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('position timed out')), POSITION_TIMEOUT_MS);
-      })
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-};
 
 /**
  * Asks once, before the run starts, whether to hide home (ADR-0029). `children`
@@ -98,14 +85,15 @@ export function HomeZoneQuestion({
       if (getRecordingLocationPermissionState(permission) !== 'precise') {
         problem = HOME_ZONE_IMPRECISE;
       } else {
-        const { coords } = await currentPosition();
+        const center = zoneCenterFrom(await currentZonePosition());
         // Cancelled while we waited: they never saw it saved, so don't.
         if (!mounted.current) return;
-        await api.createPrivacyZone({
-          name: 'Home',
-          center: { latitude: coords.latitude, longitude: coords.longitude }
-        });
-        await store.save(accountId, HOME_ZONE_MAX_ASKS);
+        if (center) {
+          await api.createPrivacyZone({ name: 'Home', center });
+          await store.save(accountId, HOME_ZONE_MAX_ASKS);
+        } else {
+          problem = HOME_ZONE_WEAK_FIX;
+        }
       }
     } catch {
       problem = HOME_ZONE_FAILED;

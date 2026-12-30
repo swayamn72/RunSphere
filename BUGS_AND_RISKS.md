@@ -33,6 +33,11 @@ alone no longer marks the audience review complete. Covered by mobile and PostGI
 Every exit from the location step now waits for an enabled trim setting, including after denial.
 A failure offers retry. Leaving the switch off preserves existing account settings.
 
+### B157 — A weak GPS fix could put home outside the hidden area (S1 privacy, fixed 2026-12-30)
+
+Home and Settings require precise access and a fix within 30 seconds with accuracy of 50 m or
+better. Neither saves an unreliable centre. The first-run prompt stays available for retry.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

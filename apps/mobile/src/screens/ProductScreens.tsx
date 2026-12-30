@@ -20,6 +20,9 @@ import { Pressable } from '../components/Pressable';
 import { BottomSheet } from '../components/BottomSheet';
 import { Text, TextInput } from '../components/Text';
 import * as Location from 'expo-location';
+import { ZONE_IMPRECISE, ZONE_WEAK_FIX, zoneCenterFrom } from '../home-zone-model';
+import { getRecordingLocationPermissionState } from '../location-permission';
+import { currentZonePosition } from '../zone-position';
 import { randomUUID } from 'expo-crypto';
 import { activityRecorder } from '../activity-recorder.native';
 import type {
@@ -1041,12 +1044,18 @@ function SafetyScreen({
         setZoneStatus('Allow location so we can save this place.');
         return;
       }
-      const center = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced
-      });
+      if (getRecordingLocationPermissionState(permission) !== 'precise') {
+        setZoneStatus(ZONE_IMPRECISE);
+        return;
+      }
+      const center = zoneCenterFrom(await currentZonePosition());
+      if (!center) {
+        setZoneStatus(ZONE_WEAK_FIX);
+        return;
+      }
       const zone = await api.createPrivacyZone({
         name: zoneName.trim() || 'Saved place',
-        center: center.coords
+        center
       });
       if (zonesLoaded) setZones((current) => [zone, ...current]);
       else await loadZones();

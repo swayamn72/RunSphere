@@ -14,6 +14,40 @@ export const HOME_ZONE_NO = 'Not now';
 export const HOME_ZONE_IMPRECISE =
   'TURFR needs precise location to hide the right spot. You can start without it.';
 export const HOME_ZONE_FAILED = "Couldn't hide it. Try again, or start without it.";
+export const HOME_ZONE_WEAK_FIX =
+  "Couldn't pin down this spot. Try again in the open, or start without it.";
+/** The same two problems in Settings, where there's no run to start. */
+export const ZONE_IMPRECISE =
+  'TURFR needs precise location to hide the right spot. Turn it on, then try again.';
+export const ZONE_WEAK_FIX = "Couldn't pin down this spot. Try again in the open.";
+
+/** A zone hides 200 m, so a looser fix could leave the real place showing. */
+const ZONE_MAX_ACCURACY_M = 50;
+/** Phones can hand back the last known place, which may be somewhere else. */
+const ZONE_MAX_AGE_MS = 30_000;
+
+interface ZoneFix {
+  coords: { latitude: number; longitude: number; accuracy: number | null };
+  timestamp: number;
+}
+
+/** The centre to save, latitude and longitude only, or null if the fix can't be trusted. */
+export const zoneCenterFrom = (
+  { coords, timestamp }: ZoneFix,
+  now = Date.now()
+): { latitude: number; longitude: number } | null => {
+  const { latitude, longitude, accuracy } = coords;
+  // Comparisons with NaN are false, so each check states what must hold.
+  const usable =
+    accuracy !== null &&
+    accuracy >= 0 &&
+    accuracy <= ZONE_MAX_ACCURACY_M &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180 &&
+    // Either way: a time well ahead of the phone's clock proves nothing.
+    Math.abs(now - timestamp) <= ZONE_MAX_AGE_MS;
+  return usable ? { latitude, longitude } : null;
+};
 
 interface KeyValueStore {
   getItemAsync(key: string): Promise<string | null>;
