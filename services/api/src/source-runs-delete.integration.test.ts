@@ -8,6 +8,7 @@ import {
 } from '@runsphere/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
+import { deleteSourceRuns } from './activity-routes.js';
 import { createAccessToken } from './auth.js';
 import { ImportConsentWithdrawn, storeImportedRun } from './run-import/imported-run.js';
 
@@ -108,6 +109,34 @@ const claimState = async (claimId: string) =>
   ).rows[0]!;
 
 describePostgis('deleting the runs a disconnected source added (ADR-0020 decision 7)', () => {
+  it('removes 100 phone-store imports in a bounded number of statements and rolls back together', async () => {
+    const account = await createAccount();
+    await db.query(
+      `INSERT INTO activity_submissions (account_id, idempotency_key, movement_type, request_fingerprint,
+         status, processed_at, finalized_at, source, source_activity_id)
+       SELECT $1, gen_random_uuid()::text, 'run', 'fixture', 'derived', now(), now(),
+              'apple_health', gen_random_uuid()::text FROM generate_series(1, 100)`,
+      [account]
+    );
+    let statements = 0;
+    await expect(
+      withTransaction(db, async (client) => {
+        const counted = new Proxy(client, {
+          get(target, property) {
+            if (property === 'query') statements++;
+            return Reflect.get(target, property, target);
+          }
+        });
+        expect(await deleteSourceRuns(counted, account, 'apple_health')).toBe(100);
+        throw new Error('roll back the batch');
+      })
+    ).rejects.toThrow('roll back the batch');
+    expect(
+      await withTransaction(db, (client) => deleteSourceRuns(client, account, 'apple_health'))
+    ).toBe(100);
+    expect(statements).toBe(9);
+  });
+
   it('deletes that source’s runs, uploading or not, and nothing else', async () => {
     const account = await createAccount();
     const other = await createAccount();

@@ -103,6 +103,11 @@ A timed-out change prompts staff to check the saved state before retrying.
 Home opens Weekly goals with a direct return to Home. Start stays on the Profile overview and
 is hidden on its subpages. Cancelling from the overview no longer reopens an old inbox entry.
 
+### B172 — Disconnecting a watch repeated cleanup per run (S2, fixed 2026-12-30)
+
+The same account and ordered run locks protect set-based cleanup. A PostgreSQL test for 100
+Apple Health runs fell from 802 statements to 9 and verifies a rollback restores the whole set.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

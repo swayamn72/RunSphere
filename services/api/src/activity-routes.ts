@@ -296,40 +296,58 @@ const deleteRun = async (
   // source delete cannot hold the parent while waiting for a claim-held run
   // that later needs a foreign-key KEY SHARE on the parent.
   await client.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [accountId]);
+  return (await deleteLockedRuns(client, [activityId], accountId)) === 1;
+};
+
+// The caller holds the account lock and, for a batch, the submissions in id
+// order. Drive cleanup only from rows actually updated for this account.
+const deleteLockedRuns = async (
+  client: Pick<Database, 'query'>,
+  activityIds: string[],
+  accountId: string
+): Promise<number> => {
+  if (!activityIds.length) return 0;
   const result = await client.query<{ id: string }>(
     `UPDATE activity_submissions SET status = 'deleted', deleted_at = coalesce(deleted_at, now()),
      summary = NULL, rejection_reason = NULL, validation_errors = '[]'::jsonb,
      raw_trace_purged_at = coalesce(raw_trace_purged_at, now())
-     WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL RETURNING id`,
-    [activityId, accountId]
+     WHERE id = ANY($1::uuid[]) AND account_id = $2 AND deleted_at IS NULL RETURNING id`,
+    [activityIds, accountId]
   );
-  if (!result.rows[0]) return false;
-  await client.query('DELETE FROM activity_chunks WHERE activity_id = $1', [activityId]);
-  await client.query('DELETE FROM activity_derivations WHERE activity_id = $1', [activityId]);
+  const deletedIds = result.rows.map((row) => row.id);
+  if (!deletedIds.length) return 0;
+  await client.query('DELETE FROM activity_chunks WHERE activity_id = ANY($1::uuid[])', [
+    deletedIds
+  ]);
+  await client.query('DELETE FROM activity_derivations WHERE activity_id = ANY($1::uuid[])', [
+    deletedIds
+  ]);
   // Splits, pace and heart rate (ADR-0020) go with the run. The row only
   // cascades when the submission itself is deleted, and a delete here is soft.
-  await client.query('DELETE FROM activity_metrics WHERE activity_id = $1', [activityId]);
+  await client.query('DELETE FROM activity_metrics WHERE activity_id = ANY($1::uuid[])', [
+    deletedIds
+  ]);
   // The ground this run claimed is released, not deleted (ADR-0011
   // amendment, B26): no run backs it any more, but its history stays.
   // A claim a faster loop is taking right now is locked by that claim;
   // this waits, then skips it if it was released meanwhile.
   await client.query(
     `UPDATE territory_claims SET released_at = now(), run_deleted_at = now()
-     WHERE activity_id = $1 AND released_at IS NULL`,
-    [activityId]
+     WHERE activity_id = ANY($1::uuid[]) AND released_at IS NULL`,
+    [deletedIds]
   );
   // The ghost is this run's route, so it goes with the run, whether or
   // not the claim was still held.
   await client.query(
     `DELETE FROM territory_claim_ghost_traces
-     WHERE claim_id IN (SELECT id FROM territory_claims WHERE activity_id = $1)`,
-    [activityId]
+     WHERE claim_id IN (SELECT id FROM territory_claims WHERE activity_id = ANY($1::uuid[]))`,
+    [deletedIds]
   );
   await client.query(
-    'UPDATE outbox_events SET processed_at = now(), last_error = $2 WHERE aggregate_id = $1 AND processed_at IS NULL',
-    [activityId, 'activity deleted']
+    'UPDATE outbox_events SET processed_at = now(), last_error = $2 WHERE aggregate_id = ANY($1::uuid[]) AND processed_at IS NULL',
+    [deletedIds, 'activity deleted']
   );
-  return true;
+  return deletedIds.length;
 };
 
 /**
@@ -369,9 +387,11 @@ export const deleteSourceRuns = async (
      ORDER BY id FOR UPDATE`,
     [accountId, source]
   );
-  let count = 0;
-  for (const run of runs.rows) if (await deleteRun(client, run.id, accountId)) count += 1;
-  return count;
+  return deleteLockedRuns(
+    client,
+    runs.rows.map((row) => row.id),
+    accountId
+  );
 };
 
 export interface ActivityRouteDeps {
