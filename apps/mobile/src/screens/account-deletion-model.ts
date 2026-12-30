@@ -1,3 +1,4 @@
+import type { AccountProof } from '../account-proof';
 import { ApiFailure } from '../api-client';
 import { AuthFailure } from '../auth-failure';
 
@@ -23,26 +24,14 @@ export const DELETION_DONE_MESSAGE =
   'Your account is being deleted, and this phone has been cleared.';
 
 /**
- * How this account proves it is its owner (ADR-0018): its password, or, for an
- * account made with Google that has none, a fresh Google sign-in.
- */
-export type DeletionProof = 'password' | 'google';
-
-/** The proof to ask for, from `GET /v1/account/identity`; older servers send nothing. */
-export const deletionProofFor = (identity: { hasPassword?: boolean } | undefined): DeletionProof =>
-  identity?.hasPassword === false ? 'google' : 'password';
-
-export const DELETION_GOOGLE_NOTE = 'Confirm with the Google account you used to sign up.';
-
-/**
- * The button stays disabled until a password has been typed (or, with Google,
- * at once) and nothing is in flight.
+ * The button stays disabled until a password has been typed (or, with Google
+ * or Apple, at once) and nothing is in flight.
  */
 export const canSubmitDeletion = (
   password: string,
   submitting: boolean,
-  proof: DeletionProof = 'password'
-): boolean => !submitting && (proof === 'google' || password.length > 0);
+  proof: AccountProof = 'password'
+): boolean => !submitting && (proof !== 'password' || password.length > 0);
 
 export type DeletionFailure = {
   readonly message: string;
@@ -52,15 +41,15 @@ export type DeletionFailure = {
 
 export const deletionFailure = (
   error: unknown,
-  proof: DeletionProof = 'password'
+  proof: AccountProof = 'password'
 ): DeletionFailure => {
   // The server answers a wrong password with 403; the session is still fine.
   if (error instanceof ApiFailure && error.status === 403)
     return {
       message:
-        proof === 'google'
-          ? 'That Google account doesn’t match this one. Pick the one you signed up with.'
-          : 'That password is not right. Try again.',
+        proof === 'password'
+          ? 'That password is not right. Try again.'
+          : `That ${proof === 'google' ? 'Google' : 'Apple'} account doesn’t match this one. Pick the one you signed up with.`,
       sessionExpired: false
     };
   if (error instanceof AuthFailure) {

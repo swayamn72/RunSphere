@@ -102,7 +102,25 @@ export const releaseApiProblem = (
     : undefined;
 };
 
-const releaseProblem = releaseApiProblem(process.env);
+/**
+ * App Review guideline 4.8: an iPhone app that offers Google sign-in must offer
+ * one like Apple's beside it. A release with only Google would be refused days
+ * later, so it stops here instead (ADR-0032).
+ */
+export const releaseSignInProblem = (
+  env: Readonly<Record<string, string | undefined>>
+): string | undefined => {
+  const iosRelease =
+    env.CONFIGURATION === 'Release' ||
+    (env.EAS_BUILD_PLATFORM === 'ios' && env.EAS_BUILD_PROFILE === 'production');
+  return iosRelease &&
+    env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() &&
+    env.EXPO_PUBLIC_APPLE_SIGN_IN?.trim() !== 'true'
+    ? 'An iPhone release with Google sign-in also needs EXPO_PUBLIC_APPLE_SIGN_IN=true (guideline 4.8).'
+    : undefined;
+};
+
+const releaseProblem = releaseApiProblem(process.env) ?? releaseSignInProblem(process.env);
 if (releaseProblem) throw new Error(releaseProblem);
 
 /**
@@ -240,6 +258,8 @@ const config: ExpoConfig = {
     // delivery. App Store Connect still requires the write purpose string for any
     // build that links HealthKit (error 90683).
     entitlements: { 'com.apple.developer.healthkit': true },
+    // Sign in with Apple (ADR-0032): adds its entitlement.
+    usesAppleSignIn: true,
     infoPlist: {
       NSHealthShareUsageDescription:
         'Allow TURFR to read your runs, their routes and heart rate, so runs from your watch are added to your run log.',

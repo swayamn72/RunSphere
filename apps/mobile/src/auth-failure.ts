@@ -2,12 +2,15 @@ import { USERNAME_PROBLEM_MESSAGE } from '@runsphere/domain';
 
 type RegistrationField = 'email' | 'password' | 'username' | 'birthDate';
 
-export type AuthOperation = 'register' | 'login' | 'refresh' | 'google';
+export type AuthOperation = 'register' | 'login' | 'refresh' | 'google' | 'apple';
 
 export type AuthFailureKind =
   | 'account-exists'
   | 'google-use-password'
   | 'google-other-account'
+  | 'apple-use-password'
+  | 'apple-other-account'
+  | 'apple-no-email'
   | 'username-taken'
   | 'invalid-credentials'
   | 'session-changed'
@@ -25,6 +28,10 @@ const messages: Record<AuthFailureKind, string> = {
   'username-taken': 'That username is taken. Try another.',
   'google-use-password': 'You already have an account with this email. Sign in with your password.',
   'google-other-account': 'This account uses a different Google account. Sign in with that one.',
+  'apple-use-password':
+    'You already have an account with this email. Sign in with your password, or tap Forgot password to set one.',
+  'apple-other-account': 'This account uses a different Apple account. Sign in with that one.',
+  'apple-no-email': 'Apple didn’t share an email address. Sign up with your email instead.',
   'invalid-credentials': 'Check your sign-in details and try again.',
   'session-changed': 'Your sign-in changed. Try again.',
   'invalid-request': 'Check your account details and try again.',
@@ -97,15 +104,15 @@ export const classifyAuthResponse = (
   operation: AuthOperation,
   responseDetail?: string
 ): AuthFailure => {
-  // Google sign-in (ADR-0018) refuses a link with 409 for one of two reasons,
+  // Google and Apple sign-in (ADR-0018, ADR-0032) refuse a link with 409 for one of two reasons,
   // told apart by the server's message; the copy shown is this app's own.
-  if (status === 409 && operation === 'google') {
+  if (status === 409 && (operation === 'google' || operation === 'apple')) {
     if (responseDetail === 'That username is taken. Try another.')
       return new AuthFailure('username-taken', status);
     return new AuthFailure(
-      responseDetail?.includes('different Google account')
-        ? 'google-other-account'
-        : 'google-use-password',
+      responseDetail?.startsWith('This account uses a different')
+        ? `${operation}-other-account`
+        : `${operation}-use-password`,
       status
     );
   }
@@ -118,13 +125,15 @@ export const classifyAuthResponse = (
     return new AuthFailure(kind, status);
   }
   if (status === 401 || status === 403) return new AuthFailure('invalid-credentials', status);
+  if (status === 400 && operation === 'apple' && responseDetail?.startsWith('Apple didn’t share'))
+    return new AuthFailure('apple-no-email', status);
   if (status === 400 || status === 422)
     return new AuthFailure(
       'invalid-request',
       status,
-      operation === 'register' || operation === 'google'
-        ? registrationIssue(responseDetail)
-        : undefined
+      operation === 'login' || operation === 'refresh'
+        ? undefined
+        : registrationIssue(responseDetail)
     );
   if (status === 429) return new AuthFailure('rate-limited', status);
   if (status >= 500) return new AuthFailure('service-unavailable', status);

@@ -65,6 +65,8 @@ import type {
   InboxListResponse,
   InboxMarkReadRequest,
   LoginRequest,
+  AppleSignInNeedsDetails,
+  AppleSignInRequest,
   GoogleSignInRequest,
   PasswordResetRequest,
   NotificationPreferences,
@@ -151,6 +153,7 @@ import { getApiBaseUrl } from './api-config';
 import { ApiReadCache } from './api-read-cache';
 import { canonicalJson, sha256 } from './activity-checksum';
 import { runStartFields, type RunStart } from './run-start';
+import type { ProviderProof } from './account-proof';
 import {
   AuthFailure,
   type AuthOperation,
@@ -162,8 +165,10 @@ import {
 export type { AuthSession } from './auth-storage-core';
 export type { SafetyContactResponse } from '@runsphere/contracts';
 export type ActivityMovement = 'run';
-export type GoogleSignInResult =
-  { status: 'signed-in'; session: AuthSession; created: boolean } | { status: 'needs-details' };
+type ProviderSignedIn = { status: 'signed-in'; session: AuthSession; created: boolean };
+export type GoogleSignInResult = ProviderSignedIn | { status: 'needs-details' };
+/** `grant` goes back to the server with the details (see `AppleSignInRequest`). */
+export type AppleSignInResult = ProviderSignedIn | { status: 'needs-details'; grant: string };
 
 /** Typed non-auth API failure for product state decisions without parsing error strings. */
 export class ApiFailure extends Error {
@@ -352,12 +357,12 @@ export class MobileApiClient {
   }
   /**
    * Moving the account to a new address needs the same proof as deletion: the
-   * current password, or a fresh Google sign-in for an account without one.
+   * current password, or a fresh Google or Apple sign-in for an account without one.
    * A wrong one comes back as `ApiFailure` with status 403.
    */
   async requestEmailChange(
     newEmail: string,
-    proof: { password: string } | { googleIdToken: string }
+    proof: { password: string } | ProviderProof
   ): Promise<void> {
     await this.request('/v1/account/email-change', {
       method: 'POST',
@@ -384,7 +389,23 @@ export class MobileApiClient {
    */
   async googleSignIn(request: GoogleSignInRequest): Promise<GoogleSignInResult> {
     const outcome = await this.authRequest('/v1/auth/google', request, 'google');
-    if (outcome === 'needs-details') return { status: 'needs-details' };
+    if ('needsDetails' in outcome) return { status: 'needs-details' };
+    return this.providerSignedIn(outcome);
+  }
+  /** Sign in with Apple (ADR-0032), answering as Google sign-in does. */
+  async appleSignIn(request: AppleSignInRequest): Promise<AppleSignInResult> {
+    const outcome = await this.authRequest('/v1/auth/apple', request, 'apple');
+    if ('needsDetails' in outcome) {
+      const { grant } = (outcome.needsDetails ?? {}) as Partial<AppleSignInNeedsDetails>;
+      if (!grant) throw new AuthFailure('unknown', 428);
+      return { status: 'needs-details', grant };
+    }
+    return this.providerSignedIn(outcome);
+  }
+  private async providerSignedIn(outcome: {
+    session: AuthSession;
+    created: boolean;
+  }): Promise<ProviderSignedIn> {
     return {
       status: 'signed-in',
       session: await this.saveSession(outcome.session),
@@ -654,9 +675,9 @@ export class MobileApiClient {
   async requestAccountDeletion(password: string): Promise<AccountDeletionResponse> {
     return this.request('/v1/account', { method: 'DELETE', body: { password } });
   }
-  /** Deletion for an account with no password: a fresh Google sign-in instead (ADR-0018). */
-  async requestAccountDeletionWithGoogle(googleIdToken: string): Promise<AccountDeletionResponse> {
-    return this.request('/v1/account', { method: 'DELETE', body: { googleIdToken } });
+  /** Deletion for an account with no password: a fresh Google or Apple sign-in instead. */
+  async requestAccountDeletionWithProvider(proof: ProviderProof): Promise<AccountDeletionResponse> {
+    return this.request('/v1/account', { method: 'DELETE', body: proof });
   }
 
   /**
@@ -1533,9 +1554,9 @@ export class MobileApiClient {
 
   private async authRequest(
     path: string,
-    body: RegisterRequest | LoginRequest | GoogleSignInRequest | { refreshToken: string },
-    operation: 'google'
-  ): Promise<{ session: AuthSession; created: boolean } | 'needs-details'>;
+    body: GoogleSignInRequest | AppleSignInRequest,
+    operation: 'google' | 'apple'
+  ): Promise<{ session: AuthSession; created: boolean } | { needsDetails: unknown }>;
   private async authRequest(
     path: string,
     body: RegisterRequest | LoginRequest | { refreshToken: string },
@@ -1543,9 +1564,14 @@ export class MobileApiClient {
   ): Promise<{ session: AuthSession; created: boolean }>;
   private async authRequest(
     path: string,
-    body: RegisterRequest | LoginRequest | GoogleSignInRequest | { refreshToken: string },
+    body:
+      | RegisterRequest
+      | LoginRequest
+      | GoogleSignInRequest
+      | AppleSignInRequest
+      | { refreshToken: string },
     operation: AuthOperation
-  ): Promise<{ session: AuthSession; created: boolean } | 'needs-details'> {
+  ): Promise<{ session: AuthSession; created: boolean } | { needsDetails: unknown }> {
     if (!this.baseUrl) throw new AuthFailure('configuration');
     let response: Response;
     try {
@@ -1559,10 +1585,12 @@ export class MobileApiClient {
       reportAuthFailure(operation, failure);
       throw failure;
     }
-    if (operation === 'google' && response.status === 428) return 'needs-details';
+    if ((operation === 'google' || operation === 'apple') && response.status === 428)
+      return { needsDetails: await response.json().catch(() => undefined) };
     if (!response.ok) {
       const detail =
-        (operation === 'register' || operation === 'google') &&
+        operation !== 'login' &&
+        operation !== 'refresh' &&
         [400, 409, 422].includes(response.status)
           ? await responseMessage(response, path)
           : undefined;

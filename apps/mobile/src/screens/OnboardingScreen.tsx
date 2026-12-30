@@ -16,10 +16,20 @@ import { AuthFailure } from '../auth-failure';
 import { getLocationPermissionState } from '../location-permission';
 import {
   accountFieldProblems,
+  appleDetailsProblems,
   dateOfBirthFrom,
   googleDetailsProblems,
   signInIdentifier
 } from '../onboarding';
+import { appleTokens } from '../apple-sign-in';
+import {
+  APPLE_DETAILS_LEAD,
+  APPLE_TOKEN_EXPIRED,
+  appleTokenProblem,
+  type AppleCredential,
+  type AppleTokenSource
+} from '../apple-sign-in-model';
+import { AppleSignInButton } from '../components/AppleSignInButton';
 import { googleTokens } from '../google-sign-in';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { Chevron } from '../components/Chevron';
@@ -46,6 +56,14 @@ import { KeyboardSafe } from '../components/ScreenShell';
 import { useAppStyles } from '../components/styles';
 import { TEXT_TAP_SLOP } from '../components/touch';
 
+/** A Google or Apple sign-in waiting for the sign-up details, sent again with them. */
+type PendingSignUp =
+  | { readonly provider: 'google'; readonly idToken: string }
+  | {
+      readonly provider: 'apple';
+      readonly proof: Pick<AppleCredential, 'identityToken' | 'nonce'> & { readonly grant: string };
+    };
+
 type AccountField = keyof ReturnType<typeof accountFieldProblems>;
 type AccountUpdate = Extract<Parameters<typeof onboardingReducer>[1], { type: 'updateAccount' }>;
 
@@ -54,6 +72,8 @@ interface OnboardingProps {
   api: MobileApiClient;
   /** Where Google ID tokens come from; the native SDK unless a test says otherwise. */
   google?: GoogleTokenSource;
+  /** The same for Apple's sheet, on iPhone. */
+  apple?: AppleTokenSource;
   dispatch: React.Dispatch<Parameters<typeof onboardingReducer>[1]>;
   onAuthenticated: (session: Awaited<ReturnType<MobileApiClient['login']>>) => void;
 }
@@ -72,7 +92,8 @@ function OnboardingSteps({
   dispatch,
   api,
   onAuthenticated,
-  google = googleTokens
+  google = googleTokens,
+  apple = appleTokens
 }: OnboardingProps) {
   const styles = useAppStyles();
   const { colorScheme, tokens } = useAppTheme();
@@ -90,11 +111,11 @@ function OnboardingSteps({
   const [dragging, setDragging] = useState(false);
   const [welcome, setWelcome] = useState(initialWelcomeState);
   /**
-   * A Google sign-in that still needs sign-up details (ADR-0018): the server
-   * answered `needs-details`, and this token is sent again with them. Kept
-   * only in memory and only for this step.
+   * A Google or Apple sign-in that still needs sign-up details (ADR-0018,
+   * ADR-0032): the server answered `needs-details`, and this proof is sent
+   * again with them. Kept only in memory and only for this step.
    */
-  const [googleToken, setGoogleToken] = useState<string>();
+  const [pending, setPending] = useState<PendingSignUp>();
   /**
    * Step 2's choices, kept here because Back from the location step mounts it
    * again: starting over from the defaults would make a private runner public.
@@ -127,13 +148,18 @@ function OnboardingSteps({
   };
   const [authNotice, setAuthNotice] = useState<string>();
   const registering = state.accountMode === 'register';
-  const problems = googleToken ? googleDetailsProblems(state) : accountFieldProblems(state);
+  const problems =
+    pending?.provider === 'google'
+      ? googleDetailsProblems(state)
+      : pending?.provider === 'apple'
+        ? appleDetailsProblems(state)
+        : accountFieldProblems(state);
   const updateField = (field: AccountField, update: Omit<AccountUpdate, 'type'>) => {
     if (authError && (!authError.field || authError.field === field)) setAuthError(undefined);
     dispatch({ type: 'updateAccount', ...update });
   };
   const openAccount = (mode: AccountMode) => {
-    setGoogleToken(undefined);
+    setPending(undefined);
     setAuthError(undefined);
     setAuthNotice(undefined);
     setShowPassword(false);
@@ -230,17 +256,50 @@ function OnboardingSteps({
       setAuthError({ message: failureMessage(error, fallback) });
     }
   };
-  const finishGoogle = async (
+  const finishProvider = async (
     session: Awaited<ReturnType<MobileApiClient['login']>>,
     created: boolean
   ) => {
     onAuthenticated(session);
     if (created) await saveNewProfile();
     if (!created) await reconcileLocationPermission().catch(() => undefined);
-    // Clear the token and move on in the same render. Clearing it first put
+    // Clear the proof and move on in the same render. Clearing it first put
     // the email sign-up form on screen while the name saved.
-    setGoogleToken(undefined);
-    dispatch({ type: 'googleSucceeded', created });
+    setPending(undefined);
+    dispatch({ type: 'providerSucceeded', created });
+  };
+  const askForDetails = (signUp: PendingSignUp, name: string | undefined) => {
+    setSubmitted(false);
+    if (!state.name.trim() && name) dispatch({ type: 'updateAccount', name: name.slice(0, 40) });
+    setPending(signUp);
+  };
+  const continueWithApple = async () => {
+    if (loading) return;
+    setAuthError(undefined);
+    setAuthNotice(undefined);
+    setLoading(true);
+    try {
+      const outcome = await apple.requestCredential();
+      if (outcome.kind !== 'token') {
+        const problem = appleTokenProblem(outcome);
+        if (problem) setAuthError({ message: problem });
+        return;
+      }
+      const result = await api.appleSignIn(outcome.credential);
+      if (result.status === 'signed-in') {
+        await finishProvider(result.session, result.created);
+        return;
+      }
+      const { identityToken, nonce } = outcome.credential;
+      askForDetails(
+        { provider: 'apple', proof: { identityToken, nonce, grant: result.grant } },
+        outcome.name
+      );
+    } catch (error) {
+      showAuthFailure(error, "Couldn't sign in with Apple. Try again.");
+    } finally {
+      setLoading(false);
+    }
   };
   const continueWithGoogle = async () => {
     if (loading) return;
@@ -256,37 +315,39 @@ function OnboardingSteps({
       }
       const result = await api.googleSignIn({ idToken: outcome.idToken });
       if (result.status === 'signed-in') {
-        await finishGoogle(result.session, result.created);
+        await finishProvider(result.session, result.created);
         return;
       }
       // New to TURFR: ask for what Google doesn't give us, then send again.
-      setSubmitted(false);
-      if (!state.name.trim() && outcome.name)
-        dispatch({ type: 'updateAccount', name: outcome.name.slice(0, 40) });
-      setGoogleToken(outcome.idToken);
+      askForDetails({ provider: 'google', idToken: outcome.idToken }, outcome.name);
     } catch (error) {
       showAuthFailure(error, "Couldn't sign in with Google. Try again.");
     } finally {
       setLoading(false);
     }
   };
-  const submitGoogleDetails = async () => {
-    if (!googleToken || loading || !validateSubmission()) return;
+  const submitDetails = async () => {
+    if (!pending || loading || !validateSubmission()) return;
     setLoading(true);
     try {
-      const result = await api.googleSignIn({
-        idToken: googleToken,
+      const details = {
         dateOfBirth: dateOfBirthFrom(state)!,
         username: normalizeUsername(state.username)
-      });
-      if (result.status === 'signed-in') await finishGoogle(result.session, result.created);
+      };
+      const result =
+        pending.provider === 'google'
+          ? await api.googleSignIn({ idToken: pending.idToken, ...details })
+          : await api.appleSignIn({ ...pending.proof, ...details });
+      if (result.status === 'signed-in') await finishProvider(result.session, result.created);
       else setAuthError({ message: "Couldn't create your account. Try again." });
     } catch (error) {
-      // Google's token lasts an hour. Past that, start over with a new one.
+      // The proof runs out (Google's after an hour). Start over with a new one.
       if (error instanceof AuthFailure && error.kind === 'invalid-credentials') {
-        setGoogleToken(undefined);
+        setPending(undefined);
         setSubmitted(false);
-        setAuthError({ message: GOOGLE_TOKEN_EXPIRED });
+        setAuthError({
+          message: pending.provider === 'google' ? GOOGLE_TOKEN_EXPIRED : APPLE_TOKEN_EXPIRED
+        });
       } else {
         showAuthFailure(error, "Couldn't create your account. Try again.");
       }
@@ -345,7 +406,9 @@ function OnboardingSteps({
 
   const newAccountFields = (
     <>
-      <Text style={styles.fieldLabel}>Display name</Text>
+      <Text style={styles.fieldLabel}>
+        {pending?.provider === 'apple' ? 'Display name (optional)' : 'Display name'}
+      </Text>
       <TextInput
         accessibilityLabel="Display name"
         autoCapitalize="words"
@@ -439,16 +502,22 @@ function OnboardingSteps({
       )}
     </View>
   );
-  const googleSignInButton = google.available() ? (
-    <>
-      <GoogleSignInButton disabled={loading} onPress={() => void continueWithGoogle()} />
-      <View style={styles.formDivider}>
-        <View style={styles.formDividerLine} />
-        <Text style={styles.rowDetail}>{registering ? 'Or use email' : 'Or use a password'}</Text>
-        <View style={styles.formDividerLine} />
-      </View>
-    </>
-  ) : null;
+  const providerButtons =
+    apple.available() || google.available() ? (
+      <>
+        {apple.available() && (
+          <AppleSignInButton disabled={loading} onPress={() => void continueWithApple()} />
+        )}
+        {google.available() && (
+          <GoogleSignInButton disabled={loading} onPress={() => void continueWithGoogle()} />
+        )}
+        <View style={styles.formDivider}>
+          <View style={styles.formDividerLine} />
+          <Text style={styles.rowDetail}>{registering ? 'Or use email' : 'Or use a password'}</Text>
+          <View style={styles.formDividerLine} />
+        </View>
+      </>
+    ) : null;
 
   return (
     <>
@@ -485,18 +554,24 @@ function OnboardingSteps({
               }}
             />
           )}
-          {state.step === 'account' && !recovering && googleToken && (
+          {state.step === 'account' && !recovering && pending && (
             <>
               <StepHeader
                 step="STEP 1 OF 3"
                 onBack={() => {
                   if (loading) return;
-                  setGoogleToken(undefined);
+                  setPending(undefined);
                   setSubmitted(false);
                   setAuthError(undefined);
                 }}
               />
-              <FormHeading branded title={GOOGLE_DETAILS_TITLE} description={GOOGLE_DETAILS_LEAD} />
+              <FormHeading
+                branded
+                title={GOOGLE_DETAILS_TITLE}
+                description={
+                  pending.provider === 'google' ? GOOGLE_DETAILS_LEAD : APPLE_DETAILS_LEAD
+                }
+              />
               <View style={styles.formPanel}>
                 {newAccountFields}
                 {legalAgreement}
@@ -509,12 +584,12 @@ function OnboardingSteps({
                   label={loading ? 'Creating account…' : 'Create account'}
                   accessibilityLabel="Create account"
                   disabled={loading}
-                  onPress={() => void submitGoogleDetails()}
+                  onPress={() => void submitDetails()}
                 />
               </View>
             </>
           )}
-          {state.step === 'account' && !recovering && !googleToken && (
+          {state.step === 'account' && !recovering && !pending && (
             <>
               <StepHeader
                 step={registering ? 'Step 1 of 3' : ''}
@@ -524,7 +599,7 @@ function OnboardingSteps({
               />
               <FormHeading branded title={registering ? 'Create your account' : 'Sign in'} />
               <View style={styles.formPanel}>
-                {googleSignInButton}
+                {providerButtons}
                 {state.accountMode === 'register' && newAccountFields}
                 <Text style={styles.fieldLabel}>{registering ? 'Email' : 'Email or username'}</Text>
                 <TextInput

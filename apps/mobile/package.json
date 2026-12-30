@@ -29,6 +29,7 @@
     "@runsphere/domain": "workspace:*",
     "@runsphere/ui": "workspace:*",
     "expo": "57.0.34",
+    "expo-apple-authentication": "~57.0.2",
     "expo-background-fetch": "~57.0.24",
     "expo-blur": "~57.0.3",
     "expo-build-properties": "~57.0.24",

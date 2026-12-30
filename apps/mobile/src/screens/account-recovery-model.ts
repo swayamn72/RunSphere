@@ -1,3 +1,4 @@
+import type { AccountProof } from '../account-proof';
 import { ApiFailure } from '../api-client';
 import { failureMessage } from '../failure-copy';
 
@@ -43,18 +44,16 @@ export const resetFailureMessage = (error: unknown): string => {
   return failureMessage(error, "Couldn't do that right now. Try again.");
 };
 
-export const EMAIL_CHANGE_GOOGLE_NOTE = 'Confirm with the Google account you used to sign up.';
-
 export const emailChangeFailureMessage = (
   error: unknown,
-  proof: 'password' | 'google' = 'password'
+  proof: AccountProof = 'password'
 ): string => {
   if (error instanceof ApiFailure && error.status === 409)
     return "That address can't be used. Try another.";
   if (error instanceof ApiFailure && error.status === 403)
-    return proof === 'google'
-      ? 'Choose the Google account you used to sign up.'
-      : "That password isn't right. Try again.";
+    return proof === 'password'
+      ? "That password isn't right. Try again."
+      : `Choose the ${proof === 'google' ? 'Google' : 'Apple'} account you used to sign up.`;
   if (error instanceof ApiFailure && error.status === 429)
     return "You've tried that a lot. Try again later.";
   return resetFailureMessage(error);

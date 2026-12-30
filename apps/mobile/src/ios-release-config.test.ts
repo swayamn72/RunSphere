@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import config, { releaseApiProblem } from '../app.config';
+import config, { releaseApiProblem, releaseSignInProblem } from '../app.config';
 
 /**
  * What an App Store build needs from the config and the committed native
@@ -46,6 +46,31 @@ describe('the committed iOS project', () => {
     expect(types).toContain('NSPrivacyCollectedDataTypePreciseLocation');
     expect(types).toContain('NSPrivacyCollectedDataTypeHealth');
     for (const type of types) expect(manifest).toContain(`<string>${type}</string>`);
+  });
+});
+
+describe('Sign in with Apple (ADR-0032)', () => {
+  it('has its entitlement in the config and the committed project', () => {
+    expect(config.ios!.usesAppleSignIn).toBe(true);
+    expect(nativeFile('TURFR/TURFR.entitlements')).toMatch(
+      /<key>com\.apple\.developer\.applesignin<\/key>\s*<array>\s*<string>Default<\/string>/
+    );
+  });
+
+  it('stops an iPhone release that offers Google without Apple', () => {
+    const google = { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: 'id.apps.googleusercontent.com' };
+    const release = { CONFIGURATION: 'Release', ...google };
+    expect(releaseSignInProblem(release)).toContain('EXPO_PUBLIC_APPLE_SIGN_IN');
+    expect(
+      releaseSignInProblem({
+        EAS_BUILD_PLATFORM: 'ios',
+        EAS_BUILD_PROFILE: 'production',
+        ...google
+      })
+    ).toContain('EXPO_PUBLIC_APPLE_SIGN_IN');
+    expect(releaseSignInProblem({ ...release, EXPO_PUBLIC_APPLE_SIGN_IN: 'true' })).toBeUndefined();
+    expect(releaseSignInProblem({ CONFIGURATION: 'Release' })).toBeUndefined();
+    expect(releaseSignInProblem({ CONFIGURATION: 'Debug', ...google })).toBeUndefined();
   });
 });
 

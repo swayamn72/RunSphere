@@ -199,6 +199,8 @@ PODS:
     - GoogleUtilities/UserDefaults
     - React-Core
     - RecaptchaInterop
+  - ExpoAppleAuthentication (57.0.2):
+    - ExpoModulesCore
   - ExpoAsset (57.0.22):
     - ExpoModulesCore
   - ExpoBackgroundFetch (57.0.24):
@@ -2492,6 +2494,7 @@ DEPENDENCIES:
   - "expo-dev-menu (from `../../../node_modules/.pnpm/expo-dev-menu@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native_dff92c48838135d90409f3e9525474f6/node_modules/expo-dev-menu`)"
   - "expo-dev-menu-interface (from `../../../node_modules/.pnpm/expo-dev-menu-interface@57.0.0_expo@57.0.34/node_modules/expo-dev-menu-interface/ios`)"
   - "ExpoAdapterGoogleSignIn (from `../../../node_modules/.pnpm/@react-native-google-signin+google-signin@17.0.0_expo@57.0.34_react-native@0.86.3_@babe_12487a77a5a56eda80ecb0735e6eac63/node_modules/@react-native-google-signin/google-signin/expo/ios`)"
+  - "ExpoAppleAuthentication (from `../../../node_modules/.pnpm/expo-apple-authentication@57.0.2_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@r_9a203e5cbaf6c6d7a7ab55ed81967261/node_modules/expo-apple-authentication/ios`)"
   - "ExpoAsset (from `../../../node_modules/.pnpm/expo-asset@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+me_c2434667fe123c903d247b44c6003332/node_modules/expo-asset/ios`)"
   - "ExpoBackgroundFetch (from `../../../node_modules/.pnpm/expo-background-fetch@57.0.24_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@reac_f258056140ac6c10124e34867c4ab009/node_modules/expo-background-fetch/ios`)"
   - "ExpoBlur (from `../../../node_modules/.pnpm/expo-blur@57.0.3_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+metr_45e831299c6de1b294d2cf8b43a4d7cb/node_modules/expo-blur/ios`)"
@@ -2637,6 +2640,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/expo-dev-menu-interface@57.0.0_expo@57.0.34/node_modules/expo-dev-menu-interface/ios"
   ExpoAdapterGoogleSignIn:
     :path: "../../../node_modules/.pnpm/@react-native-google-signin+google-signin@17.0.0_expo@57.0.34_react-native@0.86.3_@babe_12487a77a5a56eda80ecb0735e6eac63/node_modules/@react-native-google-signin/google-signin/expo/ios"
+  ExpoAppleAuthentication:
+    :path: "../../../node_modules/.pnpm/expo-apple-authentication@57.0.2_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@r_9a203e5cbaf6c6d7a7ab55ed81967261/node_modules/expo-apple-authentication/ios"
   ExpoAsset:
     :path: "../../../node_modules/.pnpm/expo-asset@57.0.22_expo@57.0.34_react-native@0.86.3_@babel+core@7.29.7_@react-native+me_c2434667fe123c903d247b44c6003332/node_modules/expo-asset/ios"
   ExpoBackgroundFetch:
@@ -2872,6 +2877,7 @@ SPEC CHECKSUMS:
   expo-dev-menu: 2a137ba2a0f2ea1f67ef99259c29068da093a370
   expo-dev-menu-interface: 7a59e803916fbfd1b96c75ff91ea8dddac7e722f
   ExpoAdapterGoogleSignIn: e5abf01cd2c3a281b8e44a2d93efb6649fcc5e99
+  ExpoAppleAuthentication: 16c2955d33ec7315e5a99d17fb5d62ed33cdb5b9
   ExpoAsset: 3850e1c49906b04d12a8db94a20e4e501ec3ee37
   ExpoBackgroundFetch: d18fca726b7cd1db00713ef35bb649692514891f
   ExpoBlur: 975b78b65b3c8f475c44bd8f8b53948146b1ff9b

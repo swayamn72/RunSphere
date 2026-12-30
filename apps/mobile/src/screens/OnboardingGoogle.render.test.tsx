@@ -6,6 +6,7 @@ import { Linking } from 'react-native';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import type { AppleTokenSource } from '../apple-sign-in-model';
 import type { GoogleTokenSource } from '../google-sign-in-model';
 import { AuthFailure } from '../auth-failure';
 import type { OnboardingAction, OnboardingState } from '../onboarding';
@@ -116,6 +117,14 @@ vi.mock('../components/primitives', async () => {
 const welcome = vi.hoisted(() => ({
   props: undefined as undefined | { onChange: (state: unknown) => void; onGetStarted: () => void }
 }));
+// The real one is drawn by iOS, so a stand-in is pressed here.
+vi.mock('../components/AppleSignInButton', async () => {
+  const React = await import('react');
+  return {
+    AppleSignInButton: (props: { onPress: () => void }) =>
+      React.createElement('Pressable', { ...props, accessibilityLabel: 'Continue with Apple' })
+  };
+});
 vi.mock('./WelcomeScreen', () => ({
   WelcomeScreen: (props: NonNullable<typeof welcome.props>) => {
     welcome.props = props;
@@ -166,7 +175,8 @@ const session = { accessToken: 'a', refreshToken: 'r', expiresInSeconds: 900 };
 const render = async (
   api: Record<string, unknown>,
   source: GoogleTokenSource,
-  initial: OnboardingState = { ...initialOnboardingState, step: 'account' }
+  initial: OnboardingState = { ...initialOnboardingState, step: 'account' },
+  apple?: AppleTokenSource
 ) => {
   let state: OnboardingState = initial;
   const onAuthenticated = vi.fn();
@@ -184,6 +194,7 @@ const render = async (
       api={stubApi}
       onAuthenticated={onAuthenticated}
       google={source}
+      {...(apple ? { apple } : {})}
     />
   );
   await act(async () => {
@@ -504,5 +515,106 @@ describe('Account forms', () => {
     expect(onAuthenticated).toHaveBeenCalledWith(session);
     expect(updateProfile).toHaveBeenCalledWith({ displayName: 'Maya' });
     expect(state()).toMatchObject({ accountMode: 'register', step: 'social' });
+  });
+});
+
+describe('Sign in with Apple (ADR-0032)', () => {
+  const proof = { identityToken: 'apple-token', nonce: 'nonce' };
+  const apple = (name?: string): AppleTokenSource => ({
+    available: () => true,
+    requestCredential: async () => ({
+      kind: 'token',
+      credential: { ...proof, authorizationCode: 'code' },
+      ...(name ? { name } : {})
+    })
+  });
+  const pressApple = async (renderer: ReactTestRenderer) => {
+    const [button] = byLabel(renderer, 'Continue with Apple');
+    await act(async () => (button!.props as { onPress: () => void }).onPress());
+  };
+  const fill = async (renderer: ReactTestRenderer) => {
+    for (const [label, value] of [
+      ['Username', 'maya_runs'],
+      ['Day of birth', '01'],
+      ['Month of birth', '01'],
+      ['Year of birth', '1990']
+    ] as const) {
+      const [input] = byLabel(renderer, label);
+      await act(async () =>
+        (input!.props as { onChangeText: (v: string) => void }).onChangeText(value)
+      );
+    }
+    const checkbox = renderer.root.find(
+      (node) => (node.props as { accessibilityRole?: string }).accessibilityRole === 'checkbox'
+    );
+    await act(async () => (checkbox.props as { onPress: () => void }).onPress());
+  };
+
+  it('shows only where the phone and build offer it', async () => {
+    const without = await render({}, google());
+    expect(byLabel(without.renderer, 'Continue with Apple')).toHaveLength(0);
+    const { renderer } = await render({}, google(false), undefined, apple());
+    expect(byLabel(renderer, 'Continue with Apple')[0]).toBeDefined();
+    expect(texts(renderer)).not.toContain('Continue with Google');
+  });
+
+  it('creates a new account with the grant, and never insists on a name', async () => {
+    const appleSignIn = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'needs-details', grant: 'sealed' })
+      .mockResolvedValueOnce({ status: 'signed-in', session, created: true });
+    const updateProfile = vi.fn(async () => ({}));
+    const { renderer, state } = await render(
+      { appleSignIn, updateProfile },
+      google(),
+      undefined,
+      apple()
+    );
+    await pressApple(renderer);
+    expect(texts(renderer)).toContain('Display name (optional)');
+    await fill(renderer);
+    await submitAccount(renderer, 'Create account');
+
+    // The spent code is not sent twice.
+    expect(appleSignIn).toHaveBeenLastCalledWith({
+      ...proof,
+      grant: 'sealed',
+      dateOfBirth: '1990-01-01',
+      username: 'maya_runs'
+    });
+    expect(updateProfile).not.toHaveBeenCalled();
+    expect(state()).toMatchObject({ accountMode: 'register', step: 'social' });
+  });
+
+  it('fills in the name Apple shared, and starts over when the proof goes stale', async () => {
+    const appleSignIn = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'needs-details', grant: 'sealed' })
+      .mockRejectedValueOnce(new AuthFailure('invalid-credentials', 401));
+    const { renderer, state } = await render(
+      { appleSignIn },
+      google(),
+      undefined,
+      apple('Maya Rao')
+    );
+    await pressApple(renderer);
+    expect(state().name).toBe('Maya Rao');
+    await fill(renderer);
+    await submitAccount(renderer, 'Create account');
+    expect(texts(renderer)).toContain('Your Apple sign-in timed out. Continue with Apple again.');
+    expect(byLabel(renderer, 'Continue with Apple')[0]).toBeDefined();
+  });
+
+  it('signs a known runner straight in', async () => {
+    const appleSignIn = vi.fn(async () => ({ status: 'signed-in', session, created: false }));
+    const { renderer, onAuthenticated, state } = await render(
+      { appleSignIn },
+      google(),
+      undefined,
+      apple()
+    );
+    await pressApple(renderer);
+    expect(onAuthenticated).toHaveBeenCalledWith(session);
+    expect(state().step).toBe('privacy');
   });
 });

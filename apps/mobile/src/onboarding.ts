@@ -72,11 +72,11 @@ export type OnboardingAction =
   | { type: 'socialDone' }
   | { type: 'authenticationSucceeded' }
   /**
-   * Google sign-in (ADR-0018) finished. `created` is whether the server made a
+   * Google or Apple sign-in (ADR-0018, ADR-0032) finished. `created` is whether the server made a
    * new account: a new one goes on to the sign-up steps, an existing one
    * straight to the location step, exactly like signing in.
    */
-  | { type: 'googleSucceeded'; created: boolean }
+  | { type: 'providerSucceeded'; created: boolean }
   | { type: 'restoreSession' }
   | { type: 'setHideStartFinish'; value: boolean }
   | { type: 'setLocation'; status: LocationStatus }
@@ -156,6 +156,19 @@ export const googleDetailsProblems = (
   return problems;
 };
 
+/**
+ * The same step after a first Apple sign-in (ADR-0032), where the display name
+ * may stay empty. Apple shares a name once at most, and App Review refuses
+ * apps that then insist on one; the username stands in until it is set.
+ */
+export const appleDetailsProblems = (
+  state: OnboardingState,
+  today?: string
+): Partial<Record<AccountFieldName, string>> => {
+  const { name, ...problems } = googleDetailsProblems(state, today);
+  return state.name.trim() && name ? { ...problems, name } : problems;
+};
+
 export const accountFieldProblems = (
   state: OnboardingState,
   today: string = kolkataDate(new Date())
@@ -215,7 +228,7 @@ export const onboardingReducer = (
         ...state,
         step: state.accountMode === 'register' ? 'social' : afterSignIn(state)
       };
-    case 'googleSucceeded':
+    case 'providerSucceeded':
       return {
         ...state,
         accountMode: action.created ? 'register' : 'login',

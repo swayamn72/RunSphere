@@ -7,11 +7,17 @@ import { FormHeading } from '../components/FormHeading';
 import { useAppStyles } from '../components/styles';
 import { signInIdentifier } from '../onboarding';
 import { googleTokens } from '../google-sign-in';
-import { googleTokenProblem, type GoogleTokenSource } from '../google-sign-in-model';
-import { deletionProofFor, type DeletionProof } from './account-deletion-model';
+import type { GoogleTokenSource } from '../google-sign-in-model';
+import { appleTokens } from '../apple-sign-in';
+import type { AppleTokenSource } from '../apple-sign-in-model';
+import {
+  accountProofFor,
+  PROVIDER_PROOF_NOTE,
+  requestProviderProof,
+  type AccountProof
+} from '../account-proof';
 import {
   BAD_LINK_NOTICE,
-  EMAIL_CHANGE_GOOGLE_NOTE,
   EMAIL_CHANGE_REQUESTED_NOTICE,
   RESET_REQUESTED_NOTICE,
   emailChangeFailureMessage,
@@ -42,7 +48,8 @@ export function AccountRecoveryScreen({
   initialEmail = '',
   onBack,
   onDone,
-  google = googleTokens
+  google = googleTokens,
+  apple = appleTokens
 }: {
   api: Api;
   kind: RecoveryKind;
@@ -51,6 +58,7 @@ export function AccountRecoveryScreen({
   /** Called after the reset or change completes; the caller decides where next. */
   onDone: () => void;
   google?: GoogleTokenSource;
+  apple?: AppleTokenSource;
 }) {
   const styles = useAppStyles();
   const forgot = kind === 'forgot-password';
@@ -62,9 +70,9 @@ export function AccountRecoveryScreen({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   // Changing the address needs proof it is still the owner: the password, or
-  // Google for an account made with Google that has none.
+  // Google or Apple for an account made there that has none.
   const [currentPassword, setCurrentPassword] = useState('');
-  const [proof, setProof] = useState<DeletionProof>('password');
+  const [proof, setProof] = useState<AccountProof>('password');
   const identity = forgot ? signInIdentifier(email) : undefined;
 
   useEffect(() => {
@@ -73,26 +81,25 @@ export function AccountRecoveryScreen({
     void api
       .getIdentity()
       .then((account) => {
-        if (current) setProof(deletionProofFor(account));
+        if (current) setProof(accountProofFor(account, apple.available()));
       })
       .catch(() => undefined);
     return () => {
       current = false;
     };
-  }, [api, forgot]);
+  }, [api, apple, forgot]);
 
   const askForChange = async (newEmail: string) => {
     if (proof === 'password') {
       await api.requestEmailChange(newEmail, { password: currentPassword });
       return true;
     }
-    const outcome = await google.requestIdToken();
-    if (outcome.kind !== 'token') {
-      const problem = googleTokenProblem(outcome);
-      if (problem) setNotice(problem);
+    const outcome = await requestProviderProof(proof, { google, apple });
+    if (!outcome.proof) {
+      if (outcome.problem) setNotice(outcome.problem);
       return false;
     }
-    await api.requestEmailChange(newEmail, { googleIdToken: outcome.idToken });
+    await api.requestEmailChange(newEmail, outcome.proof);
     return true;
   };
 
@@ -178,10 +185,10 @@ export function AccountRecoveryScreen({
               email: true
             })}
             {!forgot &&
-              (proof === 'google' ? (
-                <Text style={styles.lead}>{EMAIL_CHANGE_GOOGLE_NOTE}</Text>
-              ) : (
+              (proof === 'password' ? (
                 input('Current password', currentPassword, setCurrentPassword, { secure: true })
+              ) : (
+                <Text style={styles.lead}>{PROVIDER_PROOF_NOTE[proof]}</Text>
               ))}
             <PrimaryButton
               label={busy ? 'Sending…' : 'Send link'}

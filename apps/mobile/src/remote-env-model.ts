@@ -21,6 +21,13 @@ const MAP_KEYS = [
   'EXPO_PUBLIC_MAP_ATTRIBUTION'
 ] as const;
 
+/** Which sign-in buttons the build shows (ADR-0018, ADR-0032). Unset hides them. */
+const SIGN_IN_KEYS = [
+  'EXPO_PUBLIC_APPLE_SIGN_IN',
+  'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID',
+  'EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID'
+] as const;
+
 export interface RemoteEnv {
   /** What to hand to Expo. Empty strings count as set, so `.env` can't fill them back in. */
   env: Record<string, string>;
@@ -70,6 +77,7 @@ export const buildRemoteEnv = (values: Readonly<Record<string, string | undefine
   return {
     env: {
       ...Object.fromEntries(map),
+      ...Object.fromEntries(SIGN_IN_KEYS.map((key) => [key, values[key]?.trim() ?? ''])),
       ...(apiBaseUrl ? { EXPO_PUBLIC_API_BASE_URL: apiBaseUrl } : {}),
       ...REMOTE_FORCED_ENV
     },

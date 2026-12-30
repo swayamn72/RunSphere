@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MobileApiClient } from './api-client.js';
 import { ApiFailure } from './api-client.js';
 import { createAuthStorage, type SecureKeyValueStore } from './auth-storage-core.js';
+import { accountProofFor } from './account-proof.js';
 import { googleTokens } from './google-sign-in.js';
 import { googleTokenProblem } from './google-sign-in-model.js';
 import {
@@ -10,11 +11,7 @@ import {
   onboardingReducer,
   type OnboardingState
 } from './onboarding.js';
-import {
-  canSubmitDeletion,
-  deletionFailure,
-  deletionProofFor
-} from './screens/account-deletion-model.js';
+import { canSubmitDeletion, deletionFailure } from './screens/account-deletion-model.js';
 
 /** Sign in with Google on the phone (ADR-0018): everything but the native SDK. */
 
@@ -108,7 +105,7 @@ describe('MobileApiClient.googleSignIn', () => {
       Response.json({ status: 'scheduled' }, { status: 202 })
     );
     await storage.save(session);
-    await client.requestAccountDeletionWithGoogle(ID_TOKEN);
+    await client.requestAccountDeletionWithProvider({ googleIdToken: ID_TOKEN });
     const init = fetcher.mock.calls[0]?.[1];
     expect(init?.method).toBe('DELETE');
     expect(JSON.parse(String(init?.body))).toEqual({ googleIdToken: ID_TOKEN });
@@ -155,11 +152,11 @@ describe('onboarding after Google sign-in', () => {
   });
 
   it('sends a new account through sign-up and an existing one to location', () => {
-    expect(onboardingReducer(filled, { type: 'googleSucceeded', created: true })).toMatchObject({
+    expect(onboardingReducer(filled, { type: 'providerSucceeded', created: true })).toMatchObject({
       accountMode: 'register',
       step: 'social'
     });
-    expect(onboardingReducer(filled, { type: 'googleSucceeded', created: false })).toMatchObject({
+    expect(onboardingReducer(filled, { type: 'providerSucceeded', created: false })).toMatchObject({
       accountMode: 'login',
       step: 'privacy'
     });
@@ -167,11 +164,11 @@ describe('onboarding after Google sign-in', () => {
 
   it('lets an existing account straight in when the phone already allows location', () => {
     const allowed = { ...filled, location: 'granted' as const };
-    expect(onboardingReducer(allowed, { type: 'googleSucceeded', created: false }).step).toBe(
+    expect(onboardingReducer(allowed, { type: 'providerSucceeded', created: false }).step).toBe(
       'complete'
     );
     // A new account still sees sign-up, whatever the phone allows.
-    expect(onboardingReducer(allowed, { type: 'googleSucceeded', created: true }).step).toBe(
+    expect(onboardingReducer(allowed, { type: 'providerSucceeded', created: true }).step).toBe(
       'social'
     );
   });
@@ -179,10 +176,10 @@ describe('onboarding after Google sign-in', () => {
 
 describe('deleting a Google-only account', () => {
   it('asks for Google only when the account has no password', () => {
-    expect(deletionProofFor({ hasPassword: false })).toBe('google');
-    expect(deletionProofFor({ hasPassword: true })).toBe('password');
-    expect(deletionProofFor({})).toBe('password');
-    expect(deletionProofFor(undefined)).toBe('password');
+    expect(accountProofFor({ hasPassword: false }, false)).toBe('google');
+    expect(accountProofFor({ hasPassword: true }, false)).toBe('password');
+    expect(accountProofFor({}, false)).toBe('password');
+    expect(accountProofFor(undefined, false)).toBe('password');
   });
 
   it('needs no password for Google, and says when the Google account is wrong', () => {
