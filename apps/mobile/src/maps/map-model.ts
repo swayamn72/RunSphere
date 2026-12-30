@@ -2,7 +2,6 @@ export type MapLifecycleState =
   'loading' | 'ready' | 'offline' | 'style-error' | 'tile-error' | 'fallback';
 
 export type MapCameraMode = 'follow' | 'free-pan';
-export type MapSheetState = 'collapsed' | 'half' | 'expanded' | 'list';
 
 export interface MapCameraState {
   readonly mode: MapCameraMode;
@@ -113,16 +112,6 @@ export const adjustMapZoom = (camera: MapCameraState, amount: number): MapCamera
   ...camera,
   zoom: Math.max(1, Math.min(22, camera.zoom + amount))
 });
-
-export const resolveSheetState = (
-  state: MapSheetState,
-  action: 'collapse' | 'expand' | 'show-list'
-): MapSheetState => {
-  if (action === 'show-list') return 'list';
-  if (action === 'collapse') return 'collapsed';
-  if (state === 'collapsed') return 'half';
-  return 'expanded';
-};
 
 export const attributionFontSize = 12;
 export const assertAttributionFontSize = (fontSize: number): number => {

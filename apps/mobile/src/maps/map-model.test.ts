@@ -12,7 +12,6 @@ import {
   recenterMap,
   resetCompass,
   shouldAnimateCamera,
-  resolveSheetState,
   transitionMapLifecycle,
   cameraView,
   toggleTilt,
@@ -66,13 +65,6 @@ describe('map interaction models', () => {
     expect(transitionMapLifecycle('tile-error', 'retry')).toBe('loading');
     expect(transitionMapLifecycle('loading', 'background')).toBe('fallback');
     expect(transitionMapLifecycle('offline', 'foreground')).toBe('loading');
-  });
-
-  it('exposes collapsed, half, expanded, and complete list alternatives', () => {
-    expect(resolveSheetState('collapsed', 'expand')).toBe('half');
-    expect(resolveSheetState('half', 'expand')).toBe('expanded');
-    expect(resolveSheetState('expanded', 'collapse')).toBe('collapsed');
-    expect(resolveSheetState('half', 'show-list')).toBe('list');
   });
 
   it('requires visible attribution to be at least 12sp', () => {
