@@ -78,6 +78,7 @@ const renderHome = async (): Promise<ReactTestRenderer> => {
         onStart={() => undefined}
         onOpenFriends={() => undefined}
         onSelectQuest={() => undefined}
+        onOpenGoals={() => undefined}
         onOpenChallenges={() => undefined}
         onOpenQuests={() => undefined}
         onOpenMap={() => undefined}

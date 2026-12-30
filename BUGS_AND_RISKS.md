@@ -98,6 +98,11 @@ checks the opening boundary with 100 earlier competitions in their dispute windo
 Requests have a 20-second deadline through body reads. A timed-out refresh releases its lock.
 A timed-out change prompts staff to check the saved state before retrying.
 
+### B168 — The goal ring opened Challenges and Start lost Profile drafts (S3, fixed 2026-12-30)
+
+Home opens Weekly goals with a direct return to Home. Start stays on the Profile overview and
+is hidden on its subpages. Cancelling from the overview no longer reopens an old inbox entry.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

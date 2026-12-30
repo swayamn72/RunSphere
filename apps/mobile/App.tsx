@@ -389,12 +389,18 @@ function RunSphereApp() {
   // to be able to reach the friends list, which lives under Social.
   const [socialEntry, setSocialEntry] = useState<'feed' | 'friends'>('feed');
   /**
-   * Which Profile sub-screen to land on. The dashboard's bell opens the inbox
-   * directly; every other route into Profile starts at the profile itself.
+   * Which Profile sub-screen to land on. Home's bell and weekly goal open
+   * theirs directly; a plain visit to Profile starts at the profile itself.
    */
   const [profileEntry, setProfileEntry] = useState<
-    'profile' | 'notifications' | 'settings' | 'privacy'
+    'profile' | 'notifications' | 'settings' | 'privacy' | 'goals'
   >('profile');
+  /** Start would unmount a Profile sub-screen and lose its draft, so only the overview offers it. */
+  const [profileOverview, setProfileOverview] = useState(false);
+  const leaveGoals = useCallback(() => {
+    setProfileEntry('profile');
+    setActiveTab('Home');
+  }, []);
   const [storageAttempt, retryStorage] = useReducer((attempt: number) => attempt + 1, 0);
   /** This phone's key can't open the saved run data, so retrying won't help. */
   const [storageLocked, setStorageLocked] = useState(false);
@@ -728,6 +734,8 @@ function RunSphereApp() {
   /** Start from a tab: never along a route picked earlier. */
   const startFrom = (tab: 'home' | 'social' | 'profile') => {
     setRouteGuide(undefined);
+    // Cancel comes back to the overview, not to the inbox the bell opened earlier.
+    setProfileEntry('profile');
     openActivity(tab);
   };
   const openStory = () => setStoryOpen(true);
@@ -876,6 +884,10 @@ function RunSphereApp() {
           setSocialEntry('feed');
           setActiveTab('Social');
         }}
+        onOpenGoals={() => {
+          setProfileEntry('goals');
+          setActiveTab('Profile');
+        }}
         onOpenChallenges={() => setFocus('challenges')}
         onOpenQuests={() => setFocus('quests')}
         onSelectQuest={setSelectedQuest}
@@ -917,6 +929,8 @@ function RunSphereApp() {
           cache={profileCache}
           accountId={accountId}
           initialScreen={profileEntry}
+          onLeaveGoals={leaveGoals}
+          onOverviewChange={setProfileOverview}
           onLogout={() => signOut(accountId ?? null)}
           onAccountDeleted={() => {
             setAccountDeleted(true);
@@ -1025,7 +1039,7 @@ function RunSphereApp() {
                 avatarKey={tabAvatar}
                 // Run has its own start button, on the map.
                 onStart={
-                  activeTab === 'Run'
+                  activeTab === 'Run' || (activeTab === 'Profile' && !profileOverview)
                     ? undefined
                     : () =>
                         startFrom(

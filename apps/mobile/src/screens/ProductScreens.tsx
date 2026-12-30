@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { MAP_LICENCE_URL, mapCreditText } from '../maps/MapCredit';
 import { failureMessage } from '../failure-copy';
 import { PrivacyZoneList } from './PrivacyZoneList';
@@ -206,6 +206,8 @@ export function ProfileScreen({
   onReplayTour,
   onNavigate,
   onStartRun,
+  onLeaveGoals,
+  onOverviewChange,
   initialScreen = 'profile'
 }: {
   api: MobileApiClient;
@@ -221,11 +223,15 @@ export function ProfileScreen({
   onNavigate?: (target: NotificationTarget) => void;
   /** Opens the Run tab: the one action an empty run log offers. */
   onStartRun?: () => void;
+  /** Back from Weekly goals, only when Home opened it (`initialScreen="goals"`). */
+  onLeaveGoals?: () => void;
+  /** Whether the overview is showing. Pass a stable function: it is an effect dependency. */
+  onOverviewChange?: (overview: boolean) => void;
   /**
    * Opens straight onto one of the sub-screens. The dashboard's bell arrives
    * here on `notifications`, so the inbox is one tap away rather than three.
    */
-  initialScreen?: 'profile' | 'notifications' | 'settings' | 'privacy';
+  initialScreen?: 'profile' | 'notifications' | 'settings' | 'privacy' | 'goals';
 }) {
   const styles = useAppStyles();
   const { tokens, colourTheme } = useAppTheme();
@@ -285,16 +291,23 @@ export function ProfileScreen({
       picture: pictureFrom
     } as Partial<Record<typeof screen, typeof screen>>
   )[screen];
+  const leaveGoals = screen === 'goals' && initialScreen === 'goals' ? onLeaveGoals : undefined;
   useEffect(() => {
     if (!backTo) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setScreen(backTo);
+      if (leaveGoals) leaveGoals();
+      else setScreen(backTo);
       return true;
     });
     return () => subscription.remove();
-  }, [backTo]);
+  }, [backTo, leaveGoals]);
   const resources = useMemo(() => cache ?? createProfileCache(api), [api, cache]);
   const overview = screen === 'profile';
+  // Before paint, so the start button never shows for a moment over an editor.
+  useLayoutEffect(() => {
+    onOverviewChange?.(overview);
+    return () => onOverviewChange?.(false);
+  }, [onOverviewChange, overview]);
   const { value: profile, loading: profileLoading } = useProfileResource(
     resources.profile,
     overview || screen === 'settings'
@@ -404,7 +417,7 @@ export function ProfileScreen({
     return (
       <PrivacySettingsScreen api={api} onBack={goBack} onOpenSafety={() => setScreen('safety')} />
     );
-  if (screen === 'goals') return <GoalsScreen api={api} onBack={goBack} />;
+  if (screen === 'goals') return <GoalsScreen api={api} onBack={leaveGoals ?? goBack} />;
   if (screen === 'identity')
     return (
       <ProfileIdentityScreen

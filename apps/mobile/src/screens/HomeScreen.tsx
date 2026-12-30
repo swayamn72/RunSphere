@@ -351,6 +351,7 @@ export function HomeScreen({
   onOpenClaim,
   onStart,
   onOpenFriends,
+  onOpenGoals,
   onOpenChallenges,
   onOpenQuests,
   onSelectQuest,
@@ -364,6 +365,7 @@ export function HomeScreen({
   onOpenClaim?: (runId: string) => void;
   onStart: () => void;
   onOpenFriends: () => void;
+  onOpenGoals: () => void;
   onOpenChallenges: () => void;
   onOpenQuests: () => void;
   onSelectQuest: (quest: QuestSummary) => void;
@@ -474,7 +476,7 @@ export function HomeScreen({
         mascot={pickedCrew(profile?.cosmetic.avatarKey) ?? 'rho'}
         onStart={hasRun === false ? onStart : undefined}
         quests={quests}
-        onOpenGoal={onOpenChallenges}
+        onOpenGoal={onOpenGoals}
         onOpenQuests={onOpenQuests}
       >
         {goalState === 'offline' && (

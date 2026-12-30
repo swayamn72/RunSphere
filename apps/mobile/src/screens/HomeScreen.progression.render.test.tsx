@@ -110,7 +110,9 @@ const stubApi = (overrides: {
 const renderHome = async (
   api: MobileApiClient,
   onOpenClaim?: (runId: string) => void,
-  onStart: () => void = () => undefined
+  onStart: () => void = () => undefined,
+  onOpenGoals: () => void = () => undefined,
+  onOpenChallenges: () => void = () => undefined
 ): Promise<ReactTestRenderer> => {
   let renderer!: ReactTestRenderer;
   await act(async () => {
@@ -121,7 +123,8 @@ const renderHome = async (
         onStart={onStart}
         onOpenFriends={() => undefined}
         onSelectQuest={() => undefined}
-        onOpenChallenges={() => undefined}
+        onOpenGoals={onOpenGoals}
+        onOpenChallenges={onOpenChallenges}
         onOpenQuests={() => undefined}
         onOpenMap={() => undefined}
         onOpenNotifications={() => undefined}
@@ -247,6 +250,43 @@ describe('Home dashboard renders', () => {
     );
     expect(bars).toHaveLength(1);
     expect(bars[0]?.props['accessibilityValue']).toMatchObject({ min: 0, max: 100 });
+  });
+
+  it('opens weekly goals from the goal, and challenges from Up next', async () => {
+    const onOpenGoals = vi.fn();
+    const onOpenChallenges = vi.fn();
+    const api = {
+      ...stubApi({}),
+      listChallenges: async () => [
+        {
+          id: 'invite',
+          mode: 'active_minutes',
+          lengthDays: 3,
+          status: 'invited',
+          role: 'opponent',
+          opponent: { ...profile, displayName: 'Arjun' }
+        }
+      ]
+    } as unknown as MobileApiClient;
+    const renderer = await renderHome(api, undefined, undefined, onOpenGoals, onOpenChallenges);
+    const press = async (label: string) => {
+      const [button] = hostsMatching(
+        renderer,
+        (props) =>
+          typeof props['onPress'] === 'function' &&
+          String(props['accessibilityLabel'] ?? '').startsWith(label)
+      );
+      expect(button, label).toBeDefined();
+      await act(async () => (button!.props['onPress'] as () => void)());
+    };
+
+    await press("This week's goal.");
+    expect(onOpenGoals).toHaveBeenCalledOnce();
+    expect(onOpenChallenges).not.toHaveBeenCalled();
+
+    await press('Arjun challenged you');
+    expect(onOpenChallenges).toHaveBeenCalledOnce();
+    expect(onOpenGoals).toHaveBeenCalledOnce();
   });
 
   it('offers no progress card and no goal-relative claim when no target is configured', async () => {
