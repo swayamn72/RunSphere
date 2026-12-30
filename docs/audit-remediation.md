@@ -144,6 +144,28 @@ per-email unsubscribe links and its 080/081 migrations. Before deploying, drain 
 (see 083 above) and verify backup/restore.
 An exact deployment plan and explicit approval remain required. The draft deployment strategy is not execution authorization.
 
+## Recover a failed challenge score
+
+Check for a due challenge that exhausted its scoring attempts. Record the event ID, attempt
+count and time of failure before retrying. The retry clears the failure fields.
+
+```sql
+SELECT event.id, event.attempts, event.failed_at
+FROM outbox_events event
+JOIN challenges challenge ON challenge.id = event.aggregate_id
+WHERE event.topic = 'challenge.finished'
+  AND event.processed_at IS NULL AND event.failed_at IS NOT NULL
+  AND challenge.status = 'active'
+  AND challenge.period_end <= (now() AT TIME ZONE 'Asia/Kolkata')::date;
+```
+
+Inspect the event's error in the database and correct the cause first. Preserve the agreed
+rule and challenge window. In the built worker directory, with `DATABASE_URL` set for the
+intended environment, run `node dist/retry-challenge.js <event-id>` for one failed event.
+Exit code zero means the same event can run again. Check its `processed_at`, the challenge
+result and the two inbox entries after the worker runs. If it fails again, investigate before
+retrying. A retry never creates another finish event.
+
 ## Other audit work and remaining scope
 
 Removed six ignored-but-tracked scratch scripts/manifests. Corrected stale root migration/branch instructions

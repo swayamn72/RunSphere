@@ -138,6 +138,12 @@ server states. History remains available through the separate full list.
 The recorder owns uploads. The original encrypted database retains the logout marker and
 clears legacy metadata on logout. Startup leaves existing rows intact.
 
+### B175 — A failed scoring event could leave a challenge active forever (S2, fixed 2026-12-30)
+
+After correcting the cause, an operator can requeue the existing failed event once. The
+[recovery steps](docs/audit-remediation.md#recover-a-failed-challenge-score) cover eligibility
+and verification. Tests race two retries and check for one result and one notice per runner.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

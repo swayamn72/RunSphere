@@ -75,6 +75,31 @@ export const enqueueDueChallenges = async (db: Database): Promise<number> => {
   return enqueued.rows.length;
 };
 
+/**
+ * Give one failed finish event a fresh standard try budget, after an operator
+ * has fixed the cause. It reuses the event, because `enqueueDueChallenges`
+ * never queues a second one. The `failed_at` guard makes a repeated or
+ * concurrent call a no-op. Returns whether the event was requeued.
+ */
+export const retryFailedChallengeFinish = async (
+  db: Database,
+  eventId: string
+): Promise<boolean> => {
+  const requeued = await db.query<{ id: string }>(
+    `UPDATE outbox_events event
+     SET attempts = 0, claimed_at = NULL, next_attempt_at = NULL, failed_at = NULL,
+       last_error = NULL
+     FROM challenges challenge
+     WHERE event.id = $1 AND event.topic = $2
+       AND event.failed_at IS NOT NULL AND event.processed_at IS NULL
+       AND challenge.id = event.aggregate_id AND challenge.status = 'active'
+       AND challenge.period_end <= (now() AT TIME ZONE 'Asia/Kolkata')::date
+     RETURNING event.id`,
+    [eventId, CHALLENGE_FINISHED_TOPIC]
+  );
+  return requeued.rows.length > 0;
+};
+
 const loadChallengeRule = async (
   db: Database,
   ruleVersion: string
