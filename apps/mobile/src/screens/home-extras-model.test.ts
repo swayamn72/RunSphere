@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type {
   ChallengeSummary,
-  RunLogItem,
   TerritoryClaim,
   TerritoryLeaderboardResponse
 } from '@runsphere/contracts';
-import { cityRankLabel, homeArea, homeGround, nextUp, searchBounds } from './home-extras-model.js';
+import { cityRankLabel, homeGround, nextUp, searchBounds } from './home-extras-model.js';
 
 const board = (part: object) => part as TerritoryLeaderboardResponse;
-const run = (route: number[][][] | null, claimedAreaSqm?: number) =>
-  ({ route, result: claimedAreaSqm ? { claimedAreaSqm } : {} }) as unknown as RunLogItem;
 const claim = (id: string, isSelf: boolean, areaSqm: number, x: number) =>
   ({
     id,
@@ -32,36 +29,24 @@ describe('Home extras', () => {
     ).toBeUndefined();
   });
 
-  it('looks around the latest run that claimed ground, else the latest run', () => {
-    const plain = run([
-      [
-        [0, 0],
-        [1, 1]
-      ]
-    ]);
-    const claimed = run(
-      [
-        [
-          [5, 5],
-          [6, 7]
-        ]
-      ],
-      100
-    );
-    expect(homeArea([run(null), plain, claimed])).toEqual([5, 5, 6, 7]);
-    expect(homeArea([run(null), plain])).toEqual([0, 0, 1, 1]);
-    expect(homeArea([run(null)])).toBeUndefined();
-    expect(searchBounds([179.999, 0, 180, 1]).east).toBe(180);
+  it('looks a little past the held ground, never off the map', () => {
+    const around = searchBounds({ west: 179.999, south: 0, east: 180, north: 1 });
+    expect(around.west).toBeCloseTo(179.996);
+    expect(around.south).toBeCloseTo(-0.003);
+    expect(around.east).toBe(180);
+    expect(around.north).toBeCloseTo(1.003);
   });
 
   it('draws only the runner’s own loops, framed on the biggest', () => {
-    const ground = homeGround(
-      [0, 0, 9, 9],
-      [claim('small', true, 10, 1), claim('rival', false, 99, 4), claim('big', true, 50, 7)]
-    );
+    const held = { west: 0, south: 0, east: 9, north: 9 };
+    const ground = homeGround(held, [
+      claim('small', true, 10, 1),
+      claim('rival', false, 99, 4),
+      claim('big', true, 50, 7)
+    ]);
     expect(ground.claims.map(({ id }) => id)).toEqual(['big', 'small']);
     expect(ground.bounds).toEqual([7, 1, 8, 2]);
-    expect(homeGround([0, 0, 9, 9], [claim('rival', false, 99, 4)])).toMatchObject({
+    expect(homeGround(held, [claim('rival', false, 99, 4)])).toMatchObject({
       claims: [],
       bounds: [0, 0, 9, 9]
     });

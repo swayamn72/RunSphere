@@ -68,6 +68,11 @@ those cases alongside a real takeover.
 Saving or removing a zone clears run pages and invalidates the profile resources. The first-run
 home question also invalidates those previews. A failed write preserves the cache.
 
+### B164 — Home looked for ground around old runs (S2, fixed 2026-12-30)
+
+The authenticated Turf summary returns optional bounds for the largest live claim. Home uses them
+to frame the map and reads only one log item to check for a first run.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

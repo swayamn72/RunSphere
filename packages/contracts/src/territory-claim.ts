@@ -367,7 +367,9 @@ export const TerritoryClaimSummarySchema = Type.Object(
     /** Claims of theirs that somebody else has taken. */
     lostCount: Type.Integer({ minimum: 0 }),
     /** Ghost races left in the current hour, so the app can say so before a tap (UX.10). */
-    ghostRacesLeft: Type.Optional(Type.Integer({ minimum: 0 }))
+    ghostRacesLeft: Type.Optional(Type.Integer({ minimum: 0 })),
+    /** Around their largest loop held this season, for Home's map. Absent when they hold none. */
+    homeBounds: Type.Optional(TerritoryClaimBoundsSchema)
   },
   { $id: 'TerritoryClaimSummary' }
 );

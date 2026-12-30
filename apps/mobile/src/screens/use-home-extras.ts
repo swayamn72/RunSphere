@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FriendStandingsResponse } from '@runsphere/contracts';
+import type { FriendStandingsResponse, TerritoryClaimSummary } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { guidanceDay } from '../loop-guidance';
 import { dashboardPreviewEnabled } from './dashboard-preview';
 import {
   cityRankLabel,
-  homeArea,
   homeGround,
   nextUp,
   searchBounds,
@@ -22,15 +21,14 @@ export interface HomeExtras {
   readonly friends?: FriendStandingsResponse['entries'] | undefined;
 }
 
-/** Enough recent runs to find one that claimed ground. */
-const RECENT_RUNS = 10;
-
 /**
  * The parts of Home that only appear when there is something to say. Each one
  * that can't load is left out: the week and the quests own the error messages.
+ * `turf` is the summary Home already loads; it says where the held ground is.
  */
 export const useHomeExtras = (
-  api: MobileApiClient
+  api: MobileApiClient,
+  turf: TerritoryClaimSummary | undefined
 ): { readonly extras: HomeExtras; readonly reload: () => void } => {
   const [extras, setExtras] = useState<HomeExtras>({});
   const generation = useRef(0);
@@ -48,27 +46,16 @@ export const useHomeExtras = (
     load(async () => ({
       rank: cityRankLabel(await api.getTerritoryLeaderboard({ scope: 'city' }))
     }));
-    load(async () => {
-      const runs = await Promise.resolve()
-        .then(() => api.getRunLog(undefined, RECENT_RUNS))
-        .then(
-          (log) => log.data,
-          () => undefined
-        );
-      if (request === generation.current)
-        setExtras((shown) => ({
-          ...shown,
-          hasRun: runs ? runs.length > 0 : (shown.hasRun ?? true)
-        }));
-      if (!runs) return {};
-      const area = homeArea(runs);
-      if (!area) return { ground: undefined };
-      const claims = await api.getTerritoryClaims(searchBounds(area), false).then(
-        (map) => map.claims,
-        () => []
-      );
-      return { ground: homeGround(area, claims) };
-    });
+    void Promise.resolve()
+      .then(() => api.getRunLog(undefined, 1))
+      .then(
+        (log) => log.data.length > 0,
+        () => undefined
+      )
+      .then((hasRun) => {
+        if (request === generation.current)
+          setExtras((shown) => ({ ...shown, hasRun: hasRun ?? shown.hasRun ?? true }));
+      });
     load(async () => ({ next: nextUp(await api.listChallenges(), guidanceDay(new Date())) }));
     load(async () => ({ friends: (await api.getFriendStandings()).entries }));
   }, [api]);
@@ -79,5 +66,27 @@ export const useHomeExtras = (
       generation.current += 1;
     };
   }, [reload]);
+  // Keyed to the summary, not its bounds: a reload asks again even when the
+  // biggest loop hasn't moved, because the loops around it may have.
+  useEffect(() => {
+    const held = turf?.homeBounds;
+    if (!held) {
+      setExtras((shown) => ({ ...shown, ground: undefined }));
+      return;
+    }
+    let active = true;
+    void Promise.resolve()
+      .then(() => api.getTerritoryClaims(searchBounds(held), false))
+      .then(
+        (map) => map.claims,
+        () => []
+      )
+      .then((claims) => {
+        if (active) setExtras((shown) => ({ ...shown, ground: homeGround(held, claims) }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, turf]);
   return { extras, reload };
 };

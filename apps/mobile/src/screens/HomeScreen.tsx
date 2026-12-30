@@ -405,7 +405,7 @@ export function HomeScreen({
     profile,
     reload: reloadRemote
   } = useHomeRemoteData(api, onSessionExpired);
-  const { extras, reload: reloadExtras } = useHomeExtras(api);
+  const { extras, reload: reloadExtras } = useHomeExtras(api, turf);
   const reloadDashboard = useCallback(() => {
     // Partial stand-ins for the client may not have it.
     api.clearDashboardReads?.();

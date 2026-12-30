@@ -2311,13 +2311,20 @@ export const registerTerritoryClaimRoutes = ({
         claim_count: string;
         total_area: string | null;
         lost_count: string;
+        home_bounds: TerritoryClaimBounds | null;
       }>(
         `SELECT
            count(*) FILTER (WHERE released_at IS NULL)::text AS claim_count,
            coalesce(sum(area_sqm) FILTER (WHERE released_at IS NULL), 0)::text
              AS total_area,
            count(*) FILTER (WHERE released_to_claim_id IS NOT NULL AND run_deleted_at IS NULL)::text
-             AS lost_count
+             AS lost_count,
+           (SELECT json_build_object(
+                'west', ST_XMin(held.boundary), 'south', ST_YMin(held.boundary),
+                'east', ST_XMax(held.boundary), 'north', ST_YMax(held.boundary))
+            FROM territory_claims held
+            WHERE held.account_id = $1 AND held.season_month = $2 AND held.released_at IS NULL
+            ORDER BY held.area_sqm DESC, held.id LIMIT 1) AS home_bounds
          FROM territory_claims WHERE account_id = $1 AND season_month = $2`,
         [accountId, seasonMonthFor(new Date())]
       );
@@ -2333,7 +2340,8 @@ export const registerTerritoryClaimRoutes = ({
         claimCount: Number(row?.claim_count ?? 0),
         totalAreaSqm: Number(row?.total_area ?? 0),
         lostCount: Number(row?.lost_count ?? 0),
-        ghostRacesLeft: Math.max(0, GHOST_VIEWS_PER_HOUR - Number(views.rows[0]?.count ?? 0))
+        ghostRacesLeft: Math.max(0, GHOST_VIEWS_PER_HOUR - Number(views.rows[0]?.count ?? 0)),
+        ...(row?.home_bounds ? { homeBounds: row.home_bounds } : {})
       };
       return response;
     }

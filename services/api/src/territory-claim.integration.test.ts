@@ -162,6 +162,63 @@ describePostgis('territory claims on real PostGIS', () => {
     }
   });
 
+  it('frames the largest loop held this month, and nothing once none is held', async () => {
+    const owner = await makeAccount();
+    const winner = await makeAccount();
+    const homeBounds = async () => {
+      const summary = await app.inject({
+        method: 'GET',
+        url: '/v1/territory/claims/summary',
+        headers: { authorization: `Bearer ${createAccessToken(owner, SECRET)}` }
+      });
+      expect(summary.statusCode).toBe(200);
+      return summary.json<{ homeBounds?: Record<string, number> }>().homeBounds;
+    };
+    try {
+      expect(await homeBounds()).toBeUndefined();
+
+      // Every loop that must not be framed is bigger than the two that may be.
+      const small = await insertClaim(owner, squarePolygon(BASE_LNG, BASE_LAT, 200), 600);
+      const large = await insertClaim(owner, squarePolygon(BASE_LNG + 0.1, BASE_LAT, 300), 600);
+      const lost = await insertClaim(owner, squarePolygon(BASE_LNG + 0.2, BASE_LAT, 400), 600);
+      const earlier = await insertClaim(owner, squarePolygon(BASE_LNG + 0.3, BASE_LAT, 500), 600);
+      const successor = await insertClaim(
+        winner,
+        squarePolygon(BASE_LNG + 0.2, BASE_LAT, 600),
+        500
+      );
+      await db.query(
+        'UPDATE territory_claims SET released_at = now(), released_to_claim_id = $1 WHERE id = $2',
+        [successor, lost]
+      );
+      // Still unreleased, as last month's ground is until the reset job runs.
+      await db.query(
+        `UPDATE territory_claims SET season_month = to_char((now() AT TIME ZONE 'Asia/Kolkata') - interval '1 month', 'YYYY-MM') WHERE id = $1`,
+        [earlier]
+      );
+
+      const framed = await homeBounds();
+      const side = 300 / 111_320;
+      expect(framed?.['west']).toBeCloseTo(BASE_LNG + 0.1, 6);
+      expect(framed?.['south']).toBeCloseTo(BASE_LAT, 6);
+      expect(framed?.['east']).toBeCloseTo(
+        BASE_LNG + 0.1 + side / Math.cos((BASE_LAT * Math.PI) / 180),
+        6
+      );
+      expect(framed?.['north']).toBeCloseTo(BASE_LAT + side, 6);
+
+      await db.query(
+        `UPDATE territory_claims SET released_at = now(), season_expired_at = now()
+         WHERE id = ANY($1::uuid[])`,
+        [[small, large]]
+      );
+      expect(await homeBounds()).toBeUndefined();
+    } finally {
+      await db.query('DELETE FROM accounts WHERE id = $1', [owner]);
+      await db.query('DELETE FROM accounts WHERE id = $1', [winner]);
+    }
+  });
+
   it('stores a loop as a polygon and measures its area in square metres', async () => {
     const id = await insertClaim(account, squarePolygon(BASE_LNG, BASE_LAT, 300), 600);
     const row = await db.query<{ area_sqm: number; kind: string }>(

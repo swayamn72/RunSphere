@@ -1,6 +1,5 @@
 import type {
   ChallengeSummary,
-  RunLogItem,
   TerritoryClaim,
   TerritoryClaimBounds,
   TerritoryLeaderboardResponse
@@ -14,25 +13,14 @@ export const cityRankLabel = (board: TerritoryLeaderboardResponse): string | und
   return mine && board.scopeKey ? `#${mine.rank} in ${board.scopeKey}` : undefined;
 };
 
-/** Around 300 m, so ground beside the route is asked for too. */
+/** Around 300 m, so the runner's loops next to the biggest are asked for too. */
 const MARGIN = 0.003;
 
-/**
- * Where to look for the runner's ground: their latest run that claimed some,
- * or their latest run. Home never asks for the phone's location to draw a card.
- */
-export const homeArea = (runs: readonly RunLogItem[]): Bounds | undefined => {
-  const run =
-    runs.find((item) => item.result.claimedAreaSqm && item.route) ??
-    runs.find((item) => item.route);
-  return run?.route ? boundsOf(run.route.flat()) : undefined;
-};
-
-export const searchBounds = ([west, south, east, north]: Bounds): TerritoryClaimBounds => ({
-  west: Math.max(-180, west - MARGIN),
-  south: Math.max(-90, south - MARGIN),
-  east: Math.min(180, east + MARGIN),
-  north: Math.min(90, north + MARGIN)
+export const searchBounds = (held: TerritoryClaimBounds): TerritoryClaimBounds => ({
+  west: Math.max(-180, held.west - MARGIN),
+  south: Math.max(-90, held.south - MARGIN),
+  east: Math.min(180, held.east + MARGIN),
+  north: Math.min(90, held.north + MARGIN)
 });
 
 export interface HomeGround {
@@ -44,7 +32,11 @@ export interface HomeGround {
 }
 
 /** The runner's own loops there, framed on the biggest. Nobody else's are drawn. */
-export const homeGround = (area: Bounds, claims: readonly TerritoryClaim[]): HomeGround => {
+export const homeGround = (
+  { west, south, east, north }: TerritoryClaimBounds,
+  claims: readonly TerritoryClaim[]
+): HomeGround => {
+  const area: Bounds = [west, south, east, north];
   const mine = claims.filter((claim) => claim.owner.isSelf).sort((a, b) => b.areaSqm - a.areaSqm);
   const held = mine[0]?.heldPolygons?.flat(2);
   return {

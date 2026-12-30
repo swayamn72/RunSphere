@@ -6,7 +6,12 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { darkTokens } from '@runsphere/ui';
-import type { Profile, ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
+import type {
+  Profile,
+  ProgressionSummary,
+  TerritoryClaimSummary,
+  WeeklyGoalResponse
+} from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { glassFor } from '../theme/glass.js';
 import { ApiFailure } from '../api-client.js';
@@ -569,6 +574,89 @@ describe('keeping Home up to date', () => {
     const text = renderedText(renderer);
     expect(text).toContain('3.2');
     expect(text).not.toContain('9.9');
+  });
+
+  describe('the Turf map', () => {
+    const holding: TerritoryClaimSummary = {
+      claimCount: 1,
+      totalAreaSqm: 12000,
+      lostCount: 0,
+      homeBounds: { west: 10, south: 20, east: 11, north: 21 }
+    };
+    const none: TerritoryClaimSummary = { claimCount: 0, totalAreaSqm: 0, lostCount: 1 };
+    const mine = (id: string) => ({
+      claims: [{ id, owner: { isSelf: true }, areaSqm: 12000, boundary: [[10, 20]] }]
+    });
+    const turfHome = (first: TerritoryClaimSummary) => {
+      const { api, reads, finish } = firstRun();
+      finish();
+      const getTerritoryClaimSummary = vi.fn(async () => first);
+      const getTerritoryClaims = vi.fn(async (): Promise<unknown> => mine('held'));
+      return {
+        reads,
+        getTerritoryClaimSummary,
+        getTerritoryClaims,
+        api: {
+          ...api,
+          getTerritoryClaimSummary,
+          getTerritoryClaims
+        } as unknown as MobileApiClient
+      };
+    };
+    const mapId = (renderer: ReactTestRenderer) =>
+      renderer.root
+        .findAll((node) => String(node.props['id'] ?? '').startsWith('turf:'))
+        .map((node) => String(node.props['id']).split(':')[1])
+        .join();
+
+    it('asks around the held ground, and again on each refresh', async () => {
+      const { api, reads, getTerritoryClaimSummary, getTerritoryClaims } = turfHome(holding);
+      const renderer = await renderHome(api, () => undefined);
+      expect(mapId(renderer)).toBe('held');
+      expect(getTerritoryClaimSummary).toHaveBeenCalledOnce();
+      expect(getTerritoryClaims).toHaveBeenCalledExactlyOnceWith(
+        { west: 9.997, south: 19.997, east: 11.003, north: 21.003 },
+        false
+      );
+      expect(reads.getRunLog).toHaveBeenCalledWith(undefined, 1);
+
+      getTerritoryClaimSummary.mockResolvedValueOnce({ ...holding });
+      getTerritoryClaims.mockResolvedValueOnce(mine('newer'));
+      await moveTo('active');
+      expect(mapId(renderer)).toBe('newer');
+      expect(getTerritoryClaimSummary).toHaveBeenCalledTimes(2);
+      expect(getTerritoryClaims).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops the map once no ground is held, even if an older answer lands late', async () => {
+      const { api, getTerritoryClaimSummary, getTerritoryClaims } = turfHome(holding);
+      const renderer = await renderHome(api, () => undefined);
+      expect(mapId(renderer)).toBe('held');
+
+      let answerLate!: (map: unknown) => void;
+      getTerritoryClaimSummary.mockResolvedValueOnce({ ...holding });
+      getTerritoryClaims.mockImplementationOnce(
+        () =>
+          new Promise<unknown>((resolve) => {
+            answerLate = resolve;
+          })
+      );
+      await moveTo('active');
+      getTerritoryClaimSummary.mockResolvedValueOnce(none);
+      await moveTo('active');
+      expect(mapId(renderer)).toBe('undefined');
+
+      await act(async () => answerLate(mine('late')));
+      expect(mapId(renderer)).toBe('undefined');
+      expect(getTerritoryClaims).toHaveBeenCalledTimes(2);
+    });
+
+    it('never looks for ground from past runs when none is held', async () => {
+      const { api, getTerritoryClaims } = turfHome(none);
+      const renderer = await renderHome(api, () => undefined);
+      expect(mapId(renderer)).toBe('undefined');
+      expect(getTerritoryClaims).not.toHaveBeenCalled();
+    });
   });
 
   it('reloads everything together from Try again', async () => {
