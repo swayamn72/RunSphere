@@ -719,6 +719,29 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 80,
       padding: 14
     },
+    audienceLabel: {
+      color: t.text.primary,
+      fontSize: 15,
+      fontWeight: '700',
+      marginBottom: space.sm,
+      marginTop: space.lg
+    },
+    audienceHelp: {
+      color: t.text.secondary,
+      fontSize: 13,
+      lineHeight: 18,
+      marginBottom: space.lg,
+      marginTop: space.sm,
+      // Two lines, so Continue stays put when a choice needs only one.
+      minHeight: 36
+    },
+    audienceNote: {
+      color: t.text.secondary,
+      fontSize: 13,
+      lineHeight: 18,
+      marginTop: space.md,
+      textAlign: 'center'
+    },
     privateNote: { color: t.text.secondary, fontSize: 12, lineHeight: 18, marginTop: 10 },
     contactRow: {
       alignItems: 'center',

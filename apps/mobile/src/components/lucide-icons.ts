@@ -64,6 +64,10 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'm6.49 12.85 11.02 6.3' } },
     { tag: 'path', attributes: { d: 'M17.51 12.85 6.5 19.15' } }
   ],
+  lock: [
+    { tag: 'rect', attributes: { width: '18', height: '11', x: '3', y: '11', rx: '2', ry: '2' } },
+    { tag: 'path', attributes: { d: 'M7 11V7a5 5 0 0 1 10 0v4' } }
+  ],
   'shield-check': [
     {
       tag: 'path',

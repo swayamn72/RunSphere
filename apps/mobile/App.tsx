@@ -74,7 +74,11 @@ import {
 } from './src/tutorial-model';
 import { TutorialOverlay } from './src/components/TutorialOverlay';
 import { BlurTargetView } from 'expo-blur';
-import { persistentTourStore, persistentTurfStoryStore } from './src/tour-secure-store.native';
+import {
+  persistentHomeZoneStore,
+  persistentTourStore,
+  persistentTurfStoryStore
+} from './src/tour-secure-store.native';
 import { TurfStoryScreen } from './src/screens/TurfStoryScreen';
 import { markTurfStorySeen, setTurfStoryStore } from './src/screens/turf-story-model';
 import { registerForPush, revokePushRegistration } from './src/push-registration';
@@ -784,6 +788,7 @@ function RunSphereApp() {
       />
     ) : activityRoute.screen === 'prepare' && accountId ? (
       <RunMapScreen
+        homeZone={{ api: apiClient, store: persistentHomeZoneStore }}
         preparation={{
           accountId,
           start: activityRoute.start,

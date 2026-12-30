@@ -13,11 +13,16 @@ import { dockClearance } from '../navigation/dock';
 import { useAppTheme } from '../theme/theme';
 import { ActivityPreparation } from './ActivityScreens';
 import { HomeStartButton } from './HomeDashboard';
+import { HomeZoneQuestion, type HomeZoneGate } from './HomeZoneQuestion';
 import { runnerLocationLayers } from './live-activity-model';
 
 type Props =
   | { preparation?: never; onStart: () => void; onOpenTurf: () => void }
-  | { preparation: ComponentProps<typeof ActivityPreparation> };
+  | {
+      preparation: ComponentProps<typeof ActivityPreparation>;
+      /** Asks about hiding home before the start (ADR-0029). */
+      homeZone?: Pick<HomeZoneGate, 'api' | 'store'>;
+    };
 
 /** One street map across browsing and GPS acquisition. Only Start mounts the recorder gate. */
 export function RunMapScreen(props: Props) {
@@ -59,7 +64,17 @@ export function RunMapScreen(props: Props) {
       {props.preparation ? (
         <GlowPanel style={[styles.sheet, styles.progress]}>
           <ScrollView contentContainerStyle={styles.panel}>
-            <ActivityPreparation {...props.preparation} onFix={setFix} />
+            {props.homeZone ? (
+              <HomeZoneQuestion
+                {...props.homeZone}
+                accountId={props.preparation.accountId}
+                onCancel={props.preparation.onExit}
+              >
+                <ActivityPreparation {...props.preparation} onFix={setFix} />
+              </HomeZoneQuestion>
+            ) : (
+              <ActivityPreparation {...props.preparation} onFix={setFix} />
+            )}
           </ScrollView>
         </GlowPanel>
       ) : (

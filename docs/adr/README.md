@@ -28,3 +28,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
 - [ADR-0026: Glass look, dark by default](0026-glass-look.md) — **amends ADR-0016** (dark default in the mobile app) and **ADR-0025** (one tab bar on both phones; glass cards)
 - [ADR-0027: Raw run samples on the phone](0027-phone-sample-retention.md)
 - [ADR-0028: One run per safety share](0028-one-run-safety-shares.md)
+- [ADR-0029: Ask about hiding home at the first run](0029-hide-home-at-first-run.md) — **amends ADR-0014** (sign-up order) and **ADR-0023** (one question before the first run)

@@ -8,7 +8,7 @@ import { NavigationIcon } from './NavigationIcon';
 import { Text } from './Text';
 
 /**
- * The gradient button in the runner's colour theme, kept for setting off and
+ * The gradient button in the runner's colour theme, kept for setting off, sign-up and
  * claiming (ADR-0025, ADR-0026). Everything else uses `PrimaryButton`.
  */
 export function GoButton({

@@ -23,26 +23,25 @@ vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
-vi.mock('../components/BottomSheet', () => ({
-  BottomSheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) =>
-    visible ? children : null
-}));
-vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
-vi.mock('../components/primitives', async () => {
+vi.mock('./VisibilityPreview', async () => {
   const React = await import('react');
   return {
-    PrimaryButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
+    VisibilityPreview: (props: Record<string, unknown>) =>
+      React.createElement('Preview' as React.ElementType, props)
+  };
+});
+vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
+vi.mock('../components/GoButton', async () => {
+  const React = await import('react');
+  return {
+    GoButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
       React.createElement('Pressable', { accessibilityLabel: label, onPress })
   };
 });
 
 const { OnboardingSocialStep } = await import('./OnboardingSocialStep.js');
 
-const stubApi = () => ({
-  savePrivacySettings: vi.fn(async () => ({}) as never),
-  saveIdentity: vi.fn(async () => ({}) as never),
-  createPrivacyZone: vi.fn(async () => ({}) as never)
-});
+const stubApi = () => ({ savePrivacySettings: vi.fn(async () => ({}) as never) });
 
 const press = async (renderer: ReactTestRenderer, label: string) => {
   const node = renderer.root.find(
@@ -51,17 +50,16 @@ const press = async (renderer: ReactTestRenderer, label: string) => {
   await act(async () => (node.props as { onPress: () => void }).onPress());
 };
 
-const render = async (
-  api: ReturnType<typeof stubApi>,
-  location: { latitude: number; longitude: number } | null = { latitude: 19, longitude: 72 }
-) => {
+const render = async (api: ReturnType<typeof stubApi>) => {
   const onDone = vi.fn();
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = create(
       <OnboardingSocialStep
         api={api}
-        captureLocation={async () => location ?? undefined}
+        name="Maya"
+        username="mayaruns"
+        avatarKey="crew-rho"
         onDone={onDone}
       />
     );
@@ -93,12 +91,10 @@ describe('sign-up Who can see you step (SI.4)', () => {
     );
   });
 
-  it('keeps a friends-only runner anonymous on Turf, and saves a chosen area', async () => {
+  it('keeps a friends-only runner anonymous on Turf', async () => {
     const api = stubApi();
     const { renderer } = await render(api);
     await press(renderer, 'Profile: Friends');
-    await press(renderer, 'Choose your area');
-    await press(renderer, 'Set your area to Bandra West');
     await press(renderer, 'Continue');
     expect(api.savePrivacySettings).toHaveBeenCalledWith({
       profileVisibility: 'friends',
@@ -106,22 +102,17 @@ describe('sign-up Who can see you step (SI.4)', () => {
       searchable: true,
       nameOnGround: false
     });
-    expect(api.saveIdentity).toHaveBeenCalledWith({ homeArea: 'Bandra West' });
   });
 
-  it('hides home with the current position, or says how to do it later', async () => {
-    const api = stubApi();
-    const { renderer } = await render(api);
-    await press(renderer, 'Hide 200 metres around where I am now');
-    expect(api.createPrivacyZone).toHaveBeenCalledWith({
-      name: 'Home',
-      center: { latitude: 19, longitude: 72 }
-    });
-
-    const refused = stubApi();
-    const second = await render(refused, null);
-    await press(second.renderer, 'Hide 200 metres around where I am now');
-    expect(refused.createPrivacyZone).not.toHaveBeenCalled();
+  it('previews each choice, and never asks for a neighbourhood or home', async () => {
+    const { renderer } = await render(stubApi());
+    const preview = () => renderer.root.findByType('Preview' as React.ElementType).props;
+    expect(preview()).toMatchObject({ name: 'Maya', profile: 'everyone', runs: 'friends' });
+    await press(renderer, 'Profile: Only me');
+    expect(preview()).toMatchObject({ profile: 'only_me', runs: 'friends' });
+    const words = JSON.stringify(renderer.toJSON());
+    expect(words).toContain('Your profile is private, so only you see your runs.');
+    expect(words).not.toMatch(/neighbourhood|area|home/i);
   });
 
   it('still continues when saving fails', async () => {

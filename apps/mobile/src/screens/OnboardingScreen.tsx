@@ -615,14 +615,9 @@ function OnboardingSteps({
           {state.step === 'social' && (
             <OnboardingSocialStep
               api={api}
-              captureLocation={async () => {
-                const permission = await Location.requestForegroundPermissionsAsync();
-                if (!permission.granted) return undefined;
-                const position = await Location.getCurrentPositionAsync({
-                  accuracy: Location.Accuracy.Balanced
-                });
-                return { latitude: position.coords.latitude, longitude: position.coords.longitude };
-              }}
+              name={state.name.trim() || normalizeUsername(state.username)}
+              username={normalizeUsername(state.username)}
+              avatarKey={avatarKeyFor(welcome.crew)}
               onDone={() => dispatch({ type: 'socialDone' })}
             />
           )}
