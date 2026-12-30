@@ -187,20 +187,98 @@ describe('recomputing one week', () => {
     expect(database.inserts().map((values) => values[1])).toEqual([RAVI]);
   });
 
-  it('replaces the week rather than merging into it', async () => {
+  it('reads full history only for accounts with activity that week', async () => {
+    const database = fakeDatabase({
+      optedIn: [{ account_id: ME }, { account_id: RAVI }, { account_id: ANA }],
+      activities: [activity(RAVI, 45, '2026-08-31T05:00:00.000Z')],
+      history: [{ account_id: RAVI, prior_weeks: '2' }]
+    });
+
+    await recomputeGlobalBoard(database.db(), '2026-08-31', published);
+
+    const history = database.statements.find(({ sql }) =>
+      sql.includes('count(DISTINCT date_trunc')
+    );
+    expect(history?.values[0]).toEqual([RAVI]);
+    expect(database.inserts()).toEqual([['2026-08-31', RAVI, 'rising', 45, 1, 1]]);
+  });
+
+  it('locks opt-ins, removes stale rows, then upserts in one transaction', async () => {
+    const database = fakeDatabase({
+      optedIn: [{ account_id: ME }, { account_id: RAVI }],
+      activities: [activity(ME, 60, '2026-08-31T05:00:00.000Z')],
+      stillOptedIn: [{ account_id: ME }]
+    });
+
+    await recomputeGlobalBoard(database.db(), '2026-08-31', published);
+    const calls = database.clientQuery.mock.calls;
+    const order = [
+      'BEGIN',
+      'FOR SHARE',
+      'DELETE FROM global_board_entries',
+      'INSERT INTO global_board_entries',
+      'COMMIT'
+    ].map((text) => calls.findIndex(([sql]) => sql.includes(text)));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((left, right) => left - right));
+
+    const remove = calls[order[2]!]!;
+    expect(remove[0]).toContain('account_id <> ALL($2::uuid[])');
+    expect(remove[1]).toEqual(['2026-08-31', [ME]]);
+  });
+
+  it('rewrites a row, and its computed_at, only when the standing changed', async () => {
     const database = fakeDatabase({
       optedIn: [{ account_id: ME }],
       activities: [activity(ME, 60, '2026-08-31T05:00:00.000Z')]
     });
 
     await recomputeGlobalBoard(database.db(), '2026-08-31', published);
-    const order = database.statements.map((statement) => statement.sql);
-    const remove = order.findIndex((sql) => sql.includes('DELETE FROM global_board_entries'));
-    const insert = order.findIndex((sql) => sql.includes('INSERT INTO global_board_entries'));
-    expect(remove).toBeGreaterThanOrEqual(0);
-    expect(insert).toBeGreaterThan(remove);
-    expect(order).toContain('BEGIN');
-    expect(order).toContain('COMMIT');
+
+    const upsert = database.statements.find(({ sql }) =>
+      sql.includes('INSERT INTO global_board_entries')
+    )!;
+    const sql = upsert.sql.replace(/\s+/g, ' ');
+    expect(sql).toContain('ON CONFLICT (period_start, account_id) DO UPDATE');
+    expect(sql).toContain('computed_at = now()');
+    expect(sql).toContain(
+      'IS DISTINCT FROM (EXCLUDED.division, EXCLUDED.score, EXCLUDED.rank, EXCLUDED.rule_version)'
+    );
+  });
+
+  it('clears stale rows when opted-in accounts have no activity left', async () => {
+    const database = fakeDatabase({ optedIn: [{ account_id: ME }], stillOptedIn: [] });
+
+    await expect(recomputeGlobalBoard(database.db(), '2026-08-31', published)).resolves.toBe(0);
+
+    const remove = database.statements.find(({ sql }) =>
+      sql.includes('DELETE FROM global_board_entries')
+    );
+    expect(remove?.values).toEqual(['2026-08-31', []]);
+    expect(database.inserts()).toEqual([]);
+  });
+
+  it('keeps the gap when a ranked runner leaves before the write', async () => {
+    const database = fakeDatabase({
+      optedIn: [{ account_id: ME }, { account_id: RAVI }, { account_id: ANA }],
+      stillOptedIn: [{ account_id: ME }, { account_id: ANA }],
+      activities: [
+        activity(ME, 90, '2026-08-31T05:00:00.000Z'),
+        activity(RAVI, 60, '2026-08-31T05:00:00.000Z'),
+        activity(ANA, 30, '2026-08-31T05:00:00.000Z')
+      ]
+    });
+
+    await recomputeGlobalBoard(database.db(), '2026-08-31', published);
+
+    expect(database.inserts()).toEqual([
+      ['2026-08-31', ME, 'newcomer', 90, 1, 1],
+      ['2026-08-31', ANA, 'newcomer', 30, 3, 1]
+    ]);
+    const remove = database.statements.find(({ sql }) =>
+      sql.includes('DELETE FROM global_board_entries')
+    );
+    expect(remove?.values[1]).toEqual([ME, ANA]);
   });
 
   it('leaves out an opt-in that was revoked while scoring', async () => {

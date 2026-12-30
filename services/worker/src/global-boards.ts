@@ -114,6 +114,10 @@ export const recomputeGlobalBoard = async (
     byAccount.set(row.account_id, bucket);
   }
 
+  // The published minimum score is at least 1, so an account with no activity
+  // this week cannot be ranked and its full history is never worth reading.
+  const activeIds = accountIds.filter((accountId) => byAccount.has(accountId));
+
   // How many earlier Kolkata weeks each account was active in. This is the
   // whole input to the division band: a count of weeks, never a score, a pace,
   // or a place.
@@ -127,13 +131,13 @@ export const recomputeGlobalBoard = async (
        AND submission.deleted_at IS NULL
        AND ${ACTIVITY_SCORING_TIME} < $2
      GROUP BY submission.account_id`,
-    [accountIds, weekStart]
+    [activeIds, weekStart]
   );
   const priorWeeks = new Map(
     history.rows.map((row) => [row.account_id, Number(row.prior_weeks)] as const)
   );
 
-  const qualified = accountIds
+  const qualified = activeIds
     .map((accountId) => ({
       accountId,
       score: cappedWeeklyActiveMinutes(
@@ -171,11 +175,6 @@ export const recomputeGlobalBoard = async (
   }
 
   await withTransaction(db, async (client) => {
-    // Replace rather than merge, so a revoked opt-in, a deleted activity, or a
-    // deleted account cannot leave a stale row on the board.
-    await client.query('DELETE FROM global_board_entries WHERE period_start = $1::date', [
-      periodStart
-    ]);
     // The opt-ins were read before this transaction. One revoked since then
     // is dropped here, and one being revoked now waits for this commit, after
     // which the opt-out's own delete removes the row: either way, nobody who
@@ -187,8 +186,17 @@ export const recomputeGlobalBoard = async (
       [ranked.map((entry) => entry.accountId)]
     );
     const live = new Set(stillIn.rows.map((row) => row.account_id));
-    // Bound each message while keeping the opt-in locks and the entire
-    // replacement in this transaction. Never renumber after the live recheck.
+    // Keep only accounts both ranked and still opted in, so a revoked opt-in, a
+    // suspension, or a deleted activity cannot leave a stale row on the board.
+    // With nobody left the array is empty and this clears the whole week.
+    await client.query(
+      `DELETE FROM global_board_entries
+       WHERE period_start = $1::date AND account_id <> ALL($2::uuid[])`,
+      [periodStart, [...live]]
+    );
+    // Bound each write while keeping the opt-in locks and the entire update in
+    // this transaction. Never renumber after the live recheck. Unchanged rows
+    // are not rewritten, so `computed_at` is when a standing last changed.
     const batchSize = 1000;
     for (let start = 0; start < ranked.length; start += batchSize) {
       const rows = ranked
@@ -200,7 +208,14 @@ export const recomputeGlobalBoard = async (
            rule_version)
          SELECT $1::date, account_id, division, score, position, $6
          FROM unnest($2::uuid[], $3::text[], $4::int[], $5::int[])
-           AS entries(account_id, division, score, position)`,
+           AS entries(account_id, division, score, position)
+         ON CONFLICT (period_start, account_id) DO UPDATE
+         SET division = EXCLUDED.division, score = EXCLUDED.score, rank = EXCLUDED.rank,
+           rule_version = EXCLUDED.rule_version, computed_at = now()
+         WHERE (global_board_entries.division, global_board_entries.score,
+             global_board_entries.rank, global_board_entries.rule_version)
+           IS DISTINCT FROM
+             (EXCLUDED.division, EXCLUDED.score, EXCLUDED.rank, EXCLUDED.rule_version)`,
         [
           periodStart,
           rows.map((r) => r.accountId),

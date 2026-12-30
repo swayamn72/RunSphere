@@ -123,6 +123,11 @@ before shutdown. One-shot workers retain their bounded single sweep.
 Covered tabs and retained offscreen Turf skip the timer. The visible map gets the full five
 seconds after the overlay closes. Settings still carries the permanent credit.
 
+### B176 — Global boards rescanned history and rewrote unchanged scores (S2, fixed 2026-12-30)
+
+History is limited to accounts with activity in that week. A transaction locks current opt-ins,
+drops stale rows and updates only changed standings. PostgreSQL tests compare row versions.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
