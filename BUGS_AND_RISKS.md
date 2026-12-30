@@ -144,6 +144,11 @@ After correcting the cause, an operator can requeue the existing failed event on
 [recovery steps](docs/audit-remediation.md#recover-a-failed-challenge-score) cover eligibility
 and verification. Tests race two retries and check for one result and one notice per runner.
 
+### B179 — Run lists processed routes that the viewer could not see (S3, fixed 2026-12-30)
+
+A hidden map now selects a null route in SQL. Only visible maps need simplification, current
+zone clipping and serialization. The response still enforces the same view settings.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate

@@ -229,6 +229,14 @@ export const runLogPage = async (
   // Order by the same start the card is dated by, so a late upload stays in its
   // own week. That start can be hidden (ADR-0015): resolve the ID within this
   // log and keep the full microsecond comparison in PostgreSQL.
+  // When the owner has hidden maps, keep geometry in PostgreSQL and skip
+  // simplification, clipping and JSON conversion altogether.
+  const route = view.showRoute
+    ? `ST_AsGeoJSON(${zoneClippedRouteSql(
+        'ST_Simplify(derivation.shareable_route, 0.00002, true)',
+        'submission.account_id'
+      )})::jsonb`
+    : 'NULL::jsonb';
   const rows = await database.query<RunLogRow>(
     `WITH account_runs AS NOT MATERIALIZED (
        SELECT submission.id, submission.account_id, submission.status, submission.deleted_at,
@@ -249,10 +257,7 @@ export const runLogPage = async (
        -- real one, so the trim covers at least as much of the real route.
        -- Then cut by the runner's zones as they are now, after simplifying, so
        -- a zone added since the run hides it too and no vertex lands in one.
-       ST_AsGeoJSON(${zoneClippedRouteSql(
-         'ST_Simplify(derivation.shareable_route, 0.00002, true)',
-         'submission.account_id'
-       )})::jsonb AS route,
+       ${route} AS route,
        (SELECT claim.area_sqm FROM territory_claims claim WHERE claim.activity_id = submission.id
          ORDER BY claim.claimed_at LIMIT 1) AS claimed_area_sqm,
        EXISTS (SELECT 1 FROM quest_completions completion

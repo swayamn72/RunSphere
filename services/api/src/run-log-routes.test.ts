@@ -3,6 +3,7 @@ import {
   OWNER_VIEW,
   TRIM_START_FINISH_METRES,
   decodeCursor,
+  runLogPage,
   runLogViewFor
 } from './run-log-routes.js';
 
@@ -14,6 +15,21 @@ const settings = {
 };
 
 describe('runLogViewFor (M9 9.14, ADR-0015)', () => {
+  it('skips reading and processing geometry when the viewer cannot see route maps', async () => {
+    const statements: string[] = [];
+    const db = {
+      async query(sql: string) {
+        statements.push(sql);
+        return { rows: [] };
+      }
+    };
+    await runLogPage(db as never, 'runner', undefined, { ...OWNER_VIEW, showRoute: false });
+    expect(statements[0]).toContain('NULL::jsonb AS route');
+    expect(statements[0]).not.toMatch(/shareable_route|ST_Simplify|ST_AsGeoJSON/);
+    await runLogPage(db as never, 'runner', undefined, OWNER_VIEW);
+    expect(statements[1]).toContain('ST_AsGeoJSON');
+  });
+
   it('shows you all of your own runs, whatever your settings', () => {
     expect(runLogViewFor('self', { ...settings, runs_visibility: 'only_me' })).toBe(OWNER_VIEW);
   });
