@@ -1,4 +1,4 @@
-import type { QuestSummary, WeeklyGoalResponse } from '@runsphere/contracts';
+import type { ProgressionSummary, QuestSummary, WeeklyGoalResponse } from '@runsphere/contracts';
 import { AuthFailure } from '../auth-failure';
 
 export type HomeRemoteState =
@@ -13,6 +13,77 @@ export interface WeeklyGoalMetric {
 
 const goalProgress = (actual: number, goal: number): number =>
   Math.min(100, Math.round((actual / goal) * 100));
+
+/** One column under the week's total. No `progress` means the runner set no goal for it. */
+export interface WeekMeasure {
+  readonly key: 'time' | 'distance' | 'days';
+  readonly label: string;
+  readonly value: string;
+  /** "/120 min" with a goal, " min" without. */
+  readonly rest: string;
+  readonly progress?: number;
+  readonly accessibilityLabel: string;
+}
+
+const kilometres = (metres: number) => (metres / 1000).toFixed(1).replace(/\.0$/, '');
+
+const measure = (
+  key: WeekMeasure['key'],
+  label: string,
+  unit: string,
+  actual: number,
+  goal: number | undefined,
+  format: (value: number) => string = String
+): WeekMeasure => ({
+  key,
+  label,
+  value: format(actual),
+  rest: goal ? `/${format(goal)}${unit && ` ${unit}`}` : unit && ` ${unit}`,
+  ...(goal ? { progress: goalProgress(actual, goal) } : {}),
+  accessibilityLabel: goal
+    ? `${label}, ${format(actual)} of ${format(goal)} ${unit}`.trim()
+    : `${label}, ${format(actual)} ${unit}`.trim()
+});
+
+/** Time, distance and days this week, each only once its number is known. */
+export const weekMeasures = (
+  goal: WeeklyGoalResponse | undefined,
+  consistency: ProgressionSummary['weeklyConsistency']
+): readonly WeekMeasure[] => [
+  ...(goal
+    ? [
+        measure('time', 'Time', 'min', goal.activeMinutes.actual, goal.activeMinutes.goal),
+        measure(
+          'distance',
+          'Distance',
+          'km',
+          goal.distanceMeters.actual,
+          goal.distanceMeters.goal,
+          kilometres
+        )
+      ]
+    : []),
+  ...(consistency
+    ? [measure('days', 'Days', '', consistency.activeDays, consistency.goalActiveDays)]
+    : [])
+];
+
+/** "42 min to your goal", for the goal the ring shows. */
+export const goalLeftLabel = (goal: WeeklyGoalResponse | undefined): string | undefined => {
+  if (!goal) return undefined;
+  const { activeMinutes, distanceMeters } = goal;
+  const left = activeMinutes.goal
+    ? activeMinutes.goal - activeMinutes.actual
+    : distanceMeters.goal
+      ? distanceMeters.goal - distanceMeters.actual
+      : undefined;
+  if (left === undefined) return undefined;
+  if (left <= 0) return 'Goal reached';
+  // Never "0 km to go": round what is left up.
+  return activeMinutes.goal
+    ? `${Math.ceil(left)} min to your goal`
+    : `${kilometres(Math.ceil(left / 100) * 100)} km to your goal`;
+};
 
 /** Only configured server goals produce Home metrics; queued local activity is never an input. */
 export const weeklyGoalMetrics = (goal: WeeklyGoalResponse): readonly WeeklyGoalMetric[] => {

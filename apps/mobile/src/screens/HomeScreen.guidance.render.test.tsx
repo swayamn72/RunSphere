@@ -25,7 +25,7 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
-vi.mock('../maps/MapSurface', () => ({ MapSurface: () => null }));
+vi.mock('../maps/MapPicture', () => ({ MapPicture: () => null }));
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
 const { HomeScreen } = await import('./HomeScreen.js');
@@ -75,7 +75,7 @@ const renderHome = async (): Promise<ReactTestRenderer> => {
     renderer = create(
       <HomeScreen
         api={stubApi()}
-        onStart={() => undefined}
+        onOpenFriends={() => undefined}
         onSelectQuest={() => undefined}
         onOpenChallenges={() => undefined}
         onOpenQuests={() => undefined}

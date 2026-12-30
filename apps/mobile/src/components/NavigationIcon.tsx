@@ -34,6 +34,7 @@ const icons = {
 
 /** The part of each tab icon that fills in while its tab is selected. */
 const solids: Partial<Record<keyof typeof icons, string>> = {
+  run: icons.run,
   home: icons.home,
   profile: icons.profile,
   runner: 'M16 4a1 1 0 1 0 2 0 1 1 0 0 0-2 0z',

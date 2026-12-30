@@ -44,15 +44,18 @@ const { TabBar } = await import('./TabBar.js');
 type Node = ReactTestRenderer['root'];
 const hosts = (root: Node, type: string) => root.findAll((node) => (node.type as unknown) === type);
 let renderer: ReactTestRenderer | undefined;
-const render = async (activeTab: Tab = 'Home', avatarKey?: string) => {
+const render = async (activeTab: Tab = 'Home', avatarKey?: string, onStart?: () => void) => {
   const onChange = vi.fn();
   await act(async () => {
-    renderer = create(<TabBar activeTab={activeTab} avatarKey={avatarKey} onChange={onChange} />, {
-      createNodeMock: () => ({
-        measureInWindow: (report: (x: number, y: number, w: number, h: number) => void) =>
-          report(174, 720, 52, 52)
-      })
-    });
+    renderer = create(
+      <TabBar activeTab={activeTab} avatarKey={avatarKey} onChange={onChange} onStart={onStart} />,
+      {
+        createNodeMock: () => ({
+          measureInWindow: (report: (x: number, y: number, w: number, h: number) => void) =>
+            report(174, 720, 52, 52)
+        })
+      }
+    );
   });
   const root = renderer!.root;
   const run = hosts(root, 'Pressable').find((node) => node.props.accessibilityLabel === 'Run')!;
@@ -82,6 +85,21 @@ describe('bottom bar', () => {
       (node) => node.props.accessibilityState?.selected
     );
     expect(selected.map((node) => node.props.accessibilityLabel)).toEqual(['Run']);
+  });
+
+  it('puts one start button beside the tabs, and none without somewhere to start', async () => {
+    const onStart = vi.fn();
+    const { root, onChange } = await render('Home', undefined, onStart);
+    const start = () =>
+      hosts(root, 'Pressable').filter((node) => node.props.accessibilityLabel === 'Start a run');
+    expect(start()).toHaveLength(1);
+    expect(start()[0]!.props.accessibilityRole).toBe('button');
+    await act(async () => start()[0]!.props.onPress());
+    expect(onStart).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
+    // The capsule makes room, so the two never overlap.
+    const bar = hosts(root, 'View').find((node) => node.props.accessibilityRole === 'tablist')!;
+    expect(Object.assign({}, ...bar.props.style).right).toBeGreaterThan(62);
   });
 
   it('fills in only the selected tab icon', async () => {

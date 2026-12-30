@@ -22,7 +22,7 @@ describe('guided tour (M9 9.21)', () => {
   });
 
   it('only spotlights buttons that are on screen on the step’s tab', () => {
-    const bar = tabs.map((tab) => `tab-${tab.toLowerCase()}`);
+    const bar = [...tabs.map((tab) => `tab-${tab.toLowerCase()}`), 'tab-start'];
     const home = readFileSync('src/screens/HomeScreen.tsx', 'utf8');
     for (const step of TOUR_STEPS) {
       expect(tabs).toContain(step.tab);

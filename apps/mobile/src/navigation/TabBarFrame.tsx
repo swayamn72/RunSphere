@@ -9,14 +9,21 @@ import { tabBarPosition } from './dock';
  * Android: the same floating capsule as iPhone (ADR-0026). Tinted almost solid
  * instead of blurred: a live blur over the moving map costs frames.
  */
-export function TabBarFrame({ children }: { children: ReactNode }) {
+export function TabBarFrame({
+  beside = false,
+  children
+}: {
+  /** A start button sits to the right. */
+  beside?: boolean;
+  children: ReactNode;
+}) {
   const { bar } = useGlass();
   const insets = useSafeAreaInsets();
   return (
     <View
       accessibilityRole="tablist"
       style={[
-        tabBarPosition(insets),
+        tabBarPosition(insets, beside),
         {
           backgroundColor: bar.fill,
           borderColor: bar.border,

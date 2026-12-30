@@ -41,11 +41,11 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: 'loops',
-    targetId: 'home-start',
+    targetId: 'tab-start',
     tab: 'Home',
     title: 'Just run',
     rhoLine: 'Close a loop and claim it after you save.',
-    placement: 'below'
+    placement: 'above'
   },
   {
     id: 'map',

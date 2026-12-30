@@ -41,6 +41,8 @@ describe.each(cases)('$theme, $scheme (ADR-0026)', ({ theme, scheme }) => {
       const today = over(palette.card.selected, alphaOf(palette.card.selected), card);
       expect(contrastRatio(solid.text.primary, today)).toBeGreaterThanOrEqual(AA);
       expect(contrastRatio(palette.card.textMuted, behind)).toBeGreaterThanOrEqual(AA);
+      for (const colour of Object.values(palette.measure))
+        expect(contrastRatio(colour, card), colour).toBeGreaterThanOrEqual(3);
       const { surface, surfaceInset } = glass.background;
       const container = over(surface, alphaOf(surface), behind);
       for (const ground of [

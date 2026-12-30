@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { QuestSummary, WeeklyGoalResponse } from '@runsphere/contracts';
 import { AuthFailure } from '../auth-failure.js';
 import {
+  goalLeftLabel,
   homeErrorState,
   homeStatusMessage,
   questDistanceLabel,
   questListState,
+  weekMeasures,
   weeklyGoalMetrics,
   weeklyGoalState
 } from './home-state.js';
@@ -43,6 +45,42 @@ describe('Home state model', () => {
       distanceMeters: { actual: 1050, goal: 2000 }
     });
     expect(metrics.map(({ progress }) => progress)).toEqual([100, 53]);
+  });
+
+  it('draws a bar only for a goal the runner set', () => {
+    const consistency = {
+      periodStart: '2026-08-24',
+      activeDays: 2,
+      cappedActiveMinutes: 72,
+      current: true
+    };
+    expect(
+      weekMeasures(
+        { ...weeklyGoal, distanceMeters: { actual: 8400 } },
+        { ...consistency, goalActiveDays: 3 }
+      ).map(({ value, rest, progress }) => [value + rest, progress])
+    ).toEqual([
+      ['72/120 min', 60],
+      ['8.4 km', undefined],
+      ['2/3', 67]
+    ]);
+    expect(weekMeasures(undefined, undefined)).toEqual([]);
+    expect(weekMeasures(undefined, consistency)[0]?.accessibilityLabel).toBe('Days, 2');
+  });
+
+  it('says how much of the goal is left, and never 0 km to go', () => {
+    const distance = (actual: number) => ({
+      ...weeklyGoal,
+      activeMinutes: { actual: 0 },
+      distanceMeters: { actual, goal: 15_000 }
+    });
+    expect(goalLeftLabel(weeklyGoal)).toBe('48 min to your goal');
+    expect(goalLeftLabel(distance(14_990))).toBe('0.1 km to your goal');
+    expect(goalLeftLabel(distance(15_000))).toBe('Goal reached');
+    expect(
+      goalLeftLabel({ ...weeklyGoal, activeMinutes: { actual: 1 }, distanceMeters: { actual: 1 } })
+    ).toBeUndefined();
+    expect(goalLeftLabel(undefined)).toBeUndefined();
   });
 
   it('does not create a progress metric when no goal is configured', () => {

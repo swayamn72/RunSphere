@@ -26,11 +26,12 @@ import {
 import type { GlassPalette } from '../theme/glass';
 import { useAppTheme } from '../theme/theme';
 import {
+  FriendsCard,
   HomeHeader,
   HomeLinkRow,
   HomeSectionTitle,
-  HomeStartButton,
   HomeTurfCard,
+  NextUpCard,
   QuestCard,
   WeekCard,
   WeekStrip
@@ -43,10 +44,12 @@ import {
 } from './home-dashboard-model';
 import { useGlass } from '../theme/use-glass';
 import {
+  goalLeftLabel,
   homeErrorState,
   homeStatusMessage,
   questListState,
   type HomeRemoteState,
+  weekMeasures,
   weeklyGoalMetrics,
   weeklyGoalState
 } from './home-state';
@@ -58,7 +61,8 @@ import {
   progressionStatusMessage,
   type ProgressionCardState
 } from './home-progression-model';
-import { claimableRunId, formatTurfPoints } from './territory-claim-model';
+import { claimableRunId } from './territory-claim-model';
+import { useHomeExtras } from './use-home-extras';
 
 interface HomeRemoteData {
   /** Unread inbox entries, for the header's marker. */
@@ -256,7 +260,7 @@ const useHomeRemoteData = (api: MobileApiClient, onSessionExpired: () => void): 
 export function HomeScreen({
   api,
   onOpenClaim,
-  onStart,
+  onOpenFriends,
   onOpenChallenges,
   onOpenQuests,
   onSelectQuest,
@@ -268,7 +272,7 @@ export function HomeScreen({
 }: {
   api: MobileApiClient;
   onOpenClaim?: (runId: string) => void;
-  onStart: () => void;
+  onOpenFriends: () => void;
   onOpenChallenges: () => void;
   onOpenQuests: () => void;
   onSelectQuest: (quest: QuestSummary) => void;
@@ -361,14 +365,11 @@ export function HomeScreen({
     reloadProgression
   } = useHomeRemoteData(api, onSessionExpired);
 
+  const extras = useHomeExtras(api);
   const metrics = goal ? weeklyGoalMetrics(goal) : [];
   const featured = metrics[0];
   const now = new Date();
   const activeDays = activeDaysPresentation(progression, now);
-  const weekStats = [
-    ...(activeDays ? [{ label: 'Active days', value: String(activeDays.count) }] : []),
-    ...(progression?.level ? [{ label: 'Level', value: String(progression.level.level) }] : [])
-  ];
   const unreadLabel = unreadBadgeLabel(unreadCount);
   const statusMessage = homeStatusMessage(
     goalState,
@@ -403,8 +404,11 @@ export function HomeScreen({
       <WeekCard
         tiles={dashboardTiles(goal)}
         goal={featured}
-        stats={weekStats}
+        goalLeft={goalLeftLabel(goal)}
+        measures={weekMeasures(goal, progression?.weeklyConsistency)}
+        quests={quests}
         onOpenGoal={onOpenChallenges}
+        onOpenQuests={onOpenQuests}
       >
         {goalState === 'offline' && (
           <Guide
@@ -435,14 +439,12 @@ export function HomeScreen({
       </WeekCard>
       <TutorialTarget id="home-turf">
         <HomeTurfCard
-          points={turf && formatTurfPoints(turf.totalAreaSqm)}
+          turf={turf}
+          rank={extras.rank}
+          ground={extras.ground}
           onPress={onOpenMap}
           onReviewLoop={readyClaim && onOpenClaim ? () => onOpenClaim(readyClaim) : undefined}
         />
-      </TutorialTarget>
-      {/* The gap below sits outside the target, so the tour's ring hugs the button. */}
-      <TutorialTarget id="home-start" style={local.startSlot}>
-        <HomeStartButton onPress={onStart} />
       </TutorialTarget>
       {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       {(progressionState === 'offline' || progressionState === 'error') && (
@@ -491,12 +493,7 @@ export function HomeScreen({
           quests
             .slice(0, 3)
             .map((quest) => (
-              <QuestCard
-                key={quest.id}
-                title={quest.title}
-                detail={`${quest.checkpointCount} ${quest.checkpointCount === 1 ? 'stop' : 'stops'}`}
-                onPress={() => onSelectQuest(quest)}
-              />
+              <QuestCard key={quest.id} quest={quest} onPress={() => onSelectQuest(quest)} />
             ))}
         {questState === 'empty' && (
           <Guide
@@ -535,6 +532,14 @@ export function HomeScreen({
           />
         )}
       </View>
+
+      {extras.next && extras.next.length > 0 && (
+        <NextUpCard items={extras.next} onPress={onOpenChallenges} />
+      )}
+      {/* A board of one is no board. */}
+      {extras.friends && extras.friends.length > 1 && (
+        <FriendsCard entries={extras.friends} onPress={onOpenFriends} />
+      )}
     </>
   );
 }
@@ -604,7 +609,6 @@ function Unavailable({
 
 const createStyles = (t: ReturnType<typeof useAppTheme>['tokens'], glass: GlassPalette) =>
   StyleSheet.create({
-    startSlot: { marginBottom: space.lg },
     questHeader: {
       alignItems: 'center',
       flexDirection: 'row',

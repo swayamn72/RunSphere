@@ -851,7 +851,10 @@ function RunSphereApp() {
       <HomeScreen
         onOpenClaim={openTurf}
         api={apiClient}
-        onStart={openRunMap}
+        onOpenFriends={() => {
+          setSocialEntry('feed');
+          setActiveTab('Social');
+        }}
         onOpenChallenges={() => setFocus('challenges')}
         onOpenQuests={() => setFocus('quests')}
         onSelectQuest={setSelectedQuest}
@@ -921,7 +924,7 @@ function RunSphereApp() {
         style={styles.screen}
       >
         {/* Here rather than inside the screen, so it also fills the status bar. */}
-        {glass && <GlowBackdrop />}
+        {glass && <GlowBackdrop faint={shell === 'tab-scroll' && activeTab === 'Home'} />}
         <RunDetailProvider
           renderDetail={(props) => (
             <RunDetailScreen
@@ -992,6 +995,21 @@ function RunSphereApp() {
               <TabBar
                 activeTab={activeTab}
                 avatarKey={tabAvatar}
+                // Run has its own start button, on the map.
+                onStart={
+                  activeTab === 'Run'
+                    ? undefined
+                    : () => {
+                        setRouteGuide(undefined);
+                        openActivity(
+                          activeTab === 'Social'
+                            ? 'social'
+                            : activeTab === 'Profile'
+                              ? 'profile'
+                              : 'home'
+                        );
+                      }
+                }
                 onChange={(tab) => {
                   setSelectedQuest(undefined);
                   setFocus('none');

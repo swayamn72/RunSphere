@@ -1,28 +1,44 @@
-import { useMemo, type ComponentProps, type ReactNode } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import type {
+  FriendStandingsResponse,
+  QuestSummary,
+  TerritoryClaimSummary
+} from '@runsphere/contracts';
 import { type SemanticTokens, radius, space } from '@runsphere/ui';
 import { CrewAvatar } from '../components/CrewMascot';
 import { GlassCard } from '../components/GlassCard';
-import { HeroFill } from '../components/HeroFill';
 import { Pressable } from '../components/Pressable';
 import { NavigationIcon } from '../components/NavigationIcon';
 import { PixelLabel } from '../components/PixelLabel';
 import { Text } from '../components/Text';
 import { pickedCrew } from '../crew';
+import { MapCreditLabel } from '../maps/MapCredit';
+import { MapPicture } from '../maps/MapPicture';
+import { cameraFor, styleWithGround } from '../maps/map-snapshot-model';
+import { themeTokens } from '../theme/colour-themes';
 import type { GlassPalette } from '../theme/glass';
 import { useAppTheme } from '../theme/theme';
 import { useGlass } from '../theme/use-glass';
-import questWaterfront from '../../assets/quest-waterfront.jpg';
+import { RunnerAvatar } from './RunnerIdentity';
 import type { ActiveDaysPresentation, DashboardTile } from './home-dashboard-model';
-import type { WeeklyGoalMetric } from './home-state';
+import type { HomeGround, NextUp } from './home-extras-model';
+import { questDistanceLabel, type WeeklyGoalMetric, type WeekMeasure } from './home-state';
+import { standingRows } from './play-model';
+import { formatTurfPoints } from './territory-claim-model';
 
 type IconName = ComponentProps<typeof NavigationIcon>['name'];
 
 function useHome() {
-  const { tokens } = useAppTheme();
+  const { tokens, colorScheme, colourTheme } = useAppTheme();
   const glass = useGlass();
-  const styles = useMemo(() => createStyles(tokens, glass), [tokens, glass]);
+  // Over a map, where the see-through surfaces of the glass scope can't be read.
+  const { background } = themeTokens(colorScheme, colourTheme).solid;
+  const styles = useMemo(
+    () => createStyles(tokens, glass, background.surfaceRaised),
+    [tokens, glass, background]
+  );
   return { tokens, glass, styles };
 }
 
@@ -88,17 +104,22 @@ export function WeekStrip({ card }: { card: ActiveDaysPresentation }) {
           {day.letter && (
             <Text
               maxFontSizeMultiplier={1.3}
-              style={[styles.dayLetter, day.today && styles.dayStrong]}
+              style={[styles.dayLetter, day.today && styles.dayToday]}
             >
               {day.letter}
             </Text>
           )}
           {day.date !== undefined && (
-            <Text maxFontSizeMultiplier={1.3} style={styles.dayDate}>
+            <Text
+              maxFontSizeMultiplier={1.3}
+              style={[styles.dayDate, day.today && styles.dayToday]}
+            >
               {day.date}
             </Text>
           )}
-          <View style={[styles.dot, day.active && styles.activeDot]} />
+          <View
+            style={[styles.dot, day.active && (day.today ? styles.todayDot : styles.activeDot)]}
+          />
         </View>
       ))}
     </GlassCard>
@@ -146,32 +167,95 @@ function GoalRing({ progress }: { progress: number }) {
   );
 }
 
+const CIRCLES = 4;
+const CIRCLE = 42;
+/** Street level enough to tell one quest's area from another. */
+const QUEST_ZOOM = 13.5;
+
+/** Where a quest is, in a circle, until quests have photos of their own. */
+function QuestCircle({ quest, style }: { quest: QuestSummary; style?: ViewStyle | undefined }) {
+  const { styles, glass } = useHome();
+  return (
+    <View style={[styles.questCircle, style]}>
+      <MapPicture
+        id={`quest:${quest.id}`}
+        camera={
+          quest.mapPosition && {
+            center: quest.mapPosition,
+            zoom: QUEST_ZOOM,
+            pitch: 0,
+            width: CIRCLE * 1.5,
+            height: CIRCLE * 1.5
+          }
+        }
+      />
+      <View style={[styles.questPin, { backgroundColor: glass.button.fill }]} />
+    </View>
+  );
+}
+
+function QuestsLine({ quests, onPress }: { quests: readonly QuestSummary[]; onPress: () => void }) {
+  const { styles } = useHome();
+  const more = quests.length - CIRCLES;
+  const count = `${quests.length} ${quests.length === 1 ? 'quest' : 'quests'}`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${count} to run. See them all`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.questsLine, pressed && styles.pressed]}
+    >
+      <View style={styles.circles}>
+        {quests.slice(0, CIRCLES).map((quest, index) => (
+          <QuestCircle
+            key={quest.id}
+            quest={quest}
+            style={index > 0 ? styles.overlap : undefined}
+          />
+        ))}
+        {more > 0 && (
+          <View style={[styles.questCircle, styles.overlap, styles.moreCircle]}>
+            <Text maxFontSizeMultiplier={1.2} style={styles.moreText}>
+              +{more}
+            </Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.questsCopy}>
+        <Text style={styles.title}>{count}</Text>
+        <Text style={styles.detail}>to run</Text>
+      </View>
+    </Pressable>
+  );
+}
+
 /**
  * The week in one card. Every part appears only once its number is known: no
- * goal, no ring; no answer yet, no stat.
+ * goal, no ring or bar; no answer yet, no column.
  */
 export function WeekCard({
   tiles,
   goal,
-  stats,
+  goalLeft,
+  measures,
+  quests,
   onOpenGoal,
+  onOpenQuests,
   children
 }: {
   tiles: readonly DashboardTile[];
   goal: WeeklyGoalMetric | undefined;
-  stats: readonly { readonly label: string; readonly value: string }[];
+  goalLeft: string | undefined;
+  measures: readonly WeekMeasure[];
+  quests: readonly QuestSummary[];
   onOpenGoal: () => void;
+  onOpenQuests: () => void;
   /** What to do when the week couldn't load. */
   children?: ReactNode;
 }) {
-  const { styles } = useHome();
+  const { styles, glass } = useHome();
   const distance = tiles.find((tile) => tile.key === 'distance');
-  const time = tiles.find((tile) => tile.key === 'active-minutes');
   const progressLabel = goal && `${goal.actual} / ${goal.goal}`;
-  const shown = [
-    ...(time ? [{ label: time.label, value: `${time.value} ${time.suffix ?? ''}`.trim() }] : []),
-    ...stats
-  ];
   return (
     <GlassCard style={styles.weekCard}>
       <View style={styles.row}>
@@ -190,11 +274,7 @@ export function WeekCard({
               <Text style={styles.unit}> {distance.suffix}</Text>
             </Text>
           )}
-          {goal && (
-            <Text style={styles.detail}>
-              {goal.actual} of {goal.goal}
-            </Text>
-          )}
+          {goalLeft && <Text style={styles.detail}>{goalLeft}</Text>}
         </View>
         {goal && (
           <Pressable
@@ -213,99 +293,226 @@ export function WeekCard({
           </Pressable>
         )}
       </View>
-      {shown.length > 0 && (
+      {measures.length > 0 && (
         <View style={styles.stats}>
-          {shown.map((stat, index) => (
+          {measures.map((item, index) => (
             <View
-              key={stat.label}
+              key={item.key}
               accessible
-              accessibilityLabel={`${stat.label}, ${stat.value}`}
+              accessibilityLabel={item.accessibilityLabel}
               style={[styles.stat, index > 0 && styles.statDivider]}
             >
-              <Text style={styles.statLabel}>{stat.label}</Text>
-              <Text style={styles.statValue}>{stat.value}</Text>
+              <Text numberOfLines={1} style={styles.statLabel}>
+                {item.label}
+              </Text>
+              {item.progress !== undefined && (
+                <View style={styles.track}>
+                  <View
+                    style={[
+                      styles.bar,
+                      { backgroundColor: glass.measure[item.key], width: `${item.progress}%` }
+                    ]}
+                  />
+                </View>
+              )}
+              <Text adjustsFontSizeToFit numberOfLines={1} style={styles.statRest}>
+                <Text style={styles.statValue}>{item.value}</Text>
+                {item.rest}
+              </Text>
             </View>
           ))}
         </View>
       )}
       {children}
+      {quests.length > 0 && <QuestsLine quests={quests} onPress={onOpenQuests} />}
     </GlassCard>
   );
 }
 
-const heroCells = Array.from({ length: 30 }, (_, index) => {
-  const column = index % 6;
-  const x = 60 + column * 24;
-  const y = Math.floor(index / 6) * 28 + (column % 2) * 14;
-  return `M${x - 16} ${y}l8 -14h16l8 14-8 14h-16z`;
-});
-const HERO_FILLED = [9, 14];
+const MAP_PITCH = 45;
+/** The clear part of the card: right of the score, above the pills. */
+const GROUND = { x: 0.74, y: 0.36, width: 0.4, height: 0.42 } as const;
 
-/** The screen's one gradient card. */
+/** The score keeps its contrast whatever the map shows under it. */
+function MapShade() {
+  const { colorScheme, colourTheme } = useAppTheme();
+  const canvas = themeTokens(colorScheme, colourTheme).solid.background.canvas;
+  return (
+    <Svg width="100%" height="100%" accessible={false}>
+      <Defs>
+        <LinearGradient id="turf-side" x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor={canvas} stopOpacity={0.94} />
+          <Stop offset="0.42" stopColor={canvas} stopOpacity={0.8} />
+          <Stop offset="0.75" stopColor={canvas} stopOpacity={0.12} />
+        </LinearGradient>
+        <LinearGradient id="turf-foot" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0.5" stopColor={canvas} stopOpacity={0} />
+          <Stop offset="1" stopColor={canvas} stopOpacity={0.7} />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill="url(#turf-side)" />
+      <Rect width="100%" height="100%" fill="url(#turf-foot)" />
+    </Svg>
+  );
+}
+
+function TurfPill({ icon, label, value }: { icon: IconName; label: string; value: number }) {
+  const { tokens, styles } = useHome();
+  return (
+    <View style={styles.pill}>
+      <NavigationIcon name={icon} color={tokens.text.primary} size={18} />
+      <Text numberOfLines={1} style={styles.pillLabel}>
+        {label} <Text style={styles.pillValue}>{value}</Text>
+      </Text>
+    </View>
+  );
+}
+
+/** The runner's ground on a still map, with the score beside it (ADR-0030). */
 export function HomeTurfCard({
-  points,
+  turf,
+  rank,
+  ground,
   onPress,
   onReviewLoop
 }: {
-  points: string | undefined;
+  turf: TerritoryClaimSummary | undefined;
+  rank: string | undefined;
+  ground: HomeGround | undefined;
   onPress: () => void;
   /** Present while a finished run has a loop waiting to be claimed. */
   onReviewLoop?: (() => void) | undefined;
 }) {
-  const { glass, styles } = useHome();
-  const { hero } = glass;
-  const action = onReviewLoop ? 'Claim your loop' : 'View map';
+  const { tokens, styles } = useHome();
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  const points = turf && formatTurfPoints(turf.totalAreaSqm);
+  const holds = Boolean(turf?.claimCount);
+  const under = rank ?? (holds ? 'this season' : 'Close a loop to claim ground');
   return (
-    <View style={styles.hero}>
-      <HeroFill />
-      {/* Decorative illustration, independent of the runner's actual claims. */}
-      <View pointerEvents="none" style={styles.heroCells}>
-        <Svg
-          width="100%"
-          height="100%"
-          viewBox="0 0 174 140"
-          preserveAspectRatio="xMaxYMid slice"
-          accessible={false}
-        >
-          {heroCells.map((cell, index) => (
-            <Path
-              key={cell}
-              d={cell}
-              // A tint, not solid ink: a long score runs over these.
-              fill={HERO_FILLED.includes(index) ? hero.line : 'none'}
-              stroke={hero.line}
-              strokeWidth={1}
-            />
-          ))}
-        </Svg>
+    <View
+      style={styles.turf}
+      onLayout={({ nativeEvent: { layout } }) => {
+        const width = Math.round(layout.width);
+        const height = Math.round(layout.height);
+        if (width !== size?.width || height !== size.height) setSize({ width, height });
+      }}
+    >
+      <MapPicture
+        id={`turf:${ground?.id}:${size?.width}x${size?.height}`}
+        camera={ground && size && cameraFor(ground.bounds, size, GROUND, MAP_PITCH)}
+        decorate={(style) => styleWithGround(style, ground?.claims ?? [], tokens.zone.owned)}
+      />
+      <View pointerEvents="none" style={styles.fill}>
+        <MapShade />
       </View>
-      {points === undefined ? (
-        <Text accessibilityRole="header" style={styles.heroTitle}>
-          Turf
-        </Text>
-      ) : (
-        <View accessible accessibilityLabel={`${points} Turf points this season`}>
-          <PixelLabel text="Turf points" color={hero.ink} />
-          <Text adjustsFontSizeToFit numberOfLines={1} style={styles.heroPoints}>
-            {points}
-          </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[
+          points === undefined ? 'Turf' : `${points} Turf points, ${under}`,
+          ...(holds ? [`Loops ${turf!.claimCount}`] : []),
+          ...(turf?.lostCount ? [`To win back ${turf.lostCount}`] : []),
+          'View map'
+        ].join('. ')}
+        onPress={onPress}
+        style={({ pressed }) => [styles.turfBody, pressed && styles.pressed]}
+      >
+        <View style={styles.score}>
+          <PixelLabel text="Turf points" color={tokens.text.accent} />
+          {points !== undefined && (
+            <>
+              <Text adjustsFontSizeToFit numberOfLines={1} style={styles.big}>
+                {points}
+              </Text>
+              <Text style={styles.turfUnder}>{under}</Text>
+            </>
+          )}
         </View>
-      )}
-      <View style={styles.heroFoot}>
-        {/* Read out with the points above. */}
-        <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.heroDetail}>
-          {points === undefined ? '' : 'this season'}
-        </Text>
+        {(holds || Boolean(turf?.lostCount)) && (
+          <View style={styles.pills}>
+            {holds && <TurfPill icon="route" label="Loops" value={turf!.claimCount} />}
+            {Boolean(turf?.lostCount) && (
+              <TurfPill icon="flag" label="To win back" value={turf!.lostCount} />
+            )}
+          </View>
+        )}
+      </Pressable>
+      {onReviewLoop && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={action}
-          onPress={onReviewLoop ?? onPress}
-          style={({ pressed }) => [styles.heroAction, pressed && styles.pressed]}
+          accessibilityLabel="Claim your loop"
+          onPress={onReviewLoop}
+          style={({ pressed }) => [styles.claim, pressed && styles.pressed]}
         >
-          <Text style={styles.heroActionText}>{action}</Text>
+          <Text style={styles.claimText}>Claim your loop</Text>
         </Pressable>
-      </View>
+      )}
+      {/* For this map and the quest circles. In the layout, so it covers nothing. */}
+      <MapCreditLabel style={styles.credit} />
     </View>
+  );
+}
+
+/** Challenges to answer or being run. */
+export function NextUpCard({ items, onPress }: { items: readonly NextUp[]; onPress: () => void }) {
+  return (
+    <>
+      <HomeSectionTitle>Up next</HomeSectionTitle>
+      {items.map((item) => (
+        <HomeLinkRow
+          key={item.id}
+          icon="swords"
+          title={item.title}
+          detail={item.detail}
+          accessibilityLabel={`${item.title}. ${item.detail}`}
+          onPress={onPress}
+        />
+      ))}
+    </>
+  );
+}
+
+const FRIENDS = 3;
+
+/** The top of the friends board, always with the runner on it. */
+export function FriendsCard({
+  entries,
+  periodStart = '',
+  onPress
+}: {
+  entries: FriendStandingsResponse['entries'];
+  periodStart?: string;
+  onPress: () => void;
+}) {
+  const { tokens, styles } = useHome();
+  const rows = standingRows({ periodStart, periodEnd: periodStart, entries });
+  const top = rows.slice(0, FRIENDS);
+  const mine = rows.find((row) => row.isSelf);
+  const shown = mine && !top.includes(mine) ? [...top.slice(0, FRIENDS - 1), mine] : top;
+  return (
+    <>
+      <HomeSectionTitle>Friends this week</HomeSectionTitle>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Friends this week. ${shown.map((row) => row.accessibilityLabel).join('. ')}`}
+        onPress={onPress}
+        style={({ pressed }) => [styles.linkSlot, pressed && styles.pressed]}
+      >
+        <GlassCard style={styles.friends}>
+          {shown.map((row) => (
+            <View key={row.accountId} style={styles.row}>
+              <Text style={[styles.friendRank, row.isSelf && { color: tokens.text.accent }]}>
+                {row.rank}
+              </Text>
+              <RunnerAvatar name={row.displayName} avatarKey={row.avatarKey} />
+              <Text numberOfLines={1} style={[styles.title, styles.copy]}>
+                {row.isSelf ? 'You' : row.displayName}
+              </Text>
+              <Text style={styles.detail}>{row.minutesLabel}</Text>
+            </View>
+          ))}
+        </GlassCard>
+      </Pressable>
+    </>
   );
 }
 
@@ -368,38 +575,33 @@ export function HomeLinkRow({
   );
 }
 
-export function QuestCard({
-  title,
-  detail,
-  onPress
-}: {
-  title: string;
-  detail: string;
-  onPress: () => void;
-}) {
+export function QuestCard({ quest, onPress }: { quest: QuestSummary; onPress: () => void }) {
   const { tokens, styles } = useHome();
+  const detail = `${quest.checkpointCount} ${quest.checkpointCount === 1 ? 'stop' : 'stops'} · ${questDistanceLabel(quest.distanceMeters)}`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${detail}`}
+      accessibilityLabel={`${quest.title}, ${detail}`}
       onPress={onPress}
       style={({ pressed }) => [styles.linkSlot, pressed && styles.pressed]}
     >
-      <GlassCard style={styles.quest}>
-        <Image accessible={false} source={questWaterfront} style={styles.questImage} />
-        <View style={[styles.row, styles.link]}>
-          <View style={styles.copy}>
-            <Text style={styles.questTitle}>{title}</Text>
-            <Text style={styles.detail}>{detail}</Text>
-          </View>
-          <NavigationIcon name="chevron" color={tokens.text.primary} size={20} />
+      <GlassCard style={[styles.row, styles.link]}>
+        <QuestCircle quest={quest} />
+        <View style={styles.copy}>
+          <Text style={styles.title}>{quest.title}</Text>
+          <Text style={styles.detail}>{detail}</Text>
         </View>
+        <NavigationIcon name="chevron" color={tokens.text.primary} size={20} />
       </GlassCard>
     </Pressable>
   );
 }
 
-const createStyles = (tokens: SemanticTokens, { card, hero, button }: GlassPalette) =>
+const createStyles = (
+  tokens: SemanticTokens,
+  { card, button, measure }: GlassPalette,
+  solidRaised: string
+) =>
   StyleSheet.create({
     header: {
       alignItems: 'center',
@@ -446,9 +648,9 @@ const createStyles = (tokens: SemanticTokens, { card, hero, button }: GlassPalet
       gap: space.xs,
       paddingVertical: space.sm
     },
-    today: { backgroundColor: card.selected },
+    today: { backgroundColor: button.fill },
     dayLetter: { color: card.textMuted, fontSize: 13, fontWeight: '500' },
-    dayStrong: { color: tokens.text.primary, fontWeight: '700' },
+    dayToday: { color: button.ink, fontWeight: '700' },
     dayDate: {
       color: tokens.text.primary,
       fontSize: 15,
@@ -456,13 +658,10 @@ const createStyles = (tokens: SemanticTokens, { card, hero, button }: GlassPalet
       fontWeight: '700'
     },
     dot: { borderRadius: 4, height: 8, width: 8 },
-    activeDot: {
-      backgroundColor: tokens.brand.lime,
-      borderColor: tokens.text.accent,
-      borderWidth: 1
-    },
+    activeDot: { backgroundColor: measure.ran },
+    todayDot: { backgroundColor: button.ink },
     // Holds its place while the week loads, so what follows doesn't jump.
-    weekCard: { marginBottom: space.lg, minHeight: 148, padding: space.xl },
+    weekCard: { marginBottom: space.lg, minHeight: 148, padding: space.lg },
     cardHeading: { color: tokens.text.primary, fontSize: 17, fontWeight: '600' },
     big: {
       color: tokens.text.primary,
@@ -487,57 +686,109 @@ const createStyles = (tokens: SemanticTokens, { card, hero, button }: GlassPalet
       justifyContent: 'center',
       width: 62
     },
-    stats: {
+    stats: { flexDirection: 'row', marginTop: space.lg },
+    stat: { flex: 1, gap: 6, paddingRight: space.md },
+    statDivider: { borderLeftColor: card.divider, borderLeftWidth: 1, paddingLeft: space.md },
+    statLabel: { color: tokens.text.primary, fontSize: 13, fontWeight: '500' },
+    statRest: {
+      color: card.textMuted,
+      fontSize: 14,
+      fontVariant: ['tabular-nums'],
+      fontWeight: '500'
+    },
+    statValue: { color: tokens.text.primary, fontWeight: '700' },
+    track: { backgroundColor: card.track, borderRadius: 3, height: 6, overflow: 'hidden' },
+    bar: { borderRadius: 3, height: 6 },
+    questsLine: {
+      alignItems: 'center',
       borderTopColor: card.divider,
       borderTopWidth: 1,
       flexDirection: 'row',
+      gap: space.md,
       marginTop: space.lg,
-      paddingTop: space.lg
+      minHeight: 48,
+      paddingTop: space.md
     },
-    stat: { flex: 1, gap: space.xxs },
-    statDivider: { borderLeftColor: card.divider, borderLeftWidth: 1, paddingLeft: space.md },
-    statLabel: { color: card.textMuted, fontSize: 13, fontWeight: '500' },
-    statValue: {
+    circles: { flexDirection: 'row' },
+    questCircle: {
+      alignItems: 'center',
+      backgroundColor: tokens.background.surfaceRaised,
+      borderColor: button.fill,
+      borderRadius: CIRCLE / 2,
+      borderWidth: 1.5,
+      height: CIRCLE,
+      justifyContent: 'center',
+      overflow: 'hidden',
+      width: CIRCLE
+    },
+    questPin: { borderRadius: 4, height: 8, width: 8 },
+    overlap: { marginLeft: -12 },
+    moreCircle: { backgroundColor: button.ink },
+    moreText: { color: button.fill, fontSize: 13, fontWeight: '700' },
+    questsCopy: {
+      borderLeftColor: card.divider,
+      borderLeftWidth: 1,
+      flex: 1,
+      paddingLeft: space.md
+    },
+    turf: {
+      backgroundColor: tokens.background.surface,
+      borderColor: card.border,
+      borderRadius: radius.sheet,
+      borderWidth: 1,
+      marginBottom: space.lg,
+      overflow: 'hidden'
+    },
+    fill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
+    turfBody: { gap: space.md, justifyContent: 'space-between', minHeight: 212, padding: space.lg },
+    score: { width: '58%' },
+    turfUnder: { color: tokens.text.primary, fontSize: 15, fontWeight: '500' },
+    // Wraps rather than overlaps at large text sizes.
+    pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+    pill: {
+      alignItems: 'center',
+      backgroundColor: solidRaised,
+      borderColor: card.border,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: space.sm,
+      minHeight: 40,
+      paddingHorizontal: space.md
+    },
+    pillLabel: { color: card.textMuted, fontSize: 13, fontWeight: '500' },
+    pillValue: {
       color: tokens.text.primary,
-      fontSize: 20,
+      fontSize: 15,
       fontVariant: ['tabular-nums'],
       fontWeight: '700'
     },
-    hero: {
-      borderRadius: radius.sheet,
-      justifyContent: 'center',
-      marginBottom: space.lg,
-      minHeight: 148,
-      overflow: 'hidden',
-      padding: space.xl
-    },
-    heroCells: { bottom: 0, position: 'absolute', right: 0, top: 0, width: '55%' },
-    heroTitle: { color: hero.ink, fontSize: 28, fontWeight: '700' },
-    heroPoints: {
-      color: hero.ink,
-      fontSize: 56,
-      fontVariant: ['tabular-nums'],
-      fontWeight: '600',
-      letterSpacing: -1.5
-    },
-    // Wraps rather than overlaps at large text sizes.
-    heroFoot: {
+    claim: {
       alignItems: 'center',
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: space.sm,
-      justifyContent: 'space-between'
-    },
-    heroDetail: { color: hero.inkMuted, fontSize: 14, fontWeight: '500' },
-    heroAction: {
-      alignItems: 'center',
-      backgroundColor: hero.ink,
+      backgroundColor: button.fill,
       borderRadius: radius.pill,
       justifyContent: 'center',
-      minHeight: 48,
-      paddingHorizontal: space.xl
+      marginBottom: space.lg,
+      marginHorizontal: space.lg,
+      minHeight: 48
     },
-    heroActionText: { color: hero.onInk, fontSize: 15, fontWeight: '700' },
+    claimText: { color: button.ink, fontSize: 15, fontWeight: '700' },
+    credit: {
+      alignSelf: 'flex-end',
+      backgroundColor: 'transparent',
+      color: card.textMuted,
+      marginRight: space.md,
+      marginTop: -space.sm,
+      paddingBottom: space.sm
+    },
+    friends: { gap: space.md, padding: space.lg },
+    friendRank: {
+      color: card.textMuted,
+      fontSize: 15,
+      fontVariant: ['tabular-nums'],
+      fontWeight: '700',
+      minWidth: 18
+    },
     start: {
       alignItems: 'center',
       backgroundColor: button.fill,
@@ -567,8 +818,5 @@ const createStyles = (tokens: SemanticTokens, { card, hero, button }: GlassPalet
       justifyContent: 'center',
       width: 40
     },
-    quest: { overflow: 'hidden' },
-    questImage: { height: 150, width: '100%' },
-    questTitle: { color: tokens.text.primary, fontSize: 20, fontWeight: '700' },
     pressed: { opacity: 0.75 }
   });

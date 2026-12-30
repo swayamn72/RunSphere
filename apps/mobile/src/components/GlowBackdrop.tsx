@@ -4,15 +4,19 @@ import { themeTokens } from '../theme/colour-themes';
 import { useAppTheme } from '../theme/theme';
 import { useGlass } from '../theme/use-glass';
 
+/** Home's glow next to the others (ADR-0030): a hint of the colour, not a wash. */
+const FAINT = 0.35;
+
 /**
  * The colour glows behind a glass screen (ADR-0026). Drawn once and never
  * animated; the screen scrolls over it.
  */
-export function GlowBackdrop() {
+export function GlowBackdrop({ faint = false }: { faint?: boolean }) {
   const { colorScheme, colourTheme } = useAppTheme();
   // Solid even inside a glass scope, where the canvas token is see-through.
   const canvas = themeTokens(colorScheme, colourTheme).solid.background.canvas;
   const { glow } = useGlass();
+  const opacity = glow.opacity * (faint ? FAINT : 1);
   const spots = [
     { id: 'glow-start', color: glow.start, cx: 14, cy: 4 },
     { id: 'glow-end', color: glow.end, cx: 90, cy: 6 }
@@ -38,8 +42,8 @@ export function GlowBackdrop() {
               fx={cx}
               fy={cy}
             >
-              <Stop offset="0" stopColor={color} stopOpacity={glow.opacity} />
-              <Stop offset="0.5" stopColor={color} stopOpacity={glow.opacity * 0.42} />
+              <Stop offset="0" stopColor={color} stopOpacity={opacity} />
+              <Stop offset="0.5" stopColor={color} stopOpacity={opacity * 0.42} />
               <Stop offset="1" stopColor={color} stopOpacity={0} />
             </RadialGradient>
           ))}

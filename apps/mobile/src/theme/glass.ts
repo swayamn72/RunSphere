@@ -34,6 +34,14 @@ export interface GlassPalette {
     readonly icon: string;
   };
   readonly button: { readonly fill: string; readonly ink: string };
+  /** One colour per weekly measure, the same in every theme (ADR-0030). */
+  readonly measure: {
+    readonly time: string;
+    readonly distance: string;
+    readonly days: string;
+    /** Under each day of the week that had a run. */
+    readonly ran: string;
+  };
 }
 
 const heroInk = {
@@ -59,7 +67,8 @@ const build = (scheme: AppColorScheme, theme: ColourTheme): GlassPalette => {
         },
         hero: { stops: hero, ...heroInk },
         bar: { fill: '#1A1C1FF2', border: '#FFFFFF29', selected: '#FFFFFF33', icon: '#FFFFFF' },
-        button: { fill: '#FFFFFF', ink: '#141414' }
+        button: { fill: '#FFFFFF', ink: '#141414' },
+        measure: { time: '#FFB27A', distance: '#7CC8FF', days: '#A8E84F', ran: '#7FE8BE' }
       }
     : {
         glow: { start, end, opacity: 0.85 },
@@ -73,7 +82,8 @@ const build = (scheme: AppColorScheme, theme: ColourTheme): GlassPalette => {
         },
         hero: { stops: hero, ...heroInk },
         bar: { fill: '#FFFFFFF2', border: '#1414141A', selected: '#1414141A', icon: '#141414' },
-        button: { fill: '#141414', ink: '#FFFFFF' }
+        button: { fill: '#141414', ink: '#FFFFFF' },
+        measure: { time: '#B84F14', distance: '#1B6FBE', days: '#47780C', ran: '#0B7F56' }
       };
 };
 

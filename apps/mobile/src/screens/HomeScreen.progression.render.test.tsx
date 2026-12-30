@@ -5,9 +5,10 @@ import React from 'react';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import { appPalette, darkTokens } from '@runsphere/ui';
+import { darkTokens } from '@runsphere/ui';
 import type { Profile, ProgressionSummary, WeeklyGoalResponse } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
+import { glassFor } from '../theme/glass.js';
 import { ApiFailure } from '../api-client.js';
 
 vi.mock('react-native', async () => {
@@ -28,7 +29,7 @@ vi.mock('react-native', async () => {
     View: native('View')
   };
 });
-vi.mock('../maps/MapSurface', () => ({ MapSurface: () => null }));
+vi.mock('../maps/MapPicture', () => ({ MapPicture: () => null }));
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
 
 const { HomeScreen } = await import('./HomeScreen.js');
@@ -104,7 +105,7 @@ const renderHome = async (
       <HomeScreen
         api={api}
         {...(onOpenClaim ? { onOpenClaim } : {})}
-        onStart={() => undefined}
+        onOpenFriends={() => undefined}
         onSelectQuest={() => undefined}
         onOpenChallenges={() => undefined}
         onOpenQuests={() => undefined}
@@ -163,13 +164,13 @@ describe('Home dashboard renders', () => {
     expect(
       hostsMatching(
         renderer,
-        (props) => props['accessibilityLabel'] === '120 Turf points this season'
+        (props) => props['accessibilityLabel'] === '120 Turf points, this season. Loops 2. View map'
       )
     ).toHaveLength(1);
     expect(text).toContain('120');
     expect(text).toContain('this season');
     expect(text).toContain('3.2');
-    expect(text).toContain('Active time');
+    expect(text).toContain('Time');
 
     // Figures the product does not measure never reach the grid.
     for (const absent of ['CALORIES', 'kcal', 'Day Streak', 'ZONES CAPTURED'])
@@ -179,7 +180,7 @@ describe('Home dashboard renders', () => {
   it('marks the active days and reads them out once', async () => {
     const renderer = await renderHome(stubApi({}));
     expect(
-      hostsMatching(renderer, (props) => props['accessibilityLabel'] === 'Active days, 3')
+      hostsMatching(renderer, (props) => props['accessibilityLabel'] === 'Days, 3 of 5')
     ).toHaveLength(1);
 
     const rows = hostsMatching(
@@ -196,7 +197,7 @@ describe('Home dashboard renders', () => {
       .filter((style) => style['width'] === 8);
     expect(dots).toHaveLength(7);
     const fills = dots.map((style) => style['backgroundColor']);
-    expect(fills.map((fill) => fill === appPalette.accent)).toEqual([
+    expect(fills.map((fill) => fill === glassFor('dark', 'lime').measure.ran)).toEqual([
       true,
       true,
       false,
@@ -271,14 +272,48 @@ describe('Home dashboard renders', () => {
       stubApi({ profile: () => Promise.reject(new ApiFailure(404, 'no profile')) })
     );
     const text = renderedText(renderer);
-    expect(text).toContain('Start a run');
+    expect(text).toContain('This week');
     expect(text).not.toContain('Maya Chen');
   });
 
-  it('offers a primary run action without the route discovery card', async () => {
-    const renderer = await renderHome(stubApi({}));
-    expect(renderedText(renderer)).toContain('Start a run');
-    expect(renderedText(renderer)).not.toContain('Find a loop');
+  it('adds rank, challenges and friends only when they answer', async () => {
+    const bare = renderedText(await renderHome(stubApi({})));
+    for (const absent of ['in Mumbai', 'Up next', 'Friends this week', 'To win back'])
+      expect(bare).not.toContain(absent);
+
+    const row = (rank: number, displayName: string, isSelf = false) => ({
+      rank,
+      isSelf,
+      cappedActiveMinutes: 200 - rank * 10,
+      profile: { ...profile, id: `runner-${rank}`, displayName }
+    });
+    const api = {
+      ...stubApi({}),
+      getTerritoryLeaderboard: async () => ({
+        scopeKey: 'Mumbai',
+        entries: [{ rank: 12, isSelf: true }]
+      }),
+      listChallenges: async () => [
+        {
+          id: 'invite',
+          mode: 'active_minutes',
+          lengthDays: 3,
+          status: 'invited',
+          role: 'opponent',
+          opponent: { ...profile, displayName: 'Arjun' }
+        }
+      ],
+      getFriendStandings: async () => ({
+        entries: [row(1, 'Zara'), row(2, 'Dev'), row(3, 'Isha'), row(4, 'Maya', true)]
+      })
+    } as unknown as MobileApiClient;
+    const text = renderedText(await renderHome(api));
+    expect(text).toContain('#12 in Mumbai');
+    expect(text).toContain('Arjun challenged you');
+    // Third place gives way to the runner's own row.
+    expect(text).toContain('Dev');
+    expect(text).not.toContain('Isha');
+    expect(text).toContain('You');
   });
 
   it('offers a ready Turf run and sends its id to the claim flow', async () => {
