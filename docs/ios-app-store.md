@@ -67,6 +67,7 @@ They match the privacy manifest in `app.config.ts`; change both together.
 | Device ID             | Per-installation id sent with a run's verification         |
 | Precise Location      | GPS points of recorded runs                                |
 | Fitness               | Distance, time, pace, splits                               |
+| Health                | Heart rate from Apple Health                               |
 | Contacts              | Friends list and safety contacts                           |
 | Other User Content    | Club names, report notes, appeals                          |
 | Product Interaction   | Route suggestions taken or declined (also Personalisation) |

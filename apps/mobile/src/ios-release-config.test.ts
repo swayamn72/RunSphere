@@ -44,6 +44,7 @@ describe('the committed iOS project', () => {
     });
 
     expect(types).toContain('NSPrivacyCollectedDataTypePreciseLocation');
+    expect(types).toContain('NSPrivacyCollectedDataTypeHealth');
     for (const type of types) expect(manifest).toContain(`<string>${type}</string>`);
   });
 });

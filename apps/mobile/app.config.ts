@@ -66,6 +66,8 @@ const IOS_COLLECTED_DATA_TYPES = [
   collected('PreciseLocation'),
   // Runs: distance, time, pace and splits.
   collected('Fitness'),
+  // Heart rate read from Apple Health or Health Connect.
+  collected('Health'),
   // Friends, and the email of anyone added as a safety contact.
   collected('Contacts'),
   // Club names, report notes and appeals.
