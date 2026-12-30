@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AppState, Linking, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { activityQueue } from './src/activity-queue.native';
 import { accountScopeFor, legacyAccountScopesFor } from './src/account-scope';
@@ -62,6 +62,7 @@ import { needsLegalPrompt, type LegalPrompt } from './src/screens/runs-sharing-p
 import { useAppStyles } from './src/components/styles';
 import { createSessionLogout } from './src/logout-coordinator';
 import { LogoutScreen } from './src/screens/LogoutScreen';
+import { DELETION_DONE_MESSAGE, DELETION_DONE_TITLE } from './src/screens/account-deletion-model';
 import { setGuidanceStore } from './src/loop-guidance';
 import { persistentGuidanceStore } from './src/loop-guidance.native';
 import {
@@ -143,7 +144,8 @@ const sessionLogout = createSessionLogout({
   auth: authStorage,
   queue: activityQueue,
   clearAccount: clearAccountOnPhone,
-  push: { revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore }) }
+  push: { revoke: () => revokePushRegistration({ api: apiClient, store: pushRegistrationStore }) },
+  pushStore: pushRegistrationStore
 });
 const activitySync = createActivitySyncCoordinator(apiClient, activityRecorder);
 const safetyShareSender = createSafetyShareSender({
@@ -279,6 +281,7 @@ function RunSphereApp() {
   const [accountId, setAccountId] = useState<string>();
   // Undefined keeps the current screen. A null target preserves runs on expiry.
   const [signOutTarget, setSignOutTarget] = useState<string | null>();
+  const [accountDeleted, setAccountDeleted] = useState(false);
   useEffect(() => {
     if (!accountId) return;
     const retry = () => void activityRecorder.safety.flush(accountId, apiClient);
@@ -536,8 +539,14 @@ function RunSphereApp() {
     setAccountId(undefined);
     setRunner(undefined);
     setSignOutTarget(undefined);
+    setAccountDeleted(false);
     dispatch({ type: 'logoutComplete' });
   }, []);
+  // The message says this phone has been cleared, so it waits for the cleanup.
+  const finishDeletion = useCallback(() => {
+    finishSession();
+    Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
+  }, [finishSession]);
   const signOut = useCallback((clearAccountId: string | null) => {
     setSignOutTarget((current) => (current === undefined ? clearAccountId : current));
     // Hide the account and stop starting work for it, including on a failed wipe.
@@ -602,8 +611,8 @@ function RunSphereApp() {
     return (
       <LogoutScreen
         clearAccountId={signOutTarget}
-        start={sessionLogout.start}
-        onComplete={finishSession}
+        start={accountDeleted ? sessionLogout.startAfterDeletion : sessionLogout.start}
+        onComplete={accountDeleted ? finishDeletion : finishSession}
       />
     );
   if (initializationState === 'loading') return <GlassScreen edges={['top']} />;
@@ -906,7 +915,10 @@ function RunSphereApp() {
           accountId={accountId}
           initialScreen={profileEntry}
           onLogout={() => signOut(accountId ?? null)}
-          onLogoutComplete={finishSession}
+          onAccountDeleted={() => {
+            setAccountDeleted(true);
+            signOut(accountId ?? null);
+          }}
           onSessionExpired={expireSession}
           onReplayTour={() => setTour({ index: 0 })}
           onStartRun={openRunMap}

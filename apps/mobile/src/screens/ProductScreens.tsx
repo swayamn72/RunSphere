@@ -33,17 +33,12 @@ import type {
   WeeklyGoalResponse
 } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
-import { clearAccountData } from '../account-cleanup';
-import { activityQueue } from '../activity-queue.native';
-import { clearAccountOnPhone } from '../account-on-phone';
-import { authStorage } from '../auth-storage.native';
 import { BackHeader, PrimaryButton, Setting, SettingsGroup, Stat } from '../components/primitives';
 import { AppearanceSettings } from './AppearanceSettings';
 import { ColourThemePicker } from './ColourThemePicker';
 import { useAppTheme } from '../theme/theme';
 import { useAppStyles } from '../components/styles';
 import { useConfirm } from '../components/useConfirm';
-import { pushRegistrationStore } from '../push-registration.native';
 import { homeErrorState, type HomeRemoteState, weeklyGoalState } from './home-state';
 import { AchievementsScreen } from './AchievementsScreen';
 import { ClubsScreen } from './ClubsScreen';
@@ -77,8 +72,6 @@ import {
 } from '../google-sign-in-model';
 import { profileTurfPoints, FAIR_PLAY_PRIVACY } from './profile-overview-model';
 import {
-  DELETION_DONE_MESSAGE,
-  DELETION_DONE_TITLE,
   DELETION_EXPLANATION,
   DELETION_GOOGLE_NOTE,
   DELETION_RETENTION_NOTE,
@@ -208,7 +201,7 @@ export function ProfileScreen({
   cache,
   accountId,
   onLogout,
-  onLogoutComplete,
+  onAccountDeleted,
   onSessionExpired,
   onReplayTour,
   onNavigate,
@@ -219,7 +212,8 @@ export function ProfileScreen({
   cache?: ProfileCache | undefined;
   accountId: string | undefined;
   onLogout: () => void;
-  onLogoutComplete: () => void;
+  /** The account is gone; the app clears this phone and offers a retry if that fails. */
+  onAccountDeleted: () => void;
   onSessionExpired: () => void;
   /** Starts the guided tour again (M9 9.21, 9.25). */
   onReplayTour?: () => void;
@@ -384,18 +378,7 @@ export function ProfileScreen({
       <DeleteAccountScreen
         api={api}
         onBack={() => setScreen('data')}
-        onDeleted={async () => {
-          // The server has already revoked every session; this clears what
-          // the device itself holds for the account.
-          await clearAccountData(
-            activityQueue,
-            authStorage,
-            pushRegistrationStore,
-            accountId ? { clear: () => clearAccountOnPhone(accountId) } : undefined
-          );
-          Alert.alert(DELETION_DONE_TITLE, DELETION_DONE_MESSAGE);
-          onLogoutComplete();
-        }}
+        onDeleted={onAccountDeleted}
         onSessionExpired={onSessionExpired}
       />
     );
@@ -771,7 +754,7 @@ function DeleteAccountScreen({
   api: MobileApiClient;
   google?: GoogleTokenSource;
   onBack: () => void;
-  onDeleted: () => Promise<void>;
+  onDeleted: () => void;
   onSessionExpired: () => void;
 }) {
   const styles = useAppStyles();
@@ -820,7 +803,7 @@ function DeleteAccountScreen({
       return;
     }
     setPassword('');
-    await onDeleted();
+    onDeleted();
   };
   return (
     <>

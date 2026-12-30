@@ -17,4 +17,33 @@ describe('account cleanup', () => {
     expect(push.clear).toHaveBeenCalledOnce();
     expect(recorder.clear).toHaveBeenCalledOnce();
   });
+
+  it('waits for every store before reporting that one failed', async () => {
+    let finishRecorder!: () => void;
+    const recorder = {
+      clear: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishRecorder = resolve;
+          })
+      )
+    };
+    const auth = { clear: vi.fn().mockResolvedValue(undefined) };
+    const push = {
+      read: vi.fn(),
+      save: vi.fn(),
+      clear: vi.fn().mockRejectedValue(new Error('push store busy'))
+    };
+    const failed = vi.fn();
+    const done = clearAccountData({ clear: vi.fn() }, auth, push, recorder).catch(failed);
+    await vi.waitFor(() => {
+      expect(push.clear).toHaveBeenCalledOnce();
+      expect(recorder.clear).toHaveBeenCalledOnce();
+    });
+    expect(auth.clear).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
+    finishRecorder();
+    await done;
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: 'push store busy' }));
+  });
 });

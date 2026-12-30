@@ -11,8 +11,9 @@ export const healthConnectStore: SyncStore = SecureStore;
  * sign-out and deletion, so the next account on a shared phone starts with none.
  */
 export const clearAccountOnPhone = async (accountId: string): Promise<void> => {
-  await Promise.all([
+  const results = await Promise.allSettled([
     activityRecorder.clearAccount(accountId),
     clearHealthConnectState(healthConnectStore, accountId)
   ]);
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
 };

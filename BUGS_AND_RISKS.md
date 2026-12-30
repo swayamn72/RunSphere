@@ -43,6 +43,11 @@ better. Neither saves an unreliable centre. The first-run prompt stays available
 The default request serializer drops query strings and fragments, including Home's route-derived
 map bounds. The URL redactor also covers compass bounds and cursors. Check proxy logs separately.
 
+### B159 — A failed local wipe could strand recordings after account deletion (S1 privacy, fixed 2026-12-30)
+
+After confirmed deletion the app uses the pending logout marker and retries local cleanup. It
+waits for all stores and never resubmits deletion. Session expiry still preserves unsent runs.
+
 ### Closed test 0.2.4 — watch data disclosure — 2026-12-16
 
 - ✅ The signed 0.2.4 bundle (code 7) contains policy version `2026-12-16`. Its upload certificate
