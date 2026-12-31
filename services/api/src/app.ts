@@ -20,6 +20,7 @@ import { registerPolarWebhookRoutes } from './wearables/polar-webhook-routes.js'
 import { registerWahooWebhookRoutes } from './wearables/wahoo-webhook-routes.js';
 import type { WearableSetup } from './wearables/providers.js';
 import { registerWearableRoutes } from './wearables/wearable-routes.js';
+import { registerQuestLookRoutes } from './quest-look-routes.js';
 import { registerQuestRoutes } from './quest-routes.js';
 import { registerAccountPrivacyRoutes } from './account-privacy-routes.js';
 import { registerAccountDeletionPages } from './account-deletion-pages.js';
@@ -199,7 +200,10 @@ export const buildApp = ({
   void app.register(cors, {
     origin(origin, callback) {
       callback(null, origin !== undefined && config.allowedOrigins.includes(origin));
-    }
+    },
+    // The plugin's own default leaves out PUT and DELETE, which the staff
+    // console uses from its own address.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE']
   });
   void app.register(swagger, {
     openapi: {
@@ -255,6 +259,7 @@ export const buildApp = ({
     registerStaffRoutes({ routes, database, authSecret, config });
     registerAuthRoutes({ routes, database, authSecret, googleIdTokens, apple });
     registerQuestRoutes({ routes, database, authSecret });
+    registerQuestLookRoutes({ routes, database, authSecret });
     registerAccountPrivacyRoutes({ routes, database, authSecret, googleIdTokens, apple });
     registerAccountDeletionPages({ routes });
     registerEmailLinkPages({ routes, database });

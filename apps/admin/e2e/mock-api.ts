@@ -31,7 +31,17 @@ export const mockApi = async (
     const reply = (status: number, body: unknown) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (method !== 'GET' && method !== 'OPTIONS')
-      calls.push({ method, path: pathname, body: request.postDataJSON() });
+      calls.push({
+        method,
+        path: pathname,
+        // A picture isn't JSON: its type and size say enough.
+        body: request.headers()['content-type']?.startsWith('image/')
+          ? {
+              type: request.headers()['content-type'],
+              bytes: request.postDataBuffer()?.length ?? 0
+            }
+          : request.postDataJSON()
+      });
 
     if (pathname === '/v1/auth/login')
       return loginFails

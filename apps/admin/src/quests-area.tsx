@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import type { StaffQuest } from '@runsphere/contracts';
-import { getStaffQuests, setQuestTimeLimit } from './api.js';
+import {
+  getStaffQuests,
+  removeQuestPicture,
+  setQuestMascot,
+  setQuestPicture,
+  setQuestTimeLimit
+} from './api.js';
 import type { AreaContext } from './area-types.js';
+import { QuestLooks } from './quest-looks.js';
+import { prepareQuestPicture } from './quest-picture.js';
 import { useAreaLoad } from './use-area-load.js';
 import { Button, SearchableTable, Section, StatusTag } from './ui/index.js';
 
@@ -111,16 +119,43 @@ export function QuestsArea({ quests, loading, onSetLimit }: QuestsAreaProps) {
 export function QuestsAreaLoader({ accessToken, loading, run }: AreaContext) {
   const [quests, setQuests] = useState<readonly StaffQuest[]>([]);
   useAreaLoad(() => run(async () => setQuests((await getStaffQuests(accessToken)).data)));
+  /** Every change answers with the quest as it now is. */
+  const save = (change: () => Promise<StaffQuest>, done: string) =>
+    void run(async () => {
+      const saved = await change();
+      setQuests((current) => current.map((quest) => (quest.id === saved.id ? saved : quest)));
+    }, done);
   return (
-    <QuestsArea
-      quests={quests}
-      loading={loading}
-      onSetLimit={(questId, minutes) =>
-        void run(async () => {
-          const saved = await setQuestTimeLimit(accessToken, questId, minutes);
-          setQuests((current) => current.map((quest) => (quest.id === saved.id ? saved : quest)));
-        }, 'Time limit saved.')
-      }
-    />
+    <>
+      <QuestLooks
+        quests={quests}
+        loading={loading}
+        onPicture={(quest, file) =>
+          save(
+            async () => setQuestPicture(accessToken, quest.id, await prepareQuestPicture(file)),
+            `Picture saved for ${quest.title}.`
+          )
+        }
+        onRemovePicture={(quest) =>
+          save(
+            () => removeQuestPicture(accessToken, quest.id),
+            `Picture removed from ${quest.title}.`
+          )
+        }
+        onMascot={(quest, mascot) =>
+          save(
+            () => setQuestMascot(accessToken, quest.id, mascot),
+            `Mascot saved for ${quest.title}.`
+          )
+        }
+      />
+      <QuestsArea
+        quests={quests}
+        loading={loading}
+        onSetLimit={(questId, minutes) =>
+          save(() => setQuestTimeLimit(accessToken, questId, minutes), 'Time limit saved.')
+        }
+      />
+    </>
   );
 }

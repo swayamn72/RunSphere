@@ -184,6 +184,68 @@ test.describe('quests', () => {
     });
   });
 
+  test('sends a picture as a small JPEG, removes it, and saves a mascot', async ({ page }) => {
+    const quest = {
+      id: 'q-1',
+      title: 'River Bend Run',
+      checkpointCount: 4,
+      estimatedActiveMinutes: 14,
+      timeLimitMinutes: null,
+      published: true,
+      picturePath: null as string | null,
+      mascot: null as string | null
+    };
+    const withPicture = { ...quest, picturePath: '/v1/quests/q-1/picture/abc' };
+    const api = await mockApi(page, {
+      responses: {
+        'GET /v1/staff/quests': { data: [quest] },
+        'PUT /v1/staff/quests/q-1/picture': withPicture,
+        'DELETE /v1/staff/quests/q-1/picture': quest,
+        'PUT /v1/staff/quests/q-1/mascot': { ...quest, mascot: 'coda' }
+      }
+    });
+    await open(page, 'Quests');
+    // A 3000 by 1200 PNG, drawn here so there is no picture to keep in the repo.
+    const png = await page.evaluate(async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 3000, height: 1200 });
+      canvas.getContext('2d')!.fillRect(0, 0, 1500, 1200);
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((made) => done(made!)));
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    const choose = (label: string, buffer: Buffer) =>
+      page.getByLabel(label).setInputFiles({ name: 'place.png', mimeType: 'image/png', buffer });
+
+    await choose('Add the picture for River Bend Run', Buffer.from('not a picture'));
+    await expect(page.getByRole('alert')).toContainText('isn’t a picture');
+    expect(api.calls.filter((call) => call.path.includes('picture'))).toEqual([]);
+
+    await choose('Add the picture for River Bend Run', Buffer.from(png));
+    await expect(page.getByRole('status')).toContainText('Picture saved for River Bend Run.');
+    const sent = api.last()!;
+    expect(sent).toMatchObject({
+      method: 'PUT',
+      path: '/v1/staff/quests/q-1/picture',
+      body: { type: 'image/jpeg' }
+    });
+    expect((sent.body as { bytes: number }).bytes).toBeLessThan(512 * 1024);
+
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('button', { name: 'Remove picture' }).click();
+    await expect(page.getByRole('status')).toContainText('Picture removed from River Bend Run.');
+    expect(api.last()).toMatchObject({
+      method: 'DELETE',
+      path: '/v1/staff/quests/q-1/picture'
+    });
+
+    await page.getByLabel('Mascot for River Bend Run').selectOption('Coda');
+    await expect(page.getByRole('status')).toContainText('Mascot saved for River Bend Run.');
+    expect(api.last()).toEqual({
+      method: 'PUT',
+      path: '/v1/staff/quests/q-1/mascot',
+      body: { mascot: 'coda' }
+    });
+  });
+
   test('refuses a limit outside 1 to 600 minutes before it is sent', async ({ page }) => {
     const api = await mockApi(page, {
       responses: {

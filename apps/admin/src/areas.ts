@@ -104,7 +104,7 @@ export const AREAS: readonly AreaDefinition[] = [
     key: 'quests',
     group: 'operate',
     title: 'Quests',
-    summary: 'How long a runner has to pass every stop on a quest run.',
+    summary: 'Each quest’s picture, mascot and time limit.',
     permitted: canOperateCompetitions,
     roleNote: 'season_operator or admin, matching /v1/staff/quests.'
   },

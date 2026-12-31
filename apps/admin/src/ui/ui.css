@@ -739,3 +739,66 @@
 .rs-row-menu[data-state='open'] {
   background: var(--rs-background-surface-inset);
 }
+
+/* Quest pictures and mascots (ADR-0037) */
+.rs-looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: var(--rs-space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rs-look {
+  display: grid;
+  align-content: start;
+  gap: var(--rs-space-sm);
+  min-width: 0;
+}
+/* The same shape as the card in the app. */
+.rs-look__picture {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 5 / 2;
+  padding: 0;
+  border: 1px solid var(--rs-border-subtle);
+  border-radius: var(--rs-radius-sheet);
+  background: var(--rs-background-surface-inset);
+  color: var(--rs-text-secondary);
+  font-size: var(--rs-type-caption-size);
+  text-align: center;
+}
+.rs-look__picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rs-look__picture span {
+  padding: var(--rs-space-md);
+}
+.rs-look__title {
+  font-size: var(--rs-type-body-size);
+  font-weight: var(--rs-weight-semibold);
+}
+.rs-look__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rs-space-sm);
+}
+label.rs-btn {
+  position: relative;
+}
+label.rs-btn:hover {
+  background: var(--rs-background-surface-inset);
+}
+label.rs-btn:focus-within {
+  outline: 2px solid var(--rs-border-focus);
+  outline-offset: 2px;
+}
+label.rs-btn[aria-disabled='true'] {
+  background: var(--rs-action-disabled);
+  color: var(--rs-text-secondary);
+  border-color: transparent;
+  cursor: not-allowed;
+}

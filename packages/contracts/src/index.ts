@@ -63,6 +63,15 @@ const OpenHoursSchema = Type.Object(
   },
   Strict
 );
+/** The crew, by the names the app's own artwork uses. */
+export const QuestMascotSchema = Type.Union([
+  Type.Literal('rho'),
+  Type.Literal('mira'),
+  Type.Literal('coda'),
+  Type.Literal('bram'),
+  Type.Literal('zuri'),
+  Type.Literal('kavi')
+]);
 export const QuestSummarySchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -83,6 +92,13 @@ export const QuestSummarySchema = Type.Object(
      * Absent when the quest has no limit.
      */
     timeLimitMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 600 })),
+    /**
+     * Where the quest's picture is, from the API's address (ADR-0037). It changes
+     * when the picture does. Absent when staff haven't added one.
+     */
+    picturePath: Type.Optional(Type.String({ maxLength: 200 })),
+    /** Who stands on the quest's card. Absent when staff left it to the app. */
+    mascot: Type.Optional(QuestMascotSchema),
     /** @deprecated Compatibility-only field; v1 API responses never include XP. */
     rewardXp: Type.Optional(Type.Integer({ minimum: 0 }))
   },
@@ -96,7 +112,11 @@ export const StaffQuestSchema = Type.Object(
     checkpointCount: Type.Integer({ minimum: 0 }),
     estimatedActiveMinutes: Type.Integer({ minimum: 1 }),
     timeLimitMinutes: Type.Union([Type.Integer({ minimum: 1, maximum: 600 }), Type.Null()]),
-    published: Type.Boolean()
+    published: Type.Boolean(),
+    /** Null when the app uses one of its own backdrops. */
+    picturePath: Type.Union([Type.String({ maxLength: 200 }), Type.Null()]),
+    /** Null when the app picks someone. */
+    mascot: Type.Union([QuestMascotSchema, Type.Null()])
   },
   Strict
 );
@@ -107,6 +127,11 @@ export const StaffQuestListResponseSchema = Type.Object(
 /** Set or clear (null) a quest's time limit. */
 export const StaffQuestTimeLimitRequestSchema = Type.Object(
   { timeLimitMinutes: Type.Union([Type.Integer({ minimum: 1, maximum: 600 }), Type.Null()]) },
+  Strict
+);
+/** Choose who stands on a quest's card, or null to let the app pick. */
+export const StaffQuestMascotRequestSchema = Type.Object(
+  { mascot: Type.Union([QuestMascotSchema, Type.Null()]) },
   Strict
 );
 export const QuestCheckpointSchema = Type.Object(
@@ -140,6 +165,13 @@ export const QuestParamsSchema = Type.Object(
   { $id: 'QuestParams' }
 );
 /** The reader's own quests (M6.3): taken on, and when finished. */
+export const QuestPictureParamsSchema = Type.Object(
+  {
+    questId: Type.String({ minLength: 1 }),
+    sha256: Type.String({ pattern: '^[0-9a-f]{64}$' })
+  },
+  Strict
+);
 export const QuestStatusSchema = Type.Union([Type.Literal('accepted'), Type.Literal('completed')]);
 export const QuestAcceptResponseSchema = Type.Object(
   { status: QuestStatusSchema, acceptedAt: Type.String({ format: 'date-time' }) },
@@ -1264,6 +1296,9 @@ export type PrivacyZoneRequest = Static<typeof PrivacyZoneRequestSchema>;
 export type PrivacyZoneResponse = Static<typeof PrivacyZoneResponseSchema>;
 export type PrivacyZoneListResponse = Static<typeof PrivacyZoneListResponseSchema>;
 export type QuestAcceptResponse = Static<typeof QuestAcceptResponseSchema>;
+export type QuestMascot = Static<typeof QuestMascotSchema>;
+export type QuestPictureParams = Static<typeof QuestPictureParamsSchema>;
+export type StaffQuestMascotRequest = Static<typeof StaffQuestMascotRequestSchema>;
 export type MyQuest = Static<typeof MyQuestSchema>;
 export type MyQuestListResponse = Static<typeof MyQuestListResponseSchema>;
 export type SafetyShareReceived = Static<typeof SafetyShareReceivedSchema>;

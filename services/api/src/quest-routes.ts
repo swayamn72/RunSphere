@@ -13,8 +13,8 @@ import {
   StaffQuestTimeLimitRequestSchema,
   WeeklyGoalRequestSchema,
   WeeklyGoalResponseSchema,
+  type QuestMascot,
   type QuestParams,
-  type StaffQuest,
   type StaffQuestTimeLimitRequest,
   type WeeklyGoalRequest
 } from '@runsphere/contracts';
@@ -23,6 +23,7 @@ import type { Database } from '@runsphere/db';
 import { requireAccount } from './auth-routes.js';
 import { ACTIVITY_SCORING_TIME } from './progression-core.js';
 import { abandonQuest, acceptQuest, myQuests } from './quest-core.js';
+import { listStaffQuests, questPicturePath, readStaffQuest } from './staff-quests.js';
 import { staffRoles } from './staff-roles.js';
 
 /**
@@ -182,15 +183,20 @@ export const registerQuestRoutes = ({ routes, database, authSecret }: QuestRoute
         checkpoint_count: string;
         map_position?: [number, number] | null;
         time_limit_minutes: number | null;
+        mascot: QuestMascot | null;
+        picture_sha256: string | null;
       }>(
         `SELECT quest.id, quest.title, quest.distance_meters, quest.estimated_active_minutes, quest.accessibility,
            quest.open_hours, quest.time_limit_minutes, count(link.checkpoint_id)::text AS checkpoint_count,
+           look.mascot, look.picture_sha256,
            ((array_agg(ST_AsGeoJSON(ST_PointOnSurface(checkpoint.geometry))::jsonb ORDER BY link.position))[1])->'coordinates' AS map_position
          FROM published_quest_versions quest
          JOIN quest_version_checkpoints link ON link.quest_version_id = quest.id
          JOIN curated_checkpoints checkpoint ON checkpoint.id = link.checkpoint_id
+         LEFT JOIN quest_looks look ON look.quest_key = quest.quest_key
          GROUP BY quest.id, quest.title, quest.distance_meters, quest.estimated_active_minutes,
-           quest.accessibility, quest.open_hours, quest.time_limit_minutes, quest.published_at
+           quest.accessibility, quest.open_hours, quest.time_limit_minutes, quest.published_at,
+           look.mascot, look.picture_sha256
          ORDER BY quest.published_at DESC LIMIT 100`
       );
       return {
@@ -203,7 +209,11 @@ export const registerQuestRoutes = ({ routes, database, authSecret }: QuestRoute
           openHours: quest.open_hours,
           checkpointCount: Number(quest.checkpoint_count),
           ...(quest.map_position ? { mapPosition: quest.map_position } : {}),
-          ...(quest.time_limit_minutes ? { timeLimitMinutes: quest.time_limit_minutes } : {})
+          ...(quest.time_limit_minutes ? { timeLimitMinutes: quest.time_limit_minutes } : {}),
+          ...(quest.picture_sha256
+            ? { picturePath: questPicturePath(quest.id, quest.picture_sha256) }
+            : {}),
+          ...(quest.mascot ? { mascot: quest.mascot } : {})
         }))
       };
     }
@@ -295,16 +305,13 @@ export const registerQuestRoutes = ({ routes, database, authSecret }: QuestRoute
       if (!accountId) return;
       if (!canOperateCompetitions(await staffRoles(database, accountId)))
         return reply.code(403).send({ message: 'Managing quests needs a staff role' });
-      const rows = await database.query<StaffQuestRow>(
-        `${STAFF_QUEST_SELECT}
-         GROUP BY quest.id ORDER BY quest.published_at DESC NULLS LAST, quest.title LIMIT 200`
-      );
+      const quests = await listStaffQuests(database);
       await database.query(
         `INSERT INTO staff_audit_events (staff_account_id, action, target_type, target_count)
          VALUES ($1, 'quest.listed', 'quest', $2)`,
-        [accountId, rows.rows.length]
+        [accountId, quests.length]
       );
-      return { data: rows.rows.map(staffQuestFrom) };
+      return { data: quests };
     }
   );
 
@@ -347,11 +354,7 @@ export const registerQuestRoutes = ({ routes, database, authSecret }: QuestRoute
          VALUES ($1, 'quest.time_limit_set', 'quest', 1)`,
         [accountId]
       );
-      const row = await database.query<StaffQuestRow>(
-        `${STAFF_QUEST_SELECT} WHERE quest.id = $1 GROUP BY quest.id`,
-        [request.params.questId]
-      );
-      return staffQuestFrom(row.rows[0]!);
+      return (await readStaffQuest(database, request.params.questId))!;
     }
   );
 
@@ -407,28 +410,3 @@ export const registerQuestRoutes = ({ routes, database, authSecret }: QuestRoute
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-interface StaffQuestRow {
-  id: string;
-  title: string;
-  estimated_active_minutes: number;
-  time_limit_minutes: number | null;
-  published: boolean;
-  checkpoint_count: string;
-}
-
-const STAFF_QUEST_SELECT = `SELECT quest.id, quest.title, quest.estimated_active_minutes,
-     quest.time_limit_minutes,
-     (quest.published_at IS NOT NULL AND quest.unpublished_at IS NULL) AS published,
-     count(link.checkpoint_id)::text AS checkpoint_count
-   FROM quest_versions quest
-   LEFT JOIN quest_version_checkpoints link ON link.quest_version_id = quest.id`;
-
-const staffQuestFrom = (row: StaffQuestRow): StaffQuest => ({
-  id: row.id,
-  title: row.title,
-  checkpointCount: Number(row.checkpoint_count),
-  estimatedActiveMinutes: Number(row.estimated_active_minutes),
-  timeLimitMinutes: row.time_limit_minutes,
-  published: row.published
-});

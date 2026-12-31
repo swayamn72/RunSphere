@@ -8,6 +8,7 @@ import type {
   EmailTemplate,
   StaffAppeal,
   StaffReport,
+  QuestMascot,
   StaffQuest,
   StaffSanction,
   TerritorySeasonView
@@ -463,6 +464,28 @@ export const setQuestTimeLimit = (accessToken: string, questId: string, minutes:
     'PUT',
     { timeLimitMinutes: minutes }
   );
+
+/** How a quest looks in the app (ADR-0037). */
+export const questPictureUrl = (picturePath: string): string => `${apiBaseUrl}${picturePath}`;
+
+export const setQuestPicture = (accessToken: string, questId: string, picture: Blob) =>
+  authed<StaffQuest>(accessToken, `/v1/staff/quests/${encodeURIComponent(questId)}/picture`, {
+    method: 'PUT',
+    headers: { 'content-type': 'image/jpeg' },
+    body: picture
+  });
+
+export const removeQuestPicture = (accessToken: string, questId: string) =>
+  json<StaffQuest>(
+    accessToken,
+    `/v1/staff/quests/${encodeURIComponent(questId)}/picture`,
+    'DELETE'
+  );
+
+export const setQuestMascot = (accessToken: string, questId: string, mascot: QuestMascot | null) =>
+  json<StaffQuest>(accessToken, `/v1/staff/quests/${encodeURIComponent(questId)}/mascot`, 'PUT', {
+    mascot
+  });
 
 export const getTurfConcentration = (accessToken: string) =>
   authed<TerritoryConcentrationReport>(accessToken, '/v1/staff/territory/concentration');

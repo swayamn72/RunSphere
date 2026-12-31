@@ -11,7 +11,9 @@ const quest = {
   checkpointCount: 4,
   estimatedActiveMinutes: 14,
   timeLimitMinutes: 25,
-  published: true
+  published: true,
+  picturePath: null,
+  mascot: 'zuri'
 };
 const responses = {
   'GET /v1/staff/activity-review-queue': {

@@ -77,6 +77,17 @@ describe('API routes', () => {
       'https://preview-admin.runsphere.test'
     );
     expect(rejected.headers['access-control-allow-origin']).toBeUndefined();
+
+    // The console changes things with PUT and DELETE, which a browser asks about first.
+    const asked = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/staff/quests/q/picture',
+      headers: {
+        origin: 'https://preview-admin.runsphere.test',
+        'access-control-request-method': 'PUT'
+      }
+    });
+    expect(asked.headers['access-control-allow-methods']).toMatch(/PUT.*DELETE/);
   });
 
   it('publishes health, readiness, quests, and staff review in the OpenAPI document', async () => {
