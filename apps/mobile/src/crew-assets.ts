@@ -9,6 +9,10 @@ import firstRun from '../assets/mascot/scenes/first-run.png';
 import friends from '../assets/mascot/scenes/friends.png';
 import nearby from '../assets/mascot/scenes/nearby.png';
 import podium from '../assets/mascot/scenes/podium.png';
+import rhoBalloon from '../assets/mascot/scenes/rho-balloon.png';
+import rhoHide from '../assets/mascot/scenes/rho-hide.png';
+import rhoPeek from '../assets/mascot/scenes/rho-peek.png';
+import rhoPoint from '../assets/mascot/scenes/rho-point.png';
 import rhoSitting from '../assets/mascot/scenes/rho-sitting.png';
 import type { CrewCharacter } from './crew';
 
@@ -37,8 +41,21 @@ export const crewScenes = {
 } satisfies Record<string, ImageSourcePropType>;
 export type CrewScene = keyof typeof crewScenes;
 
-/**
- * Rho sitting on an edge that isn't in the picture. `seat` is how far down the
- * square that edge is: put it on the top of a card and the legs hang over.
- */
-export const seatedRho = { source: rhoSitting, seat: 0.754 } as const;
+export interface RhoPose {
+  readonly source: ImageSourcePropType;
+  /** The square's side, against the sitting picture's, so Rho is the same size in each. */
+  readonly scale: number;
+  /** How far down the square the edge is that Rho sits on, stands on or looks over. */
+  readonly seat: number;
+}
+
+/** Rho on an edge that isn't in the picture: put it on the top of a card. */
+export const rhoPoses = {
+  wave: { source: rhoSitting, scale: 1, seat: 0.754 },
+  run: { source: rho, scale: 0.95, seat: 0.82 },
+  point: { source: rhoPoint, scale: 0.994, seat: 0.757 },
+  peek: { source: rhoPeek, scale: 0.677, seat: 0.911 },
+  balloon: { source: rhoBalloon, scale: 1.059, seat: 0.771 },
+  hide: { source: rhoHide, scale: 0.993, seat: 0.757 }
+} as const satisfies Record<string, RhoPose>;
+export type RhoPoseName = keyof typeof rhoPoses;

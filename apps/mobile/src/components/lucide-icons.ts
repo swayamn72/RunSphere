@@ -11,6 +11,10 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M5 12h14' } },
     { tag: 'path', attributes: { d: 'm12 5 7 7-7 7' } }
   ],
+  'at-sign': [
+    { tag: 'circle', attributes: { cx: '12', cy: '12', r: '4' } },
+    { tag: 'path', attributes: { d: 'M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8' } }
+  ],
   bell: [
     { tag: 'path', attributes: { d: 'M10.268 21a2 2 0 0 0 3.464 0' } },
     {
@@ -95,6 +99,10 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M21 12H9' } },
     { tag: 'path', attributes: { d: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4' } }
   ],
+  mail: [
+    { tag: 'path', attributes: { d: 'm22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7' } },
+    { tag: 'rect', attributes: { x: '2', y: '4', width: '20', height: '16', rx: '2' } }
+  ],
   'map-pin': [
     {
       tag: 'path',
@@ -115,6 +123,15 @@ export const lucideIcons = {
     { tag: 'circle', attributes: { cx: '17.5', cy: '10.5', r: '.5', fill: 'currentColor' } },
     { tag: 'circle', attributes: { cx: '6.5', cy: '12.5', r: '.5', fill: 'currentColor' } },
     { tag: 'circle', attributes: { cx: '8.5', cy: '7.5', r: '.5', fill: 'currentColor' } }
+  ],
+  pencil: [
+    {
+      tag: 'path',
+      attributes: {
+        d: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'
+      }
+    },
+    { tag: 'path', attributes: { d: 'm15 5 4 4' } }
   ],
   'shield-check': [
     {

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -11,27 +11,49 @@ import Animated, {
   withTiming
 } from 'react-native-reanimated';
 import { motion, space, springs } from '@runsphere/ui';
-import { seatedRho } from '../crew-assets';
+import { rhoPoses, type RhoPoseName } from '../crew-assets';
 import { useAppTheme } from '../theme/theme';
 import { SpeechBubble } from './SpeechBubble';
 
 const smooth = Easing.inOut(Easing.sin);
 const SWING_MS = 170;
 
+/** Rho gives way on short phones, so the card and its buttons fit without scrolling. */
+export const rhoSizeFor = (windowHeight: number): number =>
+  Math.round(Math.min(196, Math.max(104, windowHeight * 0.42 - 162)));
+
 /** How far Rho's legs hang over the card, so the card can leave room for them. */
-export const legsOver = (size: number): number => size * (1 - seatedRho.seat);
+export const legsOver = (size: number, pose: RhoPoseName = 'wave'): number =>
+  size * rhoPoses[pose].scale * (1 - rhoPoses[pose].seat);
 
 /**
- * Rho sitting on the top edge of the card that comes right after, with a line
- * to say. He sways once on arriving, from where he sits, and steps out of the
- * way while `away` (the keyboard is up, and the form needs the room). The
- * bubble carries the words, so the picture is decorative.
+ * Rho on the top edge of the card that comes right after, with a line to say.
+ * He sways once on arriving or changing pose, from where he sits, and steps out
+ * of the way while `away` (the keyboard is up, and the form needs the room).
+ * The bubble carries the words, so the picture is decorative.
  */
-export function SeatedRho({ size, line, away }: { size: number; line: string; away: boolean }) {
+export function SeatedRho({
+  size,
+  pose = 'wave',
+  line,
+  away = false,
+  children
+}: {
+  /** The sitting picture's side. Every pose keeps Rho the same size at it. */
+  size: number;
+  pose?: RhoPoseName;
+  line?: string | undefined;
+  away?: boolean;
+  /** Drawn behind Rho, such as confetti. */
+  children?: ReactNode;
+}) {
   const { reduceMotion } = useAppTheme();
   const here = useSharedValue(away ? 0 : 1);
   const turn = useSharedValue(0);
-  const above = size * seatedRho.seat;
+  // The same for every pose, so the card stays put from step to step.
+  const above = size * rhoPoses.wave.seat;
+  const { source, scale, seat } = rhoPoses[pose];
+  const side = size * scale;
 
   useEffect(() => {
     here.value = reduceMotion
@@ -50,7 +72,7 @@ export function SeatedRho({ size, line, away }: { size: number; line: string; aw
       cancelAnimation(turn);
       turn.value = 0;
     };
-  }, [reduceMotion, turn]);
+  }, [pose, reduceMotion, turn]);
 
   const room = useAnimatedStyle(() => ({ height: above * here.value, opacity: here.value }));
   const sway = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }));
@@ -62,25 +84,35 @@ export function SeatedRho({ size, line, away }: { size: number; line: string; aw
       importantForAccessibility={away ? 'no-hide-descendants' : 'auto'}
       style={[styles.stage, room]}
     >
+      {children}
       <Animated.View
         accessible={false}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={[
-          { height: size, transformOrigin: `50% ${seatedRho.seat * 100}%`, width: size },
+          {
+            height: side,
+            marginLeft: (size - side) / 2,
+            marginRight: (size - side) / 2,
+            marginTop: above - side * seat,
+            transformOrigin: `50% ${seat * 100}%`,
+            width: side
+          },
           sway
         ]}
       >
         <Image
           accessible={false}
-          source={seatedRho.source}
+          source={source}
           resizeMode="contain"
-          style={{ height: size, width: size }}
+          style={{ height: side, width: side }}
         />
       </Animated.View>
-      <View style={[styles.bubble, { marginTop: size * 0.1 }]}>
-        <SpeechBubble small line={line} />
-      </View>
+      {line !== undefined && (
+        <View style={[styles.bubble, { marginTop: size * 0.1 }]}>
+          <SpeechBubble key={line} small line={line} />
+        </View>
+      )}
     </Animated.View>
   );
 }
