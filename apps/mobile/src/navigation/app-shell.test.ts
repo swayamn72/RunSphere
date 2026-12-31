@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTabBarVisible, selectAppShell } from './app-shell.js';
+import { isGlassShell, isTabBarVisible, selectAppShell } from './app-shell.js';
 
 const standard = {
   activityRoute: 'idle' as const,
@@ -41,8 +41,13 @@ describe('app shell selection', () => {
   it('gives every surface opened over a tab a focused shell', () => {
     // Each owns a back header; the tab bar underneath it would offer two ways
     // out of the same screen.
-    for (const focus of ['route-preview', 'challenges', 'quests'] as const)
+    for (const focus of ['route-preview', 'challenges'] as const)
       expect(selectAppShell({ ...standard, focus, mapInteractive: true })).toBe('focused-scroll');
+    // The quest list scrolls itself. A quest opened from it still gets the map.
+    const quests = { ...standard, focus: 'quests' as const, mapInteractive: true };
+    expect(selectAppShell(quests)).toBe('focused-list');
+    expect(isTabBarVisible('focused-list')).toBe(false);
+    expect(selectAppShell({ ...quests, hasSelectedQuest: true })).toBe('focused-map');
     expect(isTabBarVisible('focused-scroll')).toBe(false);
   });
 
@@ -63,6 +68,18 @@ describe('app shell selection', () => {
     ).toBe('focused-flex');
     expect(isTabBarVisible('focused-scroll')).toBe(false);
     expect(isTabBarVisible('focused-flex')).toBe(false);
+  });
+
+  it('draws the glow behind everything but maps and the live run (ADR-0026)', () => {
+    const shells = [
+      'tab-scroll',
+      'tab-map',
+      'focused-scroll',
+      'focused-list',
+      'focused-flex',
+      'focused-map'
+    ] as const;
+    expect(shells.filter(isGlassShell)).toEqual(['tab-scroll', 'focused-scroll', 'focused-list']);
   });
 
   it('opens a selected quest on its own edge-to-edge map without the tab bar', () => {

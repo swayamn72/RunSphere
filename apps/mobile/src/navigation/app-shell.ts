@@ -1,6 +1,7 @@
 import type { ActivityRoute, FocusedSurface } from '../activity-flow';
 
-export type AppShell = 'tab-scroll' | 'tab-map' | 'focused-scroll' | 'focused-flex' | 'focused-map';
+export type AppShell =
+  'tab-scroll' | 'tab-map' | 'focused-scroll' | 'focused-list' | 'focused-flex' | 'focused-map';
 
 /** Selects scroll/flex ownership from the explicit activity route. */
 export const selectAppShell = ({
@@ -30,6 +31,9 @@ export const selectAppShell = ({
   // else: it owns its gestures, and its back button is the way out.
   if (hasSelectedQuest && !hasRecording && focus !== 'route-preview' && activityRoute === 'idle')
     return 'focused-map';
+  // The quest list can be long and full of pictures, so it scrolls itself and
+  // only draws the cards near the screen.
+  if (focus === 'quests' && !hasRecording && activityRoute === 'idle') return 'focused-list';
   if (
     hasRecording ||
     hasSelectedQuest ||
@@ -41,6 +45,10 @@ export const selectAppShell = ({
   if (mapInteractive) return 'tab-map';
   return 'tab-scroll';
 };
+
+/** Glass everywhere except over a map, where panels must stay solid (ADR-0026). */
+export const isGlassShell = (shell: AppShell): boolean =>
+  shell === 'tab-scroll' || shell === 'focused-scroll' || shell === 'focused-list';
 
 export const isTabBarVisible = (shell: AppShell): boolean =>
   shell === 'tab-scroll' || shell === 'tab-map';

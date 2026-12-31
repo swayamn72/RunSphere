@@ -723,6 +723,15 @@ describe('mobile API non-JSON answers', () => {
     });
   });
 
+  it('builds a quest’s picture address, and only for one of ours', () => {
+    const client = new MobileApiClient('https://api.runsphere.test', async () => html());
+    expect(client.questPictureUrl({ picturePath: '/v1/quests/q-1/picture/abc' })).toBe(
+      'https://api.runsphere.test/v1/quests/q-1/picture/abc'
+    );
+    expect(client.questPictureUrl({})).toBeUndefined();
+    expect(client.questPictureUrl({ picturePath: '.evil.test/x' })).toBeUndefined();
+  });
+
   it('reports an unreadable quest list as a typed API failure', async () => {
     const client = new MobileApiClient('https://api.runsphere.test', async () => html());
     await expect(client.listQuests()).rejects.toMatchObject({

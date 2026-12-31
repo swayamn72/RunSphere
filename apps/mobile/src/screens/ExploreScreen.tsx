@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { radius, space } from '@runsphere/ui';
 import { FAILURE_COPY } from '../failure-copy';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { Text } from '../components/Text';
-import type { QuestSummary } from '@runsphere/contracts';
+import type { MyQuest, QuestSummary } from '@runsphere/contracts';
 import type { MobileApiClient } from '../api-client';
 import { LoopCallout } from '../components/LoopCallout';
 import { useLoopGuidance } from '../components/useLoopGuidance';
@@ -19,18 +19,17 @@ import {
   filterQuests,
   initialQuestFilters,
   nextCatalogRequestPlan,
-  type QuestAccessibilityFilter,
   type QuestCatalogState,
-  type QuestFilters,
-  type QuestOpenFilter,
-  type QuestTimeFilter
+  type QuestFilters
 } from './explore-model';
+import { questCards, questLooks, type QuestCard } from './quest-list-model';
+import { QuestPictureCard } from './QuestPictureCard';
 import { slopFor } from '../components/touch';
 
 /**
- * The quest list. A plain list rather than a map with a sheet over it: a quest
- * opens on its own map with just its stops (`QuestDetailScreen`), so a map
- * here would show nothing until one is picked, and the turf map stays turf.
+ * The quest list: a picture card for each, with a mascot on it (ADR-0037). A
+ * quest opens on its own map with just its stops (`QuestDetailScreen`), so
+ * there is no map here.
  */
 export function ExploreScreen({
   api,
@@ -51,6 +50,7 @@ export function ExploreScreen({
 }) {
   const { tokens } = useAppTheme();
   const [quests, setQuests] = useState<readonly QuestSummary[]>([]);
+  const [mine, setMine] = useState<readonly MyQuest[]>([]);
   const [catalogState, setCatalogState] = useState<QuestCatalogState>('loading');
   const [filters, setFilters] = useState<QuestFilters>(initialQuestFilters);
   const requestGeneration = useRef(0);
@@ -75,6 +75,19 @@ export function ExploreScreen({
       else setCatalogState(state);
     }
   }, [api, onSessionExpired]);
+  // Which ones you're on or have finished. Without it the list still works, so
+  // a failure says nothing.
+  useEffect(() => {
+    if (dashboardPreviewEnabled) return;
+    let active = true;
+    void api
+      .listMyQuests()
+      .then((result) => active && setMine(result))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
   useEffect(() => {
     void load();
     return () => {
@@ -82,38 +95,68 @@ export function ExploreScreen({
     };
   }, [load]);
 
-  const visibleQuests = filterQuests(quests, filters);
+  const looks = useMemo(() => questLooks(quests), [quests]);
+  const cards = useMemo(
+    () => questCards(filterQuests(quests, filters), looks, mine),
+    [quests, filters, looks, mine]
+  );
   return (
-    <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          onPress={onBack}
-          hitSlop={slopFor(40)}
-          style={[
-            styles.backButton,
-            { backgroundColor: tokens.background.surface, borderColor: tokens.border.subtle }
-          ]}
-        >
-          <Chevron direction="back" color={tokens.text.primary} />
-        </Pressable>
-        <Text accessibilityRole="header" style={[styles.title, { color: tokens.text.primary }]}>
-          Quests
-        </Text>
-      </View>
-      <QuestFiltersBar filters={filters} onChange={setFilters} />
-      <QuestCatalog
-        state={catalogState}
-        quests={visibleQuests}
-        hasCatalog={quests.length > 0}
-        onRetry={() => void load()}
-        onSelectQuest={onSelectQuest}
-        onStart={onStart}
-      />
-    </View>
+    <FlatList
+      data={catalogState === 'ready' ? cards : NO_CARDS}
+      keyExtractor={(card) => card.quest.id}
+      renderItem={({ item, index }) => (
+        <QuestPictureCard
+          card={item}
+          index={index}
+          pictureUrl={api.questPictureUrl(item.quest)}
+          onSelect={onSelectQuest}
+        />
+      )}
+      accessibilityRole="list"
+      showsVerticalScrollIndicator={false}
+      // A clipped row would lose the mascot's leaves, which stick out above it.
+      removeClippedSubviews={false}
+      initialNumToRender={5}
+      windowSize={5}
+      ItemSeparatorComponent={CardGap}
+      style={styles.list}
+      contentContainerStyle={styles.content}
+      ListHeaderComponent={
+        <View style={styles.top}>
+          <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              onPress={onBack}
+              hitSlop={slopFor(40)}
+              style={[
+                styles.backButton,
+                { backgroundColor: tokens.background.surface, borderColor: tokens.border.subtle }
+              ]}
+            >
+              <Chevron direction="back" color={tokens.text.primary} />
+            </Pressable>
+            <Text accessibilityRole="header" style={[styles.title, { color: tokens.text.primary }]}>
+              Quests
+            </Text>
+          </View>
+          {quests.length > 0 && <QuestFiltersBar filters={filters} onChange={setFilters} />}
+        </View>
+      }
+      ListEmptyComponent={
+        <QuestCatalogNotice
+          state={catalogState}
+          onRetry={() => void load()}
+          onStart={onStart}
+          onShowAll={() => setFilters(initialQuestFilters)}
+        />
+      }
+    />
   );
 }
+
+const NO_CARDS: readonly QuestCard[] = [];
+const CardGap = () => <View style={styles.gap} />;
 
 function QuestFiltersBar({
   filters,
@@ -125,46 +168,24 @@ function QuestFiltersBar({
   return (
     <ScrollView
       horizontal
-      accessibilityRole="tablist"
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.filters}
       style={styles.filtersScroll}
     >
       <FilterTab
         label="All"
-        active={filters.open === 'all'}
-        onPress={() => onChange({ ...filters, open: 'all' })}
+        active={!filters.under30 && !filters.stepFree}
+        onPress={() => onChange(initialQuestFilters)}
       />
-      {(['open', 'limited', 'closed'] as QuestOpenFilter[]).map((status) => (
-        <FilterTab
-          key={status}
-          label={status[0]!.toUpperCase() + status.slice(1)}
-          active={filters.open === status}
-          onPress={() => onChange({ ...filters, open: status })}
-        />
-      ))}
       <FilterTab
         label="Under 30 min"
-        active={filters.time === 'under-30'}
-        onPress={() =>
-          onChange({
-            ...filters,
-            time: filters.time === 'under-30' ? 'all' : ('under-30' as QuestTimeFilter)
-          })
-        }
+        active={filters.under30}
+        onPress={() => onChange({ ...filters, under30: !filters.under30 })}
       />
       <FilterTab
         label="Step-free"
-        active={filters.accessibility === 'step-free'}
-        onPress={() =>
-          onChange({
-            ...filters,
-            accessibility:
-              filters.accessibility === 'step-free'
-                ? 'all'
-                : ('step-free' as QuestAccessibilityFilter)
-          })
-        }
+        active={filters.stepFree}
+        onPress={() => onChange({ ...filters, stepFree: !filters.stepFree })}
       />
     </ScrollView>
   );
@@ -182,7 +203,7 @@ function FilterTab({
   const { tokens } = useAppTheme();
   return (
     <Pressable
-      accessibilityRole="tab"
+      accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={onPress}
       style={[
@@ -200,22 +221,18 @@ function FilterTab({
   );
 }
 
-function QuestCatalog({
+/** What the list says when there is no card to show. */
+function QuestCatalogNotice({
   state,
-  quests,
-  hasCatalog,
   onRetry,
-  onSelectQuest,
-  onStart
+  onStart,
+  onShowAll
 }: {
   state: QuestCatalogState;
-  quests: readonly QuestSummary[];
-  hasCatalog: boolean;
   onRetry: () => void;
-  onSelectQuest: (quest: QuestSummary) => void;
   onStart: () => void;
+  onShowAll: () => void;
 }) {
-  const { tokens } = useAppTheme();
   // Guidance is resolved before the state branches so the hook order is fixed;
   // an empty catalog is the only case with anything to say.
   const guidanceCandidates = useMemo<readonly LoopGuidanceCue[]>(
@@ -256,54 +273,16 @@ function QuestCatalog({
         {guidance.cue && <LoopCallout cue={guidance.cue} onDismiss={guidance.dismiss} />}
       </>
     );
-  if (!quests.length && hasCatalog)
-    return <SheetState title="No quests match these filters" copy="Try another filter." />;
   return (
-    <View style={styles.cards} accessibilityRole="list">
-      {quests.map((quest) => (
-        <Pressable
-          key={quest.id}
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${quest.title}`}
-          onPress={() => onSelectQuest(quest)}
-          style={[
-            styles.card,
-            { backgroundColor: tokens.background.surface, borderColor: tokens.border.subtle }
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: tokens.text.primary }]}>{quest.title}</Text>
-            <Text style={[styles.status, { color: statusColor(quest.openHours.status, tokens) }]}>
-              {quest.openHours.status.toUpperCase()}
-            </Text>
-          </View>
-          <Text style={[styles.cardCopy, { color: tokens.text.secondary }]}>
-            {(quest.distanceMeters / 1000).toFixed(1)} km · about {quest.estimatedActiveMinutes} min
-            · {quest.accessibility}
-          </Text>
-          <Text style={[styles.cardCopy, { color: tokens.text.secondary }]}>
-            {quest.checkpointCount} {quest.checkpointCount === 1 ? 'stop' : 'stops'} ·{' '}
-            {quest.openHours.schedule}
-            {quest.timeLimitMinutes ? ` · finish within ${quest.timeLimitMinutes} min` : ''}
-          </Text>
-          <View style={styles.cardChevron}>
-            <Chevron direction="forward" size={18} color={tokens.text.secondary} />
-          </View>
-        </Pressable>
-      ))}
-    </View>
+    <SheetState
+      title="No quests match"
+      copy="Try another filter."
+      action="Show all"
+      onPress={onShowAll}
+    />
   );
 }
 
-const statusColor = (
-  status: QuestSummary['openHours']['status'],
-  tokens: ReturnType<typeof useAppTheme>['tokens']
-) =>
-  status === 'open'
-    ? tokens.status.success
-    : status === 'limited'
-      ? tokens.status.warning
-      : tokens.status.error;
 function SheetState({
   title,
   copy,
@@ -318,7 +297,7 @@ function SheetState({
   const { tokens } = useAppTheme();
   return (
     <View style={styles.sheetState} accessibilityLiveRegion="polite">
-      <Text style={[styles.cardTitle, { color: tokens.text.primary }]}>{title}</Text>
+      <Text style={[styles.noticeTitle, { color: tokens.text.primary }]}>{title}</Text>
       <Text style={[styles.copy, { color: tokens.text.secondary }]}>{copy}</Text>
       {action && onPress && (
         <Pressable
@@ -333,7 +312,12 @@ function SheetState({
   );
 }
 const styles = StyleSheet.create({
-  root: { gap: space.md },
+  // The padding is inside the list, so nothing that sticks out of a card is cut.
+  list: { flex: 1 },
+  content: { flexGrow: 1, padding: space.xl },
+  // Room above the first card for its mascot.
+  top: { gap: space.md, paddingBottom: space.lg },
+  gap: { height: space.lg },
   header: { alignItems: 'center', flexDirection: 'row', gap: space.md },
   backButton: {
     alignItems: 'center',
@@ -343,7 +327,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 40
   },
-  backGlyph: { fontSize: 28, lineHeight: 28 },
   title: { fontSize: 28, fontWeight: '700', letterSpacing: -0.8 },
   copy: { fontSize: 14, lineHeight: 20 },
   // One scrolling row: wrapped chips pushed the list down by a second line.
@@ -355,7 +338,6 @@ const styles = StyleSheet.create({
   },
   // Bleeds to the screen edge so the row reads as scrollable, not cut off.
   filtersScroll: { flexGrow: 0, marginHorizontal: -space.xl, marginTop: space.xs },
-  cardChevron: { bottom: space.lg, position: 'absolute', right: space.lg },
   filter: {
     borderRadius: radius.sheet,
     borderWidth: 1,
@@ -363,18 +345,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: space.md
   },
-  cards: { gap: space.sm },
-  card: { borderRadius: radius.sheet, borderWidth: 1, minHeight: 96, padding: 14 },
-  cardHeader: {
-    alignItems: 'flex-start',
-    flexDirection: 'row',
-    gap: space.sm,
-    justifyContent: 'space-between'
-  },
-  cardTitle: { flex: 1, fontSize: 15, fontWeight: '700' },
-  status: { fontSize: 11, fontWeight: '700', letterSpacing: 0.7 },
-  cardCopy: { fontSize: 12, lineHeight: 18, marginTop: space.xs },
-  select: { fontSize: 13, fontWeight: '700', marginTop: 10 },
+  noticeTitle: { fontSize: 15, fontWeight: '700' },
   sheetState: { gap: space.sm, paddingVertical: space.sm },
   actionButton: {
     alignSelf: 'flex-start',

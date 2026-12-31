@@ -91,7 +91,7 @@ import { clearSnapshots } from './src/maps/map-snapshots';
 import { TabBar } from './src/navigation/TabBar';
 import { useTabAvatar } from './src/navigation/use-tab-avatar';
 import { GlowBackdrop } from './src/components/GlowBackdrop';
-import { isTabBarVisible, selectAppShell } from './src/navigation/app-shell';
+import { isGlassShell, isTabBarVisible, selectAppShell } from './src/navigation/app-shell';
 import {
   activityFlowReducer,
   activityOriginReturn,
@@ -952,8 +952,7 @@ function RunSphereApp() {
     );
 
   const mapShown = content === MAP_SLOT;
-  // Glass everywhere except over a map, where panels must stay solid (ADR-0026).
-  const glass = !mapShown && (shell === 'tab-scroll' || shell === 'focused-scroll');
+  const glass = !mapShown && isGlassShell(shell);
 
   return (
     <ForceTheme>
@@ -1022,7 +1021,7 @@ function RunSphereApp() {
               <SurfaceScope glass={glass}>
                 {mapShown ? null : shell === 'tab-scroll' ? (
                   <TabScrollShell>{content}</TabScrollShell>
-                ) : shell === 'tab-map' || shell === 'focused-map' ? (
+                ) : shell === 'tab-map' || shell === 'focused-map' || shell === 'focused-list' ? (
                   <FocusedFlexShell fullBleed>{content}</FocusedFlexShell>
                 ) : shell === 'focused-scroll' ? (
                   <FocusedScrollShell>{content}</FocusedScrollShell>

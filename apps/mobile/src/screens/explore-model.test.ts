@@ -71,24 +71,12 @@ const detail: QuestDetail = {
 };
 
 describe('Explore catalog model', () => {
-  it('uses only exposed status, accessibility, and active-time filters without changing catalog order', () => {
+  it('filters by time and step-free access without changing the catalog order', () => {
     const catalog = [openQuest, limitedQuest, closedQuest];
     expect(filterQuests(catalog, initialQuestFilters)).toEqual(catalog);
-    expect(filterQuests(catalog, { ...initialQuestFilters, open: 'limited' })).toEqual([
-      limitedQuest
-    ]);
-    expect(filterQuests(catalog, { ...initialQuestFilters, open: 'closed' })).toEqual([
-      closedQuest
-    ]);
-    expect(filterQuests(catalog, { ...initialQuestFilters, accessibility: 'step-free' })).toEqual([
-      openQuest
-    ]);
-    expect(filterQuests(catalog, { ...initialQuestFilters, time: 'under-30' })).toEqual([
-      openQuest
-    ]);
-    expect(filterQuests(catalog, { ...initialQuestFilters, time: '30-to-60' })).toEqual([
-      limitedQuest
-    ]);
+    expect(filterQuests(catalog, { under30: true, stepFree: false })).toEqual([openQuest]);
+    expect(filterQuests(catalog, { under30: false, stepFree: true })).toEqual([openQuest]);
+    expect(filterQuests(catalog, { under30: true, stepFree: true })).toEqual([openQuest]);
   });
 
   it('keeps offline, configuration, expiry, unavailable, error, and closed states distinct', () => {

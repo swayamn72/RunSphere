@@ -7,17 +7,14 @@ import type { LocalGeoJsonLayer } from '../maps/LocalGeoJsonLayers';
 export type QuestCatalogState =
   'loading' | 'ready' | 'empty' | 'offline' | 'error' | 'configuration' | 'session-expired';
 export type QuestDetailState = 'loading' | 'ready' | 'offline' | 'error' | 'unavailable' | 'closed';
-export type QuestOpenFilter = 'all' | 'open' | 'limited' | 'closed';
-export type QuestAccessibilityFilter = 'all' | QuestSummary['accessibility'];
-export type QuestTimeFilter = 'all' | 'under-30' | '30-to-60' | 'over-60';
 
+/** Whether a quest is open shows on its card, so it isn't a filter as well (ADR-0037). */
 export interface QuestFilters {
-  readonly open: QuestOpenFilter;
-  readonly accessibility: QuestAccessibilityFilter;
-  readonly time: QuestTimeFilter;
+  readonly under30: boolean;
+  readonly stepFree: boolean;
 }
 
-export const initialQuestFilters: QuestFilters = { open: 'all', accessibility: 'all', time: 'all' };
+export const initialQuestFilters: QuestFilters = { under30: false, stepFree: false };
 export const catalogStateFor = (quests: readonly QuestSummary[]): QuestCatalogState =>
   quests.length ? 'ready' : 'empty';
 
@@ -38,14 +35,8 @@ export const filterQuests = (
 ): readonly QuestSummary[] =>
   quests.filter(
     (quest) =>
-      (filters.open === 'all' || quest.openHours.status === filters.open) &&
-      (filters.accessibility === 'all' || quest.accessibility === filters.accessibility) &&
-      (filters.time === 'all' ||
-        (filters.time === 'under-30' && quest.estimatedActiveMinutes < 30) ||
-        (filters.time === '30-to-60' &&
-          quest.estimatedActiveMinutes >= 30 &&
-          quest.estimatedActiveMinutes <= 60) ||
-        (filters.time === 'over-60' && quest.estimatedActiveMinutes > 60))
+      (!filters.under30 || quest.estimatedActiveMinutes < 30) &&
+      (!filters.stepFree || quest.accessibility === 'step-free')
   );
 
 /** Errors must take precedence over a stale summary's closed status. */

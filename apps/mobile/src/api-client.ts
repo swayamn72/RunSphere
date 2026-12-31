@@ -473,6 +473,13 @@ export class MobileApiClient {
       });
   }
 
+  /** Where a quest's picture is, for one that has its own (ADR-0037). */
+  questPictureUrl(quest: Pick<QuestSummary, 'picturePath'>): string | undefined {
+    return this.baseUrl && quest.picturePath?.startsWith('/v1/quests/')
+      ? `${this.baseUrl}${quest.picturePath}`
+      : undefined;
+  }
+
   listQuests(): Promise<readonly QuestSummary[]> {
     return this.reads.read('/v1/quests', undefined, () => this.fetchQuestList());
   }

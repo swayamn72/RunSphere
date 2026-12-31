@@ -147,6 +147,11 @@ export const lucideIcons = {
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '6' } },
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '2' } }
   ],
+  timer: [
+    { tag: 'line', attributes: { x1: '10', x2: '14', y1: '2', y2: '2' } },
+    { tag: 'line', attributes: { x1: '12', x2: '15', y1: '14', y2: '11' } },
+    { tag: 'circle', attributes: { cx: '12', cy: '14', r: '8' } }
+  ],
   'user-plus': [
     { tag: 'path', attributes: { d: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2' } },
     { tag: 'circle', attributes: { cx: '9', cy: '7', r: '4' } },
