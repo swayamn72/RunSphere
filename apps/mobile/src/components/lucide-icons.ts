@@ -27,6 +27,7 @@ export const lucideIcons = {
     { tag: 'path', attributes: { d: 'M3 10h18' } }
   ],
   check: [{ tag: 'path', attributes: { d: 'M20 6 9 17l-5-5' } }],
+  'chevron-down': [{ tag: 'path', attributes: { d: 'm6 9 6 6 6-6' } }],
   'circle-question-mark': [
     { tag: 'circle', attributes: { cx: '12', cy: '12', r: '10' } },
     { tag: 'path', attributes: { d: 'M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5' } },
@@ -124,6 +125,10 @@ export const lucideIcons = {
     { tag: 'circle', attributes: { cx: '17.5', cy: '10.5', r: '.5', fill: 'currentColor' } },
     { tag: 'circle', attributes: { cx: '6.5', cy: '12.5', r: '.5', fill: 'currentColor' } },
     { tag: 'circle', attributes: { cx: '8.5', cy: '7.5', r: '.5', fill: 'currentColor' } }
+  ],
+  plus: [
+    { tag: 'path', attributes: { d: 'M5 12h14' } },
+    { tag: 'path', attributes: { d: 'M12 5v14' } }
   ],
   'shield-check': [
     {

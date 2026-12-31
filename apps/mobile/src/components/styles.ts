@@ -466,6 +466,8 @@ export const createAppStyles = (t: SemanticTokens) =>
       marginBottom: space.lg
     },
     headerTrailing: { marginLeft: 'auto' },
+    // A long title wraps on a narrow phone instead of running off its edge.
+    prominentTitle: { flexShrink: 1 },
     prominentBackHeader: { gap: space.md, justifyContent: 'flex-start', marginBottom: space.md },
     backButton: {
       alignItems: 'center',

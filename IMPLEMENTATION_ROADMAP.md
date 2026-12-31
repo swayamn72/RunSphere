@@ -338,7 +338,8 @@ Wearables (ADR-0020, on `main` since 2026-12-15, behind `WEARABLES_ENABLED`, pla
 - 🟡 Step 5: watch brands' clouds. ✅ 5a shared server groundwork (migration 071, sealed tokens,
   connect/callback/disconnect routes, 2026-12-05). ✅ 5b Polar server + worker (sign-in, signed webhook,
   FIT import job, migration 072, `polar:webhook` script, 2026-12-05; needs an AccessLink client to try
-  for real). ✅ 5c app: "Watch accounts" in Watches and devices (2026-12-05).
+  for real). ✅ 5c app: "Watch accounts" in Watches and devices (2026-12-05); 🟡 "Devices & connections"
+  redone 2027-01-01 (connected first, then Add a device; to check on a phone).
 - Steps 6+: Garmin and other brands (partner access first).
 
 - 🟡 "How Turf works" story: five map scenes, first Map visit and map intel. Phone check left.

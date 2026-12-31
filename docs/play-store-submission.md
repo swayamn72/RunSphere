@@ -131,7 +131,7 @@ Check each against the form's current wording before pasting; Play changes it.
   run metrics version 3; `run-detail-layout-model.ts`). Play rejects a declared health
   permission with no visible use, so keep it there.
 - **Writes:** none. TURFR doesn't write to Health Connect.
-- **When access is asked:** only after the user taps Connect beside Health Connect in Profile → Settings →
+- **When access is asked:** only after the user taps + beside Health Connect in Profile → Settings →
   Devices & connections; never at first launch.
 - **Sharing:** health data is not sold, not used for advertising, not shared with third parties
   (stored on TURFR's own server host only), and is deleted with the run or the account. The user
@@ -139,9 +139,9 @@ Check each against the form's current wording before pasting; Play changes it.
 - **Privacy policy:** the policy URL Play has on file. Versions from `2026-12-16` cover Health Connect,
   Polar and heart rate.
 - **Video (about a minute), shot list:** Settings → Devices & connections → the screen's text on
-  what is read → Connect beside Health Connect → Android's sheet listing Exercise and Heart rate → Allow
+  what is read → + beside Health Connect → Android's sheet listing Exercise and Heart rate → Allow
   → Get new runs → a run arrives with "From Health Connect" → open it (Avg and Max heart rate
-  on the run page) → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
+  on the run page) → tap Health Connect → Disconnect → the keep-or-delete choice. Then Android settings → Apps → TURFR →
   Permissions → Health Connect → the "why" link opens "Why TURFR asks for Health Connect" with
   the privacy notice link.
 

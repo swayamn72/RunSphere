@@ -362,6 +362,14 @@ workouts_read offline_data`; the Wahoo id from `/v1/user`; tokens last two hours
     docs come with Starter access (apply at garmin.com/en-US/forms/StarterGarminConnectDeveloperAccess);
     COROS has no public developer program. None is built from memory: each needs its
     current docs first.
+  - **Devices & connections, redone (2027-01-01, the owner's pick of three):** what is connected
+    first, then one "Add a device" list (`screens/DeviceSections.tsx`), shared by the phone's
+    store and the brands (`use-watch-brands.ts`). Tapping a connected device opens Disconnect; the
+    line on what TURFR reads stays in view before anything is connected (Polar's agreement 3.1.2).
+    **Logos:** Health Connect's is Google's own download, on white as its guidelines ask
+    (`assets/brand/health-connect.png`). Apple Health and Polar show a plain icon: Apple's artwork
+    needs its licence accepted by the account holder, may only be in the iPhone app and may not be
+    redistributed, so it can't sit in this public repository; Polar's needs Polar's say-so.
   - **5c, app (built 2026-12-05):** a "Watch accounts" group in "Watches and devices"
     (`screens/WatchBrands.tsx`, words in `watch-brands-model.ts`), shown only for brands the
     API offers. Connect opens the brand's sign-in in the phone's browser with React Native's

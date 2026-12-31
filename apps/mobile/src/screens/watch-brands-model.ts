@@ -18,12 +18,9 @@ export const CONNECT_AGAIN_LABEL = 'Connect again';
 export const CONNECTING_LABEL = 'Opening sign-in…';
 export const FINISHING_LABEL = 'Finishing sign-in…';
 
-/** Said once under the brand, where it matters: what comes in and what doesn't. */
+/** Why a connected brand has no Get new runs button. */
 export const brandNote = (provider: WearableProviderId): string | undefined =>
   provider === 'polar' ? 'New runs come in by themselves.' : undefined;
-
-/** Under a connected brand's name: one line instead of a title, a row and a notice. */
-export const connectedStatus = (lastRun: string) => `Connected · ${lastRun}`;
 
 export const accessLostNote = (provider: WearableProviderId) =>
   `${BRAND_NAMES[provider]} access lost. Reconnect to import runs.`;
@@ -57,14 +54,12 @@ export const finishNotice = (
   }
 };
 
-/** "Last run added 07:42", "Last run added 3 Dec", or none yet. */
+/** "Last run added today", "Last run added 3 Dec", or none yet. */
 export const lastRunLabel = (at: string | undefined, now: Date = new Date()): string => {
   const when = at ? new Date(at) : undefined;
   if (!when || Number.isNaN(when.getTime())) return 'No runs yet';
   const sameDay = when.toDateString() === now.toDateString();
   return `Last run added ${
-    sameDay
-      ? when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
-      : when.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    sameDay ? 'today' : when.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
   }`;
 };

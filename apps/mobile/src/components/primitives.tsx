@@ -209,9 +209,7 @@ export function BackHeader({
         accessibilityRole="header"
         style={
           prominent
-            ? compactTitle
-              ? styles.safetyScreenTitle
-              : styles.screenTitle
+            ? [compactTitle ? styles.safetyScreenTitle : styles.screenTitle, styles.prominentTitle]
             : styles.stepText
         }
       >
