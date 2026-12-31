@@ -42,6 +42,7 @@ import {
   type GoogleTokenSource
 } from '../google-sign-in-model';
 import { OnboardingLocationStep } from './OnboardingLocationStep';
+import { SignInStep } from './SignInStep';
 import { OnboardingSocialStep, type SocialChoices } from './OnboardingSocialStep';
 import { runsReach } from './visibility-preview-model';
 import { WelcomeScreen } from './WelcomeScreen';
@@ -513,7 +514,7 @@ function OnboardingSteps({
         )}
         <View style={styles.formDivider}>
           <View style={styles.formDividerLine} />
-          <Text style={styles.rowDetail}>{registering ? 'Or use email' : 'Or use a password'}</Text>
+          <Text style={styles.rowDetail}>Or use email</Text>
           <View style={styles.formDividerLine} />
         </View>
       </>
@@ -589,23 +590,47 @@ function OnboardingSteps({
               </View>
             </>
           )}
-          {state.step === 'account' && !recovering && !pending && (
+          {state.step === 'account' && !recovering && !pending && !registering && (
+            <SignInStep
+              identifier={state.email}
+              password={state.password}
+              busy={loading}
+              problems={{ identifier: fieldMessage('email'), password: fieldMessage('password') }}
+              notice={authError ? undefined : authNotice}
+              error={authError && !authError.field ? authError.message : undefined}
+              onIdentifier={(email) => updateField('email', { email })}
+              onPassword={(password) => updateField('password', { password })}
+              onSubmit={() => void authenticate()}
+              onApple={apple.available() ? () => void continueWithApple() : undefined}
+              onGoogle={google.available() ? () => void continueWithGoogle() : undefined}
+              onForgot={() => {
+                setAuthError(undefined);
+                setSubmitted(false);
+                setRecovering(true);
+              }}
+              onCreateAccount={() => openAccount('register')}
+              onBack={() => {
+                if (!loading) dispatch({ type: 'back' });
+              }}
+            />
+          )}
+          {state.step === 'account' && !recovering && !pending && registering && (
             <>
               <StepHeader
-                step={registering ? 'Step 1 of 3' : ''}
+                step="Step 1 of 3"
                 onBack={() => {
                   if (!loading) dispatch({ type: 'back' });
                 }}
               />
-              <FormHeading branded title={registering ? 'Create your account' : 'Sign in'} />
+              <FormHeading branded title="Create your account" />
               <View style={styles.formPanel}>
                 {providerButtons}
-                {state.accountMode === 'register' && newAccountFields}
-                <Text style={styles.fieldLabel}>{registering ? 'Email' : 'Email or username'}</Text>
+                {newAccountFields}
+                <Text style={styles.fieldLabel}>Email</Text>
                 <TextInput
-                  accessibilityLabel={registering ? 'Email address' : 'Email or username'}
+                  accessibilityLabel="Email address"
                   autoCapitalize="none"
-                  autoComplete={registering ? 'email' : 'username'}
+                  autoComplete="email"
                   autoCorrect={false}
                   editable={!loading}
                   keyboardType="email-address"
@@ -629,7 +654,7 @@ function OnboardingSteps({
                     accessibilityLabel="Password"
                     autoCapitalize="none"
                     autoCorrect={false}
-                    autoComplete={registering ? 'new-password' : 'current-password'}
+                    autoComplete="new-password"
                     editable={!loading}
                     secureTextEntry={!showPassword}
                     value={state.password}
@@ -654,54 +679,26 @@ function OnboardingSteps({
                     {authNotice}
                   </Text>
                 ) : null}
-                {state.accountMode === 'login' && (
-                  <View style={styles.formLinkRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={styles.formLink}
-                      disabled={loading}
-                      onPress={() => {
-                        setAuthError(undefined);
-                        setSubmitted(false);
-                        setRecovering(true);
-                      }}
-                    >
-                      <Text style={styles.textButton}>Forgot password?</Text>
-                    </Pressable>
-                  </View>
-                )}
-                {state.accountMode === 'register' && legalAgreement}
+                {legalAgreement}
                 {authError && !authError.field && (
                   <Text accessibilityLiveRegion="polite" style={styles.errorText}>
                     {authError.message}
                   </Text>
                 )}
                 <PrimaryButton
-                  label={
-                    loading
-                      ? registering
-                        ? 'Creating account…'
-                        : 'Signing in…'
-                      : registering
-                        ? 'Create account'
-                        : 'Sign in'
-                  }
+                  label={loading ? 'Creating account…' : 'Create account'}
                   disabled={loading}
-                  accessibilityLabel={registering ? 'Create account' : 'Sign in'}
+                  accessibilityLabel="Create account"
                   onPress={() => void authenticate()}
                 />
               </View>
               <Pressable
                 accessibilityRole="button"
                 disabled={loading}
-                onPress={() => openAccount(registering ? 'login' : 'register')}
+                onPress={() => openAccount('login')}
                 style={styles.formFooter}
               >
-                <Text style={styles.textButton}>
-                  {state.accountMode === 'login'
-                    ? 'Need an account? Create one'
-                    : 'Already have an account? Sign in'}
-                </Text>
+                <Text style={styles.textButton}>Already have an account? Sign in</Text>
               </Pressable>
             </>
           )}

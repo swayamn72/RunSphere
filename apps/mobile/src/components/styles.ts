@@ -549,8 +549,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       minHeight: 48,
       marginTop: space.sm
     },
-    formLinkRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg },
-    formLink: { justifyContent: 'center', minHeight: 48 },
     passwordRow: {
       alignItems: 'center',
       backgroundColor: t.background.surfaceInset,

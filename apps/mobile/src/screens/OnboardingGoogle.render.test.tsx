@@ -26,7 +26,9 @@ vi.mock('react-native', async () => {
     Platform: { OS: 'android' },
     StyleSheet: { create: <T,>(styles: T) => styles },
     AppState: { addEventListener: () => ({ remove: () => undefined }) },
-    Linking: { openURL: vi.fn(), openSettings: vi.fn() }
+    Linking: { openURL: vi.fn(), openSettings: vi.fn() },
+    Keyboard: { addListener: () => ({ remove: () => undefined }) },
+    useWindowDimensions: () => ({ width: 390, height: 844 })
   };
 });
 vi.mock('react-native-safe-area-context', async () => {
@@ -45,6 +47,9 @@ vi.mock('react-native-svg', async () => {
   return {
     default: native('Svg'),
     Path: native('Path'),
+    Defs: native('Defs'),
+    LinearGradient: native('LinearGradient'),
+    Stop: native('Stop'),
     Circle: native('Circle'),
     Rect: native('Rect'),
     Line: native('Line')
@@ -131,6 +136,7 @@ vi.mock('./WelcomeScreen', () => ({
     return null;
   }
 }));
+vi.mock('../components/SeatedRho', () => ({ legsOver: () => 0, SeatedRho: () => null }));
 vi.mock('./AccountRecoveryScreen', () => ({ AccountRecoveryScreen: () => null }));
 // Keep the real steps and reducer so Back remounts the same choices as in the app.
 vi.mock('./VisibilityPreview', () => ({ VisibilityPreview: () => null }));
@@ -406,7 +412,7 @@ describe('Account forms', () => {
       email: 'maya_runs',
       password: 'short'
     });
-    expect(texts(renderer)).toContain('Email or username');
+    expect(byLabel(renderer, 'Email or username').length).toBeGreaterThan(0);
     expect(texts(renderer).join(' ')).not.toMatch(/@username|at least 8|check your sign-in/i);
     await submitAccount(renderer, 'Sign in');
     expect(login).toHaveBeenCalledExactlyOnceWith({ username: 'maya_runs', password: 'short' });

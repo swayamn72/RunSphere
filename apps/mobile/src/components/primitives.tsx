@@ -49,6 +49,7 @@ export function PrimaryButton({
   confirmedLabel = 'Saved',
   compact = false,
   outlined = false,
+  arrow = true,
   displayLabel
 }: {
   label: string;
@@ -68,6 +69,8 @@ export function PrimaryButton({
   confirmedLabel?: string;
   compact?: boolean;
   outlined?: boolean;
+  /** Off where the button ends something, like a form, rather than leading on. */
+  arrow?: boolean;
   displayLabel?: string;
 }) {
   const styles = useAppStyles();
@@ -100,7 +103,7 @@ export function PrimaryButton({
           disabled && styles.buttonDisabled
         ]}
       >
-        {!compact && <View style={styles.primaryArrow} />}
+        {!compact && arrow && <View style={styles.primaryArrow} />}
         <Text
           accessibilityLiveRegion={confirmed ? 'polite' : 'none'}
           style={[
@@ -113,7 +116,7 @@ export function PrimaryButton({
         >
           {confirmed ? confirmedLabel : (displayLabel ?? label)}
         </Text>
-        {!compact && (
+        {!compact && arrow && (
           <View style={styles.primaryArrow}>
             <AnimatedIconSwap
               name={confirmed ? 'check' : 'arrow-right'}

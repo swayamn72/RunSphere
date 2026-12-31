@@ -40,6 +40,10 @@ that option. Apple adds rules of its own: deleting an account must revoke its Ap
    iPhone release with Google but not Apple fails to build.
 8. **The display name is optional after Apple.** Apple shares a name at most once, so the username
    stands in when there is none.
+9. **On the sign-in screen the two providers are logos in equal white circles** (2026-12-31), in
+   every colour theme: Apple allows a logo-only button only in black or white, from its own artwork
+   (`theme/apple-brand.ts`), and not its black style on a dark screen. With one provider, as on
+   Android, the full "Continue with…" button shows instead. Sign-up keeps the full buttons.
 
 ## Consequences
 

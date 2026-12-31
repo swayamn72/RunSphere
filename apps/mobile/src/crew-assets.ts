@@ -9,6 +9,7 @@ import firstRun from '../assets/mascot/scenes/first-run.png';
 import friends from '../assets/mascot/scenes/friends.png';
 import nearby from '../assets/mascot/scenes/nearby.png';
 import podium from '../assets/mascot/scenes/podium.png';
+import rhoSitting from '../assets/mascot/scenes/rho-sitting.png';
 import type { CrewCharacter } from './crew';
 
 export interface CrewArt {
@@ -35,3 +36,9 @@ export const crewScenes = {
   podium
 } satisfies Record<string, ImageSourcePropType>;
 export type CrewScene = keyof typeof crewScenes;
+
+/**
+ * Rho sitting on an edge that isn't in the picture. `seat` is how far down the
+ * square that edge is: put it on the top of a card and the legs hang over.
+ */
+export const seatedRho = { source: rhoSitting, seat: 0.754 } as const;

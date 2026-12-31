@@ -1,3 +1,4 @@
+import type { ComponentPropsWithRef } from 'react';
 import {
   Text as NativeText,
   TextInput as NativeTextInput,
@@ -20,7 +21,11 @@ export function Text(props: TextProps) {
   );
 }
 
-export function TextInput(props: TextInputProps) {
+/** What a `ref` on `TextInput` holds: focus, blur and clear. */
+export type TextInputHandle = NativeTextInput;
+
+/** `ref` passes through, so one field can hand over to the next. */
+export function TextInput(props: ComponentPropsWithRef<typeof NativeTextInput>) {
   return (
     <NativeTextInput
       {...props}
