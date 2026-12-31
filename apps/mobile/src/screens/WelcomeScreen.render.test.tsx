@@ -31,6 +31,8 @@ vi.mock('react-native', async () => {
       }
     },
     Image: native('Image'),
+    Keyboard: { addListener: () => ({ remove: () => undefined }) },
+    Platform: { OS: 'android' },
     PanResponder: {
       create: (handlers: unknown) => {
         device.gesture = handlers;
@@ -40,7 +42,8 @@ vi.mock('react-native', async () => {
     Pressable: native('Pressable'),
     StyleSheet: { create: <T,>(styles: T) => styles },
     Text: native('Text'),
-    View: native('View')
+    View: native('View'),
+    useWindowDimensions: () => ({ width: 390, height: 844 })
   };
 });
 vi.mock('../theme/theme', () => themeMock('light'));
@@ -48,19 +51,14 @@ vi.mock('../theme/theme', () => themeMock('light'));
 const { WelcomeScreen } = await import('./WelcomeScreen.js');
 const { initialWelcomeState } = await import('./welcome-model.js');
 
-const legal = [
-  { page: 'privacy' as const, label: 'Privacy notice', value: '', url: 'https://x.test/privacy' },
-  { page: 'terms' as const, label: 'Terms of use', value: '', url: 'https://x.test/terms' }
-];
-
-const mount = async (links = legal) => {
-  const handlers = { onGetStarted: vi.fn(), onSignIn: vi.fn(), onOpenLegal: vi.fn() };
+const mount = async () => {
+  const handlers = { onGetStarted: vi.fn(), onSignIn: vi.fn() };
   device.back = undefined;
   let latest: WelcomeState = initialWelcomeState;
   const Host = () => {
     const [state, setState] = React.useState(initialWelcomeState);
     latest = state;
-    return <WelcomeScreen state={state} onChange={setState} legal={links} {...handlers} />;
+    return <WelcomeScreen state={state} onChange={setState} {...handlers} />;
   };
   let renderer!: ReactTestRenderer;
   await act(async () => {
@@ -93,46 +91,47 @@ const drag = (dx: number, dy: number) =>
 const release = (dx: number, dy: number) =>
   act(async () => (device.gesture as Handlers).onPanResponderRelease({}, { dx, dy }));
 
+const bars = (hosts: Awaited<ReturnType<typeof mount>>['hosts']) =>
+  hosts((props) => props['accessibilityRole'] === 'progressbar')[0]!.props['accessibilityLabel'];
+
 describe('welcome steps', () => {
-  it('walks from Rho’s hello to sign-up, keeping the goal and the picked runner', async () => {
-    const { handlers, press, text, state } = await mount();
-    expect(text()).toContain('What brings you out?');
-    await press('Run with friends');
-    await press('Continue');
+  it('walks from picking a runner to sign-up, keeping the pick', async () => {
+    const { handlers, hosts, press, text, state } = await mount();
     expect(text()).toContain('Pick your runner');
+    expect(bars(hosts)).toBe('Step 1 of 6');
     await press('Coda');
     await press('Continue');
-    expect(state()).toMatchObject({ goal: 'friends', crew: 'coda', step: 'loop' });
+    expect(state()).toMatchObject({ crew: 'coda', step: 'loop', claimed: false });
+    expect(bars(hosts)).toBe('Step 2 of 6');
     await drag(-104, 6);
+    // Claimed on the same screen, with Continue where it was.
     expect(text()).toContain('That’s how you claim');
-    expect(text()).toContain('add friends');
-    await press('Create my account');
+    expect(bars(hosts)).toBe('Step 2 of 6');
+    expect(handlers.onGetStarted).not.toHaveBeenCalled();
+    await press('Continue');
     expect(handlers.onGetStarted).toHaveBeenCalledOnce();
   });
 
   it('waits for the loop to close, and lets a stray drag go', async () => {
     const { hosts, press, state } = await mount();
     await press('Continue');
-    await press('Continue');
     expect(hosts((props) => props['disabled'] === true)).toHaveLength(1);
     await drag(30, 60);
     await release(30, 60);
-    expect(state().step).toBe('loop');
+    expect(state().claimed).toBe(false);
   });
 
   it('closes the loop with a tap or a screen reader too', async () => {
     const tapped = await mount();
     await tapped.press('Continue');
-    await tapped.press('Continue');
     await release(1, 1);
-    expect(tapped.state().step).toBe('claimed');
+    expect(tapped.state().claimed).toBe(true);
 
     const spoken = await mount();
     await spoken.press('Continue');
-    await spoken.press('Continue');
     const [dot] = spoken.hosts((props) => props['accessibilityLabel'] === 'Close the loop');
     await act(async () => (dot!.props['onAccessibilityAction'] as () => void)());
-    expect(spoken.state().step).toBe('claimed');
+    expect(spoken.state().claimed).toBe(true);
   });
 
   it('goes back a step, and leaves Android’s back button alone on the first', async () => {
@@ -140,27 +139,20 @@ describe('welcome steps', () => {
     expect(device.back).toBeUndefined();
     await press('Continue');
     await act(async () => void device.back!());
-    expect(state().step).toBe('hello');
+    expect(state().step).toBe('runner');
     await press('Continue');
-    await press('Back');
-    expect(state().step).toBe('hello');
+    await press('Go back');
+    expect(state().step).toBe('runner');
   });
 
-  it('skips to sign-up without choosing a picture, and signs in from the first step', async () => {
+  it('lets the practice be skipped, and signs in from the first step', async () => {
     const { handlers, press, state } = await mount();
-    await press('Skip to sign up');
-    expect(handlers.onGetStarted).toHaveBeenCalledOnce();
-    expect(state().crew).toBeUndefined();
     await press('I already have an account');
     expect(handlers.onSignIn).toHaveBeenCalledOnce();
-  });
-
-  it('opens a legal page, and shows no links when there is nowhere to link', async () => {
-    const { handlers, hosts, press } = await mount();
-    const links = (props: Record<string, unknown>) => props['accessibilityRole'] === 'link';
-    expect(hosts(links)).toHaveLength(2);
-    await press('Privacy notice');
-    expect(handlers.onOpenLegal).toHaveBeenCalledWith('https://x.test/privacy');
-    expect((await mount([])).hosts(links)).toHaveLength(0);
+    await press('Mira');
+    await press('Continue');
+    await press('Skip to sign up');
+    expect(handlers.onGetStarted).toHaveBeenCalledOnce();
+    expect(state().crew).toBe('mira');
   });
 });

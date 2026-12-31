@@ -1,28 +1,23 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { radius, space, type SemanticTokens } from '@runsphere/ui';
-import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
 import { AppleSignInButton } from '../components/AppleSignInButton';
+import { FormError, FormField, PasswordField } from '../components/FormField';
 import { Brand } from '../components/FormHeading';
 import { GlassCard } from '../components/GlassCard';
 import { GlowEdge } from '../components/GlowEdge';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
-import { Icon } from '../components/Icon';
 import { Chevron } from '../components/Chevron';
 import { Pressable } from '../components/Pressable';
 import { PrimaryButton } from '../components/primitives';
 import { ProviderLogoButton } from '../components/ProviderLogoButton';
-import { SeatedRho, legsOver } from '../components/SeatedRho';
-import { Text, TextInput, type TextInputHandle } from '../components/Text';
+import { SeatedRho, legsOver, rhoSizeFor } from '../components/SeatedRho';
+import { Text, type TextInputHandle } from '../components/Text';
 import { slopFor } from '../components/touch';
 import { useKeyboardOpen } from '../components/useKeyboardOpen';
 import { useAppTheme } from '../theme/theme';
 
 const CARD_CORNER = 32;
-
-/** Rho gives way on short phones, so every way to sign in fits without scrolling. */
-export const rhoSizeFor = (windowHeight: number): number =>
-  Math.round(Math.min(196, Math.max(104, windowHeight * 0.42 - 162)));
 
 /**
  * Sign in: Rho on a glass card with the password form, and Apple and Google
@@ -49,8 +44,8 @@ export function SignInStep({
   identifier: string;
   password: string;
   busy: boolean;
-  /** What is wrong with each field, drawn under it. */
-  problems: { identifier: ReactNode; password: ReactNode };
+  /** What is wrong with each field, shown under it. */
+  problems: { identifier: string | undefined; password: string | undefined };
   notice: string | undefined;
   /** A problem that belongs to no field, such as wrong details or no connection. */
   error: string | undefined;
@@ -68,7 +63,6 @@ export function SignInStep({
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const { height } = useWindowDimensions();
   const typing = useKeyboardOpen();
-  const [showPassword, setShowPassword] = useState(false);
   const passwordField = useRef<TextInputHandle>(null);
   const rho = rhoSizeFor(height);
 
@@ -99,71 +93,37 @@ export function SignInStep({
         <Text accessibilityRole="header" style={styles.title}>
           Sign in
         </Text>
-        <View style={styles.field}>
-          <View style={styles.fieldIcon}>
-            <Icon name="user" color={tokens.text.secondary} size={20} />
-          </View>
-          <TextInput
-            accessibilityLabel="Email or username"
-            autoCapitalize="none"
-            autoComplete="username"
-            autoCorrect={false}
-            editable={!busy}
-            keyboardType="email-address"
-            onChangeText={onIdentifier}
-            onSubmitEditing={() => passwordField.current?.focus()}
-            placeholder="Email or username"
-            placeholderTextColor={tokens.text.secondary}
-            returnKeyType="next"
-            style={styles.input}
-            submitBehavior="submit"
-            value={identifier}
-          />
-        </View>
-        {problems.identifier}
-        <View style={styles.field}>
-          <View style={styles.fieldIcon}>
-            <Icon name="lock" color={tokens.text.secondary} size={20} />
-          </View>
-          <TextInput
-            ref={passwordField}
-            accessibilityLabel="Password"
-            autoCapitalize="none"
-            autoComplete="current-password"
-            autoCorrect={false}
-            editable={!busy}
-            onChangeText={onPassword}
-            onSubmitEditing={onSubmit}
-            placeholder="Password"
-            placeholderTextColor={tokens.text.secondary}
-            returnKeyType="go"
-            secureTextEntry={!showPassword}
-            style={styles.input}
-            value={password}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-            onPress={() => setShowPassword((visible) => !visible)}
-            style={styles.reveal}
-          >
-            <AnimatedIconSwap
-              name={showPassword ? 'eye-off' : 'eye'}
-              color={tokens.text.secondary}
-            />
-          </Pressable>
-        </View>
-        {problems.password}
+        <FormField
+          icon="user"
+          label="Email or username"
+          autoCapitalize="none"
+          autoComplete="username"
+          autoCorrect={false}
+          editable={!busy}
+          keyboardType="email-address"
+          onChangeText={onIdentifier}
+          onSubmitEditing={() => passwordField.current?.focus()}
+          returnKeyType="next"
+          submitBehavior="submit"
+          value={identifier}
+        />
+        <FormError>{problems.identifier}</FormError>
+        <PasswordField
+          ref={passwordField}
+          autoComplete="current-password"
+          editable={!busy}
+          onChangeText={onPassword}
+          onSubmitEditing={onSubmit}
+          returnKeyType="go"
+          value={password}
+        />
+        <FormError>{problems.password}</FormError>
         {notice ? (
           <Text accessibilityLiveRegion="polite" style={styles.notice}>
             {notice}
           </Text>
         ) : null}
-        {error ? (
-          <Text accessibilityLiveRegion="polite" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
+        <FormError>{error}</FormError>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Forgot password?"
@@ -236,37 +196,7 @@ const createStyles = (t: SemanticTokens) =>
     brand: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
     card: { borderRadius: CARD_CORNER, padding: space.xl },
     title: { color: t.text.primary, fontSize: 28, fontWeight: '700', letterSpacing: -0.6 },
-    field: {
-      alignItems: 'center',
-      backgroundColor: t.background.surfaceInset,
-      borderColor: t.border.subtle,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      flexDirection: 'row',
-      gap: space.md,
-      marginTop: space.md,
-      minHeight: 56,
-      paddingLeft: space.lg
-    },
-    fieldIcon: { flexShrink: 0, width: 20 },
-    input: {
-      alignSelf: 'stretch',
-      color: t.text.primary,
-      flex: 1,
-      fontSize: 15,
-      minHeight: 54,
-      minWidth: 0,
-      paddingRight: space.md
-    },
-    reveal: { alignItems: 'center', height: 54, justifyContent: 'center', width: 54 },
     notice: { color: t.text.secondary, fontSize: 14, lineHeight: 20, marginTop: space.md },
-    error: {
-      color: t.text.danger,
-      fontSize: 14,
-      fontWeight: '600',
-      lineHeight: 20,
-      marginTop: space.md
-    },
     forgot: { alignSelf: 'flex-end', justifyContent: 'center', minHeight: 44 },
     link: { color: t.text.accent, fontSize: 15, fontWeight: '700' },
     or: {

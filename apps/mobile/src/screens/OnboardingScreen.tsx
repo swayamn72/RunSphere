@@ -3,13 +3,12 @@ import { failureMessage } from '../failure-copy';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { AppState, Linking, ScrollView, View } from 'react-native';
+import { AppState, Linking, ScrollView } from 'react-native';
 import { Pressable } from '../components/Pressable';
 // Not React Native's own, which insets nothing on Android's edge-to-edge screens.
 import { GlassScreen } from '../components/GlassScreen';
-import { Text, TextInput } from '../components/Text';
+import { Text } from '../components/Text';
 import { useAppTheme } from '../theme/theme';
-import { AnimatedIconSwap } from '../components/AnimatedIconSwap';
 import { statusBarStyleFor } from '../theme/theme-state';
 import type { MobileApiClient } from '../api-client';
 import { AuthFailure } from '../auth-failure';
@@ -23,35 +22,42 @@ import {
 } from '../onboarding';
 import { appleTokens } from '../apple-sign-in';
 import {
-  APPLE_DETAILS_LEAD,
   APPLE_TOKEN_EXPIRED,
   appleTokenProblem,
   type AppleCredential,
   type AppleTokenSource
 } from '../apple-sign-in-model';
-import { AppleSignInButton } from '../components/AppleSignInButton';
 import { googleTokens } from '../google-sign-in';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
-import { Chevron } from '../components/Chevron';
 import { FormHeading } from '../components/FormHeading';
 import {
-  GOOGLE_DETAILS_LEAD,
-  GOOGLE_DETAILS_TITLE,
   GOOGLE_TOKEN_EXPIRED,
   googleTokenProblem,
   type GoogleTokenSource
 } from '../google-sign-in-model';
 import { OnboardingLocationStep } from './OnboardingLocationStep';
 import { SignInStep } from './SignInStep';
-import { OnboardingSocialStep, type SocialChoices } from './OnboardingSocialStep';
-import { runsReach } from './visibility-preview-model';
+import { SignUpSteps } from './SignUpSteps';
+import {
+  anotherUsername,
+  stepAsking,
+  stepBefore,
+  stepHasProblems,
+  suggestUsername,
+  type SignUpStep
+} from './sign-up-model';
+import { OnboardingSocialStep } from './OnboardingSocialStep';
 import { WelcomeScreen } from './WelcomeScreen';
 import { initialWelcomeState } from './welcome-model';
 import { avatarKeyFor } from '../crew';
 import { AccountRecoveryScreen } from './AccountRecoveryScreen';
-import { SIGN_UP_AGREEMENT, legalLinks } from './legal-model';
+import { legalLinks } from './legal-model';
 import { LEGAL_POLICY_VERSION, normalizeUsername } from '@runsphere/domain';
-import type { AccountMode, initialOnboardingState, onboardingReducer } from '../onboarding';
+import type {
+  AccountFieldName,
+  AccountMode,
+  initialOnboardingState,
+  onboardingReducer
+} from '../onboarding';
 import { PrimaryButton, StepHeader } from '../components/primitives';
 import { KeyboardSafe } from '../components/ScreenShell';
 import { useAppStyles } from '../components/styles';
@@ -65,7 +71,9 @@ type PendingSignUp =
       readonly proof: Pick<AppleCredential, 'identityToken' | 'nonce'> & { readonly grant: string };
     };
 
-type AccountField = keyof ReturnType<typeof accountFieldProblems>;
+/** A slow lookup must not hold up sign-up: Create account checks the name again. */
+const USERNAME_CHECK_MS = 3_000;
+
 type AccountUpdate = Extract<Parameters<typeof onboardingReducer>[1], { type: 'updateAccount' }>;
 
 interface OnboardingProps {
@@ -97,14 +105,13 @@ function OnboardingSteps({
   apple = appleTokens
 }: OnboardingProps) {
   const styles = useAppStyles();
-  const { colorScheme, tokens } = useAppTheme();
+  const { colorScheme } = useAppTheme();
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState<{
     message: string;
-    field?: AccountField;
+    field?: AccountFieldName;
     kind?: AuthFailure['kind'];
   }>();
-  const [showPassword, setShowPassword] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   /** Forgot password replaces the sign-in form until it's done or backed out of. */
   const [recovering, setRecovering] = useState(false);
@@ -117,14 +124,9 @@ function OnboardingSteps({
    * again with them. Kept only in memory and only for this step.
    */
   const [pending, setPending] = useState<PendingSignUp>();
-  /**
-   * Step 2's choices, kept here because Back from the location step mounts it
-   * again: starting over from the defaults would make a private runner public.
-   */
-  const [socialChoices, setSocialChoices] = useState<SocialChoices>();
-  const runsPrivate =
-    socialChoices !== undefined &&
-    runsReach(socialChoices.profile, socialChoices.runs) === 'only_me';
+  const [signUpStep, setSignUpStep] = useState<SignUpStep>('join');
+  /** The username is a field to edit. Until then it follows the name typed. */
+  const [usernameOpen, setUsernameOpen] = useState(false);
   const legal = legalLinks((page) => api.legalPageUrl(page));
 
   // A returning runner's switch starts off even if their saved preference is on.
@@ -155,7 +157,14 @@ function OnboardingSteps({
       : pending?.provider === 'apple'
         ? appleDetailsProblems(state)
         : accountFieldProblems(state);
-  const updateField = (field: AccountField, update: Omit<AccountUpdate, 'type'>) => {
+  const signingUp = registering || pending !== undefined;
+  /** Whether there is more than email to choose from. */
+  const choice = apple.available() || google.available();
+  const goTo = (step: SignUpStep) => {
+    setSubmitted(false);
+    setSignUpStep(step);
+  };
+  const updateField = (field: AccountFieldName, update: Omit<AccountUpdate, 'type'>) => {
     if (authError && (!authError.field || authError.field === field)) setAuthError(undefined);
     dispatch({ type: 'updateAccount', ...update });
   };
@@ -163,20 +172,14 @@ function OnboardingSteps({
     setPending(undefined);
     setAuthError(undefined);
     setAuthNotice(undefined);
-    setShowPassword(false);
-    setSubmitted(false);
+    goTo(choice ? 'join' : 'email');
     dispatch({ type: 'startAccount', mode });
   };
-  const fieldMessage = (field: AccountField) => {
-    const problem = authError?.field === field ? authError.message : submitted && problems[field];
-    if (!problem) return null;
-    return (
-      <Text accessibilityLiveRegion="polite" style={styles.accountFieldError}>
-        {problem}
-      </Text>
-    );
+  /** What to say beside each field, once the runner has tried to move on. */
+  const shown: Partial<Record<AccountFieldName, string>> = {
+    ...(submitted ? problems : {}),
+    ...(authError?.field ? { [authError.field]: authError.message } : {})
   };
-  const emailConflict = authError?.kind === 'account-exists';
   const validateSubmission = () => {
     setSubmitted(true);
     setAuthError(undefined);
@@ -196,6 +199,28 @@ function OnboardingSteps({
         ...(welcome.crew ? { cosmetic: { avatarKey: avatarKeyFor(welcome.crew) } } : {})
       })
       .catch(() => undefined);
+  };
+  /** Offers another username like the one that is gone, and says so beside it. */
+  const offerAnotherUsername = (taken: string) => {
+    dispatch({ type: 'updateAccount', username: anotherUsername(taken, Math.random()) });
+    setUsernameOpen(true);
+    goTo('name');
+    setAuthError({ message: `@${taken} is taken. How about this one?`, field: 'username' });
+  };
+  /** The server's answer, on the screen that asks for whatever it was about. */
+  const showSignUpFailure = (
+    message: string,
+    field: AccountFieldName | undefined,
+    kind?: AuthFailure['kind']
+  ) => {
+    if (kind === 'username-taken') {
+      offerAnotherUsername(normalizeUsername(state.username));
+      return;
+    }
+    // A Google or Apple sign-up has no email screen to go back to.
+    const asked = pending && (field === 'email' || field === 'password') ? undefined : field;
+    if (asked) goTo(stepAsking(asked));
+    setAuthError({ message, ...(asked ? { field: asked } : {}), ...(kind ? { kind } : {}) });
   };
   const authenticate = async () => {
     if (loading || !validateSubmission()) return;
@@ -232,7 +257,8 @@ function OnboardingSteps({
           registering && error.kind === 'invalid-request' && !field
             ? "We couldn't create your account. Try again in a moment."
             : error.message;
-        setAuthError({ message, ...(field ? { field } : {}), kind: error.kind });
+        if (registering) showSignUpFailure(message, field, error.kind);
+        else setAuthError({ message, ...(field ? { field } : {}), kind: error.kind });
       } else {
         setAuthError({
           message: failureMessage(
@@ -249,10 +275,8 @@ function OnboardingSteps({
   };
   const showAuthFailure = (error: unknown, fallback: string) => {
     if (error instanceof AuthFailure) {
-      const field =
-        error.registrationIssue?.field ??
-        (error.kind === 'username-taken' ? ('username' as const) : undefined);
-      setAuthError({ message: error.message, ...(field ? { field } : {}), kind: error.kind });
+      if (pending) showSignUpFailure(error.message, error.registrationIssue?.field, error.kind);
+      else setAuthError({ message: error.message, kind: error.kind });
     } else {
       setAuthError({ message: failureMessage(error, fallback) });
     }
@@ -269,10 +293,14 @@ function OnboardingSteps({
     setPending(undefined);
     dispatch({ type: 'providerSucceeded', created });
   };
+  const changeName = (name: string) =>
+    updateField('name', { name, ...(usernameOpen ? {} : { username: suggestUsername(name) }) });
   const askForDetails = (signUp: PendingSignUp, name: string | undefined) => {
-    setSubmitted(false);
-    if (!state.name.trim() && name) dispatch({ type: 'updateAccount', name: name.slice(0, 40) });
+    if (!state.name.trim() && name) changeName(name.slice(0, 40));
+    // With no name to suggest one from, the username is asked for outright.
+    if (!state.name.trim() && !name) setUsernameOpen(true);
     setPending(signUp);
+    goTo('name');
   };
   const continueWithApple = async () => {
     if (loading) return;
@@ -345,7 +373,7 @@ function OnboardingSteps({
       // The proof runs out (Google's after an hour). Start over with a new one.
       if (error instanceof AuthFailure && error.kind === 'invalid-credentials') {
         setPending(undefined);
-        setSubmitted(false);
+        goTo('join');
         setAuthError({
           message: pending.provider === 'google' ? GOOGLE_TOKEN_EXPIRED : APPLE_TOKEN_EXPIRED
         });
@@ -355,6 +383,44 @@ function OnboardingSteps({
     } finally {
       setLoading(false);
     }
+  };
+  /** Finds out now, rather than after the birthday, that a username is gone. */
+  const checkUsername = async () => {
+    const username = normalizeUsername(state.username);
+    setLoading(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const answer = await Promise.race([
+      api.checkUsername(username).catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), USERNAME_CHECK_MS);
+      })
+    ]);
+    clearTimeout(timer);
+    setLoading(false);
+    if (answer?.available === false) offerAnotherUsername(username);
+    else goTo('birthday');
+  };
+  const continueSignUp = async () => {
+    if (loading) return;
+    setAuthError(undefined);
+    if (stepHasProblems(signUpStep, problems)) {
+      setSubmitted(true);
+      if (problems.username && !problems.name) setUsernameOpen(true);
+      return;
+    }
+    if (signUpStep === 'email') goTo('name');
+    else if (signUpStep === 'name') await checkUsername();
+    else if (pending) await submitDetails();
+    else await authenticate();
+  };
+  const backFromSignUp = () => {
+    if (loading) return;
+    setAuthError(undefined);
+    const before = stepBefore(signUpStep, { provider: pending !== undefined, choice });
+    if (before) goTo(before);
+    // Back out of a Google or Apple sign-up, to choose again.
+    if (before === 'join') setPending(undefined);
+    if (!before) dispatch({ type: 'back' });
   };
   const reconcileLocationPermission = useCallback(async () => {
     const permission = await Location.getForegroundPermissionsAsync();
@@ -405,121 +471,6 @@ function OnboardingSteps({
     return () => subscription.remove();
   }, [reconcileLocationPermission, state.step]);
 
-  const newAccountFields = (
-    <>
-      <Text style={styles.fieldLabel}>
-        {pending?.provider === 'apple' ? 'Display name (optional)' : 'Display name'}
-      </Text>
-      <TextInput
-        accessibilityLabel="Display name"
-        autoCapitalize="words"
-        editable={!loading}
-        value={state.name}
-        onChangeText={(name) => updateField('name', { name })}
-        style={[styles.input, styles.accountInput]}
-      />
-      {fieldMessage('name')}
-      <Text style={styles.fieldLabel}>Username</Text>
-      <TextInput
-        accessibilityLabel="Username"
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!loading}
-        value={state.username}
-        onChangeText={(username) => updateField('username', { username })}
-        style={[styles.input, styles.accountInput]}
-      />
-      {fieldMessage('username')}
-      <Text style={styles.fieldLabel}>Date of birth</Text>
-      <View style={styles.filterRow}>
-        <TextInput
-          accessibilityLabel="Day of birth"
-          keyboardType="number-pad"
-          maxLength={2}
-          editable={!loading}
-          value={state.birthDay}
-          onChangeText={(birthDay) => updateField('birthDate', { birthDay })}
-          placeholder="DD"
-          placeholderTextColor={tokens.text.secondary}
-          style={[styles.input, styles.accountInput, styles.flexCopy]}
-        />
-        <TextInput
-          accessibilityLabel="Month of birth"
-          keyboardType="number-pad"
-          maxLength={2}
-          editable={!loading}
-          value={state.birthMonth}
-          onChangeText={(birthMonth) => updateField('birthDate', { birthMonth })}
-          placeholder="MM"
-          placeholderTextColor={tokens.text.secondary}
-          style={[styles.input, styles.accountInput, styles.flexCopy]}
-        />
-        <TextInput
-          accessibilityLabel="Year of birth"
-          keyboardType="number-pad"
-          maxLength={4}
-          editable={!loading}
-          value={state.birthYear}
-          onChangeText={(birthYear) => updateField('birthDate', { birthYear })}
-          placeholder="YYYY"
-          placeholderTextColor={tokens.text.secondary}
-          style={[styles.input, styles.accountInput, styles.flexCopy]}
-        />
-      </View>
-      {fieldMessage('birthDate')}
-    </>
-  );
-  const legalAgreement = (
-    <View style={styles.legalAgreement}>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: state.acceptedLegal }}
-        accessibilityLabel={SIGN_UP_AGREEMENT}
-        disabled={loading}
-        onPress={() => dispatch({ type: 'setAcceptedLegal', value: !state.acceptedLegal })}
-        style={styles.checkRow}
-      >
-        <View style={[styles.checkbox, state.acceptedLegal && styles.checkboxChecked]}>
-          {state.acceptedLegal ? <Text style={styles.checkMark}>✓</Text> : null}
-        </View>
-        <Text style={styles.checkCopy}>{SIGN_UP_AGREEMENT}</Text>
-      </Pressable>
-      {fieldMessage('terms')}
-      {legal.length > 0 && (
-        <View style={styles.legalLinks}>
-          {legal.map((link) => (
-            <Pressable
-              key={link.page}
-              accessibilityRole="link"
-              accessibilityLabel={link.label}
-              onPress={() => void Linking.openURL(link.url)}
-              style={({ pressed }) => [styles.legalLink, pressed && styles.buttonPressed]}
-            >
-              <Text style={styles.legalLinkLabel}>{link.label}</Text>
-              <Chevron direction="forward" color={tokens.text.secondary} size={16} />
-            </Pressable>
-          ))}
-        </View>
-      )}
-    </View>
-  );
-  const providerButtons =
-    apple.available() || google.available() ? (
-      <>
-        {apple.available() && (
-          <AppleSignInButton disabled={loading} onPress={() => void continueWithApple()} />
-        )}
-        {google.available() && (
-          <GoogleSignInButton disabled={loading} onPress={() => void continueWithGoogle()} />
-        )}
-        <View style={styles.formDivider}>
-          <View style={styles.formDividerLine} />
-          <Text style={styles.rowDetail}>Or use email</Text>
-          <View style={styles.formDividerLine} />
-        </View>
-      </>
-    ) : null;
-
   return (
     <>
       <StatusBar style={statusBarStyleFor(colorScheme)} />
@@ -527,7 +478,10 @@ function OnboardingSteps({
         <ScrollView
           contentContainerStyle={[
             styles.onboardingContent,
-            state.step === 'welcome' && styles.welcomeContent
+            (state.step === 'welcome' ||
+              state.step === 'social' ||
+              (state.step === 'account' && !recovering && signingUp)) &&
+              styles.welcomeContent
           ]}
           keyboardShouldPersistTaps="handled"
           scrollEnabled={!dragging}
@@ -536,8 +490,6 @@ function OnboardingSteps({
             <WelcomeScreen
               state={welcome}
               onChange={setWelcome}
-              legal={legal}
-              onOpenLegal={(url) => void Linking.openURL(url)}
               onGetStarted={() => openAccount('register')}
               onSignIn={() => openAccount('login')}
               onDragging={setDragging}
@@ -555,47 +507,41 @@ function OnboardingSteps({
               }}
             />
           )}
-          {state.step === 'account' && !recovering && pending && (
-            <>
-              <StepHeader
-                step="STEP 1 OF 3"
-                onBack={() => {
-                  if (loading) return;
-                  setPending(undefined);
-                  setSubmitted(false);
-                  setAuthError(undefined);
-                }}
-              />
-              <FormHeading
-                branded
-                title={GOOGLE_DETAILS_TITLE}
-                description={
-                  pending.provider === 'google' ? GOOGLE_DETAILS_LEAD : APPLE_DETAILS_LEAD
-                }
-              />
-              <View style={styles.formPanel}>
-                {newAccountFields}
-                {legalAgreement}
-                {authError && !authError.field && (
-                  <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-                    {authError.message}
-                  </Text>
-                )}
-                <PrimaryButton
-                  label={loading ? 'Creating account…' : 'Create account'}
-                  accessibilityLabel="Create account"
-                  disabled={loading}
-                  onPress={() => void submitDetails()}
-                />
-              </View>
-            </>
+          {state.step === 'account' && !recovering && signingUp && (
+            <SignUpSteps
+              key={signUpStep}
+              step={signUpStep}
+              draft={state}
+              busy={loading}
+              problems={shown}
+              error={authError && !authError.field ? authError.message : undefined}
+              emailTaken={authError?.kind === 'account-exists'}
+              nameOptional={pending?.provider === 'apple'}
+              usernameOpen={usernameOpen}
+              legal={legal}
+              onChange={(field, update) =>
+                field === 'name' ? changeName(update.name ?? '') : updateField(field, update)
+              }
+              onEditUsername={() => setUsernameOpen(true)}
+              onAcceptLegal={(value) => dispatch({ type: 'setAcceptedLegal', value })}
+              onOpenLegal={(url) => void Linking.openURL(url)}
+              onApple={apple.available() ? () => void continueWithApple() : undefined}
+              onGoogle={google.available() ? () => void continueWithGoogle() : undefined}
+              onEmail={() => {
+                setAuthError(undefined);
+                goTo('email');
+              }}
+              onContinue={() => void continueSignUp()}
+              onSignIn={() => openAccount('login')}
+              onBack={backFromSignUp}
+            />
           )}
-          {state.step === 'account' && !recovering && !pending && !registering && (
+          {state.step === 'account' && !recovering && !signingUp && (
             <SignInStep
               identifier={state.email}
               password={state.password}
               busy={loading}
-              problems={{ identifier: fieldMessage('email'), password: fieldMessage('password') }}
+              problems={{ identifier: shown.email, password: shown.password }}
               notice={authError ? undefined : authNotice}
               error={authError && !authError.field ? authError.message : undefined}
               onIdentifier={(email) => updateField('email', { email })}
@@ -614,106 +560,8 @@ function OnboardingSteps({
               }}
             />
           )}
-          {state.step === 'account' && !recovering && !pending && registering && (
-            <>
-              <StepHeader
-                step="Step 1 of 3"
-                onBack={() => {
-                  if (!loading) dispatch({ type: 'back' });
-                }}
-              />
-              <FormHeading branded title="Create your account" />
-              <View style={styles.formPanel}>
-                {providerButtons}
-                {newAccountFields}
-                <Text style={styles.fieldLabel}>Email</Text>
-                <TextInput
-                  accessibilityLabel="Email address"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  autoCorrect={false}
-                  editable={!loading}
-                  keyboardType="email-address"
-                  value={state.email}
-                  onChangeText={(email) => updateField('email', { email })}
-                  style={[styles.input, styles.accountInput]}
-                />
-                {fieldMessage('email')}
-                {emailConflict && (
-                  <Pressable
-                    hitSlop={TEXT_TAP_SLOP}
-                    accessibilityRole="button"
-                    onPress={() => openAccount('login')}
-                  >
-                    <Text style={styles.textButton}>Sign in with this email</Text>
-                  </Pressable>
-                )}
-                <Text style={styles.fieldLabel}>Password</Text>
-                <View style={styles.passwordRow}>
-                  <TextInput
-                    accessibilityLabel="Password"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete="new-password"
-                    editable={!loading}
-                    secureTextEntry={!showPassword}
-                    value={state.password}
-                    onChangeText={(password) => updateField('password', { password })}
-                    style={[styles.input, styles.passwordInput]}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                    onPress={() => setShowPassword((visible) => !visible)}
-                    style={styles.passwordToggle}
-                  >
-                    <AnimatedIconSwap
-                      name={showPassword ? 'eye-off' : 'eye'}
-                      color={tokens.text.secondary}
-                    />
-                  </Pressable>
-                </View>
-                {fieldMessage('password')}
-                {authNotice && !authError ? (
-                  <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-                    {authNotice}
-                  </Text>
-                ) : null}
-                {legalAgreement}
-                {authError && !authError.field && (
-                  <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-                    {authError.message}
-                  </Text>
-                )}
-                <PrimaryButton
-                  label={loading ? 'Creating account…' : 'Create account'}
-                  disabled={loading}
-                  accessibilityLabel="Create account"
-                  onPress={() => void authenticate()}
-                />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={loading}
-                onPress={() => openAccount('login')}
-                style={styles.formFooter}
-              >
-                <Text style={styles.textButton}>Already have an account? Sign in</Text>
-              </Pressable>
-            </>
-          )}
           {state.step === 'social' && (
-            <OnboardingSocialStep
-              api={api}
-              name={state.name.trim() || normalizeUsername(state.username)}
-              username={normalizeUsername(state.username)}
-              avatarKey={avatarKeyFor(welcome.crew)}
-              initial={socialChoices}
-              onDone={(choices) => {
-                setSocialChoices(choices);
-                dispatch({ type: 'socialDone' });
-              }}
-            />
+            <OnboardingSocialStep api={api} onDone={() => dispatch({ type: 'socialDone' })} />
           )}
           {endSave === 'saving' && (
             <Text accessibilityLiveRegion="polite" style={styles.lead}>
@@ -731,9 +579,7 @@ function OnboardingSteps({
           )}
           {state.step === 'privacy' && endSave === 'idle' && (
             <OnboardingLocationStep
-              step={state.accountMode === 'login' ? 'Step 2 of 2' : 'Step 3 of 3'}
               hideEnds={state.hideStartFinish}
-              runsPrivate={runsPrivate}
               locationOn={state.location === 'granted'}
               onHideEnds={(value) => dispatch({ type: 'setHideStartFinish', value })}
               onBack={() => dispatch({ type: 'back' })}

@@ -1,50 +1,33 @@
-import type { IconName } from '../components/lucide-icons';
 import type { CrewCharacter } from '../crew';
 
 /**
- * The four welcome steps before sign-up: say why you run, pick a runner, close
- * a practice loop, and see it claimed. Nothing here is sent anywhere until the
- * account exists, and the practice loop is a drawing, not a claim.
+ * The two welcome steps before sign-up: pick a runner, then close a practice
+ * loop and see it claimed. Nothing here is sent anywhere until the account
+ * exists, and the practice loop is a drawing, not a claim.
  */
-export const WELCOME_STEPS = ['hello', 'runner', 'loop', 'claimed'] as const;
-export type WelcomeStep = (typeof WELCOME_STEPS)[number];
-
-export type RunGoal = 'ground' | 'habit' | 'friends';
-
-export const RUN_GOALS: readonly { id: RunGoal; icon: IconName; label: string }[] = [
-  { id: 'ground', icon: 'land-plot', label: 'Claim ground' },
-  { id: 'habit', icon: 'calendar', label: 'Run more often' },
-  { id: 'friends', icon: 'users', label: 'Run with friends' }
-];
-
-export const WELCOME_COPY = {
-  hello: { title: 'What brings you out?', bubble: 'Hey, I’m Rho!' },
-  runner: { title: 'Pick your runner' },
-  loop: { title: 'Try your first claim', bubble: 'Now close the loop.' },
-  claimed: { title: 'That’s how you claim' }
-} as const;
-
-/** The last line answers the first question, so asking it was worth it. */
-export const claimedLine = (goal: RunGoal | undefined): string => {
-  if (goal === 'habit') return 'Next, run a loop near home.';
-  if (goal === 'friends') return 'Next, add friends and see who holds what.';
-  return 'Next time, run it for real.';
-};
-
 export interface WelcomeState {
-  readonly step: WelcomeStep;
-  readonly goal?: RunGoal;
-  /** Set once the runner confirms a pick; skipping leaves it out. */
+  readonly step: 'runner' | 'loop';
+  /** The practice loop has been closed. */
+  readonly claimed: boolean;
+  /** Set once the runner confirms a pick. */
   readonly crew?: CrewCharacter;
 }
 
-export const initialWelcomeState: WelcomeState = { step: 'hello' };
+export const initialWelcomeState: WelcomeState = { step: 'runner', claimed: false };
 
-const stepBy = (step: WelcomeStep, by: number): WelcomeStep =>
-  WELCOME_STEPS[WELCOME_STEPS.indexOf(step) + by] ?? step;
-
-export const nextStep = (step: WelcomeStep): WelcomeStep => stepBy(step, 1);
-export const previousStep = (step: WelcomeStep): WelcomeStep => stepBy(step, -1);
+export const WELCOME_COPY = {
+  runner: { title: 'Pick your runner', bubble: 'Hey, I’m\nRho!' },
+  loop: {
+    title: 'Try your first claim',
+    bubble: 'Now close\nthe loop.',
+    caption: 'Drag the dot to the start'
+  },
+  claimed: {
+    title: 'That’s how you claim',
+    bubble: 'Nice one!',
+    caption: 'Next time, run it for real.'
+  }
+} as const;
 
 export interface Point {
   readonly x: number;

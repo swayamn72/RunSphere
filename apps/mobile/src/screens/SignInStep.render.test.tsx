@@ -69,6 +69,7 @@ vi.mock('../components/SeatedRho', async () => {
   const React = await import('react');
   return {
     legsOver: (size: number) => size / 4,
+    rhoSizeFor: () => 196,
     SeatedRho: (props: Record<string, unknown>) => React.createElement('SeatedRho', props)
   };
 });
@@ -81,14 +82,14 @@ vi.mock('../components/AppleSignInButton', async () => {
   };
 });
 
-const { SignInStep, rhoSizeFor } = await import('./SignInStep.js');
+const { SignInStep } = await import('./SignInStep.js');
 
 type Props = ComponentProps<typeof SignInStep>;
 const props = (over: Partial<Props> = {}): Props => ({
   identifier: '',
   password: '',
   busy: false,
-  problems: { identifier: null, password: null },
+  problems: { identifier: undefined, password: undefined },
   notice: undefined,
   error: undefined,
   onIdentifier: vi.fn(),
@@ -185,11 +186,5 @@ describe('SignInStep', () => {
       'New here? Create account'
     ])
       expect(labelled(renderer, label)[0]!.props.disabled, label).toBe(true);
-  });
-
-  it('makes Rho smaller on short phones, within limits', () => {
-    expect(rhoSizeFor(844)).toBeGreaterThan(rhoSizeFor(700));
-    expect(rhoSizeFor(480)).toBe(104);
-    expect(rhoSizeFor(1200)).toBe(196);
   });
 });

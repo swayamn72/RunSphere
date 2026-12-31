@@ -50,6 +50,5 @@ export const appleTokenProblem = (outcome: AppleTokenOutcome): string | undefine
   }
 };
 
-export const APPLE_DETAILS_LEAD = 'You’re signing up with Apple. Add a few details to get started.';
 /** Shown when Apple's proof went stale while the runner filled the form. */
 export const APPLE_TOKEN_EXPIRED = 'Your Apple sign-in timed out. Continue with Apple again.';

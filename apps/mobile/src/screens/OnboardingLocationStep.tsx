@@ -13,24 +13,20 @@ import { useAppTheme } from '../theme/theme';
 import { PreviewMap } from './PreviewMap';
 
 /**
- * Sign-up's last step, and the only one after signing in: location, and whether
- * shared routes lose their ends. How long GPS data is kept is said in Privacy &
+ * The one step after signing in on a phone that doesn't allow location yet:
+ * location, and whether shared routes lose their ends. Sign-up leaves both the
+ * question and the prompt to other places (ADR-0036). How long GPS data is kept is said in Privacy &
  * visibility, not here.
  */
 export function OnboardingLocationStep({
-  step,
   hideEnds,
-  runsPrivate,
   locationOn,
   onHideEnds,
   onBack,
   onContinue,
   onSkip
 }: {
-  step: string;
   hideEnds: boolean;
-  /** Step 2 left the runs to them alone, so nobody sees a route yet. */
-  runsPrivate: boolean;
   locationOn: boolean;
   onHideEnds: (value: boolean) => void;
   onBack: () => void;
@@ -39,10 +35,9 @@ export function OnboardingLocationStep({
 }) {
   const styles = useAppStyles();
   const { tokens } = useAppTheme();
-  const label = runsPrivate ? 'What others would see' : 'What others see';
   return (
     <View>
-      <StepHeader step={step} onBack={onBack} />
+      <StepHeader step="Step 2 of 2" onBack={onBack} />
       <FormHeading title="Map your runs" />
       <Text style={styles.lead}>
         {locationOn
@@ -57,10 +52,10 @@ export function OnboardingLocationStep({
       >
         <View
           accessible
-          accessibilityLabel={`${label}: ${hideEnds ? 'your route without its start and finish' : 'your whole route'}.`}
+          accessibilityLabel={`What others see: ${hideEnds ? 'your route without its start and finish' : 'your whole route'}.`}
           style={local.preview}
         >
-          <Text style={[local.label, { color: tokens.text.secondary }]}>{label}</Text>
+          <Text style={[local.label, { color: tokens.text.secondary }]}>What others see</Text>
           <PreviewMap route={hideEnds ? 'trimmed' : 'whole'} />
         </View>
         <View style={local.row}>

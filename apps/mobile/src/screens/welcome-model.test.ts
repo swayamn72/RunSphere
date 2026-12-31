@@ -1,33 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { lucideIcons } from '../components/lucide-icons';
 import {
   LOOP_END,
   LOOP_MAP,
   LOOP_START,
-  RUN_GOALS,
-  WELCOME_STEPS,
   claimedCells,
-  claimedLine,
   closesLoop,
   dragDot,
-  isTap,
-  nextStep,
-  previousStep
+  isTap
 } from './welcome-model';
-
-describe('welcome steps', () => {
-  it('walks forward and back without leaving the ends', () => {
-    expect(WELCOME_STEPS.map(nextStep)).toEqual(['runner', 'loop', 'claimed', 'claimed']);
-    expect(WELCOME_STEPS.map(previousStep)).toEqual(['hello', 'hello', 'runner', 'loop']);
-  });
-
-  it('answers each reason for running with its own line', () => {
-    const lines = [undefined, ...RUN_GOALS.map((goal) => goal.id)].map(claimedLine);
-    expect(new Set(lines).size).toBe(3);
-    expect(claimedLine('ground')).toBe(claimedLine(undefined));
-    for (const goal of RUN_GOALS) expect(lucideIcons[goal.icon]).toBeDefined();
-  });
-});
 
 describe('the practice loop', () => {
   it('closes at the start, not where the dot waits', () => {

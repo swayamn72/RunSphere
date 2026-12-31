@@ -11,6 +11,11 @@ import type { GoogleTokenSource } from '../google-sign-in-model';
 import { AuthFailure } from '../auth-failure';
 import type { OnboardingAction, OnboardingState } from '../onboarding';
 
+const device = vi.hoisted(() => ({
+  back: undefined as (() => boolean) | undefined,
+  dismissKeyboard: vi.fn()
+}));
+
 vi.mock('react-native', async () => {
   const React = await import('react');
   const native =
@@ -27,7 +32,16 @@ vi.mock('react-native', async () => {
     StyleSheet: { create: <T,>(styles: T) => styles },
     AppState: { addEventListener: () => ({ remove: () => undefined }) },
     Linking: { openURL: vi.fn(), openSettings: vi.fn() },
-    Keyboard: { addListener: () => ({ remove: () => undefined }) },
+    BackHandler: {
+      addEventListener: (_name: string, listener: () => boolean) => {
+        device.back = listener;
+        return { remove: () => (device.back = undefined) };
+      }
+    },
+    Keyboard: {
+      addListener: () => ({ remove: () => undefined }),
+      dismiss: device.dismissKeyboard
+    },
     useWindowDimensions: () => ({ width: 390, height: 844 })
   };
 });
@@ -136,10 +150,13 @@ vi.mock('./WelcomeScreen', () => ({
     return null;
   }
 }));
-vi.mock('../components/SeatedRho', () => ({ legsOver: () => 0, SeatedRho: () => null }));
+vi.mock('../components/SeatedRho', () => ({
+  legsOver: () => 0,
+  rhoSizeFor: () => 196,
+  SeatedRho: () => null
+}));
 vi.mock('./AccountRecoveryScreen', () => ({ AccountRecoveryScreen: () => null }));
-// Keep the real steps and reducer so Back remounts the same choices as in the app.
-vi.mock('./VisibilityPreview', () => ({ VisibilityPreview: () => null }));
+// The steps and the reducer are the real ones.
 vi.mock('./PreviewMap', () => ({ PreviewMap: () => null }));
 vi.mock('../components/ToggleSwitch', () => ({ ToggleSwitch: () => null }));
 vi.mock('../components/GoButton', async () => {
@@ -147,13 +164,15 @@ vi.mock('../components/GoButton', async () => {
   return {
     GoButton: ({
       label,
+      accessibilityLabel = label,
       onPress,
       disabled = false
     }: {
       label: string;
+      accessibilityLabel?: string;
       onPress: () => void;
       disabled?: boolean;
-    }) => React.createElement('Pressable', { accessibilityLabel: label, onPress, disabled })
+    }) => React.createElement('Pressable', { accessibilityLabel, onPress, disabled })
   };
 });
 
@@ -162,9 +181,10 @@ const { TurfrMark } = await import('../components/TurfrMark.js');
 const { initialOnboardingState, onboardingReducer } = await import('../onboarding.js');
 
 /**
- * ADR-0018 on the sign-up screen: the Google button shows only where Google
- * sign-in is available, a known account signs straight in, and a new one is
- * asked for the sign-up details before the token is sent again.
+ * Sign-up one question at a time (ADR-0036), and ADR-0018 on it: the Google
+ * button shows only where Google sign-in is available, a known account signs
+ * straight in, and a new one is asked for its details before the token is sent
+ * again.
  */
 
 const google = (available = true): GoogleTokenSource => ({
@@ -187,7 +207,12 @@ const render = async (
   let state: OnboardingState = initial;
   const onAuthenticated = vi.fn();
   let renderer!: ReactTestRenderer;
-  const stubApi = { legalPageUrl: () => undefined, ...api } as never;
+  const stubApi = {
+    legalPageUrl: () => undefined,
+    checkUsername: async (username: string) => ({ username, available: true }),
+    updateProfile: async () => ({}),
+    ...api
+  } as never;
   // Stable, like useReducer's: the screen's location effect depends on it.
   const dispatch = (action: OnboardingAction) => {
     state = onboardingReducer(state, action);
@@ -228,114 +253,234 @@ const pressGoogle = async (renderer: ReactTestRenderer) => {
   await act(async () => (button.props as { onPress: () => void }).onPress());
 };
 
-const submitAccount = async (renderer: ReactTestRenderer, label: string) => {
+const type = async (renderer: ReactTestRenderer, label: string, value: string) => {
+  const [input] = byLabel(renderer, label);
+  expect(input, label).toBeDefined();
+  await act(async () =>
+    (input!.props as { onChangeText: (v: string) => void }).onChangeText(value)
+  );
+};
+const tickAgreement = async (renderer: ReactTestRenderer) => {
+  const box = renderer.root.find(
+    (node) => (node.props as { accessibilityRole?: string }).accessibilityRole === 'checkbox'
+  );
+  await act(async () => (box.props as { onPress: () => void }).onPress());
+};
+const at = (renderer: ReactTestRenderer) =>
+  renderer.root
+    .findAll(
+      (node) => (node.props as { accessibilityRole?: string }).accessibilityRole === 'header'
+    )
+    .map((node) => String(node.props.children).replace('\n', ' '))[0];
+const BIRTHDAY = 'Date of birth, day first';
+
+const press = async (renderer: ReactTestRenderer, label: string) => {
   const [button] = byLabel(renderer, label);
-  expect(button!.props.disabled).toBe(false);
+  expect(button, label).toBeDefined();
+  expect(button!.props.disabled, label).not.toBe(true);
   await act(async () => button!.props.onPress());
 };
 
-describe('Who can see you, through Back from the location step', () => {
-  const atSocial: OnboardingState = {
-    ...initialOnboardingState,
-    step: 'social',
-    name: 'Maya',
-    username: 'maya_runs'
+describe('Signing up by email, one question at a time', () => {
+  /** To the birthday, the last thing before the account is made. */
+  const toBirthday = async (renderer: ReactTestRenderer) => {
+    await press(renderer, 'Use email');
+    await type(renderer, 'Email address', 'maya@example.com');
+    await type(renderer, 'Password', 'long-enough-password');
+    await press(renderer, 'Continue');
+    await type(renderer, 'Your name', 'Maya Rao');
+    await press(renderer, 'Continue');
   };
-  const press = async (renderer: ReactTestRenderer, label: string) => {
-    const [button] = byLabel(renderer, label);
-    expect(button, label).toBeDefined();
-    await act(async () => button!.props.onPress());
-  };
-  const radiosIn = (renderer: ReactTestRenderer) =>
-    renderer.root.findAll(
-      (node) => (node.type as unknown) === 'Pressable' && node.props.accessibilityRole === 'radio'
+
+  it('asks for a little on each screen, then makes the account', async () => {
+    const register = vi.fn(async () => session);
+    const updateProfile = vi.fn(async () => ({}));
+    const savePrivacySettings = vi.fn(async () => ({}));
+    const { renderer, onAuthenticated, state } = await render(
+      { register, updateProfile, savePrivacySettings },
+      google()
     );
-  const checked = (renderer: ReactTestRenderer) =>
-    radiosIn(renderer)
-      .filter((radio) => radio.props.accessibilityState.checked === true)
-      .map((radio) => radio.props.accessibilityLabel as string);
+    expect(at(renderer)).toBe('Save your runner');
+    expect(renderer.root.findAll((node) => (node.type as unknown) === 'TextInput')).toEqual([]);
+
+    await toBirthday(renderer);
+    expect(at(renderer)).toBe('When’s your birthday?');
+    await type(renderer, BIRTHDAY, '010');
+    expect(device.dismissKeyboard).not.toHaveBeenCalled();
+    await type(renderer, BIRTHDAY, '01/01/1990');
+    // The number pad has no Done key, so the last digit puts it away.
+    expect(device.dismissKeyboard).toHaveBeenCalledOnce();
+    await tickAgreement(renderer);
+    await press(renderer, 'Create account');
+
+    expect(register).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        email: 'maya@example.com',
+        password: 'long-enough-password',
+        dateOfBirth: '1990-01-01',
+        username: 'maya_runs'
+      })
+    );
+    expect(onAuthenticated).toHaveBeenCalledWith(session);
+    expect(updateProfile).toHaveBeenCalledWith({ displayName: 'Maya Rao' });
+    expect(at(renderer)).toBe('Who can see you?');
+    // The account exists, so there is no way back into the form.
+    expect(byLabel(renderer, 'Go back')).toHaveLength(0);
+    expect(device.back).toBeUndefined();
+
+    // Then straight in. The first run asks for location.
+    await press(renderer, 'Continue');
+    expect(savePrivacySettings).toHaveBeenCalledOnce();
+    expect(state().step).toBe('complete');
+  });
+
+  it('checks each screen before moving on, and only that screen', async () => {
+    const register = vi.fn();
+    const { renderer } = await render({ register }, google());
+    await press(renderer, 'Use email');
+    expect(texts(renderer)).not.toContain('Add your email address.');
+    await type(renderer, 'Password', 'short');
+    await press(renderer, 'Continue');
+    expect(at(renderer)).toBe('Your email');
+    expect(texts(renderer)).toContain('Add your email address.');
+    expect(texts(renderer)).toContain('Use at least 8 characters for your password.');
+
+    await type(renderer, 'Email address', 'maya@example.com');
+    await type(renderer, 'Password', 'long-enough-password');
+    await press(renderer, 'Continue');
+    expect(at(renderer)).toBe('What should we call you?');
+    expect(texts(renderer).join(' ')).not.toMatch(/Enter your name|Pick a username/);
+    await press(renderer, 'Continue');
+    expect(texts(renderer)).toContain('Enter your name.');
+
+    await type(renderer, 'Your name', 'Maya');
+    await press(renderer, 'Continue');
+    await press(renderer, 'Create account');
+    expect(texts(renderer)).toContain('Enter a valid date of birth.');
+    expect(texts(renderer)).toContain('Tick the box to agree to the terms.');
+    await type(renderer, BIRTHDAY, '01/01/2015');
+    await tickAgreement(renderer);
+    await press(renderer, 'Create account');
+    expect(texts(renderer)).toContain('You need to be 18 or older to use TURFR.');
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('goes back a screen at a time, keeping what was typed, with Android’s button too', async () => {
+    const { renderer, state } = await render({}, google());
+    await toBirthday(renderer);
+    await press(renderer, 'Go back');
+    expect(at(renderer)).toBe('What should we call you?');
+    await act(async () => void device.back!());
+    expect(at(renderer)).toBe('Your email');
+    expect(byLabel(renderer, 'Email address')[0]!.props.value).toBe('maya@example.com');
+    await press(renderer, 'Go back');
+    expect(at(renderer)).toBe('Save your runner');
+    await press(renderer, 'Go back');
+    expect(state().step).toBe('welcome');
+  });
+
+  it('skips the choice where email is the only way to join', async () => {
+    const { renderer, state } = await render({}, google(false), initialOnboardingState);
+    await act(async () => welcome.props!.onGetStarted());
+    expect(at(renderer)).toBe('Your email');
+    expect(byLabel(renderer, 'Already have an account? Sign in')).not.toHaveLength(0);
+    await press(renderer, 'Go back');
+    expect(state().step).toBe('welcome');
+  });
+
+  it('suggests a username from the first name until the runner picks their own', async () => {
+    const { renderer, state } = await render({}, google());
+    await press(renderer, 'Use email');
+    await type(renderer, 'Email address', 'maya@example.com');
+    await type(renderer, 'Password', 'long-enough-password');
+    await press(renderer, 'Continue');
+    await type(renderer, 'Your name', 'Maya Rao');
+    expect(state().username).toBe('maya_runs');
+    expect(byLabel(renderer, 'Username')).toHaveLength(0);
+
+    await press(renderer, 'Your username is maya_runs. Change it');
+    await type(renderer, 'Username', 'raofast');
+    await type(renderer, 'Your name', 'Maya R');
+    expect(state().username).toBe('raofast');
+  });
+
+  it('offers another username when one is taken, before asking for a birthday', async () => {
+    const checkUsername = vi.fn(async (username: string) => ({
+      username,
+      available: username !== 'maya_runs'
+    }));
+    const { renderer, state } = await render({ checkUsername }, google());
+    await toBirthday(renderer);
+    expect(at(renderer)).toBe('What should we call you?');
+    expect(texts(renderer)).toContain('@maya_runs is taken. How about this one?');
+    expect(byLabel(renderer, 'Username')[0]!.props.value).toBe(state().username);
+    expect(state().username).toMatch(/^maya_runs\d{2,4}$/);
+
+    await press(renderer, 'Continue');
+    expect(checkUsername).toHaveBeenLastCalledWith(state().username);
+    expect(at(renderer)).toBe('When’s your birthday?');
+  });
+
+  it('does not hold anyone up when the username check gets no answer', async () => {
+    const offline = await render(
+      { checkUsername: async () => Promise.reject(new Error('offline')) },
+      google()
+    );
+    await toBirthday(offline.renderer);
+    expect(at(offline.renderer)).toBe('When’s your birthday?');
+
+    vi.useFakeTimers();
+    const slow = await render({ checkUsername: () => new Promise(() => undefined) }, google());
+    await toBirthday(slow.renderer);
+    expect(byLabel(slow.renderer, 'Continue')[0]!.props.disabled).toBe(true);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    vi.useRealTimers();
+    expect(at(slow.renderer)).toBe('When’s your birthday?');
+  });
 
   it.each([
     {
-      name: 'Only me for both',
-      picks: ['Profile: Only me', 'Runs: Only me'],
-      payload: {
-        profileVisibility: 'only_me',
-        runsVisibility: 'only_me',
-        searchable: false,
-        nameOnGround: false
-      },
-      routeLabel: 'What others would see'
+      name: 'an address with an account',
+      failure: new AuthFailure('account-exists', 409),
+      screen: 'Your email'
     },
     {
-      // The profile caps the runs at friends; the runs choice itself must survive.
-      name: 'a Friends profile with Everyone runs',
-      picks: ['Profile: Friends', 'Runs: Everyone'],
-      payload: {
-        profileVisibility: 'friends',
-        runsVisibility: 'everyone',
-        searchable: true,
-        nameOnGround: false
-      },
-      routeLabel: 'What others see'
+      name: 'a username taken since the check',
+      failure: new AuthFailure('username-taken', 409),
+      screen: 'What should we call you?'
     }
-  ])('keeps $name', async ({ picks, payload, routeLabel }) => {
-    const savePrivacySettings = vi.fn(async () => ({}));
-    const { renderer, state } = await render({ savePrivacySettings }, google(false), atSocial);
-    expect(checked(renderer)).toEqual(['Profile: Everyone', 'Runs: Friends']);
-    for (const pick of picks) await press(renderer, pick);
-
-    await press(renderer, 'Continue');
-    expect(state().step).toBe('privacy');
-    expect(texts(renderer)).toContain(routeLabel);
-
-    await press(renderer, 'Go back');
-    expect(state().step).toBe('social');
-    expect(checked(renderer)).toEqual(picks);
-
-    await press(renderer, 'Continue');
-    expect(state().step).toBe('privacy');
-    expect(texts(renderer)).toContain(routeLabel);
-    expect(savePrivacySettings.mock.calls).toEqual([[payload], [payload]]);
+  ])('returns to the screen that asked for $name', async ({ failure, screen }) => {
+    const { renderer, state } = await render(
+      { register: vi.fn().mockRejectedValue(failure) },
+      google()
+    );
+    await toBirthday(renderer);
+    await type(renderer, BIRTHDAY, '01/01/1990');
+    await tickAgreement(renderer);
+    await press(renderer, 'Create account');
+    expect(at(renderer)).toBe(screen);
+    if (screen === 'Your email') {
+      expect(texts(renderer)).toContain(failure.message);
+      await press(renderer, 'Sign in with this email');
+      expect(state()).toMatchObject({ accountMode: 'login', email: 'maya@example.com' });
+    } else expect(texts(renderer)).toContain('@maya_runs is taken. How about this one?');
   });
 
-  it('ignores additional taps while the privacy save is pending', async () => {
-    let finishSave!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      finishSave = resolve;
-    });
-    const savePrivacySettings = vi.fn(() => pending);
-    const { renderer, state } = await render({ savePrivacySettings }, google(false), atSocial);
-    const radios = () => radiosIn(renderer);
-    expect(radios()).toHaveLength(6);
-    expect(radios().some((radio) => radio.props.disabled)).toBe(false);
-
-    const [button] = byLabel(renderer, 'Continue');
-    const [changeProfile] = byLabel(renderer, 'Profile: Only me');
-    // More taps can arrive before the disabled controls are drawn.
-    await act(async () => {
-      button!.props.onPress();
-      changeProfile!.props.onPress();
-      button!.props.onPress();
-    });
-    expect(savePrivacySettings).toHaveBeenCalledTimes(1);
-    expect(checked(renderer)).toEqual(['Profile: Everyone', 'Runs: Friends']);
-    expect(state().step).toBe('social');
-    expect(byLabel(renderer, 'Saving…')[0]!.props.disabled).toBe(true);
-    for (const radio of radios()) {
-      expect(radio.props.disabled).toBe(true);
-      expect(radio.props.accessibilityState.disabled).toBe(true);
-    }
-
-    await act(async () => finishSave());
-    expect(state().step).toBe('privacy');
-    await press(renderer, 'Go back');
-    expect(radios().some((radio) => radio.props.disabled)).toBe(false);
-    expect(byLabel(renderer, 'Continue')[0]!.props.disabled).toBe(false);
+  it('keeps everything on the last screen when there is no connection', async () => {
+    const { renderer } = await render(
+      { register: vi.fn().mockRejectedValue(new Error('boom')) },
+      google()
+    );
+    await toBirthday(renderer);
+    await type(renderer, BIRTHDAY, '01/01/1990');
+    await tickAgreement(renderer);
+    await press(renderer, 'Create account');
+    expect(at(renderer)).toBe('When’s your birthday?');
+    expect(texts(renderer)).toContain("Couldn't create your account. Try again.");
   });
 });
 
-describe('Hiding start and finish on the last step', () => {
+describe('Hiding start and finish on the location step', () => {
   const skip = async (renderer: ReactTestRenderer) => {
     const button = renderer.root.find(
       (node) =>
@@ -355,12 +500,12 @@ describe('Hiding start and finish on the last step', () => {
       step: 'privacy',
       hideStartFinish: true
     });
-    await submitAccount(renderer, 'Continue');
+    await press(renderer, 'Continue');
     expect(state().step).toBe('location-denied');
     await skip(renderer);
     expect(state().step).toBe('location-denied');
     expect(texts(renderer).join(' ')).toContain('couldn’t confirm');
-    await submitAccount(renderer, 'Try again');
+    await press(renderer, 'Try again');
     expect(state().step).toBe('complete');
     expect(savePrivacySettings.mock.calls).toEqual([
       [{ trimStartFinish: true }],
@@ -393,6 +538,12 @@ describe('Account forms', () => {
       { legalPageUrl: (page: string) => `https://example.test/legal/${page}` },
       google(false)
     );
+    await press(renderer, 'Use email');
+    await type(renderer, 'Email address', 'maya@example.com');
+    await type(renderer, 'Password', 'long-enough-password');
+    await press(renderer, 'Continue');
+    await type(renderer, 'Your name', 'Maya');
+    await press(renderer, 'Continue');
     const [privacy] = byLabel(renderer, 'Privacy notice');
     expect(privacy!.props.accessibilityRole).toBe('link');
     expect(byLabel(renderer, 'Terms of use')[0]?.props.accessibilityRole).toBe('link');
@@ -414,39 +565,20 @@ describe('Account forms', () => {
     });
     expect(byLabel(renderer, 'Email or username').length).toBeGreaterThan(0);
     expect(texts(renderer).join(' ')).not.toMatch(/@username|at least 8|check your sign-in/i);
-    await submitAccount(renderer, 'Sign in');
+    await press(renderer, 'Sign in');
     expect(login).toHaveBeenCalledExactlyOnceWith({ username: 'maya_runs', password: 'short' });
     expect(texts(renderer)).toContain('Check your sign-in details and try again.');
   });
 
-  it('shows sign-up requirements only after trying to create an account', async () => {
-    const register = vi.fn();
-    const { renderer } = await render({ register }, google(false), {
+  it('shows the TURFR logo on the sign-in form', async () => {
+    const { renderer } = await render({}, google(false), {
       ...initialOnboardingState,
       step: 'account',
-      username: '1bad',
-      password: 'short'
+      accountMode: 'login'
     });
-    expect(texts(renderer).join(' ')).not.toMatch(/display name\.|3–20|at least 8/i);
-    await submitAccount(renderer, 'Create account');
-    expect(register).not.toHaveBeenCalled();
-    expect(texts(renderer)).toContain('Enter your display name.');
-    expect(texts(renderer).join(' ')).toMatch(/3–20/);
-    expect(texts(renderer)).toContain('Use at least 8 characters for your password.');
+    expect(renderer.root.findAllByType(TurfrMark)).toHaveLength(1);
+    expect(texts(renderer)).toContain('TURFR');
   });
-
-  it.each(['login', 'register'] as const)(
-    'shows the TURFR logo on the %s form',
-    async (accountMode) => {
-      const { renderer } = await render({}, google(false), {
-        ...initialOnboardingState,
-        step: 'account',
-        accountMode
-      });
-      expect(renderer.root.findAllByType(TurfrMark)).toHaveLength(1);
-      expect(texts(renderer)).toContain('TURFR');
-    }
-  );
 
   it('stays hidden where Google sign-in is not available', async () => {
     const { renderer } = await render({}, google(false));
@@ -470,7 +602,7 @@ describe('Account forms', () => {
       const { renderer } = await render({ googleSignIn, updateProfile }, google(), {
         ...initialOnboardingState
       });
-      await act(async () => welcome.props!.onChange({ step: 'claimed', crew: 'coda' }));
+      await act(async () => welcome.props!.onChange({ step: 'loop', claimed: true, crew: 'coda' }));
       await act(async () => welcome.props!.onGetStarted());
       await pressGoogle(renderer);
       if (created)
@@ -491,27 +623,13 @@ describe('Account forms', () => {
     );
     await pressGoogle(renderer);
 
-    expect(texts(renderer)).toContain('Finish your account');
-    // Google's name fills the display name; the password field is gone.
-    expect(state().name).toBe('Maya');
-    expect(byLabel(renderer, 'Password')).toHaveLength(0);
-
-    const type = async (label: string, value: string) => {
-      const [input] = byLabel(renderer, label);
-      await act(async () =>
-        (input!.props as { onChangeText: (v: string) => void }).onChangeText(value)
-      );
-    };
-    await type('Username', 'maya_runs');
-    await type('Day of birth', '01');
-    await type('Month of birth', '01');
-    await type('Year of birth', '1990');
-    const checkbox = renderer.root.find(
-      (node) => (node.props as { accessibilityRole?: string }).accessibilityRole === 'checkbox'
-    );
-    await act(async () => (checkbox.props as { onPress: () => void }).onPress());
-    const [create] = byLabel(renderer, 'Create account');
-    await act(async () => (create!.props as { onPress: () => void }).onPress());
+    // Google's name is filled in with a username from it, and there is no email screen.
+    expect(at(renderer)).toBe('What should we call you?');
+    expect(state()).toMatchObject({ name: 'Maya', username: 'maya_runs' });
+    await press(renderer, 'Continue');
+    await type(renderer, BIRTHDAY, '01/01/1990');
+    await tickAgreement(renderer);
+    await press(renderer, 'Create account');
 
     expect(googleSignIn).toHaveBeenLastCalledWith({
       idToken: 'google-token',
@@ -521,6 +639,25 @@ describe('Account forms', () => {
     expect(onAuthenticated).toHaveBeenCalledWith(session);
     expect(updateProfile).toHaveBeenCalledWith({ displayName: 'Maya' });
     expect(state()).toMatchObject({ accountMode: 'register', step: 'social' });
+  });
+
+  it('backs out of a new Google account to where it was started', async () => {
+    for (const [accountMode, title] of [
+      ['register', 'Save your runner'],
+      ['login', 'Sign in']
+    ] as const) {
+      const googleSignIn = vi.fn(async () => ({ status: 'needs-details' }));
+      const { renderer, state } = await render({ googleSignIn }, google(), {
+        ...initialOnboardingState,
+        step: 'account',
+        accountMode
+      });
+      await press(renderer, 'Continue with Google');
+      expect(at(renderer)).toBe('What should we call you?');
+      await press(renderer, 'Go back');
+      expect(at(renderer)).toBe(title);
+      expect(state().step).toBe('account');
+    }
   });
 });
 
@@ -538,22 +675,12 @@ describe('Sign in with Apple (ADR-0035)', () => {
     const [button] = byLabel(renderer, 'Continue with Apple');
     await act(async () => (button!.props as { onPress: () => void }).onPress());
   };
-  const fill = async (renderer: ReactTestRenderer) => {
-    for (const [label, value] of [
-      ['Username', 'maya_runs'],
-      ['Day of birth', '01'],
-      ['Month of birth', '01'],
-      ['Year of birth', '1990']
-    ] as const) {
-      const [input] = byLabel(renderer, label);
-      await act(async () =>
-        (input!.props as { onChangeText: (v: string) => void }).onChangeText(value)
-      );
-    }
-    const checkbox = renderer.root.find(
-      (node) => (node.props as { accessibilityRole?: string }).accessibilityRole === 'checkbox'
-    );
-    await act(async () => (checkbox.props as { onPress: () => void }).onPress());
+  /** From the name to the account, as someone new to TURFR. */
+  const finish = async (renderer: ReactTestRenderer) => {
+    await press(renderer, 'Continue');
+    await type(renderer, BIRTHDAY, '01/01/1990');
+    await tickAgreement(renderer);
+    await press(renderer, 'Create account');
   };
 
   it('shows only where the phone and build offer it', async () => {
@@ -577,9 +704,10 @@ describe('Sign in with Apple (ADR-0035)', () => {
       apple()
     );
     await pressApple(renderer);
-    expect(texts(renderer)).toContain('Display name (optional)');
-    await fill(renderer);
-    await submitAccount(renderer, 'Create account');
+    expect(byLabel(renderer, 'Your name')[0]!.props.placeholder).toBe('Your name (optional)');
+    // No name to suggest one from, so the username is asked for.
+    await type(renderer, 'Username', 'maya_runs');
+    await finish(renderer);
 
     // The spent code is not sent twice.
     expect(appleSignIn).toHaveBeenLastCalledWith({
@@ -605,8 +733,7 @@ describe('Sign in with Apple (ADR-0035)', () => {
     );
     await pressApple(renderer);
     expect(state().name).toBe('Maya Rao');
-    await fill(renderer);
-    await submitAccount(renderer, 'Create account');
+    await finish(renderer);
     expect(texts(renderer)).toContain('Your Apple sign-in timed out. Continue with Apple again.');
     expect(byLabel(renderer, 'Continue with Apple')[0]).toBeDefined();
   });

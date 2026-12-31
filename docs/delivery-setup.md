@@ -346,9 +346,9 @@ shows the button.
 
 ### Verifying it on an iPhone
 
-- **New account:** Continue with Apple, hide the email, fill in **Finish your account**. The API log
+- **New account:** Continue with Apple, hide the email, answer the name and birthday steps. The API log
   shows `POST /v1/auth/apple` answering 428, then 201.
-- **Slow sign-up:** wait six minutes on **Finish your account** before submitting. It still works.
+- **Slow sign-up:** wait six minutes on **What should we call you?** before going on. It still works.
 - **Known account:** log out and continue with Apple again: straight in, 200.
 - **Deletion:** delete that account in the app. Within a minute or two the worker logs
   `apple.revoke` with `revoked`, and TURFR is gone from iPhone Settings → your name → Sign in with

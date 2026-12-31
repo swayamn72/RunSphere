@@ -514,7 +514,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       backgroundColor: t.background.surfaceInset,
       borderColor: t.border.subtle
     },
-    accountFieldError: { color: t.text.danger, fontSize: 14, lineHeight: 20, marginTop: space.xs },
     formPanel: {
       backgroundColor: t.background.surfaceRaised,
       borderColor: t.border.subtle,
@@ -535,36 +534,6 @@ export const createAppStyles = (t: SemanticTokens) =>
       letterSpacing: -0.6,
       marginBottom: space.md
     },
-    formDivider: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      gap: space.md,
-      marginBottom: space.lg,
-      marginTop: space.sm
-    },
-    formDividerLine: { backgroundColor: t.border.subtle, flex: 1, height: 1 },
-    formFooter: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: 48,
-      marginTop: space.sm
-    },
-    passwordRow: {
-      alignItems: 'center',
-      backgroundColor: t.background.surfaceInset,
-      borderColor: t.border.subtle,
-      borderRadius: radius.control,
-      borderWidth: 1,
-      flexDirection: 'row'
-    },
-    passwordInput: { backgroundColor: 'transparent', borderWidth: 0, flex: 1 },
-    passwordToggle: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: 48,
-      minWidth: 48,
-      paddingHorizontal: space.md
-    },
     /** Rounded search field with a leading glyph (Map). */
     searchField: {
       alignItems: 'center',
@@ -579,42 +548,6 @@ export const createAppStyles = (t: SemanticTokens) =>
     },
     searchGlyph: { color: t.text.secondary, fontSize: 15 },
     searchInput: { color: t.text.primary, flex: 1, fontSize: 14, padding: 0 },
-    legalAgreement: {
-      borderTopColor: t.border.subtle,
-      borderTopWidth: 1,
-      marginTop: space.xl,
-      paddingTop: space.sm
-    },
-    legalLinks: { marginTop: space.sm },
-    legalLink: {
-      alignItems: 'center',
-      borderTopColor: t.border.subtle,
-      borderTopWidth: 1,
-      flexDirection: 'row',
-      gap: space.sm,
-      minHeight: 44,
-      paddingVertical: space.sm
-    },
-    legalLinkLabel: { color: t.text.accent, flex: 1, fontSize: 14, fontWeight: '600' },
-    checkRow: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      minHeight: 48,
-      paddingVertical: space.sm
-    },
-    checkbox: {
-      alignItems: 'center',
-      borderColor: t.text.secondary,
-      borderRadius: radius.sm,
-      borderWidth: 2,
-      height: 22,
-      justifyContent: 'center',
-      marginRight: 10,
-      width: 22
-    },
-    checkboxChecked: { backgroundColor: t.action.primary, borderColor: t.action.primary },
-    checkMark: { color: t.text.onAccent, fontWeight: '700' },
-    checkCopy: { color: t.text.primary, flex: 1, fontSize: 15, lineHeight: 21 },
     choiceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: space.lg },
     choice: {
       backgroundColor: t.background.surface,
@@ -693,29 +626,6 @@ export const createAppStyles = (t: SemanticTokens) =>
 
     rowTitle: { color: t.text.primary, fontSize: 15, fontWeight: '700' },
     rowDetail: { color: t.text.secondary, fontSize: 12, lineHeight: 17, marginTop: 3 },
-    audienceLabel: {
-      color: t.text.primary,
-      fontSize: 15,
-      fontWeight: '700',
-      marginBottom: space.sm,
-      marginTop: space.lg
-    },
-    audienceHelp: {
-      color: t.text.secondary,
-      fontSize: 13,
-      lineHeight: 18,
-      marginBottom: space.lg,
-      marginTop: space.sm,
-      // Two lines, so Continue stays put when a choice needs only one.
-      minHeight: 36
-    },
-    audienceNote: {
-      color: t.text.secondary,
-      fontSize: 13,
-      lineHeight: 18,
-      marginTop: space.md,
-      textAlign: 'center'
-    },
     privateNote: { color: t.text.secondary, fontSize: 12, lineHeight: 18, marginTop: 10 },
     contactRow: {
       alignItems: 'center',

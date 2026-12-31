@@ -43,9 +43,7 @@ const { OnboardingLocationStep } = await import('./OnboardingLocationStep.js');
 
 const render = (over: Partial<React.ComponentProps<typeof OnboardingLocationStep>> = {}) => {
   const props = {
-    step: 'Step 3 of 3',
     hideEnds: false,
-    runsPrivate: false,
     locationOn: false,
     onHideEnds: vi.fn(),
     onBack: vi.fn(),
@@ -61,7 +59,7 @@ const render = (over: Partial<React.ComponentProps<typeof OnboardingLocationStep
   return { props, type, words: JSON.stringify(renderer.toJSON()) };
 };
 
-describe('sign-up location step', () => {
+describe('the location step after signing in', () => {
   it('keeps the wording simple', () => {
     expect(render().words).not.toMatch(/encrypt|GPS|precise|data/i);
   });
@@ -72,11 +70,6 @@ describe('sign-up location step', () => {
     type('Switch').props.onValueChange(true);
     expect(props.onHideEnds).toHaveBeenCalledWith(true);
     expect(render({ hideEnds: true }).type('Map').props.route).toBe('trimmed');
-  });
-
-  it("doesn't claim others see runs that were kept private", () => {
-    expect(render().words).toContain('What others see');
-    expect(render({ runsPrivate: true }).words).toContain('What others would see');
   });
 
   it('offers a way on without location only while it is off', () => {

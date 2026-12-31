@@ -12,8 +12,8 @@ export type LocationStatus = 'idle' | 'granted' | 'denied' | 'blocked';
 export type AccountMode = 'register' | 'login';
 
 /**
- * `social` follows sign-up only (ADR-0014): profile visibility, home area and
- * the privacy-zone prompt. Signing in goes straight to `privacy` (location).
+ * `social` ends sign-up (ADR-0014, ADR-0036): who can see you, then in. The
+ * first run asks for location. Signing in goes to `privacy` (location) instead.
  */
 export type OnboardingStep =
   'welcome' | 'account' | 'social' | 'privacy' | 'location-denied' | 'complete';
@@ -119,7 +119,7 @@ export const dateOfBirthFrom = (state: OnboardingState): string | undefined => {
   return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 };
 
-type AccountFieldName = 'name' | 'username' | 'birthDate' | 'email' | 'password' | 'terms';
+export type AccountFieldName = 'name' | 'username' | 'birthDate' | 'email' | 'password' | 'terms';
 
 /** What a new account needs beyond how it signs in: name, username, 18+ check. */
 const newAccountProblems = (
@@ -128,8 +128,8 @@ const newAccountProblems = (
 ): Partial<Record<AccountFieldName, string>> => {
   const problems: Partial<Record<AccountFieldName, string>> = {};
   const nameLength = [...state.name.trim()].length;
-  if (!nameLength) problems.name = 'Enter your display name.';
-  else if (nameLength > 40) problems.name = 'Use 40 characters or fewer for your display name.';
+  if (!nameLength) problems.name = 'Enter your name.';
+  else if (nameLength > 40) problems.name = 'Use 40 characters or fewer for your name.';
   else if (containsObjectionableText(state.name)) problems.name = OBJECTIONABLE_NAME_MESSAGE;
   const username = normalizeUsername(state.username);
   if (!username) problems.username = 'Pick a username.';
@@ -144,7 +144,7 @@ const newAccountProblems = (
 };
 
 /**
- * The details step after a first Google sign-in (ADR-0018): the same checks
+ * The details a first Google sign-in still needs (ADR-0018): the same checks
  * as sign-up, minus the email and password Google stands in for.
  */
 export const googleDetailsProblems = (
@@ -157,7 +157,7 @@ export const googleDetailsProblems = (
 };
 
 /**
- * The same step after a first Apple sign-in (ADR-0035), where the display name
+ * The same after a first Apple sign-in (ADR-0035), where the display name
  * may stay empty. Apple shares a name once at most, and App Review refuses
  * apps that then insist on one; the username stands in until it is set.
  */
@@ -238,7 +238,7 @@ export const onboardingReducer = (
     case 'setAcceptedLegal':
       return { ...state, acceptedLegal: action.value };
     case 'socialDone':
-      return { ...state, step: 'privacy' };
+      return { ...state, step: 'complete' };
     case 'restoreSession':
       return { ...state, step: 'complete' };
     case 'setHideStartFinish':
@@ -262,10 +262,9 @@ export const onboardingReducer = (
       return initialOnboardingState;
     case 'back':
       if (state.step === 'account') return { ...state, step: 'welcome' };
-      // The account exists once past `account`, so back never returns there
-      // after sign-up; it stops at the social step instead.
-      if (state.step === 'privacy')
-        return { ...state, step: state.accountMode === 'register' ? 'social' : 'account' };
+      // Only signing in reaches `privacy`; sign-up's last step has no way back,
+      // because the account exists by then.
+      if (state.step === 'privacy') return { ...state, step: 'account' };
       if (state.step === 'location-denied') return { ...state, step: 'privacy' };
       return state;
   }

@@ -26,9 +26,28 @@ export const legalLinks = (urlFor: (page: LegalPage) => string | undefined): Leg
   });
 
 /**
- * The sign-up checkbox, above Create account, with the three links under it.
+ * The sign-up checkbox, above Create account. The pages it names open from it.
  * Ticking it is the runner's clear yes (DPDP s.6), rather than agreement
  * implied by tapping the button.
  */
 export const SIGN_UP_AGREEMENT =
   'I agree to the terms of use and community guidelines, and I’ve read the privacy notice.';
+
+/** How the sentence names each page. */
+const NAMED: Readonly<Record<LegalPage, string>> = {
+  terms: 'terms of use',
+  communityGuidelines: 'community guidelines',
+  privacy: 'privacy notice'
+};
+
+export interface AgreementPart {
+  readonly text: string;
+  readonly link?: LegalLink;
+}
+
+/** The sentence, split so that each page it names can be opened from inside it. */
+export const agreementParts = (links: readonly LegalLink[]): AgreementPart[] =>
+  SIGN_UP_AGREEMENT.split(new RegExp(`(${Object.values(NAMED).join('|')})`)).map((text) => {
+    const link = links.find(({ page }) => NAMED[page] === text);
+    return link ? { text, link } : { text };
+  });

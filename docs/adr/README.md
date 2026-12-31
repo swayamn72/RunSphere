@@ -33,3 +33,4 @@ ADRs record durable decisions. A new ADR is required when a change affects priva
   - [ADR-0033 — Home shows current ground and protects edits](0033-home-navigation-and-held-ground.md) amends ADR-0030.
 - [ADR-0031: The map credit shows once](0031-map-credit-once.md) — when the app starts, then only in Settings
 - [ADR-0035: Sign in with Apple](0035-apple-sign-in.md) — **amends ADR-0018** (a second provider) and **ADR-0012** (a fresh Apple sign-in can stand in for the password; erasure revokes Apple's token)
+- [ADR-0036: Sign-up asks one question at a time](0036-sign-up-one-question-at-a-time.md) — **amends ADR-0014** and **ADR-0029** (the order, and location waits for the first run), **ADR-0018** and **ADR-0035** (the details step)

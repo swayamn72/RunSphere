@@ -89,10 +89,8 @@ describe('onboarding state machine', () => {
       { type: 'authenticationSucceeded' }
     );
     expect(registered.step).toBe('social');
-    expect(onboardingReducer(registered, { type: 'socialDone' }).step).toBe('privacy');
-    expect(onboardingReducer({ ...registered, step: 'privacy' }, { type: 'back' }).step).toBe(
-      'social'
-    );
+    // The account is made, so sign-up ends here: the first run asks for location.
+    expect(onboardingReducer(registered, { type: 'socialDone' }).step).toBe('complete');
 
     const signedIn = onboardingReducer(
       { ...initialOnboardingState, accountMode: 'login', step: 'account' },
@@ -109,7 +107,7 @@ describe('onboarding state machine', () => {
       );
       expect(signedIn.step).toBe(location === 'granted' ? 'complete' : 'privacy');
     }
-    // Sign-up keeps every step: the run-map choices are new to that runner.
+    // Sign-up asks who can see you either way.
     const registered = onboardingReducer(
       { ...initialOnboardingState, accountMode: 'register', step: 'account', location: 'granted' },
       { type: 'authenticationSucceeded' }

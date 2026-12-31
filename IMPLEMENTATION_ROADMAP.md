@@ -182,6 +182,9 @@ Ghost Race entry points are deferred until after the first launch. Quest runs st
   claim. The picked runner becomes the new account's picture. Not yet checked on a phone.
 - 🟡 2026-12-29 — Glass redesign (ADR-0026). Done: every screen in glass, dark by default, one tab bar, and
   six colour themes in Settings (Grape by default). Open: check it on a phone.
+- ✅ 2026-12-31 — Sign-up asks one question at a time (ADR-0036): six short steps in the sign-in screen's look,
+  picked by the owner from three designs. A taken username is caught on the name step, and location waits for
+  the first run. Not yet checked on a phone.
 - ✅ 2026-12-31 — New sign-in screen, picked by the owner from six designs: Rho sits on a glass card with the
   password form, and Apple and Google are logos under it. Rho steps aside while you type. Works in all six
   colour themes, light and dark. Not yet checked on a phone.

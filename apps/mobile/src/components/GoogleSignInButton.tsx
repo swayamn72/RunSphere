@@ -22,13 +22,16 @@ import { Text } from './Text';
  */
 export function GoogleSignInButton({
   onPress,
-  disabled = false
+  disabled = false,
+  white = false
 }: {
   onPress: () => void;
   disabled?: boolean;
+  /** Google's light button on a dark screen too, to match Apple's white one beside it. */
+  white?: boolean;
 }) {
   const { colorScheme } = useAppTheme();
-  const colours = googleButtonColours[colorScheme === 'dark' ? 'dark' : 'light'];
+  const colours = googleButtonColours[colorScheme === 'dark' && !white ? 'dark' : 'light'];
   return (
     <Pressable
       accessibilityLabel={GOOGLE_BUTTON_LABEL}

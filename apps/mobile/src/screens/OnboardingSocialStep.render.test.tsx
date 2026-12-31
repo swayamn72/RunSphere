@@ -23,14 +23,18 @@ vi.mock('../components/styles', () => ({
   useAppStyles: () => new Proxy({}, { get: () => ({}) })
 }));
 vi.mock('../theme/theme', async () => (await import('../theme/theme-mock.js')).themeMock());
-vi.mock('./VisibilityPreview', async () => {
+// Its own test covers the frame; here only what is in it.
+vi.mock('./SignUpCard', async () => {
   const React = await import('react');
   return {
-    VisibilityPreview: (props: Record<string, unknown>) =>
-      React.createElement('Preview' as React.ElementType, props)
+    SignUpCard: ({ children, action, note }: Record<string, React.ReactNode>) =>
+      React.createElement(React.Fragment, null, children, action, note)
   };
 });
-vi.mock('../components/TurfrMark', () => ({ TurfrMark: () => null }));
+vi.mock('../components/ToggleSwitch', async () => {
+  const React = await import('react');
+  return { ToggleSwitch: (props: object) => React.createElement('Switch', props) };
+});
 vi.mock('../components/GoButton', async () => {
   const React = await import('react');
   return {
@@ -54,15 +58,7 @@ const render = async (api: ReturnType<typeof stubApi>) => {
   const onDone = vi.fn();
   let renderer!: ReactTestRenderer;
   await act(async () => {
-    renderer = create(
-      <OnboardingSocialStep
-        api={api}
-        name="Maya"
-        username="mayaruns"
-        avatarKey="crew-rho"
-        onDone={onDone}
-      />
-    );
+    renderer = create(<OnboardingSocialStep api={api} onDone={onDone} />);
   });
   return { renderer, onDone };
 };
@@ -76,7 +72,8 @@ describe('sign-up Who can see you step (SI.4)', () => {
       profileVisibility: 'everyone',
       runsVisibility: 'friends',
       searchable: true,
-      nameOnGround: true
+      nameOnGround: true,
+      trimStartFinish: false
     });
     expect(onDone).toHaveBeenCalled();
   });
@@ -100,19 +97,33 @@ describe('sign-up Who can see you step (SI.4)', () => {
       profileVisibility: 'friends',
       runsVisibility: 'friends',
       searchable: true,
-      nameOnGround: false
+      nameOnGround: false,
+      trimStartFinish: false
     });
   });
 
-  it('previews each choice, and never asks for a neighbourhood or home', async () => {
+  it('says who the runs reach, and never asks for a neighbourhood or home', async () => {
     const { renderer } = await render(stubApi());
-    const preview = () => renderer.root.findByType('Preview' as React.ElementType).props;
-    expect(preview()).toMatchObject({ name: 'Maya', profile: 'everyone', runs: 'friends' });
+    const words = () => JSON.stringify(renderer.toJSON());
+    expect(words()).toContain('Friends can see your runs: day, distance, time, pace and route.');
     await press(renderer, 'Profile: Only me');
-    expect(preview()).toMatchObject({ profile: 'only_me', runs: 'friends' });
-    const words = JSON.stringify(renderer.toJSON());
-    expect(words).toContain('Your profile is private, so only you see your runs.');
-    expect(words).not.toMatch(/neighbourhood|area|home/i);
+    expect(words()).toContain('Your profile is private, so only you see your runs.');
+    expect(words()).not.toMatch(/neighbourhood|area|home/i);
+  });
+
+  it('saves hiding start and finish with the rest, off until switched on', async () => {
+    const api = stubApi();
+    const { renderer } = await render(api);
+    const toggle = renderer.root.findByType('Switch' as unknown as React.ElementType);
+    expect(toggle.props).toMatchObject({
+      accessibilityLabel: 'Hide start and finish',
+      value: false
+    });
+    await act(async () => toggle.props.onValueChange(true));
+    await press(renderer, 'Continue');
+    expect(api.savePrivacySettings).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ trimStartFinish: true })
+    );
   });
 
   it('stays put when saving fails, then retries with the edited choices', async () => {
@@ -123,7 +134,6 @@ describe('sign-up Who can see you step (SI.4)', () => {
     await press(renderer, 'Continue');
     expect(onDone).not.toHaveBeenCalled();
     expect(JSON.stringify(renderer.toJSON())).toContain("Couldn't save your choices. Try again.");
-    expect(renderer.root.findAllByType('Preview' as React.ElementType)).toHaveLength(0);
 
     await press(renderer, 'Runs: Only me');
     await press(renderer, 'Try again');
@@ -132,10 +142,10 @@ describe('sign-up Who can see you step (SI.4)', () => {
       profileVisibility: 'only_me',
       runsVisibility: 'only_me',
       searchable: false,
-      nameOnGround: false
+      nameOnGround: false,
+      trimStartFinish: false
     });
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledWith({ profile: 'only_me', runs: 'only_me' });
   });
 
   it('ignores a second tap and changed choices while saving', async () => {
@@ -155,6 +165,8 @@ describe('sign-up Who can see you step (SI.4)', () => {
 
     await act(async () => finishSave({} as never));
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledWith({ profile: 'everyone', runs: 'friends' });
+    expect(api.savePrivacySettings).toHaveBeenCalledWith(
+      expect.objectContaining({ profileVisibility: 'everyone' })
+    );
   });
 });

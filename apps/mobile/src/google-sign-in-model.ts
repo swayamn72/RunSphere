@@ -38,12 +38,5 @@ export const googleTokenProblem = (outcome: GoogleTokenOutcome): string | undefi
   }
 };
 
-/**
- * First sign-in with a new Google account: the details step asks only what
- * Google doesn't give TURFR. Copy for that step.
- */
-export const GOOGLE_DETAILS_TITLE = 'Finish your account';
-export const GOOGLE_DETAILS_LEAD =
-  'You’re signing up with Google. Add a few details to get started.';
 /** Shown when the Google token went stale while the runner filled the form. */
 export const GOOGLE_TOKEN_EXPIRED = 'Your Google sign-in timed out. Continue with Google again.';
