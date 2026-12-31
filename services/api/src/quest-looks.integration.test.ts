@@ -173,7 +173,10 @@ describePostgis('quest looks', () => {
     const questId = await publish(3);
     const runner = await account();
     const operator = await account('admin');
-    expect((await upload(questId, {}, jpegFixture())).statusCode).toBe(401);
+    // No sign-in at all stops at the header check, as on every signed-in route.
+    expect((await upload(questId, {}, jpegFixture())).statusCode).toBe(400);
+    const badToken = { authorization: 'Bearer not-a-token' };
+    expect((await upload(questId, badToken, jpegFixture())).statusCode).toBe(401);
     expect((await upload(questId, runner.headers, jpegFixture())).statusCode).toBe(403);
     expect((await upload(questId, operator.headers, Buffer.from('not a photo'))).statusCode).toBe(
       422
