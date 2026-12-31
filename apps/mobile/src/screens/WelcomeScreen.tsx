@@ -9,9 +9,9 @@ import { Icon } from '../components/Icon';
 import { LoopDemo } from '../components/LoopDemo';
 import { MovingMascot, type MascotMood } from '../components/MovingMascot';
 import { NavigationIcon } from '../components/NavigationIcon';
+import { SpeechBubble } from '../components/SpeechBubble';
 import { Text } from '../components/Text';
 import { TEXT_TAP_SLOP } from '../components/touch';
-import { useTypedLine } from '../components/typed-line';
 import { crewCharacterMeta, crewCharacters, type CrewCharacter } from '../crew';
 import { haptic } from '../haptics';
 import { useAppTheme } from '../theme/theme';
@@ -258,16 +258,10 @@ function Speaker({
   line: string;
   styles: ReturnType<typeof createStyles>;
 }) {
-  const { reduceMotion } = useAppTheme();
-  const typed = useTypedLine(line, reduceMotion);
   return (
     <View style={styles.stage}>
       <MovingMascot character={character} size={150} mood={mood} />
-      <View accessible accessibilityLabel={line} style={styles.bubble}>
-        {/* The whole line holds the bubble's size while it types on. */}
-        <Text style={[styles.bubbleText, styles.bubbleGhost]}>{line}</Text>
-        <Text style={[styles.bubbleText, styles.bubbleTyped]}>{typed}</Text>
-      </View>
+      <SpeechBubble line={line} />
     </View>
   );
 }
@@ -297,17 +291,6 @@ const createStyles = (t: SemanticTokens) =>
       marginTop: space.md,
       minHeight: 156
     },
-    bubble: {
-      backgroundColor: t.background.surfaceRaised,
-      borderColor: t.border.subtle,
-      borderRadius: radius.sheet,
-      borderWidth: 1,
-      flexShrink: 1,
-      padding: space.lg
-    },
-    bubbleText: { color: t.text.primary, fontSize: 20, fontWeight: '700', lineHeight: 26 },
-    bubbleGhost: { opacity: 0 },
-    bubbleTyped: { left: space.lg, position: 'absolute', right: space.lg, top: space.lg },
     title: {
       color: t.text.primary,
       fontSize: 28,
